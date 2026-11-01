@@ -5,16 +5,23 @@
 // This just surfaces specificity / complexity / size numbers so regressions in
 // the project's *trusted* CSS are visible. Run via `pnpm analyze:css`.
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { analyze } from '@projectwallace/css-analyzer'
 import { calculate } from '@projectwallace/css-code-quality'
 
 // Paths are resolved relative to this script (web/scripts/), so it works from
 // any cwd. The theme CSS lives at repo-root/engine/scaffold/...
+// style.css imports its topic files from style/, so each is reported too.
+const themeStatic = '../../engine/scaffold/themes/vanilla-base/static/'
+const styleParts = readdirSync(new URL(`${themeStatic}style/`, import.meta.url))
+  .filter(name => name.endsWith('.css'))
+  .sort()
+  .map(name => `${themeStatic}style/${name}`)
 const files = [
-  '../../engine/scaffold/themes/vanilla-base/static/style.css',
-  '../../engine/scaffold/themes/vanilla-base/static/page-controls.css',
+  `${themeStatic}style.css`,
+  ...styleParts,
+  `${themeStatic}page-controls.css`,
 ]
 
 const criteria = {

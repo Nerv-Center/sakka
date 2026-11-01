@@ -264,6 +264,196 @@ fn scaffold_theme_css_parses_clean() {
     );
 }
 
+// ── Theme stylesheet bundling ────────────────────────────────────
+
+fn scaffold_themes() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scaffold")
+        .join("themes")
+}
+
+#[test]
+fn built_vanilla_style_css_has_no_local_imports() {
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("out");
+    copy_theme_static_assets(
+        &scaffold_themes(),
+        &out,
+        "vanilla-base",
+        &["vanilla-base", "terminal"],
+    )
+    .unwrap();
+    for style in [
+        out.join("static/style.css"),
+        out.join("static/themes/vanilla-base/style.css"),
+        // A child without its own static/ publishes vanilla's stylesheet.
+        out.join("static/themes/terminal/style.css"),
+    ] {
+        let css = fs::read_to_string(&style).unwrap();
+        assert!(
+            !css.contains("@import"),
+            "{} keeps an @import",
+            style.display()
+        );
+        assert!(
+            css.contains(".figure-lightbox"),
+            "{} lacks the lightbox rules",
+            style.display()
+        );
+        assert!(
+            css.find(".figure-lightbox").unwrap() < css.find("/* identity */").unwrap(),
+            "{}: tokens and identity CSS still come after the theme's rules",
+            style.display()
+        );
+        let minified = sakka_css::minify(&css);
+        assert!(minified.warnings.is_empty(), "{:?}", minified.warnings);
+    }
+}
+
+/// A missing local import must not stop a site from publishing: the file is
+/// published with its imports as written, and the browser requests the import
+/// as it always did. Its rules outside a layer still go into the theme layer.
+#[test]
+fn theme_with_a_missing_import_publishes_its_stylesheet_unbundled() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let out = tmp.path().join("out");
+    let source = "@layer theme;
+@import url(\"gone.css\") layer(theme);
+.kept { color: red; }
+";
+    write_theme_with_static(&themes, "broken-import", source);
+    copy_theme_static_assets(&themes, &out, "broken-import", &["broken-import"]).unwrap();
+    let css = fs::read_to_string(out.join("static/style.css")).unwrap();
+    assert_eq!(
+        css,
+        "@layer theme, sakka-tokens, sakka-settings, sakka-reader;
+@layer theme;
+@import url(\"gone.css\") layer(theme);
+@layer theme {
+.kept { color: red; }
+}
+"
+    );
+}
+
+/// The copy skips a symlinked `style.css`; bundling must neither publish what
+/// it points at nor fail the build over it.
+#[test]
+fn symlinked_style_css_is_not_published() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let out = tmp.path().join("out");
+    let secret = tmp.path().join("secret.css");
+    fs::write(&secret, ".secret { color: red; }").unwrap();
+    write_theme_with_static(&themes, "base", ".base-rule {}");
+    let child = themes.join("child");
+    fs::create_dir_all(child.join("static")).unwrap();
+    fs::write(
+        child.join("theme.toml"),
+        "inherits = \"base\"
+",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&secret, child.join("static/style.css"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&secret, child.join("static/style.css"));
+    if linked.is_err() {
+        eprintln!("skipped: this system does not allow creating symlinks");
+        return;
+    }
+    copy_theme_static_assets(&themes, &out, "child", &["child"]).unwrap();
+    let css = fs::read_to_string(out.join("static/themes/child/style.css")).unwrap();
+    // The base's stylesheet, put in the theme layer since it uses none.
+    assert_eq!(
+        css,
+        "@layer theme, sakka-tokens, sakka-settings, sakka-reader;\n@layer theme {\n.base-rule {}\n}"
+    );
+}
+
+/// Generated font faces replace the hand-written ones in the theme's own
+/// `style.css`; a face declared in a file it imports is the author's and stays.
+#[test]
+fn font_faces_from_imported_files_survive_font_generation() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let out = tmp.path().join("out");
+    write_theme_with_static(
+        &themes,
+        "fonts",
+        "@layer theme;
+@import url(\"fonts.css\") layer(theme);
+         @font-face { font-family: \"Old\"; src: url(\"fonts/old.woff2\"); }
+.a { color: red; }
+",
+    );
+    let static_dir = themes.join("fonts/static");
+    fs::write(
+        static_dir.join("fonts.css"),
+        "@font-face { font-family: \"Custom\"; src: url(\"custom.woff2\"); }
+",
+    )
+    .unwrap();
+    fs::create_dir_all(static_dir.join("fonts")).unwrap();
+    fs::write(static_dir.join("fonts/example.woff2"), b"fixture").unwrap();
+
+    copy_theme_static_assets(&themes, &out, "fonts", &["fonts"]).unwrap();
+    let css = fs::read_to_string(out.join("static/style.css")).unwrap();
+    assert!(css.contains("font-family: \"Custom\""), "{css}");
+    assert!(!css.contains("\"Old\""), "{css}");
+    assert!(css.contains("fonts/example.woff2"), "{css}");
+    assert!(!css.contains("@import"), "{css}");
+}
+
+/// A user child theme that ships a complete `static/style.css` of its own,
+/// written before vanilla split its stylesheet into imported files, still
+/// builds. Its file replaces vanilla's, as any child file does.
+#[test]
+fn child_theme_with_own_style_css_builds() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let out = tmp.path().join("out");
+    copy_dir_recursive(
+        &scaffold_themes().join("vanilla-base"),
+        &themes.join("vanilla-base"),
+    )
+    .unwrap();
+    let child = themes.join("mine");
+    fs::create_dir_all(child.join("static")).unwrap();
+    fs::write(child.join("theme.toml"), "inherits = \"vanilla-base\"\n").unwrap();
+    fs::write(
+        child.join("static/style.css"),
+        "@layer theme;\n@layer theme {\n.mine-rule { color: rgb(1, 2, 3); }\n}\n",
+    )
+    .unwrap();
+
+    copy_theme_static_assets(&themes, &out, "mine", &["mine", "vanilla-base"]).unwrap();
+
+    for style in [
+        out.join("static/style.css"),
+        out.join("static/themes/mine/style.css"),
+    ] {
+        let css = fs::read_to_string(&style).unwrap();
+        assert!(css.contains(".mine-rule"), "{}:\n{css}", style.display());
+        assert!(!css.contains("@import"), "{}", style.display());
+        assert!(
+            !css.contains(".figure-lightbox"),
+            "{}: the child's file replaces vanilla's",
+            style.display()
+        );
+        // The font faces generated from vanilla's fonts follow the child's rules.
+        assert!(
+            css.find(".mine-rule").unwrap() < css.find("@font-face").unwrap(),
+            "{}",
+            style.display()
+        );
+        assert!(sakka_css::minify(&css).warnings.is_empty());
+    }
+    let vanilla = fs::read_to_string(out.join("static/themes/vanilla-base/style.css")).unwrap();
+    assert!(vanilla.contains(".figure-lightbox") && !vanilla.contains("@import"));
+}
+
 // ── JS comment stripper ──────────────────────────────────────────
 
 #[test]

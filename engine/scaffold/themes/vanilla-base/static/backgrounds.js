@@ -94,7 +94,7 @@
   // clamped here; the server guards injection (appearance_value_is_safe).
   function initBackdrop(bd) {
     if (!bd || bd.visible === false) return;
-    if (document.querySelector('.page-backdrop')) return;
+    if (document.querySelector('.sakka-page-backdrop, .page-backdrop')) return;
     var img = typeof bd.image === 'string' ? bd.image : '';
     var vid = typeof bd.video === 'string' ? bd.video : '';
     if (!img && !vid) return;
@@ -106,7 +106,7 @@
     var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var el = document.createElement('div');
-    el.className = 'page-backdrop';
+    el.className = 'page-backdrop sakka-page-backdrop';
     el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-mode', mode);
 

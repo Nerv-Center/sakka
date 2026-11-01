@@ -64,7 +64,7 @@ pub(super) fn version_page_controls(output_dir: &Path, base_url: &str) -> Result
 /// its ancestors' `static/` copied first, then its own `static/` overlaid (child
 /// files win); a child without its own `static/` still gets the base assets.
 /// Token CSS is emitted as base+delta so overridden tokens take effect, and the
-/// theme's `identity.css` structural skin is appended last (both via
+/// theme's `identity.css` and `identity/*.css` join the `theme` layer (both via
 /// [`inject_theme_identity`]).
 pub(super) fn copy_theme_static_assets(
     themes_dir: &Path,
@@ -83,7 +83,7 @@ pub(super) fn copy_theme_static_assets(
                 Err(error) => return Err(error),
             };
         let sources: Vec<_> = directories
-            .into_iter()
+            .iter()
             .map(|directory| directory.join("static"))
             .filter(|directory| directory.is_dir())
             .collect();
@@ -106,17 +106,115 @@ pub(super) fn copy_theme_static_assets(
             }
         }
 
-        // Auto-generate @font-face rules from font files and inject into
+        // Auto-generate @font-face rules from font files and append them to
         // the output style.css.  This means themes never need hardcoded
         // @font-face blocks — just drop a .woff2 in static/fonts/.
-        inject_font_faces(&out_themed)?;
-        inject_theme_identity(themes_dir, theme_name, &out_themed)?;
+        let font_css = generate_font_faces(&out_themed.join("fonts"))?;
+        let mut outputs = vec![out_themed];
         if theme_name == default_theme {
-            inject_font_faces(&output_dir.join("static"))?;
-            inject_theme_identity(themes_dir, theme_name, &output_dir.join("static"))?;
+            outputs.push(output_dir.join("static"));
+        }
+        // One stylesheet request per page: inline the local imports before
+        // fonts and tokens are appended after the theme's rules.
+        let bundled = bundle_theme_style(&directories, &sources, theme_name, !font_css.is_empty())?;
+        for out in &outputs {
+            match &bundled {
+                Some(css) if font_css.is_empty() => std::fs::write(out.join("style.css"), css)?,
+                Some(css) => std::fs::write(out.join("style.css"), format!("{css}\n{font_css}"))?,
+                None => inject_font_faces(out)?,
+            }
+            inject_theme_identity(themes_dir, theme_name, out)?;
         }
     }
     Ok(())
+}
+
+/// The stylesheets vanilla-base's templates used to link, with those templates.
+/// Its entry stylesheet imports them now, so a theme with its own entry that
+/// still uses one of those templates would lose the sheet: the build adds it.
+const SHEETS_ONCE_LINKED: &[(&str, &[&str])] = &[
+    ("contact-icons.css", &["base.html"]),
+    ("card-animations.css", &["base.html"]),
+    ("highlight.min.css", &["post.html", "wiki_page.html"]),
+];
+
+/// The theme's `style.css` with its local imports inlined, read from the last
+/// of `sources` (its `static/` folders, root first) that has one. With
+/// `strip_faces`, the file's own `@font-face` rules are dropped first, as
+/// generated ones replace them; faces in the files it imports stay. Rules the
+/// file keeps outside any layer are put in the `theme` layer, and so are the
+/// [`SHEETS_ONCE_LINKED`] it did not read, after its rules, where their links
+/// came. When an import is missing, circular or too large, the file is returned
+/// with its imports as written, and the browser resolves them as before bundling
+/// existed. None when no folder has a `style.css`.
+///
+/// `directories` are the theme's folders, root first, and `sources` the `static/`
+/// folders among them.
+fn bundle_theme_style(
+    directories: &[std::path::PathBuf],
+    sources: &[std::path::PathBuf],
+    theme_name: &str,
+    strip_faces: bool,
+) -> Result<Option<String>> {
+    // The same file the copy published: a symlinked style.css was skipped.
+    let Some(entry_dir) = sources.iter().rev().find(|source| {
+        std::fs::symlink_metadata(source.join("style.css")).is_ok_and(|meta| meta.is_file())
+    }) else {
+        return Ok(None);
+    };
+    use sakka_content::render::theme_css;
+    use sakka_css::layering::THEME_LAYER;
+    let mut css = theme_css::read_inside(entry_dir, "style.css")?;
+    if strip_faces {
+        css = strip_font_face_blocks(&css);
+    }
+    // Copies of the base theme keep rules outside any layer: older ones all of
+    // them, newer ones the overrides appended after the layered rules. Outside
+    // a layer they would beat the theme's tokens, the site's settings and the
+    // saved theme edits, so they go into the theme layer.
+    let css = sakka_css::layering::wrap_loose_rules(&css, THEME_LAYER);
+
+    let read = std::cell::RefCell::new(std::collections::HashSet::new());
+    let load = |path: &str| {
+        read.borrow_mut().insert(path.to_owned());
+        theme_css::read_from_chain(sources, path)
+    };
+    let mut published = match sakka_css::imports::inline_local_imports(&css, THEME_LAYER, &load) {
+        Ok(bundled) => bundled,
+        Err(error) => {
+            tracing::warn!("theme '{theme_name}': style.css published unbundled: {error}");
+            // The browser still loads what the entry imports itself.
+            read.borrow_mut()
+                .extend(sakka_css::imports::local_import_paths(&css, "style.css"));
+            sakka_css::imports::layer_unlayered_imports(&css, THEME_LAYER)
+        }
+    };
+    for (sheet, templates) in SHEETS_ONCE_LINKED {
+        if !read.borrow().contains(*sheet)
+            && templates
+                .iter()
+                .any(|template| template_comes_from_base_theme(directories, template))
+            && let Some(rules) = theme_css::read_from_chain(sources, sheet)
+        {
+            let rules = sakka_css::layering::without_html_markers(&rules);
+            published.push_str(&format!("\n@layer {THEME_LAYER} {{\n{rules}\n}}\n"));
+        }
+    }
+    Ok(Some(sakka_css::layering::declare_layer_order(&published)))
+}
+
+/// Whether `template` resolves to vanilla-base's copy in the theme chain
+/// `directories`, root first: no theme after it overrides the template.
+fn template_comes_from_base_theme(directories: &[std::path::PathBuf], template: &str) -> bool {
+    directories
+        .iter()
+        .rev()
+        .find(|directory| directory.join(template).is_file())
+        .is_some_and(|directory| {
+            directory
+                .file_name()
+                .is_some_and(|name| name == crate::builder::BASE_THEME)
+        })
 }
 
 pub(super) fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
@@ -521,11 +619,12 @@ pub(super) fn inject_font_faces(static_out_dir: &Path) -> Result<()> {
 /// Append a theme's full identity layer to `out_dir/style.css`:
 ///
 /// 1. **Token CSS** — if `themes_dir/<theme_name>/tokens.json` exists, emit
-///    CSS custom properties via `emit_css`. When the theme inherits another,
-///    the parent tokens are the base and the child tokens are the delta so
-///    overriding tokens take precedence.
-/// 2. **Structural skin** — if `themes_dir/<theme_name>/identity.css` exists,
-///    append it after the token block. This is the theme's component-level CSS
+///    CSS custom properties via `emit_css`, in the `sakka-tokens` layer. When
+///    the theme inherits another, the parent tokens are the base and the child
+///    tokens are the delta so overriding tokens take precedence.
+/// 2. **Structural skin** — `themes_dir/<theme_name>/identity.css`, then each
+///    `identity/*.css` in name order, appended after the token block in one
+///    `theme` layer block. This is the theme's component-level CSS
 ///    that must survive static-file overlay (i.e. it lives in the theme root,
 ///    not in static/).
 ///
@@ -540,31 +639,16 @@ pub(super) fn inject_theme_identity(
     let mut appended = String::new();
 
     // ── 1. Token CSS ──────────────────────────────────────────────────────
-    let tokens_path = theme_dir.join("tokens.json");
-    if let Some(theme_json) = optional_text(&tokens_path)? {
-        let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
-        let base_json_opt = inherits
-            .as_deref()
-            .map(|name| optional_text(&themes_dir.join(name).join("tokens.json")))
-            .transpose()?
-            .flatten();
-        let result = match base_json_opt {
-            Some(ref base_json) => {
-                sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
-            }
-            None => sakka_content::render::tokens::emit_css(&theme_json, None),
-        };
-        match result {
-            Ok(css) => appended.push_str(&css),
-            Err(e) => tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e),
-        }
+    if let Some(css) = theme_token_css(themes_dir, theme_name)? {
+        // After the theme's layer, so the tokens beat the base theme's values.
+        appended.push_str(&format!("@layer sakka-tokens {{\n{css}}}\n"));
     }
 
-    // ── 2. Structural skin (identity.css in theme root) ───────────────────
-    let skin_path = theme_dir.join("identity.css");
-    if let Some(skin_css) = optional_text(&skin_path)? {
-        appended.push('\n');
-        appended.push_str(&skin_css);
+    // ── 2. Structural skin (identity.css and identity/ in theme root) ─────
+    if let Some(skin_css) = sakka_content::render::theme_css::read_identity_css(&theme_dir)? {
+        // Part of the theme, so the theme's tokens and the site's settings
+        // still apply over it.
+        appended.push_str(&format!("\n@layer theme {{\n{skin_css}\n}}\n"));
     }
 
     if appended.is_empty() {
@@ -580,6 +664,36 @@ pub(super) fn inject_theme_identity(
         format!("{existing}\n/* identity */\n{appended}"),
     )?;
     Ok(())
+}
+
+/// The CSS custom properties of a theme's `tokens.json`, with its parent's tokens
+/// as the base when it inherits another. None when the theme has no tokens or
+/// they cannot be emitted, which is logged. Filesystem failures are errors.
+pub(super) fn theme_token_css(themes_dir: &Path, theme_name: &str) -> Result<Option<String>> {
+    let theme_dir = themes_dir.join(theme_name);
+    let tokens_path = theme_dir.join("tokens.json");
+    let Some(theme_json) = optional_text(&tokens_path)? else {
+        return Ok(None);
+    };
+    let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
+    let base_json_opt = inherits
+        .as_deref()
+        .map(|name| optional_text(&themes_dir.join(name).join("tokens.json")))
+        .transpose()?
+        .flatten();
+    let result = match base_json_opt {
+        Some(ref base_json) => {
+            sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
+        }
+        None => sakka_content::render::tokens::emit_css(&theme_json, None),
+    };
+    match result {
+        Ok(css) => Ok(Some(css)),
+        Err(e) => {
+            tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e);
+            Ok(None)
+        }
+    }
 }
 
 /// Copy root assets and included-space assets without changing their URL paths.

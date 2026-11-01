@@ -1,0 +1,118 @@
+/* ── Blog layout: space header ────────────────────────────────────────────────── */
+.space-header, .sakka-space-header {
+    margin-bottom: 1.5rem;
+}
+.space-header h1, .sakka-space-header-title {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.25rem;
+}
+.space-header-desc, .sakka-space-header-desc {
+    font-size: 0.92rem;
+    color: var(--muted);
+    margin-bottom: 0.75rem;
+}
+.cat-nav, .sakka-space-header-subnav {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.cat-nav a, .sakka-space-header-subnav a {
+    font-size: 0.78rem;
+    padding: 0.25rem 0.65rem;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    text-decoration: none;
+    transition: border-color 0.1s, color 0.1s;
+}
+.cat-nav a:hover, .sakka-space-header-subnav a:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* ── Masthead banner (partials/section_masthead.html) ─────────────────────────── */
+.sakka-masthead,
+.broadsheet-masthead {
+    text-align: center;
+    padding: 1.25rem 0;
+    border-bottom: 3px double var(--border);
+    margin-bottom: 1.5rem;
+}
+.sakka-masthead h1,
+.broadsheet-masthead h1 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 2.2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.15rem;
+}
+.sakka-masthead .sakka-masthead-dateline,
+.broadsheet-masthead .dateline {
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+/* ── Directory pages (/blogs/, /wikis/, /notes/) ───────────────────────────────────────── */
+.dir-page, .sakka-directory {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 1.5rem;
+}
+.dir-header, .sakka-directory-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+}
+.dir-header h1, .sakka-directory-header h1 {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.dir-header h1 svg, .sakka-directory-header h1 svg { color: var(--muted); }
+.dir-count, .sakka-directory-count {
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+.dir-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: 1rem;
+}
+.dir-search, .sakka-directory-search {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+    padding: 0.4rem 0.75rem;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+.dir-search-input {
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: inherit;
+    outline: none;
+    width: 14rem;
+}
+.dir-search-input::placeholder { color: var(--muted); opacity: 70%; }
+
+/* ── Client-side filter states ── */
+.filter-hidden { display: none !important; }
+.filter-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 2rem;
+    color: var(--muted);
+    font-size: 0.88rem;
+}

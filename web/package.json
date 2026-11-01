@@ -16,7 +16,7 @@
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "lint:css": "stylelint ../engine/scaffold/themes/vanilla-base/static/style.css ../engine/scaffold/themes/vanilla-base/static/page-controls.css",
+    "lint:css": "stylelint ../engine/scaffold/themes/vanilla-base/static/style.css \"../engine/scaffold/themes/vanilla-base/static/style/*.css\" ../engine/scaffold/themes/vanilla-base/static/page-controls.css",
     "lint:theme-tokens": "node scripts/check-theme-tokens.mjs",
     "analyze:css": "node scripts/analyze-css.mjs",
     "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/vanilla-base/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/vanilla-base/static/highlight.min.css",
@@ -93,7 +93,9 @@
     "overrides": {
       "fast-uri": ">=3.1.2",
       "ws@>=8.0.0 <8.20.1": ">=8.20.1",
-      "js-yaml": ">=4.2.0"
+      "js-yaml": ">=4.2.0",
+      "glob@>=9.0.0 <14.0.2": ">=14.0.2",
+      "minimatch@<11.0.1": ">=11.0.1"
     }
   },
   "engines": {

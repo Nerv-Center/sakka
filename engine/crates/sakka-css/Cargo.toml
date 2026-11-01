@@ -12,6 +12,13 @@ name = "sakka_css"
 path = "src/lib.rs"
 
 [dependencies]
-# The only dependency: a typed CSS AST + Visitor. default-features = false +
+# A typed CSS AST + Visitor. default-features = false +
 # the `visitor` feature keeps the tree minimal (no nodejs/bundler/rayon/...).
 lightningcss = { version = "1.0.0-alpha.72", default-features = false, features = ["visitor"] }
+# The tokenizer lightningcss parses with, so the nesting check reads the same
+# tokens. A test in `nesting` hands one of these parsers to lightningcss, so the
+# crate stops compiling if the two versions part.
+cssparser = "0.37"
+serde = { workspace = true }
+toml = { workspace = true }
+serde_json = { workspace = true }

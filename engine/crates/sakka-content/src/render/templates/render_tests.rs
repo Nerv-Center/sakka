@@ -311,7 +311,8 @@ fn home_spaces_uniform_card_style() {
         "og tile should expose its monogram (Text Blog -> T):\n{out}"
     );
     assert_eq!(
-        out.matches(r#"class="card-title""#).count(),
+        out.matches(r#"class="card-title sakka-card-title""#)
+            .count(),
         3,
         "every gallery tile should render the name as a card-title panel row:\n{out}"
     );
@@ -506,7 +507,7 @@ fn card_html_body_slot_renders_the_face_visual() {
         .expect("render");
     // data-face carries the resolved kind so CSS owns the style × face matrix.
     assert!(
-        out.contains(r#"class="card-body" data-face="og""#),
+        out.contains(r#"class="card-body sakka-card-body" data-face="og""#),
         "body slot should emit a card-body wrapper tagged with the face kind:\n{out}"
     );
     assert!(
@@ -515,7 +516,7 @@ fn card_html_body_slot_renders_the_face_visual() {
     );
     // The nameplate is always present (CSS reveals it for the cover-less face).
     assert!(
-        out.contains(r#"class="card-nameplate""#),
+        out.contains(r#"class="card-nameplate sakka-card-nameplate""#),
         "body slot should emit the always-present nameplate:\n{out}"
     );
     assert!(
@@ -547,4 +548,400 @@ fn card_html_applies_slot_effect() {
         "the goo effect should add its hook class:\n{out}"
     );
     assert!(out.contains("Goo Probe"), "the value still renders:\n{out}");
+}
+
+fn render_vanilla(template: &str, ctx_value: serde_json::Value) -> String {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
+    let ctx = Context::from_serialize(&ctx_value).unwrap();
+    engine
+        .render("vanilla-base", template, &ctx)
+        .expect("render")
+}
+
+fn probe_card(style: &str) -> String {
+    render_vanilla(
+        "partials/cards/card.html",
+        serde_json::json!({
+            "site": { "base_url": "" },
+            "card": { "style": style, "slots": [{ "region": "title", "source": "name" }] },
+            "sb": { "name": "Variant Probe", "base_path": "/b/probe", "space_type": "blog" }
+        }),
+    )
+}
+
+/// A card style the CSS standard declares gets its standard variant class
+/// next to the legacy one; a key authored in the CMS that the standard lacks
+/// keeps only the legacy class, so no unlisted `sakka-` class reaches a page.
+#[test]
+fn card_gets_a_standard_variant_only_for_a_registry_style() {
+    let listed = probe_card("dominant");
+    assert!(listed.contains("space-card--dominant"), "{listed}");
+    assert!(listed.contains("sakka-card--dominant"), "{listed}");
+    assert!(
+        listed.contains(r#"class="card-title sakka-card-title""#),
+        "{listed}"
+    );
+
+    let authored = probe_card("myprobe");
+    assert!(authored.contains("space-card--myprobe"), "{authored}");
+    assert!(!authored.contains("sakka-card--"), "{authored}");
+    assert!(
+        authored.contains("sakka-card "),
+        "the object class stays: {authored}"
+    );
+}
+
+fn probe_section(style: &str) -> String {
+    render_vanilla(
+        "partials/section.html",
+        serde_json::json!({
+            "section": {
+                "style": style,
+                "slots": [{ "region": "title", "source": "title" }],
+                "posts": [{ "url": "/p/", "title": "Section Probe", "tags": [] }]
+            }
+        }),
+    )
+}
+
+/// The section analogue: a listed section style gives the list and its items
+/// their standard variants; an authored key keeps only the legacy classes.
+#[test]
+fn section_gets_standard_variants_only_for_a_registry_style() {
+    let listed = probe_section("grid");
+    assert!(listed.contains("section--grid"), "{listed}");
+    assert!(listed.contains("sakka-card-list--grid"), "{listed}");
+    assert!(listed.contains("sakka-card--grid-item"), "{listed}");
+    assert!(
+        listed.contains(r#"class="item-title sakka-card-title""#),
+        "{listed}"
+    );
+
+    let authored = probe_section("myeditorial");
+    assert!(authored.contains("section--myeditorial"), "{authored}");
+    assert!(!authored.contains("sakka-card-list--"), "{authored}");
+    assert!(!authored.contains("sakka-card--"), "{authored}");
+    assert!(authored.contains("sakka-card-list"), "{authored}");
+
+    // `spaces` and `posts` are card-list variants but not section styles: a
+    // CMS section with that key must not pick up the space or post list CSS.
+    for key in ["spaces", "posts"] {
+        let html = probe_section(key);
+        assert!(!html.contains(&format!("sakka-card-list--{key}")), "{html}");
+        assert!(!html.contains("sakka-card--"), "{html}");
+    }
+}
+
+/// The class lists of every element whose classes include `legacy`.
+fn class_lists_with(html: &str, legacy: &str) -> Vec<Vec<String>> {
+    let re = regex::Regex::new(r#"class="([^"]*)""#).unwrap();
+    re.captures_iter(html)
+        .map(|c| {
+            c[1].split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .filter(|classes| classes.iter().any(|c| c == legacy))
+        .collect()
+}
+
+/// The `card` addon slot styles every kind of card: space cards, post cards
+/// and section items all carry the slot's container class.
+#[test]
+fn card_slot_container_matches_every_card_kind() {
+    let container = crate::css_slots::slot("card").unwrap().default_container;
+    let class = container
+        .strip_prefix('.')
+        .expect("a single class selector");
+    let posts = render_vanilla(
+        "partials/home_posts.html",
+        serde_json::json!({
+            "section": {
+                "posts_source": "recent",
+                "posts": [{ "url": "/p/", "title": "Post Probe", "date": "2026-01-01", "read_time": 0, "space_name": "Probe" }]
+            }
+        }),
+    );
+    for (kind, html, legacy) in [
+        ("space card", probe_card("dominant"), "space-card"),
+        ("post card", posts, "post-card"),
+        ("section item", probe_section("grid"), "section-item"),
+    ] {
+        let roots = class_lists_with(&html, legacy);
+        assert_eq!(roots.len(), 1, "one {kind} root:\n{html}");
+        assert!(
+            roots[0].iter().any(|c| c == class),
+            "{kind} lacks {container}:\n{html}"
+        );
+    }
+}
+
+/// A typo in the object name is an error, not a silent false that drops the
+/// variant class.
+#[test]
+fn standard_variant_rejects_an_unknown_object() {
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("test");
+    std::fs::create_dir(&theme).unwrap();
+    std::fs::write(
+        theme.join("probe.html"),
+        r#"{% if "dominant" is standard_variant(of="crad") %}yes{% endif %}"#,
+    )
+    .unwrap();
+    let engine = TemplateEngine::load(tmp.path(), &["test"]).unwrap();
+    let err = engine
+        .render("test", "probe.html", &Context::new())
+        .expect_err("an unknown object must fail the render");
+    assert!(format!("{err:#}").contains("crad"), "{err:#}");
+}
+
+/// The card's `face` setting sits on the card root, and on the body span for
+/// the legacy CSS; a card without a visual slot has no face.
+#[test]
+fn card_root_carries_the_face() {
+    let html = render_vanilla(
+        "partials/cards/card.html",
+        serde_json::json!({
+            "site": { "base_url": "" },
+            "card": { "style": "dominant", "slots": [
+                { "region": "body", "source": "visual" },
+                { "region": "title", "source": "name" }
+            ]},
+            "sb": {
+                "name": "Face Probe", "base_path": "/b/face", "space_type": "blog",
+                "card_visual": { "kind": "og", "src": "/b/face/og-image.png" }
+            }
+        }),
+    );
+    let root = html.split('>').next().unwrap();
+    assert!(root.contains(r#"data-face="og""#), "{html}");
+    assert!(
+        html.contains(r#"class="card-body sakka-card-body" data-face="og""#),
+        "{html}"
+    );
+    assert!(
+        !probe_card("minimal").contains("data-face"),
+        "no visual slot, no face"
+    );
+}
+
+/// Each card part means the same on every kind: `body` wraps the media and
+/// `media` is the image itself; a post card's text column has no part.
+#[test]
+fn post_card_parts_match_the_other_kinds() {
+    let html = render_vanilla(
+        "partials/home_posts.html",
+        serde_json::json!({
+            "section": {
+                "posts_source": "recent",
+                "posts": [{ "url": "/p/", "title": "Cover Probe", "cover": "/media/c.jpg", "date": "2026-01-01", "read_time": 0, "space_name": "Probe" }]
+            }
+        }),
+    );
+    assert!(
+        html.contains(r#"<div class="post-card-cover sakka-card-body">"#),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"<img class="sakka-card-media" src="/media/c.jpg""#),
+        "{html}"
+    );
+    assert!(html.contains(r#"<div class="post-card-body">"#), "{html}");
+}
+
+/// Renders `partials/hero.html` from the scaffold with two items.
+fn probe_hero(style: &str, mode: &str, decorator: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&dir, &["vanilla-base"]).unwrap();
+    let item = |n: u32| {
+        serde_json::json!({
+            "link": format!("/p/{n}/"), "cover": "/media/c.jpg", "title": "T", "summary": "S",
+            "kicker": "K", "date": "2026-01-01",
+        })
+    };
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "section": {
+            "style": style, "mode": mode, "slots": [], "items": [item(1), item(2)],
+            "props": { "decorator": decorator, "top_bar": true, "hero_image": "/media/m.png" },
+        },
+        "space": { "name": "S", "base_path": "/b/s" },
+        "categories": [{ "slug": "a", "name": "A" }, { "slug": "b", "name": "B" }],
+        "site": { "base_url": "" },
+    }))
+    .unwrap();
+    engine
+        .render("vanilla-base", "partials/hero.html", &ctx)
+        .unwrap()
+}
+
+/// Every element with the legacy class also has the standard one.
+fn assert_paired(html: &str, pairs: &[(&str, &str)]) {
+    for (legacy, standard) in pairs {
+        let lists = class_lists_with(html, legacy);
+        assert!(!lists.is_empty(), "no element with {legacy}: {html}");
+        for list in lists {
+            assert!(
+                list.iter().any(|c| c == standard),
+                "{legacy} without {standard}: {list:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn focus_hero_keeps_its_legacy_classes_beside_the_standard_ones() {
+    let html = probe_hero("focus", "focus", "rune");
+    assert_paired(
+        &html,
+        &[
+            ("hero-stage", "sakka-hero"),
+            ("hero-stage", "sakka-hero--focus"),
+            ("hero", "sakka-hero-stage"),
+            ("hero--focus", "sakka-hero-stage"),
+            ("hero-deco", "sakka-hero-deco"),
+            ("hero-deco--rune", "sakka-hero-deco"),
+            ("hero-topbar", "sakka-hero-topbar"),
+            ("hero-brand", "sakka-hero-brand"),
+            ("hero-nav", "sakka-hero-nav"),
+            ("focus-lead", "sakka-hero-lead"),
+            ("hero-item", "sakka-hero-item"),
+            ("item-media", "sakka-hero-media"),
+            ("item-kicker", "sakka-hero-kicker"),
+            ("item-title", "sakka-hero-title"),
+            ("item-summary", "sakka-hero-summary"),
+            ("item-meta", "sakka-hero-meta"),
+            ("focus-side", "sakka-hero-side"),
+            ("np-index", "sakka-hero-index"),
+            ("np-item", "sakka-hero-index-item"),
+            ("hero-scroll-cue", "sakka-hero-scroll-cue"),
+            ("hero-deco-image", "sakka-hero-mascot"),
+        ],
+    );
+    assert!(html.contains(r#"data-decorator="rune""#), "{html}");
+}
+
+#[test]
+fn carousel_hero_keeps_its_legacy_classes_beside_the_standard_ones() {
+    let html = probe_hero("carousel", "carousel", "");
+    assert_paired(
+        &html,
+        &[
+            ("hero-stage", "sakka-hero"),
+            ("hero-stage", "sakka-hero--carousel"),
+            ("hero--carousel", "sakka-carousel"),
+            ("carousel-viewport", "sakka-carousel-viewport"),
+            ("carousel-track", "sakka-carousel-track"),
+            ("carousel-slide", "sakka-carousel-slide"),
+            ("carousel-slide", "sakka-hero-item"),
+            ("slide-panel", "sakka-hero-panel"),
+            ("slide-caption", "sakka-hero-caption"),
+            ("item-cta", "sakka-hero-cta"),
+            ("item-kicker", "sakka-hero-kicker"),
+            ("item-summary", "sakka-hero-summary"),
+            ("item-title", "sakka-hero-title"),
+            ("item-media", "sakka-hero-media"),
+            ("carousel-prev", "sakka-carousel-prev"),
+            ("carousel-next", "sakka-carousel-next"),
+            ("carousel-dots", "sakka-carousel-dots"),
+        ],
+    );
+    assert!(!html.contains("data-decorator"), "{html}");
+}
+
+#[test]
+fn hero_gets_a_standard_variant_only_for_a_registry_style() {
+    let html = probe_hero("myhero", "carousel", "");
+    assert!(html.contains("hero--myhero"), "{html}");
+    assert!(!html.contains("sakka-hero--"), "{html}");
+}
+
+#[test]
+fn masthead_dateline_keeps_its_legacy_class() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&dir, &["vanilla-base"]).unwrap();
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "space": { "name": "S", "description": "D" },
+    }))
+    .unwrap();
+    let html = engine
+        .render("vanilla-base", "partials/section_masthead.html", &ctx)
+        .unwrap();
+    assert_paired(&html, &[("dateline", "sakka-masthead-dateline")]);
+}
+
+/// Each hero on a page has its own scroll target, and a hero rendered on its
+/// own, as the previews do, still has one.
+#[test]
+fn each_hero_has_its_own_scroll_target() {
+    let scaffold = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scaffold/themes/vanilla-base/partials/hero.html");
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("probe");
+    std::fs::create_dir_all(theme.join("partials")).unwrap();
+    std::fs::copy(scaffold, theme.join("partials/hero.html")).unwrap();
+    // The loop space_index.html and home.html put the partial in.
+    const INCLUDE: &str = r#"{% set hero_index = loop.index %}
+            {% include "partials/hero.html" %}"#;
+    for page in ["space_index.html", "home.html"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes/vanilla-base")
+            .join(page);
+        let source = std::fs::read_to_string(path).unwrap();
+        assert!(source.contains(INCLUDE), "{page} does not pass hero_index");
+    }
+    std::fs::write(theme.join("base.html"), "{% block content %}{% endblock %}").unwrap();
+    std::fs::write(
+        theme.join("page.html"),
+        format!(
+            r#"{{% extends "base.html" %}}{{% block content %}}{{% for section in sections %}}{{% if section.style %}}{INCLUDE}{{% endif %}}{{% endfor %}}{{% endblock %}}"#
+        ),
+    )
+    .unwrap();
+    let engine = TemplateEngine::load(tmp.path(), &["probe"]).unwrap();
+    let hero = serde_json::json!({
+        "style": "focus", "mode": "focus", "slots": [], "items": [],
+        "props": { "decorator": "rune" },
+    });
+    let ctx = Context::from_serialize(&serde_json::json!({
+        "sections": [hero, hero],
+        "space": { "name": "S", "base_path": "/b/s" },
+        "categories": [],
+        "site": { "base_url": "" },
+    }))
+    .unwrap();
+    let page = engine.render("probe", "page.html", &ctx).unwrap();
+    for n in [1, 2] {
+        assert_eq!(
+            page.matches(&format!(r##"href="#hero-end-{n}""##)).count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(
+            page.matches(&format!(r#"<div id="hero-end-{n}"></div>"#))
+                .count(),
+            1,
+            "{page}"
+        );
+    }
+
+    // A section page renders the partial once per section, with the section's id.
+    let mut ctx = ctx;
+    let mut hero = hero;
+    hero["id"] = "lead-hero".into();
+    ctx.insert("section", &hero);
+    let page = engine.render("probe", "partials/hero.html", &ctx).unwrap();
+    assert!(page.contains(r##"href="#hero-end-lead-hero""##), "{page}");
+    assert!(
+        page.contains(r#"<div id="hero-end-lead-hero"></div>"#),
+        "{page}"
+    );
+
+    let alone = probe_hero("focus", "focus", "rune");
+    assert!(alone.contains(r##"href="#hero-end-1""##), "{alone}");
+    assert!(alone.contains(r#"<div id="hero-end-1"></div>"#), "{alone}");
+    // The target closes the stage, after the mascot.
+    let target = alone.find(r#"<div id="hero-end-1">"#).unwrap();
+    assert!(target > alone.find("sakka-hero-mascot").unwrap(), "{alone}");
 }

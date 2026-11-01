@@ -1,12 +1,23 @@
-import { test, expect } from './fixtures'
+import { test, expect, type APIRequestContext } from './fixtures'
 import { resizeViewport } from './_helpers'
 
 const url = '/_kanri/admin/settings/appearance'
-test.beforeEach(async ({ request }) => {
+
+async function resetAppearance(request: APIRequestContext) {
   expect((await request.patch('/api/settings/instance', { data: {
     'site.default_theme': 'vanilla-base', 'site.homepage_theme': '', 'site.posts_per_page': 10,
     'site.show_license_footer': true, 'site.show_license_badge': true,
   } })).ok()).toBe(true)
+}
+
+test.beforeEach(async ({ request }) => {
+  await resetAppearance(request)
+})
+
+// Later specs on this server read these: the page size decides whether a
+// category has pagination, and the footer setting whether a post shows its license.
+test.afterEach(async ({ request }) => {
+  await resetAppearance(request)
 })
 
 for (const theme of ['light', 'dark'] as const) {

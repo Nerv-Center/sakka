@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { analyze } from '@projectwallace/css-analyzer'
 import { calculate } from '@projectwallace/css-code-quality'
@@ -8,12 +8,18 @@ import { expect, it } from 'vitest'
 import { reportCss } from './analyze-css.mjs'
 
 const theme = new URL('../../engine/scaffold/themes/vanilla-base/static/', import.meta.url)
+// style.css imports the topic files in style/; each is a source file of its own.
+const styleParts = readdirSync(new URL('style/', theme)).filter(name => name.endsWith('.css')).map(name => `style/${name}`)
+const stylesheets = ['style.css', ...styleParts, 'page-controls.css']
 
 it('reports every real source observation and exact value without treating it as measured performance', () => {
   const output = execFileSync(process.execPath, [fileURLToPath(new URL('./analyze-css.mjs', import.meta.url))], { encoding: 'utf8' })
   expect(output).toContain('Source-only CSS observations')
   expect(output).toContain('not browser performance measurements')
-  for (const name of ['style.css', 'page-controls.css']) {
+  expect(styleParts).toContain('style/hero.css')
+  for (const name of stylesheets) {
+    expect(output).toContain(`engine/scaffold/themes/vanilla-base/static/${name}
+`)
     const css = readFileSync(new URL(name, theme), 'utf8')
     const quality = calculate(css)
     expect(output).toContain(`performance=${quality.performance.score}; maintainability=${quality.maintainability.score}; complexity=${quality.complexity.score}`)
@@ -50,9 +56,10 @@ it('retains comments, token definitions and structural selectors in source metri
 })
 
 it('contains no empty theme rules while preserving meaningful comments and toolbar visibility selectors', () => {
-  const style = readFileSync(new URL('style.css', theme), 'utf8')
-  expect(analyze(style).rules.empty.total).toBe(0)
-  expect(style).toContain('/* >>> sakka-hero:carousel */')
+  for (const name of ['style.css', ...styleParts]) {
+    expect(analyze(readFileSync(new URL(name, theme), 'utf8')).rules.empty.total).toBe(0)
+  }
+  expect(readFileSync(new URL('style/hero.css', theme), 'utf8')).toContain('/* >>> sakka-hero:carousel */')
   const controls = readFileSync(new URL('page-controls.css', theme), 'utf8')
   expect(controls).toContain('body.sakka-bar-strip-active:has(> .sakka-bar--strip:not([hidden]))')
 })

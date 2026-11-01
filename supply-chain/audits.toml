@@ -207,6 +207,19 @@ checksum verified. Upstream full suites and benchmarks were not run; no general
 performance or whole-crate certification is claimed beyond this delta.
 """
 
+[[audits.libz-sys]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "1.1.29 -> 1.1.31"
+notes = """
+Reviewed the complete published delta. Only build.rs, the manifests and the
+packaged lockfile's version differ; the vendored zlib and zlib-ng sources are
+identical. build.rs drops the line printing the compiler command with its
+environment, limits Z_SOLO to wasm32-unknown-unknown, and adds
+-march=armv8-a+crc on aarch64 targets that enable the crc feature. No new
+dependency, process or network behavior.
+"""
+
 [[audits.lightningcss]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"

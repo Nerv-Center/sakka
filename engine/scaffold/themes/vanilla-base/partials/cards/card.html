@@ -14,13 +14,16 @@
    the card can only ever surface an allowlisted public field. Emitting empty
    values is suppressed, preserving the bespoke cards' "hidden when absent"
    behaviour for description / latest title. #}
+{%- set_global has_visual = false %}
+{%- for slot in card.slots %}{% if slot.source == "visual" %}{% set_global has_visual = true %}{% endif %}{% endfor %}
 <a href="{{ site.base_url }}{{ sb.base_path }}/"
-   class="space-card sakka-card space-card--{{ card.style }}"
+   class="space-card sakka-card space-card--{{ card.style }}{% if card.style is standard_variant(of="card") %} sakka-card--{{ card.style }}{% endif %}"
    data-type="{{ sb.space_type }}"
    data-archetype="{{ card.style }}"
+   {%- if has_visual %} data-face="{{ sb.card_visual.kind }}"{% endif %}
    {%- if sb.accent_color | default(value="") %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
   {%- if card.corners %}
-  <span class="card-corner card-corner--tl"></span><span class="card-corner card-corner--tr"></span><span class="card-corner card-corner--bl"></span><span class="card-corner card-corner--br"></span>
+  <span class="card-corner sakka-card-corner card-corner--tl"></span><span class="card-corner sakka-card-corner card-corner--tr"></span><span class="card-corner sakka-card-corner card-corner--bl"></span><span class="card-corner sakka-card-corner card-corner--br"></span>
   {%- endif %}
   {%- for slot in card.slots %}
     {%- if slot.source == "visual" %}{# the body: the space's face, as media not text.
@@ -28,15 +31,15 @@
        (frame it, fill it, or show the nameplate). The nameplate is always present —
        it's the cover-less, theme-skinned name; CSS reveals it only when there is no
        media to show. #}
-  <span class="card-body" data-face="{{ sb.card_visual.kind }}">
+  <span class="card-body sakka-card-body" data-face="{{ sb.card_visual.kind }}">
       {%- if sb.card_visual.kind == "video" %}
-    <video class="card-media" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
+    <video class="card-media sakka-card-media" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
       {%- elif sb.card_visual.kind == "animation" %}
-    <div class="card-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
+    <div class="card-media sakka-card-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
       {%- elif sb.card_visual.kind == "cover" or sb.card_visual.kind == "og" %}
-    <img class="card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
+    <img class="card-media sakka-card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
       {%- endif %}
-    <span class="card-nameplate" data-mono="{{ sb.name | truncate(length=1, end='') | upper }}"><span class="card-nameplate-text">{{ sb.name }}</span>{% if sb.description | default(value="") %}<span class="card-nameplate-tagline">{{ sb.description }}</span>{% endif %}</span>
+    <span class="card-nameplate sakka-card-nameplate" data-mono="{{ sb.name | truncate(length=1, end='') | upper }}"><span class="card-nameplate-text sakka-card-nameplate-text">{{ sb.name }}</span>{% if sb.description | default(value="") %}<span class="card-nameplate-tagline sakka-card-nameplate-tagline">{{ sb.description }}</span>{% endif %}</span>
   </span>
     {%- else %}
     {%- set_global value = "" %}
@@ -51,11 +54,11 @@
     {%- elif slot.source == "latest_date" %}{% set_global value = sb.latest_post.date | default(value="") %}
     {%- endif %}
     {%- if value or value == 0 %}
-  <span class="card-{{ slot.region }}" data-source="{{ slot.source }}">{% if slot.effect %}<span class="card-fx-{{ slot.effect }}">{{ value }}</span>{% else %}{{ value }}{% endif %}</span>
+  <span class="card-{{ slot.region }} sakka-card-{{ slot.region }}" data-source="{{ slot.source }}">{% if slot.effect %}<span class="card-fx-{{ slot.effect }}">{{ value }}</span>{% else %}{{ value }}{% endif %}</span>
     {%- endif %}
     {%- endif %}
   {%- endfor %}
   {%- if card.divider %}
-  <span class="card-divider"></span>
+  <span class="card-divider sakka-card-divider"></span>
   {%- endif %}
 </a>

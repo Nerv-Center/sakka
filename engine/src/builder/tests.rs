@@ -32,7 +32,9 @@ mod markup;
 mod owned_pages;
 mod section_pages;
 mod snippets;
+mod stylesheet_order;
 mod tags;
+mod theme_sheets;
 mod themes;
 mod visibility;
 

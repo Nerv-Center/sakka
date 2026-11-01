@@ -1,0 +1,910 @@
+version = 1
+
+[[foundations]]
+var = "--bg"
+token = "color.paper"
+kind = "color"
+description = "Page background."
+
+[[foundations]]
+var = "--fg"
+token = "color.ink"
+kind = "color"
+description = "Body text."
+
+[[foundations]]
+var = "--accent"
+token = "color.accent"
+kind = "color"
+description = "Links and highlights."
+
+[[foundations]]
+var = "--muted"
+token = "color.muted"
+kind = "color"
+description = "Secondary text."
+
+[[foundations]]
+var = "--border"
+token = "color.rule"
+kind = "color"
+description = "Borders and dividers."
+
+[[foundations]]
+var = "--card-bg"
+token = "color.panel"
+kind = "color"
+description = "Card and panel background."
+
+[[foundations]]
+var = "--font-display"
+token = "type.font-display"
+kind = "font"
+description = "Heading font family."
+
+[[foundations]]
+var = "--font-family"
+token = "type.font-body"
+kind = "font"
+description = "Body font family."
+
+[[foundations]]
+var = "--font-meta"
+token = "type.font-meta"
+kind = "font"
+description = "Metadata font family."
+
+[[foundations]]
+var = "--display-weight"
+token = "type.display-weight"
+kind = "number"
+description = "Heading font weight."
+
+[[foundations]]
+var = "--display-style"
+token = "type.display-style"
+kind = { keyword = { values = ["normal", "italic"] } }
+description = "Heading font style."
+
+[[foundations]]
+var = "--display-transform"
+token = "type.display-transform"
+kind = { keyword = { values = ["none", "uppercase", "lowercase", "capitalize"] } }
+description = "Heading text transform."
+
+[[foundations]]
+var = "--display-tracking"
+token = "type.display-tracking"
+kind = "length"
+description = "Heading letter spacing."
+
+[[foundations]]
+var = "--font-size-body"
+token = "type.body-size"
+kind = "length"
+description = "Body font size."
+
+[[foundations]]
+var = "--leading"
+token = "type.leading"
+kind = "number"
+description = "Body line height."
+
+[[foundations]]
+var = "--radius"
+token = "dimension.radius"
+kind = "length"
+description = "Corner radius."
+
+[[foundations]]
+var = "--max-width"
+token = "dimension.measure"
+kind = "length"
+description = "Maximum width of the content column."
+
+[[foundations]]
+var = "--ornament"
+token = "ornament.glyph"
+kind = "text"
+description = "Decorative glyph."
+
+[[objects]]
+name = "page"
+description = "The full-page backdrop behind all content."
+
+[[objects.parts]]
+name = "backdrop"
+description = "The artwork at the top of the page."
+
+[[objects.parts]]
+name = "decoration"
+description = "A decoration layer between the page background and the content."
+
+[[objects]]
+name = "content"
+description = "The main content column."
+
+[[objects.settings]]
+name = "max-width"
+var = "--max-width"
+kind = "length"
+responsive = true
+description = "Maximum width of the content column."
+
+[[objects.settings]]
+name = "grid-min-width"
+var = "--grid-min-width"
+kind = "length"
+responsive = true
+description = "Narrowest a card in a grid may get before the grid drops a column."
+
+[[objects]]
+name = "card"
+description = "Space cards, post cards and section items."
+
+[[objects.parts]]
+name = "media"
+description = "The image, video or animation element itself."
+
+[[objects.parts]]
+name = "nameplate"
+description = "The space name shown in place of media when there is none."
+
+[[objects.parts]]
+name = "nameplate-text"
+description = "The name inside the nameplate."
+
+[[objects.parts]]
+name = "nameplate-tagline"
+description = "The description inside the nameplate."
+
+[[objects.parts]]
+name = "chrome"
+description = "A window bar above the body."
+
+[[objects.parts]]
+name = "eyebrow"
+description = "A small label above the title."
+
+[[objects.parts]]
+name = "title"
+description = "The card heading."
+
+[[objects.parts]]
+name = "desc"
+description = "The description or summary."
+
+[[objects.parts]]
+name = "meta"
+description = "A line of details such as the date or read time."
+
+[[objects.parts]]
+name = "footer"
+description = "A footer line such as the post count or space type."
+
+[[objects.parts]]
+name = "body"
+description = "The media area that holds the cover, video or animation."
+
+[[objects.parts]]
+name = "corner"
+description = "A corner ornament."
+
+[[objects.parts]]
+name = "divider"
+description = "An ornament line between the title and the rest."
+
+[[objects.parts]]
+name = "tags"
+description = "The post's tags."
+
+[[objects.parts]]
+name = "space"
+description = "The name of the space a post belongs to."
+
+[[objects.variants]]
+name = "dominant"
+description = "Media band above the text."
+
+[[objects.variants]]
+name = "glass"
+description = "Media fills the card with a dark panel of text over it."
+
+[[objects.variants]]
+name = "chapter"
+description = "Square media frame with the name on a nameplate."
+
+[[objects.variants]]
+name = "minimal"
+description = "Text only."
+
+[[objects.variants]]
+name = "goo"
+description = "A tall card filled by its cover, with the title at the top left on white boxes joined into one shape."
+
+[[objects.variants]]
+name = "terminal"
+description = "A terminal window."
+
+[[objects.variants]]
+name = "editorial"
+description = "A magazine card."
+
+[[objects.variants]]
+name = "codex"
+description = "A manuscript page with corner ornaments."
+
+[[objects.variants]]
+name = "editorial-item"
+description = "An item of an editorial post section."
+
+[[objects.variants]]
+name = "grid-item"
+description = "An item of a grid post section."
+
+[[objects.variants]]
+name = "list-item"
+description = "An item of a list post section."
+
+[[objects.variants]]
+name = "masonry-item"
+description = "An item of a masonry post section."
+
+[[objects.variants]]
+name = "columns-item"
+description = "An item of a columns post section."
+
+[[objects.variants]]
+name = "hero-item"
+description = "An item of a hero post section."
+
+[[objects.variants]]
+name = "lead-item"
+description = "An item of a lead post section."
+
+[[objects.variants]]
+name = "featured"
+description = "A featured post."
+
+[[objects.settings]]
+name = "accent"
+var = "--card-accent"
+kind = "color"
+description = "The space's accent colour."
+
+[[objects.settings]]
+name = "face"
+attr = "data-face"
+kind = { keyword = { values = ["cover", "og", "video", "animation", "none"] } }
+description = "What the media shows: a cover image, the social card image, a video, an animation or nothing."
+
+[[objects.settings]]
+name = "type"
+attr = "data-type"
+kind = { keyword = { values = ["blog", "wiki", "notes"] } }
+description = "The type of the space."
+
+[[objects]]
+name = "card-list"
+description = "A list or grid of cards."
+
+[[objects.variants]]
+name = "spaces"
+description = "A list of space cards on the home page."
+
+[[objects.variants]]
+name = "posts"
+description = "A list of post cards."
+
+[[objects.variants]]
+name = "editorial"
+description = "The editorial post section."
+
+[[objects.variants]]
+name = "grid"
+description = "The grid post section."
+
+[[objects.variants]]
+name = "list"
+description = "The list post section."
+
+[[objects.variants]]
+name = "masonry"
+description = "The masonry post section."
+
+[[objects.variants]]
+name = "columns"
+description = "The columns post section."
+
+[[objects.variants]]
+name = "hero"
+description = "The hero post section."
+
+[[objects.variants]]
+name = "lead"
+description = "The lead post section."
+
+[[objects.settings]]
+name = "layout"
+attr = "data-layout"
+kind = { keyword = { values = ["cards", "magazine", "masonry", "list", "broadsheet"] } }
+description = "How the cards are arranged."
+
+[[objects]]
+name = "masthead"
+description = "The title block at the top of a page."
+
+[[objects.parts]]
+name = "dateline"
+description = "The line of text under the masthead title."
+
+[[objects]]
+name = "hero"
+description = "The featured posts section at the top of a space or home page."
+
+[[objects.parts]]
+name = "stage"
+description = "The element that holds the items."
+
+[[objects.parts]]
+name = "deco"
+description = "The decorator frame around the stage and its top bar."
+
+[[objects.parts]]
+name = "topbar"
+description = "The bar with the space name and category links."
+
+[[objects.parts]]
+name = "brand"
+description = "The space name in the top bar."
+
+[[objects.parts]]
+name = "nav"
+description = "The category links in the top bar."
+
+[[objects.parts]]
+name = "item"
+description = "One post in the hero."
+
+[[objects.parts]]
+name = "media"
+description = "The cover image area of an item."
+
+[[objects.parts]]
+name = "panel"
+description = "The coloured area beside the media on a carousel slide."
+
+[[objects.parts]]
+name = "caption"
+description = "The text card on a carousel slide."
+
+[[objects.parts]]
+name = "kicker"
+description = "The small label above an item title."
+
+[[objects.parts]]
+name = "title"
+description = "The title of an item."
+
+[[objects.parts]]
+name = "summary"
+description = "The summary of an item."
+
+[[objects.parts]]
+name = "cta"
+description = "The Read link on a carousel slide."
+
+[[objects.parts]]
+name = "meta"
+description = "The date of the lead item."
+
+[[objects.parts]]
+name = "scroll-cue"
+description = "The link that scrolls past the hero."
+
+[[objects.parts]]
+name = "mascot"
+description = "The decorator image."
+
+[[objects.parts]]
+name = "lead"
+description = "The first item of a focus hero."
+
+[[objects.parts]]
+name = "side"
+description = "The column beside the lead item."
+
+[[objects.parts]]
+name = "index"
+description = "The list of posts in the side column."
+
+[[objects.parts]]
+name = "index-item"
+description = "One post in the index list."
+
+[[objects.variants]]
+name = "carousel"
+description = "Items slide one at a time."
+
+[[objects.variants]]
+name = "focus"
+description = "A lead item with a list of posts beside it."
+
+[[objects.settings]]
+name = "decorator"
+attr = "data-decorator"
+kind = "text"
+description = "The decorator around the hero; absent when it has none."
+
+[[objects.settings]]
+name = "panel"
+var = "--hero-panel"
+kind = "color"
+description = "The colour of the slide panel, the buttons and the scrolling strip under an index item."
+
+[[objects]]
+name = "carousel"
+description = "A row of slides shown one at a time, in a hero, a post or a page."
+
+[[objects.parts]]
+name = "viewport"
+description = "The clipping area around the track of a hero carousel."
+
+[[objects.parts]]
+name = "track"
+description = "The row of slides."
+
+[[objects.parts]]
+name = "slide"
+description = "One slide."
+
+[[objects.parts]]
+name = "prev"
+description = "The previous slide button."
+
+[[objects.parts]]
+name = "next"
+description = "The next slide button."
+
+[[objects.parts]]
+name = "dots"
+description = "The row of dots."
+
+[[objects.parts]]
+name = "dot"
+description = "The button for one slide. The current one has aria-current=\"true\"."
+
+[[objects.parts]]
+name = "pause"
+description = "The pause and play button of a carousel that autoplays."
+
+[[objects.parts]]
+name = "thumbnail"
+description = "A dot that shows a thumbnail of its slide."
+
+[[objects.settings]]
+name = "transition"
+var = "--carousel-transition"
+kind = "duration"
+description = "How long a slide change takes."
+
+[[objects.settings]]
+name = "max-height"
+var = "--carousel-max-height"
+kind = "length"
+description = "The tallest a slide may get."
+
+[[objects.settings]]
+name = "object-fit"
+var = "--carousel-object-fit"
+kind = { keyword = { values = ["cover", "contain", "fill"] } }
+description = "How images and videos fill a slide."
+
+[[objects]]
+name = "site-header"
+description = "The site-wide navigation header."
+
+[[objects.parts]]
+name = "nav"
+description = "The navigation bar inside the header."
+
+[[objects.parts]]
+name = "title"
+description = "The site title link."
+
+[[objects.parts]]
+name = "logo"
+description = "The logo image inside the title."
+
+[[objects.parts]]
+name = "links"
+description = "The list of navigation links."
+
+[[objects.parts]]
+name = "link"
+description = "One navigation link."
+
+[[objects.parts]]
+name = "menu-toggle"
+description = "The button that opens the links on a narrow screen."
+
+[[objects.parts]]
+name = "theme-toggle"
+description = "The button that switches between light and dark."
+
+[[objects.parts]]
+name = "search-trigger"
+description = "The button that opens search."
+
+[[objects.variants]]
+name = "logo-right"
+description = "The logo sits after the title instead of before it."
+
+[[objects]]
+name = "site-footer"
+description = "The site-wide footer."
+
+[[objects.parts]]
+name = "links"
+description = "The footer navigation links."
+
+[[objects.parts]]
+name = "text"
+description = "The footer text."
+
+[[objects.parts]]
+name = "powered"
+description = "The Powered by Sakka line."
+
+[[objects]]
+name = "post"
+description = "A single post: its header, its navigation and what follows the body."
+
+[[objects.parts]]
+name = "cover"
+description = "The cover image above the header."
+
+[[objects.parts]]
+name = "header"
+description = "The breadcrumb, title, meta line and tags."
+
+[[objects.parts]]
+name = "breadcrumb"
+description = "The links to the space and category."
+
+[[objects.parts]]
+name = "title"
+description = "The post title."
+
+[[objects.parts]]
+name = "meta"
+description = "The date and reading time."
+
+[[objects.parts]]
+name = "read-time"
+description = "The reading time."
+
+[[objects.parts]]
+name = "tags"
+description = "The list of tags."
+
+[[objects.parts]]
+name = "tag"
+description = "One tag link."
+
+[[objects.parts]]
+name = "series"
+description = "The list of episodes in the post's series."
+
+[[objects.parts]]
+name = "license"
+description = "The license footer."
+
+[[objects.parts]]
+name = "nav"
+description = "The links to the previous and next post."
+
+[[objects.parts]]
+name = "nav-prev"
+description = "The link to the previous post."
+
+[[objects.parts]]
+name = "nav-next"
+description = "The link to the next post."
+
+[[objects.parts]]
+name = "backlinks"
+description = "The list of posts that reference this one."
+
+[[objects]]
+name = "prose"
+description = "Written content: a post body, a block page's text block, or a page builder text or buttons section."
+
+[[objects.parts]]
+name = "quote"
+element = "blockquote"
+description = "A block quote."
+
+[[objects.parts]]
+name = "code"
+element = "code"
+description = "Code, inline or inside a pre block."
+
+[[objects.parts]]
+name = "table"
+element = "table"
+description = "A table."
+
+[[objects.parts]]
+name = "figure"
+element = "figure"
+description = "An image or other media with an optional caption."
+
+[[objects.parts]]
+name = "caption"
+element = "figcaption"
+description = "The caption of a figure."
+
+[[objects.settings]]
+name = "measure"
+var = "--post-width"
+kind = "length"
+responsive = true
+description = "Maximum width of a post body."
+
+[[objects.settings]]
+name = "leading"
+var = "--leading"
+kind = "number"
+description = "Line height of a post body."
+
+[[objects]]
+name = "toc"
+description = "The table of contents beside a post."
+
+[[objects.parts]]
+name = "label"
+description = "The heading above the list."
+
+[[objects.parts]]
+name = "item"
+description = "One entry in the list."
+
+[[objects]]
+name = "sidebar"
+description = "A column beside the content."
+
+[[objects]]
+name = "spoiler"
+description = "Content hidden until the reader reveals it, in a post body."
+
+[[objects.parts]]
+name = "toggle"
+description = "The hidden checkbox that holds the revealed state."
+
+[[objects.parts]]
+name = "wrap"
+description = "The clipping box around the content and the button."
+
+[[objects.parts]]
+name = "body"
+description = "The hidden content."
+
+[[objects.parts]]
+name = "button"
+description = "The overlay that reveals the content."
+
+[[objects.parts]]
+name = "button-label"
+description = "The text on the overlay."
+
+[[objects.parts]]
+name = "rehide"
+description = "The control that hides the content again."
+
+[[objects.parts]]
+name = "redacted"
+description = "An inline redacted span. It has no block around it and does not carry the object class. It has aria-pressed=\"true\" while revealed."
+
+[[objects.parts]]
+name = "redacted-text"
+description = "The covered text inside a redacted span."
+
+[[objects.variants]]
+name = "blur"
+description = "The content is blurred."
+
+[[objects.variants]]
+name = "mosaic"
+description = "The content is pixelated."
+
+[[objects.variants]]
+name = "censored"
+description = "The content is blurred and pixelated."
+
+[[objects.variants]]
+name = "redacted"
+description = "An inline span whose text is covered. It sits on the redacted part, with no object class."
+
+[[objects.settings]]
+name = "blur"
+var = "--spoiler-blur"
+kind = "length"
+description = "How much the blur variant blurs the content."
+
+[[objects.settings]]
+name = "placeholder-bg"
+var = "--spoiler-placeholder-bg"
+kind = "color"
+description = "The background of a block spoiler's overlay."
+
+[[objects.settings]]
+name = "placeholder-fg"
+var = "--spoiler-placeholder-fg"
+kind = "color"
+description = "The text colour set on a block spoiler's overlay button. The label inside keeps its own white text."
+
+[[objects]]
+name = "compare"
+description = "Two images or videos with a slider between them, in a post body."
+states = ["playing"]
+
+[[objects.parts]]
+name = "before"
+description = "The image or video underneath, which sets the size."
+
+[[objects.parts]]
+name = "after"
+description = "The clipped box holding the image or video on top."
+
+[[objects.parts]]
+name = "label"
+description = "A text badge over one side."
+
+[[objects.parts]]
+name = "play"
+description = "The button that plays both videos. It takes the playing state."
+
+[[objects.parts]]
+name = "handle"
+description = "The slider."
+
+[[objects.parts]]
+name = "handle-line"
+description = "The line above and below the thumb."
+
+[[objects.parts]]
+name = "handle-thumb"
+description = "The round grip of the slider."
+
+[[objects.settings]]
+name = "handle-color"
+var = "--compare-handle-color"
+kind = "color"
+description = "The colour of the slider."
+
+[[objects.settings]]
+name = "handle-width"
+var = "--compare-handle-width"
+kind = "length"
+description = "The width of the slider line."
+
+[[objects]]
+name = "figure"
+description = "An image with a caption in a post body. Figures written as raw HTML, freshly compiled Typst #figure(...) and figures in posts not yet recompiled have no object class; select them as the figure part of prose."
+
+[[objects.variants]]
+name = "shadow"
+description = "A soft shadow around the figure."
+
+[[objects.variants]]
+name = "polaroid"
+description = "A white photo frame, slightly rotated."
+
+[[objects.variants]]
+name = "editorial"
+description = "A thin border with a ruled caption."
+
+[[objects.variants]]
+name = "vintage"
+description = "An aged paper frame with a sepia image."
+
+[[objects]]
+name = "tabs"
+description = "Tabbed panels in a page section."
+
+[[objects.parts]]
+name = "list"
+description = "The row of tabs."
+
+[[objects.parts]]
+name = "tab"
+description = "One tab."
+
+[[objects.parts]]
+name = "panel"
+description = "The content of one tab."
+
+[[objects]]
+name = "video"
+description = "A video in a page section that loads when the visitor plays it."
+
+[[objects.parts]]
+name = "open"
+description = "The play button, with the poster."
+
+[[objects.parts]]
+name = "link"
+description = "The link that opens the video elsewhere."
+
+[[objects.parts]]
+name = "dialog"
+description = "The overlay the video plays in, added to the page body when it opens."
+
+[[objects.parts]]
+name = "close"
+description = "The button that closes the overlay."
+
+[[objects]]
+name = "gallery"
+description = "A grid of images in a page section."
+
+[[objects.parts]]
+name = "item"
+description = "One image with its caption."
+
+[[objects]]
+name = "button-row"
+description = "A row of links shown as buttons, in a page section or a page hero."
+
+[[objects.parts]]
+name = "button"
+description = "One button."
+
+[[objects]]
+name = "space-header"
+description = "The name and description of a space, above its sections."
+
+[[objects.parts]]
+name = "title"
+description = "The space name, a first-level heading."
+
+[[objects.parts]]
+name = "desc"
+description = "The space description."
+
+[[objects.parts]]
+name = "subnav"
+description = "Links to the categories of the space. It follows the header and also appears when a masthead or hero replaces the header."
+
+[[objects]]
+name = "pagination"
+description = "Links between the pages of a post list."
+
+[[objects.parts]]
+name = "prev"
+description = "The link to the previous page."
+
+[[objects.parts]]
+name = "info"
+description = "The current page number and the number of pages."
+
+[[objects.parts]]
+name = "next"
+description = "The link to the next page."
+
+[[objects]]
+name = "directory"
+description = "A page that lists every blog, wiki or notes space of the site."
+
+[[objects.parts]]
+name = "header"
+description = "The row with the heading, the count and the search box."
+
+[[objects.parts]]
+name = "count"
+description = "The number of spaces shown."
+
+[[objects.parts]]
+name = "search"
+description = "The box that filters the spaces by name and description."

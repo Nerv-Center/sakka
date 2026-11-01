@@ -1,0 +1,8 @@
+/* Reader settings: the font, text size and width a reader picks in the
+   reader panel (reader.js sets them on <html>). Their own layer comes after
+   the theme, its tokens and the site's settings, so the reader's choice wins. */
+:root[data-font="serif"] { --font-family: var(--font-serif); }
+:root[data-fontsize="small"] { --font-size-body: 0.92rem; }
+:root[data-fontsize="large"] { --font-size-body: 1.18rem; }
+:root[data-width="narrow"] { --max-width: 36rem; }
+:root[data-width="wide"] { --max-width: 60rem; }

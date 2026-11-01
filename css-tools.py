@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Any
 
 THEME_DIR: Path = Path("engine/scaffold/themes/vanilla-base")
+# style.css imports its topic files from static/style/.
 CSS_FILES: list[Path] = [
     THEME_DIR / "static" / "style.css",
+    *sorted((THEME_DIR / "static" / "style").glob("*.css")),
     THEME_DIR / "static" / "page-controls.css",
 ]
 

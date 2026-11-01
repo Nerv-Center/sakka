@@ -1,0 +1,122 @@
+/* ── Home sections ── */
+/* Section wrapper — full-bleed + background support */
+.section-wrap { position: relative; }
+.section-full-bleed {
+    width: 100vw;
+    margin-left: calc(-50vw + 50%);
+    padding: 2rem 1rem;
+}
+.section-full-bleed > * {
+    max-width: var(--max-width);
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* Sticky cutout — content pins while background scrolls */
+.section-sticky { position: relative; overflow: visible; }
+.section-sticky-content {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+@media (width <= 768px) {
+    /* Disable sticky on mobile — feels disorienting on small screens */
+    .section-sticky-content { position: static; }
+    .section-sticky { min-height: auto !important; }
+}
+
+/* Background effect — canvas sits behind all content */
+[data-sakka-bg] {
+    position: relative;
+}
+.sakka-bg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+    max-width: none; /* override section-full-bleed > * max-width */
+}
+[data-sakka-bg] > *:not(.sakka-bg-canvas) {
+    position: relative;
+    z-index: 1;
+}
+
+/* Starfield background preset */
+.sakka-bg-starfield {
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 50% 115%, rgb(0 80 100 / 35%) 0%, transparent 45%),
+        radial-gradient(ellipse at 30% 105%, rgb(0 60 90 / 20%) 0%, transparent 35%),
+        radial-gradient(ellipse at 70% 110%, rgb(0 50 70 / 15%) 0%, transparent 30%),
+        linear-gradient(to bottom, #010308 0%, #020510 20%, #040b16 45%, #06101e 65%, #081828 80%, #0a1e30 92%, #0c2538 100%);
+    min-height: 60vh;
+}
+.sakka-bg-starfield,
+.sakka-bg-starfield h1, .sakka-bg-starfield h2, .sakka-bg-starfield h3,
+.sakka-bg-starfield p, .sakka-bg-starfield a, .sakka-bg-starfield span,
+.sakka-bg-starfield time, .sakka-bg-starfield .post-card-meta {
+    color: #e8e8e8;
+}
+/* Make child elements transparent so the effect shows through */
+.sakka-bg-starfield .post-card,
+.sakka-bg-starfield .space-card,
+.sakka-bg-starfield .home-hero,
+.sakka-bg-starfield section {
+    background: transparent;
+}
+.sakka-bg-starfield .post-card {
+    border-color: rgb(255 255 255 / 10%);
+}
+.sakka-bg-starfield .space-card {
+    border-color: rgb(255 255 255 / 10%);
+}
+
+.home > section { margin-bottom: 2.5rem; }
+.home > section:last-child { margin-bottom: 0; }
+.home > section > h2 {
+    font-size: 1.25rem;
+    margin-bottom: 1rem;
+    font-weight: 600;
+}
+
+/* Hero */
+.home-hero {
+    text-align: center;
+    padding: 3rem 1.5rem;
+    border-radius: var(--radius);
+    /* A child theme may define --surface. */
+    background: var(--surface, var(--card-bg));
+}
+.home-hero-inner { position: relative; z-index: 1; }
+.home-hero h1 { font-size: 2rem; margin-bottom: 0.5rem; }
+.home-hero-subtitle {
+    font-size: 1.1rem;
+    opacity: 85%;
+    max-width: 36rem;
+    margin: 0 auto 1.25rem;
+}
+.home-hero-cta {
+    display: inline-block;
+    padding: 0.6rem 1.5rem;
+    background: var(--accent);
+    color: #fff;
+    border-radius: var(--radius);
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s;
+}
+.home-hero-cta:hover { opacity: 85%; }
+
+/* Post card additions for home sections */
+.post-card-space {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+/* Text block */
+.home-text-body {
+    line-height: 1.7;
+    font-size: 0.95rem;
+}

@@ -11,6 +11,12 @@ use mamori::crawlers::{self, CrawlerFlags};
 
 use super::AppState;
 
+/// Policy of the JavaScript challenge page, which sets the clearance cookie
+/// with one inline script. The site policy allows same-origin scripts only, so
+/// under it a browser would stay on the page. Nothing from the request is
+/// written into the page, and this policy lets it load nothing else.
+const CHALLENGE_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 fn client_ip(state: &AppState, req: &Request) -> String {
     let peer = req
         .extensions()
@@ -155,6 +161,7 @@ pub(crate) async fn reader_middleware(
                 [
                     (header::CONTENT_TYPE, "text/html; charset=utf-8"),
                     (header::CACHE_CONTROL, "private, no-store"),
+                    (header::CONTENT_SECURITY_POLICY, CHALLENGE_CSP),
                 ],
                 crawlers::js_challenge_page(&token),
             )
@@ -332,6 +339,34 @@ mod tests {
                 .unwrap(),
             "public content"
         );
+    }
+
+    #[tokio::test]
+    async fn challenge_script_is_allowed_by_the_response_security_policy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state(tmp.path()).await;
+        state.crawler_cache.write().await.flags =
+            CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
+        let mut response = app(state)
+            .oneshot(request("/", "Mozilla/5.0", None))
+            .await
+            .unwrap();
+        let site = super::super::policy::security_header_map(
+            &sakka_content::config::HeadersConfig::default(),
+            "https://example.com",
+        )
+        .unwrap();
+        super::super::policy::apply_security_headers(&mut response, &site);
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let script_sources = csp
+            .split(';')
+            .find_map(|directive| directive.trim().strip_prefix("script-src "))
+            .unwrap_or_default();
+        assert_eq!(script_sources, "'unsafe-inline'", "{csp}");
+        assert!(csp.contains("default-src 'none'"), "{csp}");
     }
 
     #[tokio::test]

@@ -1,0 +1,518 @@
+/* ── Home POST-section layout arrangements (data-layout on .post-cards) ──────── */
+.sakka-card-list--posts[data-layout="magazine"], .post-cards[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+.sakka-card-list--posts[data-layout="magazine"] > :first-child, .post-cards[data-layout="magazine"] > :first-child { grid-column: span 2; grid-row: span 2; }
+.sakka-card-list--posts[data-layout="magazine"] > :first-child .sakka-card-body img, .post-cards[data-layout="magazine"] > :first-child .post-card-cover img { height: 16rem; }
+@media (width <= 48rem) { .sakka-card-list--posts[data-layout="magazine"] > :first-child, .post-cards[data-layout="magazine"] > :first-child { grid-column: auto; grid-row: auto; } }
+
+.sakka-card-list--posts[data-layout="masonry"], .post-cards[data-layout="masonry"] { display: block; column-count: 3; column-gap: 1.5rem; }
+.sakka-card-list--posts[data-layout="masonry"] > *, .post-cards[data-layout="masonry"] > * { break-inside: avoid; margin-bottom: 1.5rem; display: block; }
+@media (width <= 64rem) { .sakka-card-list--posts[data-layout="masonry"], .post-cards[data-layout="masonry"] { column-count: 2; } }
+@media (width <= 40rem) { .sakka-card-list--posts[data-layout="masonry"], .post-cards[data-layout="masonry"] { column-count: 1; } }
+
+.sakka-card-list--posts[data-layout="list"],
+.sakka-card-list--posts[data-layout="broadsheet"],
+.post-cards[data-layout="list"],
+.post-cards[data-layout="broadsheet"] { display: flex; flex-direction: column; gap: 0.75rem; }
+.sakka-card-list--posts[data-layout="list"] .sakka-card,
+.sakka-card-list--posts[data-layout="broadsheet"] .sakka-card,
+.post-cards[data-layout="list"] .post-card,
+.post-cards[data-layout="broadsheet"] .post-card { display: grid; grid-template-columns: 8rem 1fr; align-items: stretch; }
+.sakka-card-list--posts[data-layout="list"] .sakka-card-body img,
+.sakka-card-list--posts[data-layout="broadsheet"] .sakka-card-body img,
+.post-cards[data-layout="list"] .post-card-cover img,
+.post-cards[data-layout="broadsheet"] .post-card-cover img { height: 100%; min-height: 5rem; }
+.sakka-card-list--posts[data-layout="list"] .sakka-card:not(:has(.sakka-card-body)),
+.sakka-card-list--posts[data-layout="broadsheet"] .sakka-card:not(:has(.sakka-card-body)) { grid-template-columns: 1fr; }
+.post-cards[data-layout="list"] .post-card:not(:has(.post-card-cover)),
+.post-cards[data-layout="broadsheet"] .post-card:not(:has(.post-card-cover)) { grid-template-columns: 1fr; }
+.sakka-card-list--posts[data-layout="broadsheet"] > :first-child, .post-cards[data-layout="broadsheet"] > :first-child { grid-template-columns: 1fr; }
+.sakka-card-list--posts[data-layout="broadsheet"] > :first-child .sakka-card-body img, .post-cards[data-layout="broadsheet"] > :first-child .post-card-cover img { height: 14rem; }
+@media (width <= 40rem) {
+    .sakka-card-list--posts[data-layout="list"] .sakka-card,
+    .sakka-card-list--posts[data-layout="broadsheet"] .sakka-card,
+    .post-cards[data-layout="list"] .post-card,
+    .post-cards[data-layout="broadsheet"] .post-card { grid-template-columns: 5rem 1fr; }
+}
+
+/* >>> sakka-section:editorial */
+/* Editorial post-section style ([sections.editorial]). The CMS-authorable form
+   of the editorial arrangement: the same magazine grid, keyed to the generic
+   `.section--editorial` / `.section-item` / `.item-*` structure section.html emits. */
+.section--editorial {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 1.75rem 1.5rem;
+}
+.section--editorial .section-item { display: block; text-decoration: none; color: var(--fg); }
+.section--editorial .section-item:hover { text-decoration: none; }
+.section--editorial .item-body { display: block; }
+.section--editorial .item-media {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.9rem;
+    background: color-mix(in srgb, var(--border) 50%, var(--card-bg));
+    transition: opacity var(--transition-fast);
+}
+.section--editorial .section-item:hover .item-media { opacity: 88%; }
+.section--editorial .item-eyebrow {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+}
+.section--editorial .item-title {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    line-height: 1.25;
+    margin: 0 0 0.35rem;
+    color: var(--fg);
+}
+.section--editorial .item-desc {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+}
+/* <<< sakka-section:editorial */
+
+/* >>> sakka-section:grid */
+/* Grid post-section style ([sections.grid]). Bordered cards in a responsive
+   auto-fill grid: flush cover, then padded title / summary / meta. The flat
+   `.item-*` slots reproduce the old `.post-card` chrome without a body wrapper. */
+.section--grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: 1.5rem;
+}
+.section--grid .section-item {
+    display: block;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    text-decoration: none;
+    color: var(--fg);
+    padding-bottom: 1rem;
+    transition: box-shadow var(--transition-fast), transform var(--transition-fast), border-color var(--transition-fast);
+}
+.section--grid .section-item:hover {
+    border-color: var(--accent);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+    text-decoration: none;
+}
+.section--grid .item-body { display: block; }
+.section--grid .item-media {
+    display: block;
+    width: 100%;
+    height: 10rem;
+    object-fit: cover;
+}
+.section--grid .item-title {
+    display: block;
+    font-size: 1.1rem;
+    line-height: 1.3;
+    margin: 0 0 0.25rem;
+    padding: 1rem 1.25rem 0;
+    color: var(--fg);
+}
+.section--grid .item-desc {
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    margin: 0;
+    padding: 0 1.25rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.section--grid .item-meta {
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 0.5rem;
+}
+.section--grid .item-meta[data-source="date"] { padding-left: 1.25rem; }
+.section--grid .item-meta[data-source="read_time"] { margin-left: 0.6rem; }
+.section--grid .item-meta[data-source="read_time"]::after { content: " min"; margin-left: 0.2rem; }
+/* <<< sakka-section:grid */
+
+/* >>> sakka-section:list */
+/* List post-section style ([sections.list]). A dense vertical archive: a
+   three-column grid per item (fixed date | title+summary | tag badge), so the
+   flat slots place into rows/columns without the old `.post-list-content` wrapper. */
+.section--list { display: block; }
+.section--list .section-item {
+    display: grid;
+    grid-template-columns: 5rem 1fr auto;
+    gap: 0 1rem;
+    align-items: start;
+    padding: 1.15rem 0;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    color: var(--fg);
+    transition: background 0.1s;
+}
+.section--list .section-item:last-child { border-bottom: none; }
+.section--list .section-item:hover {
+    background: color-mix(in srgb, var(--border) 30%, transparent);
+}
+.section--list .item-meta {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding-top: 0.15rem;
+}
+.section--list .item-title {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0 0 0.15rem;
+}
+.section--list .item-desc {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.section--list .item-eyebrow {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: start;
+    font-size: 0.68rem;
+    padding: 0.15rem 0.45rem;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font-weight: 500;
+}
+/* <<< sakka-section:list */
+
+/* >>> sakka-section:masonry */
+/* Masonry post-section style ([sections.masonry]). A 3-column overlay grid: each
+   item is a 4:3 cover (absolute, filling the card) with the title + meta flexed to
+   the foot over a bottom gradient. The flat slots stack at the card foot; the
+   cover sits behind them (z 0), the gradient between (z 1), the text above (z 2). */
+.section--masonry {
+    columns: 3;
+    column-gap: 0.75rem;
+}
+.section--masonry .section-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    aspect-ratio: 4 / 3;
+    break-inside: avoid;
+    margin-bottom: 0.75rem;
+    border-radius: var(--radius);
+    overflow: hidden;
+    text-decoration: none;
+    color: #fff;
+}
+.section--masonry .item-body { position: absolute; inset: 0; z-index: 0; }
+.section--masonry .item-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+.section--masonry .section-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(transparent, rgb(0 0 0 / 75%));
+    pointer-events: none;
+}
+.section--masonry .section-item:hover::before { background: linear-gradient(transparent, rgb(0 0 0 / 88%)); }
+.section--masonry .item-title {
+    position: relative;
+    z-index: 2;
+    padding: 0 0.85rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.15rem;
+}
+.section--masonry .item-meta {
+    position: relative;
+    z-index: 2;
+    padding: 0 0.85rem;
+    font-size: 0.7rem;
+    opacity: 80%;
+}
+.section--masonry .item-meta:last-child { padding-bottom: 0.85rem; }
+.section--masonry .item-meta[data-source="read_time"]::after { content: " min"; }
+/* <<< sakka-section:masonry */
+
+/* >>> sakka-section:columns */
+/* Columns post-section style ([sections.columns]). A three-column broadsheet grid
+   under a "More Stories" rule. The label is a ::before on the container (no post
+   field backs it), spanning every column; items are cover + serif title + summary. */
+.section--columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 1.25rem;
+    margin-top: 0.5rem;
+}
+.section--columns::before {
+    content: "More Stories";
+    grid-column: 1 / -1;
+    justify-self: start;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    font-weight: 700;
+    border-bottom: 2px solid var(--accent);
+    padding-bottom: 0.2rem;
+}
+.section--columns .section-item { text-decoration: none; color: var(--fg); }
+.section--columns .item-media {
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.5rem;
+    display: block;
+}
+.section--columns .item-title {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.2rem;
+    color: var(--fg);
+}
+.section--columns .item-desc {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+/* <<< sakka-section:columns */
+
+/* >>> sakka-section:hero */
+/* Hero post-section style ([sections.hero]). One feature article (the first item)
+   beside a stack of smaller sidebar cards (the rest). The feature is pinned to the
+   left column spanning the sidebar's rows; the rest auto-flow down the right
+   column. The split is CSS :first-child — every item carries the same slots. */
+.section--hero {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    column-gap: 1.25rem;
+    row-gap: 0;
+    align-items: start;
+}
+/* The feature: big card in the left column. The row span is a safe ceiling — post
+   sections are bounded well below it, and empty tracks are 0-height (row-gap:0),
+   so they add no space; the feature simply fills the left column. */
+.section--hero .section-item:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 99;
+    display: block;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    text-decoration: none;
+    color: var(--fg);
+    padding-bottom: 1rem;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.section--hero .section-item:first-child:hover { border-color: var(--accent); box-shadow: var(--shadow-lg); }
+.section--hero .section-item:first-child .item-body { display: block; }
+.section--hero .section-item:first-child .item-media {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    display: block;
+    margin-bottom: 0.75rem;
+}
+.section--hero .section-item:first-child .item-title {
+    display: block;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.35rem;
+    padding: 0 1.1rem;
+    color: var(--fg);
+}
+.section--hero .section-item:first-child .item-desc {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+    padding: 0 1.1rem;
+}
+.section--hero .section-item:first-child .item-meta {
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 0.6rem;
+}
+.section--hero .section-item:first-child .item-meta[data-source="date"] { padding-left: 1.1rem; }
+.section--hero .section-item:first-child .item-meta[data-source="read_time"] { margin-left: 0.5rem; }
+.section--hero .section-item:first-child .item-meta[data-source="read_time"]::after { content: " min"; margin-left: 0.2rem; }
+/* The sidebar cards: the rest, horizontal mini-cards stacked down the right column. */
+.section--hero .section-item:not(:first-child) {
+    grid-column: 2;
+    display: grid;
+    grid-template-columns: 5rem 1fr;
+    column-gap: 0.75rem;
+    align-items: start;
+    margin-bottom: 1.25rem;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    padding: 0.75rem;
+    text-decoration: none;
+    color: var(--fg);
+    transition: border-color 0.15s;
+}
+.section--hero .section-item:not(:first-child):hover { border-color: var(--accent); }
+.section--hero .section-item:not(:first-child) .item-body { grid-column: 1; grid-row: 1 / span 3; }
+.section--hero .section-item:not(:first-child) .item-media {
+    width: 5rem;
+    height: 4rem;
+    object-fit: cover;
+    border-radius: calc(var(--radius) - 2px);
+    display: block;
+}
+.section--hero .section-item:not(:first-child) .item-title {
+    grid-column: 2;
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.15rem;
+}
+.section--hero .section-item:not(:first-child) .item-desc {
+    grid-column: 2;
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.4;
+    margin: 0 0 0.15rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.section--hero .section-item:not(:first-child) .item-meta { grid-column: 2; font-size: 0.72rem; color: var(--muted); }
+/* The feature shows date + read time; the sidebar cards show only read time. */
+.section--hero .section-item:not(:first-child) .item-meta[data-source="date"] { display: none; }
+.section--hero .section-item:not(:first-child) .item-meta[data-source="read_time"]::after { content: " min"; }
+/* <<< sakka-section:hero */
+
+/* >>> sakka-section:lead */
+/* Lead post-section style ([sections.lead]). A broadsheet lead: one big story in
+   the left column (cover, serif headline, summary), a "Latest" sidebar list down
+   the right (headline + date·read-time, no cover/summary). Lead vs sidebar is CSS
+   :first-child; the "Latest" rule is a ::before, not a post field. */
+.section--lead {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr;
+    column-gap: 1.5rem;
+    row-gap: 0;
+    align-items: start;
+}
+/* The lead: big article spanning the left column. Span ceiling as in hero. */
+.section--lead .section-item:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 99;
+    text-decoration: none;
+    color: var(--fg);
+}
+.section--lead .section-item:first-child .item-media {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.75rem;
+    display: block;
+}
+.section--lead .section-item:first-child .item-title {
+    display: block;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1.25;
+    margin: 0 0 0.5rem;
+}
+.section--lead .section-item:first-child .item-desc {
+    display: block;
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+}
+/* The lead shows no meta line — just headline + summary. */
+.section--lead .section-item:first-child .item-meta { display: none; }
+/* The "Latest" rule above the sidebar list — a ::before on the first sidebar item. */
+.section--lead .section-item:nth-child(2)::before {
+    content: "Latest";
+    display: block;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+}
+/* The sidebar list: the rest, down the right column, with an accent left rule. */
+.section--lead .section-item:not(:first-child) {
+    grid-column: 2;
+    display: block;
+    padding: 0.6rem 0 0.6rem 1rem;
+    border-left: 2px solid var(--accent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+    text-decoration: none;
+    color: var(--fg);
+}
+.section--lead .section-item:last-child { border-bottom: none; }
+/* Sidebar items show only the headline + a date·read-time line. */
+.section--lead .section-item:not(:first-child) .item-body,
+.section--lead .section-item:not(:first-child) .item-desc { display: none; }
+.section--lead .section-item:not(:first-child) .item-title {
+    display: block;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.15rem;
+}
+.section--lead .section-item:not(:first-child) .item-meta {
+    display: inline;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+.section--lead .section-item:not(:first-child) .item-meta[data-source="read_time"]::before { content: " · "; }
+.section--lead .section-item:not(:first-child) .item-meta[data-source="read_time"]::after { content: " min read"; }
+/* <<< sakka-section:lead */

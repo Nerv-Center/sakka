@@ -52,7 +52,7 @@ pub fn render_blocks(blocks_json: &str) -> String {
 }
 
 fn render_block_text(out: &mut String, block: &serde_json::Value) {
-    out.push_str("<section class=\"page-block page-block--text\">");
+    out.push_str("<section class=\"page-block page-block--text sakka-prose\">");
     if let Some(heading) = block["heading"].as_str()
         && !heading.is_empty()
     {

@@ -440,6 +440,11 @@ async fn store_or_clear(
 /// Resolve a scope's effective override CSS for a theme: `default ⊕ scope`
 /// overrides, mapped to CSS custom properties over the theme's vocabulary.
 /// Empty when nothing is overridden.
+///
+/// The sheet sits in the `sakka-settings` layer. It loads after the theme's
+/// `style.css`, so within that layer it beats the generated Shape and Layout
+/// variables (`--radius`, `--max-width`) by coming later; the reader's
+/// settings and the site's custom CSS still apply over it.
 pub(crate) async fn resolve_scope_css(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
@@ -461,7 +466,11 @@ pub(crate) async fn resolve_scope_css(
     if effective.is_empty() && effective_dark.is_empty() {
         return Ok(String::new());
     }
-    token_emit::emit_overrides_css(&base, delta.as_deref(), &effective, &effective_dark)
+    let css = token_emit::emit_overrides_css(&base, delta.as_deref(), &effective, &effective_dark)?;
+    if css.is_empty() {
+        return Ok(css);
+    }
+    Ok(format!("@layer sakka-settings {{\n{css}}}\n"))
 }
 
 /// Validate an override set against a theme's vocabulary: bounded size, every
@@ -602,6 +611,30 @@ mod tests {
             "space overrides default: {css}"
         );
         assert!(!css.contains("0px"), "default value shadowed: {css}");
+    }
+
+    #[tokio::test]
+    async fn scope_sheet_is_in_the_settings_layer() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme_fixtures(&themes);
+        let pool = sakka_db::test_support::pool().await;
+        set_delta(&pool, "terminal", "default", &[("dimension.radius", "3px")]).await;
+
+        let css = resolve_scope_css(&pool, &themes, "terminal", "default")
+            .await
+            .unwrap();
+        // A saved edit beats the generated Shape and Layout settings, which
+        // set the same variables earlier in that layer.
+        assert!(
+            css.starts_with(
+                "@layer sakka-settings {
+"
+            ),
+            "{css}"
+        );
+        assert!(css.trim_end().ends_with('}'), "{css}");
+        assert!(css.contains("--radius: 3px;"), "{css}");
     }
 
     #[tokio::test]

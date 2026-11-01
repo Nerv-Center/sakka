@@ -16,6 +16,7 @@ use std::path::Path;
 use anyhow::{Result, anyhow};
 use include_dir::{Dir, include_dir};
 
+use crate::builder::BASE_THEME;
 use crate::cli::{NewKind, SetupTokenAction, TokenAction};
 use sakka_content::config::SiteConfig;
 
@@ -79,10 +80,10 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// template loading.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
     let default_theme_scaffold = SCAFFOLD
-        .get_dir("themes/vanilla-base")
-        .ok_or_else(|| anyhow!("Scaffold missing themes/vanilla-base directory"))?;
+        .get_dir(format!("themes/{BASE_THEME}"))
+        .ok_or_else(|| anyhow!("Scaffold missing themes/{BASE_THEME} directory"))?;
 
-    let target = project_dir.join("themes").join("vanilla-base");
+    let target = project_dir.join("themes").join(BASE_THEME);
     std::fs::create_dir_all(&target)?;
     extract_dir_overwrite(default_theme_scaffold, &target, true)?;
     Ok(())
@@ -318,7 +319,7 @@ fn new_theme(project_dir: &Path, name: &str, from: &str) -> Result<()> {
     copy_dir_recursive(&source, &target)?;
 
     println!("Created theme: themes/{}/", slug);
-    if from != "vanilla-base" {
+    if from != BASE_THEME {
         println!("  (based on '{}')", from);
     }
     Ok(())

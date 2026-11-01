@@ -168,7 +168,7 @@ pub enum NewKind {
         /// Theme name
         name: String,
         /// Base theme to copy from
-        #[arg(long, default_value = "vanilla-base")]
+        #[arg(long, default_value = crate::builder::BASE_THEME)]
         from: String,
     },
 }

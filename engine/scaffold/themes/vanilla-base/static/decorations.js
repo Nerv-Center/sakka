@@ -12,7 +12,7 @@
 //   - floating: absolute-positioned image (character illustration, ornament)
 //
 // Rendering order: layers are rendered bottom-to-top (first in array = back).
-// All layers sit between .page-bg and the effect canvas.
+// All layers sit between .sakka-page and the effect canvas.
 //
 // Dark/light visibility is handled via data-deco-vis attribute + CSS.
 
@@ -34,13 +34,13 @@
     faded: 'grayscale(0.4) contrast(0.85) brightness(1.1)'
   };
 
-  // Container for all decoration layers — sits after .page-bg
+  // Container for all decoration layers — sits after .sakka-page
   var container = document.createElement('div');
   container.className = 'sakka-deco-container';
   container.setAttribute('aria-hidden', 'true');
 
-  // Insert after .page-bg (or as first child of body)
-  var pageBg = document.querySelector('.page-bg');
+  // Insert after .sakka-page, or .page-bg in older markup (or as first child of body)
+  var pageBg = document.querySelector('.sakka-page, .page-bg');
   if (pageBg && pageBg.nextSibling) {
     pageBg.parentNode.insertBefore(container, pageBg.nextSibling);
   } else {
@@ -63,7 +63,7 @@
     if (!layer.url || !layer.visible) continue;
 
     var el = document.createElement('div');
-    el.className = 'sakka-deco-layer';
+    el.className = 'sakka-deco-layer sakka-page-decoration';
     el.setAttribute('data-deco-vis', layer.visibility || 'both');
     el.style.zIndex = String(i);
 

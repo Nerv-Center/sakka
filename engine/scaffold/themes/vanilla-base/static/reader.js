@@ -1,15 +1,16 @@
 // Unified site controls: reader settings + admin tools.
 // One floating button OR one top bar (user picks via localStorage).
 // Admin section only appears when authenticated.
-// Also handles TOC scroll spy on pages with .toc-float.
+// Also handles TOC scroll spy on pages with a table of contents.
 (function () {
     'use strict';
     if (window !== window.top) return; // skip iframes
 
     var SETTINGS_KEY = 'reader-settings';
     var root = document.documentElement;
-    var toc = document.querySelector('.toc-float');
-    var isPostPage = !!document.querySelector('.post-body, .wiki-body');
+    var toc = document.querySelector('.sakka-toc, .toc-float');
+    // Page content is prose too, so a post body is prose inside a post.
+    var isPostPage = !!document.querySelector('.sakka-post .sakka-prose, .post-body, .wiki-body');
     var isMobile = window.innerWidth < 768;
 
     // ── Settings persistence ──────────────────────────────────────────
@@ -380,7 +381,7 @@
     // ── TOC scroll spy ────────────────────────────────────────────────
 
     if (!toc) return;
-    var headings = document.querySelectorAll('.post-body h2, .post-body h3, .post-body h4');
+    var headings = document.querySelectorAll('.sakka-post .sakka-prose :is(h2, h3, h4), .post-body h2, .post-body h3, .post-body h4');
     var tocLinks = toc.querySelectorAll('a');
     var tocMap = {};
     tocLinks.forEach(function (a) {

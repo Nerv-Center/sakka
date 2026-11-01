@@ -48,7 +48,7 @@ pub const CATALOG: &[Slot] = &[
         id: "card",
         label: "Card",
         default_container: ".sakka-card",
-        description: "A post or space card in listings and grids.",
+        description: "A space card, post card or section item in listings and grids.",
     },
     Slot {
         id: "masthead",
@@ -168,6 +168,23 @@ mod tests {
         assert!(slot("card").is_some());
         assert_eq!(slot("card").unwrap().default_container, ".sakka-card");
         assert!(slot("does-not-exist").is_none());
+    }
+
+    #[test]
+    fn every_slot_container_is_a_standard_object_class() {
+        let classes = sakka_css::standard::standard().classes();
+        for slot in CATALOG {
+            let class = slot
+                .default_container
+                .strip_prefix('.')
+                .unwrap_or_else(|| panic!("{} is not a class selector", slot.id));
+            assert!(
+                classes.contains(class),
+                "slot {} container {} is not in the CSS standard",
+                slot.id,
+                slot.default_container
+            );
+        }
     }
 
     #[test]

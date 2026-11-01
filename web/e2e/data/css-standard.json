@@ -1,0 +1,2300 @@
+{
+  "foundations": [
+    {
+      "kind": "color",
+      "token": "color.paper",
+      "var": "--bg"
+    },
+    {
+      "kind": "color",
+      "token": "color.ink",
+      "var": "--fg"
+    },
+    {
+      "kind": "color",
+      "token": "color.accent",
+      "var": "--accent"
+    },
+    {
+      "kind": "color",
+      "token": "color.muted",
+      "var": "--muted"
+    },
+    {
+      "kind": "color",
+      "token": "color.rule",
+      "var": "--border"
+    },
+    {
+      "kind": "color",
+      "token": "color.panel",
+      "var": "--card-bg"
+    },
+    {
+      "kind": "font",
+      "token": "type.font-display",
+      "var": "--font-display"
+    },
+    {
+      "kind": "font",
+      "token": "type.font-body",
+      "var": "--font-family"
+    },
+    {
+      "kind": "font",
+      "token": "type.font-meta",
+      "var": "--font-meta"
+    },
+    {
+      "kind": "number",
+      "token": "type.display-weight",
+      "var": "--display-weight"
+    },
+    {
+      "kind": "keyword: normal, italic",
+      "token": "type.display-style",
+      "var": "--display-style"
+    },
+    {
+      "kind": "keyword: none, uppercase, lowercase, capitalize",
+      "token": "type.display-transform",
+      "var": "--display-transform"
+    },
+    {
+      "kind": "length",
+      "token": "type.display-tracking",
+      "var": "--display-tracking"
+    },
+    {
+      "kind": "length",
+      "token": "type.body-size",
+      "var": "--font-size-body"
+    },
+    {
+      "kind": "number",
+      "token": "type.leading",
+      "var": "--leading"
+    },
+    {
+      "kind": "length",
+      "token": "dimension.radius",
+      "var": "--radius"
+    },
+    {
+      "kind": "length",
+      "token": "dimension.measure",
+      "var": "--max-width"
+    },
+    {
+      "kind": "text",
+      "token": "ornament.glyph",
+      "var": "--ornament"
+    }
+  ],
+  "legacy": [
+    {
+      "class": "sakka-deco-*",
+      "reason": "Not part of the standard; decoration layers keep their current names."
+    },
+    {
+      "class": "sakka-bg-*",
+      "reason": "Not part of the standard; background effects keep their current names."
+    },
+    {
+      "class": "sakka-card-glass-default",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-glass-shimmer",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-glass-frosted",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-glass-minimal",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-rounded-default",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-rounded-prism",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-rounded-lava",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-solid-default",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-solid-mondrian",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "sakka-card-sketch-pappi",
+      "reason": "Not part of the standard; card styles added by the cards script keep their current names."
+    },
+    {
+      "class": "wiki-*",
+      "reason": "Not part of the standard; wiki pages keep their current names."
+    },
+    {
+      "class": "subtree",
+      "reason": "Not part of the standard; wiki page trees keep their current names."
+    },
+    {
+      "class": "sep",
+      "reason": "Not part of the standard; wiki breadcrumbs keep their current names."
+    },
+    {
+      "class": "cat-icon",
+      "reason": "Not part of the standard; wiki category icons keep their current names."
+    },
+    {
+      "class": "cat-icon-*",
+      "reason": "Not part of the standard; wiki category icons keep their current names."
+    },
+    {
+      "class": "note-*",
+      "reason": "Not part of the standard; notes pages keep their current names."
+    },
+    {
+      "class": "notes-*",
+      "reason": "Not part of the standard; notes pages keep their current names."
+    },
+    {
+      "class": "contacts",
+      "reason": "Not part of the standard; the contacts page keeps its current names."
+    },
+    {
+      "class": "contacts-*",
+      "reason": "Not part of the standard; the contacts page keeps its current names."
+    },
+    {
+      "class": "contact-icon",
+      "reason": "Not part of the standard; contact icons keep their current names."
+    },
+    {
+      "class": "contact-icon-*",
+      "reason": "Not part of the standard; contact icons keep their current names."
+    },
+    {
+      "class": "error-*",
+      "reason": "Not part of the standard; the error page keeps its current names."
+    },
+    {
+      "class": "search-*",
+      "reason": "Not part of the standard; the search overlay and its trigger keep these names."
+    },
+    {
+      "class": "text-fg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-muted",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-accent",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "bg-card",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "bg-code",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-xs",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-base",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "font-bold",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "font-semi",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "text-center",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "uppercase",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "truncate",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "no-underline",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "leading-tight",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "leading-relaxed",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "flex",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "flex-col",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "flex-wrap",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "flex-1",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "inline-flex",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "grid",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "hidden",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "items-center",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "items-baseline",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "items-start",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "justify-center",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "justify-between",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-xs",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "gap-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "m-0",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mt-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mt-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mt-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mt-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mt-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "mb-2xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "p-xl",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "px-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "px-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "px-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "py-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "py-md",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "py-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "border",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "border-t",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "border-b",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "rounded",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "rounded-sm",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "rounded-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "rounded-full",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "shadow",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "shadow-lg",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "overflow-hidden",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "sr-only",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "w-full",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "max-w-content",
+      "reason": "Utility class that authored content can use; it keeps its current name."
+    },
+    {
+      "class": "carousel-dot-active",
+      "reason": "Not part of the standard; the carousel script adds it to the current dot, and the carousel and hero styles select it."
+    },
+    {
+      "class": "sp-btn-dark",
+      "reason": "Not part of the standard; the overlay of a block spoiler also carries this old name, which the styles select."
+    },
+    {
+      "class": "compare-label-before",
+      "reason": "Not part of the standard; the label over the before side keeps this old name, which positions it."
+    },
+    {
+      "class": "compare-label-after",
+      "reason": "Not part of the standard; the label over the after side keeps this old name, which positions it."
+    },
+    {
+      "class": "revealed",
+      "reason": "Not part of the standard; the spoiler script adds it to a redacted span once the reader reveals it."
+    },
+    {
+      "class": "page-button",
+      "reason": "Not part of the standard; the call-to-action link above the buttons of a page section keeps its current name."
+    },
+    {
+      "class": "post-nav-space",
+      "reason": "Not part of the standard; marks a previous or next post link that leaves the current category, when the category has no post in that direction."
+    },
+    {
+      "class": "toc-h3",
+      "reason": "Not part of the standard; marks a third-level heading in the table of contents."
+    },
+    {
+      "class": "toc-h4",
+      "reason": "Not part of the standard; marks a fourth-level heading in the table of contents."
+    },
+    {
+      "class": "active",
+      "reason": "Not part of the standard; scripts add it to the current table of contents link, the chosen notes tag and the chosen reader option, and the wiki page tree marks the current page with it."
+    },
+    {
+      "class": "backdrop-media",
+      "reason": "Not part of the standard; the backgrounds script gives it to the image or video inside the page backdrop."
+    },
+    {
+      "class": "breadcrumb",
+      "reason": "A post breadcrumb also has sakka-post-breadcrumb; category and tag index pages have only this name."
+    },
+    {
+      "class": "card-corner--bl",
+      "reason": "Not part of the standard; places one corner ornament of a card."
+    },
+    {
+      "class": "card-corner--br",
+      "reason": "Not part of the standard; places one corner ornament of a card."
+    },
+    {
+      "class": "card-corner--tl",
+      "reason": "Not part of the standard; places one corner ornament of a card."
+    },
+    {
+      "class": "card-corner--tr",
+      "reason": "Not part of the standard; places one corner ornament of a card."
+    },
+    {
+      "class": "card-fx-*",
+      "reason": "Not part of the standard; a card style names its text effects with this prefix."
+    },
+    {
+      "class": "carousel-fit-*",
+      "reason": "Not part of the standard; sets how a carousel slide fits its image."
+    },
+    {
+      "class": "carousel-hidden",
+      "reason": "Not part of the standard; the settings preview script adds it to hide the carousel arrows or dots."
+    },
+    {
+      "class": "category-index",
+      "reason": "Not part of the standard; the wrapper of a category page."
+    },
+    {
+      "class": "class_",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "code-copy",
+      "reason": "Not part of the standard; the components script gives it to the copy button of a code block."
+    },
+    {
+      "class": "current",
+      "reason": "Not part of the standard; marks the current post in a series list."
+    },
+    {
+      "class": "dir-search-input",
+      "reason": "Not part of the standard; the search box of a directory page, which the directory search script finds by this name."
+    },
+    {
+      "class": "feature-anim",
+      "reason": "Not part of the standard; marks an animated card visual."
+    },
+    {
+      "class": "figure-editorial",
+      "reason": "Old name of sakka-figure--editorial; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "figure-lightbox",
+      "reason": "Not part of the standard; the components script gives it to the figure lightbox."
+    },
+    {
+      "class": "figure-lightbox-close",
+      "reason": "Not part of the standard; the components script gives it to the close button of the figure lightbox."
+    },
+    {
+      "class": "figure-polaroid",
+      "reason": "Old name of sakka-figure--polaroid; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "figure-shadow",
+      "reason": "Old name of sakka-figure--shadow; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "figure-vintage",
+      "reason": "Old name of sakka-figure--vintage; the figure settings preview script sets it on figures."
+    },
+    {
+      "class": "filter-count",
+      "reason": "Not part of the standard; the count on a notes tag chip, which the notes filter script updates."
+    },
+    {
+      "class": "filter-empty",
+      "reason": "Not part of the standard; the filter scripts give it to the message shown when nothing matches."
+    },
+    {
+      "class": "filter-hidden",
+      "reason": "Not part of the standard; the filter scripts add it to entries that do not match."
+    },
+    {
+      "class": "footer-wrap",
+      "reason": "Not part of the standard; the inner wrapper of the site footer."
+    },
+    {
+      "class": "function_",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "fx-*",
+      "reason": "Not part of the standard; names the animation of an animated card visual."
+    },
+    {
+      "class": "has-backdrop",
+      "reason": "Not part of the standard; the backgrounds script adds it to the body while a page backdrop shows."
+    },
+    {
+      "class": "hero--carousel",
+      "reason": "Sits on the element with sakka-hero-stage; sakka-hero--carousel is on the outer element with sakka-hero."
+    },
+    {
+      "class": "hero--focus",
+      "reason": "Sits on the element with sakka-hero-stage; sakka-hero--focus is on the outer element with sakka-hero."
+    },
+    {
+      "class": "hero-deco--rune",
+      "reason": "Not part of the standard; names the decoration of a hero."
+    },
+    {
+      "class": "hljs",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "hljs-*",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "home",
+      "reason": "Not part of the standard; the wrapper of the home page, which the backgrounds script finds by this name."
+    },
+    {
+      "class": "home-hero",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-hero-cta",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-hero-inner",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-hero-subtitle",
+      "reason": "The sample home page of the admin theme preview uses it; published pages do not."
+    },
+    {
+      "class": "home-text-body",
+      "reason": "Not part of the standard; the text of a home page text section."
+    },
+    {
+      "class": "inherited__",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "is-open",
+      "reason": "Not part of the standard; the hero script adds it to the open row of the hero index."
+    },
+    {
+      "class": "item-media",
+      "reason": "A section card pairs it with sakka-card-media and a hero with sakka-hero-media."
+    },
+    {
+      "class": "item-meta",
+      "reason": "A section card pairs it with sakka-card-meta and a hero with sakka-hero-meta."
+    },
+    {
+      "class": "item-title",
+      "reason": "A section card pairs it with sakka-card-title and a hero with sakka-hero-title."
+    },
+    {
+      "class": "language_",
+      "reason": "highlight.js adds it to highlighted code."
+    },
+    {
+      "class": "lead-kicker",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "lead-link",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "m-anchor-*",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-behind",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-flip",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-front",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-lg",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-md",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-sm",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "m-xl",
+      "reason": "Not part of the standard; sets the size, layer or position of the hero mascot image."
+    },
+    {
+      "class": "mascot-photo",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "nav-open",
+      "reason": "Not part of the standard; the menu script adds it to the header links while the menu is open."
+    },
+    {
+      "class": "nav-type",
+      "reason": "Not part of the standard; the label after a header link that says what kind of space it opens."
+    },
+    {
+      "class": "np-marquee",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-meta",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-reveal",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-row",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-tick",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "np-title",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "post-body",
+      "reason": "A post body also has sakka-prose; a wiki body has only this name."
+    },
+    {
+      "class": "post-card-body",
+      "reason": "Not part of the standard; the text column of a post card."
+    },
+    {
+      "class": "post-cover",
+      "reason": "A post cover also has sakka-post-cover; a wiki page cover has only this name."
+    },
+    {
+      "class": "post-license",
+      "reason": "A post license footer also has sakka-post-license; a wiki page license footer has only this name."
+    },
+    {
+      "class": "read-time",
+      "reason": "A post page read time also has sakka-post-read-time; a post card read time has only this name."
+    },
+    {
+      "class": "section-full-bleed",
+      "reason": "Not part of the standard; marks a page section that spans the page width."
+    },
+    {
+      "class": "section-sticky",
+      "reason": "Not part of the standard; marks a sticky page section."
+    },
+    {
+      "class": "section-sticky-content",
+      "reason": "Not part of the standard; the content of a sticky page section."
+    },
+    {
+      "class": "section-wrap",
+      "reason": "Not part of the standard; the wrapper of each page section."
+    },
+    {
+      "class": "side-head",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "site-logo--large",
+      "reason": "Not part of the standard; sets the size of the site logo."
+    },
+    {
+      "class": "site-logo--medium",
+      "reason": "Not part of the standard; sets the size of the site logo."
+    },
+    {
+      "class": "site-logo--small",
+      "reason": "Not part of the standard; sets the size of the site logo."
+    },
+    {
+      "class": "site-title--has-logo",
+      "reason": "Not part of the standard; marks a header title that shows a logo."
+    },
+    {
+      "class": "site-title--logo-right",
+      "reason": "Not part of the standard; marks a header title with the logo on the right."
+    },
+    {
+      "class": "solid",
+      "reason": "Not part of the standard; marks a hero sidebar with a solid background."
+    },
+    {
+      "class": "sortable",
+      "reason": "Not part of the standard; the compiler marks sortable tables with it and the components script finds them by it."
+    },
+    {
+      "class": "sp-blur",
+      "reason": "Not part of the standard; the inner wrapper of a spoiler with this style."
+    },
+    {
+      "class": "sp-censored",
+      "reason": "Not part of the standard; the inner wrapper of a spoiler with this style."
+    },
+    {
+      "class": "sp-mosaic",
+      "reason": "Not part of the standard; the inner wrapper of a spoiler with this style."
+    },
+    {
+      "class": "space-grid--glass",
+      "reason": "Marks the spaces grid of a home section by its card style; sakka-card--glass is on the cards."
+    },
+    {
+      "class": "space-grid--minimal",
+      "reason": "Marks the spaces grid of a home section by its card style; sakka-card--minimal is on the cards."
+    },
+    {
+      "class": "space-index",
+      "reason": "Not part of the standard; the wrapper of a space page."
+    },
+    {
+      "class": "tag",
+      "reason": "A post page tag also has sakka-post-tag; tags on cards and wiki pages have only this name."
+    },
+    {
+      "class": "tag-index",
+      "reason": "Not part of the standard; the wrapper of a tag page."
+    },
+    {
+      "class": "tags",
+      "reason": "Post tags pair it with sakka-post-tags and card tags with sakka-card-tags; wiki page tags have only this name."
+    },
+    {
+      "class": "thumb",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "tk",
+      "reason": "Not part of the standard; the hero partial keeps this name for a piece with no standard part."
+    },
+    {
+      "class": "toc-float",
+      "reason": "A post table of contents also has sakka-toc; a wiki page one has only this name."
+    },
+    {
+      "class": "toc-float-label",
+      "reason": "A post table of contents label also has sakka-toc-label; a wiki page one has only this name."
+    },
+    {
+      "class": "wikilink",
+      "reason": "Not part of the standard; the compiler marks links between wiki pages with it."
+    },
+    {
+      "class": "backlinks",
+      "reason": "Old name of sakka-post-backlinks, kept on the same element."
+    },
+    {
+      "class": "broadsheet-masthead",
+      "reason": "Old name of sakka-masthead, kept on the same element."
+    },
+    {
+      "class": "card-body",
+      "reason": "Old name of sakka-card-body, kept on the same element."
+    },
+    {
+      "class": "card-chrome",
+      "reason": "Old name of sakka-card-chrome, kept on the same element."
+    },
+    {
+      "class": "card-corner",
+      "reason": "Old name of sakka-card-corner, kept on the same element."
+    },
+    {
+      "class": "card-desc",
+      "reason": "Old name of sakka-card-desc, kept on the same element."
+    },
+    {
+      "class": "card-divider",
+      "reason": "Old name of sakka-card-divider, kept on the same element."
+    },
+    {
+      "class": "card-eyebrow",
+      "reason": "Old name of sakka-card-eyebrow, kept on the same element."
+    },
+    {
+      "class": "card-footer",
+      "reason": "Old name of sakka-card-footer, kept on the same element."
+    },
+    {
+      "class": "card-media",
+      "reason": "Old name of sakka-card-media, kept on the same element."
+    },
+    {
+      "class": "card-meta",
+      "reason": "Old name of sakka-card-meta, kept on the same element."
+    },
+    {
+      "class": "card-nameplate",
+      "reason": "Old name of sakka-card-nameplate, kept on the same element."
+    },
+    {
+      "class": "card-nameplate-tagline",
+      "reason": "Old name of sakka-card-nameplate-tagline, kept on the same element."
+    },
+    {
+      "class": "card-nameplate-text",
+      "reason": "Old name of sakka-card-nameplate-text, kept on the same element."
+    },
+    {
+      "class": "card-title",
+      "reason": "Old name of sakka-card-title, kept on the same element."
+    },
+    {
+      "class": "carousel-dot",
+      "reason": "Old name of sakka-carousel-dot, kept on the same element."
+    },
+    {
+      "class": "carousel-dots",
+      "reason": "Old name of sakka-carousel-dots, kept on the same element."
+    },
+    {
+      "class": "carousel-next",
+      "reason": "Old name of sakka-carousel-next, kept on the same element."
+    },
+    {
+      "class": "carousel-pause",
+      "reason": "Old name of sakka-carousel-pause, kept on the same element."
+    },
+    {
+      "class": "carousel-prev",
+      "reason": "Old name of sakka-carousel-prev, kept on the same element."
+    },
+    {
+      "class": "carousel-slide",
+      "reason": "Old name of sakka-carousel-slide, kept on the same element."
+    },
+    {
+      "class": "carousel-thumbnail",
+      "reason": "Old name of sakka-carousel-thumbnail, kept on the same element."
+    },
+    {
+      "class": "carousel-track",
+      "reason": "Old name of sakka-carousel-track, kept on the same element."
+    },
+    {
+      "class": "carousel-viewport",
+      "reason": "Old name of sakka-carousel-viewport, kept on the same element."
+    },
+    {
+      "class": "cat-nav",
+      "reason": "Old name of sakka-space-header-subnav, kept on the same element."
+    },
+    {
+      "class": "compare-after",
+      "reason": "Old name of sakka-compare-after, kept on the same element."
+    },
+    {
+      "class": "compare-before",
+      "reason": "Old name of sakka-compare-before, kept on the same element."
+    },
+    {
+      "class": "compare-handle",
+      "reason": "Old name of sakka-compare-handle, kept on the same element."
+    },
+    {
+      "class": "compare-handle-line",
+      "reason": "Old name of sakka-compare-handle-line, kept on the same element."
+    },
+    {
+      "class": "compare-handle-thumb",
+      "reason": "Old name of sakka-compare-handle-thumb, kept on the same element."
+    },
+    {
+      "class": "compare-label",
+      "reason": "Old name of sakka-compare-label, kept on the same element."
+    },
+    {
+      "class": "compare-play",
+      "reason": "Old name of sakka-compare-play, kept on the same element."
+    },
+    {
+      "class": "content-wrap",
+      "reason": "Old name of sakka-content, kept on the same element."
+    },
+    {
+      "class": "dateline",
+      "reason": "Old name of sakka-masthead-dateline, kept on the same element."
+    },
+    {
+      "class": "dir-count",
+      "reason": "Old name of sakka-directory-count, kept on the same element."
+    },
+    {
+      "class": "dir-grid",
+      "reason": "Old name of sakka-card-list, kept on the same element."
+    },
+    {
+      "class": "dir-header",
+      "reason": "Old name of sakka-directory-header, kept on the same element."
+    },
+    {
+      "class": "dir-page",
+      "reason": "Old name of sakka-directory, kept on the same element."
+    },
+    {
+      "class": "dir-search",
+      "reason": "Old name of sakka-directory-search, kept on the same element."
+    },
+    {
+      "class": "focus-lead",
+      "reason": "Old name of sakka-hero-lead, kept on the same element."
+    },
+    {
+      "class": "focus-side",
+      "reason": "Old name of sakka-hero-side, kept on the same element."
+    },
+    {
+      "class": "footer-custom",
+      "reason": "Old name of sakka-site-footer-text, kept on the same element."
+    },
+    {
+      "class": "footer-powered",
+      "reason": "Old name of sakka-site-footer-powered, kept on the same element."
+    },
+    {
+      "class": "footer-title",
+      "reason": "Old name of sakka-site-footer-text, kept on the same element."
+    },
+    {
+      "class": "hero",
+      "reason": "Old name of sakka-hero-stage, kept on the same element."
+    },
+    {
+      "class": "hero-brand",
+      "reason": "Old name of sakka-hero-brand, kept on the same element."
+    },
+    {
+      "class": "hero-deco",
+      "reason": "Old name of sakka-hero-deco, kept on the same element."
+    },
+    {
+      "class": "hero-deco-image",
+      "reason": "Old name of sakka-hero-mascot, kept on the same element."
+    },
+    {
+      "class": "hero-nav",
+      "reason": "Old name of sakka-hero-nav, kept on the same element."
+    },
+    {
+      "class": "hero-scroll-cue",
+      "reason": "Old name of sakka-hero-scroll-cue, kept on the same element."
+    },
+    {
+      "class": "hero-stage",
+      "reason": "Old name of sakka-hero, kept on the same element."
+    },
+    {
+      "class": "hero-topbar",
+      "reason": "Old name of sakka-hero-topbar, kept on the same element."
+    },
+    {
+      "class": "item-body",
+      "reason": "Old name of sakka-card-body, kept on the same element."
+    },
+    {
+      "class": "item-cta",
+      "reason": "Old name of sakka-hero-cta, kept on the same element."
+    },
+    {
+      "class": "item-desc",
+      "reason": "Old name of sakka-card-desc, kept on the same element."
+    },
+    {
+      "class": "item-eyebrow",
+      "reason": "Old name of sakka-card-eyebrow, kept on the same element."
+    },
+    {
+      "class": "item-kicker",
+      "reason": "Old name of sakka-hero-kicker, kept on the same element."
+    },
+    {
+      "class": "item-summary",
+      "reason": "Old name of sakka-hero-summary, kept on the same element."
+    },
+    {
+      "class": "nav-toggle",
+      "reason": "Old name of sakka-site-header-menu-toggle, kept on the same element."
+    },
+    {
+      "class": "np-index",
+      "reason": "Old name of sakka-hero-index, kept on the same element."
+    },
+    {
+      "class": "np-item",
+      "reason": "Old name of sakka-hero-index-item, kept on the same element."
+    },
+    {
+      "class": "page-backdrop",
+      "reason": "Old name of sakka-page-backdrop, kept on the same element."
+    },
+    {
+      "class": "page-bg",
+      "reason": "Old name of sakka-page, kept on the same element."
+    },
+    {
+      "class": "pagination",
+      "reason": "Old name of sakka-pagination, kept on the same element."
+    },
+    {
+      "class": "pagination-info",
+      "reason": "Old name of sakka-pagination-info, kept on the same element."
+    },
+    {
+      "class": "pagination-next",
+      "reason": "Old name of sakka-pagination-next, kept on the same element."
+    },
+    {
+      "class": "pagination-prev",
+      "reason": "Old name of sakka-pagination-prev, kept on the same element."
+    },
+    {
+      "class": "post",
+      "reason": "Old name of sakka-post, kept on the same element."
+    },
+    {
+      "class": "post-card",
+      "reason": "Old name of sakka-card, kept on the same element."
+    },
+    {
+      "class": "post-card-cover",
+      "reason": "Old name of sakka-card-body, kept on the same element."
+    },
+    {
+      "class": "post-card-meta",
+      "reason": "Old name of sakka-card-meta, kept on the same element."
+    },
+    {
+      "class": "post-card-space",
+      "reason": "Old name of sakka-card-space, kept on the same element."
+    },
+    {
+      "class": "post-cards",
+      "reason": "Old name of sakka-card-list--posts, kept on the same element."
+    },
+    {
+      "class": "post-header",
+      "reason": "Old name of sakka-post-header, kept on the same element."
+    },
+    {
+      "class": "post-meta",
+      "reason": "Old name of sakka-post-meta, kept on the same element."
+    },
+    {
+      "class": "post-nav",
+      "reason": "Old name of sakka-post-nav, kept on the same element."
+    },
+    {
+      "class": "post-nav-next",
+      "reason": "Old name of sakka-post-nav-next, kept on the same element."
+    },
+    {
+      "class": "post-nav-prev",
+      "reason": "Old name of sakka-post-nav-prev, kept on the same element."
+    },
+    {
+      "class": "section--columns",
+      "reason": "Old name of sakka-card-list--columns, kept on the same element."
+    },
+    {
+      "class": "section--editorial",
+      "reason": "Old name of sakka-card-list--editorial, kept on the same element."
+    },
+    {
+      "class": "section--grid",
+      "reason": "Old name of sakka-card-list--grid, kept on the same element."
+    },
+    {
+      "class": "section--hero",
+      "reason": "Old name of sakka-card-list--hero, kept on the same element."
+    },
+    {
+      "class": "section--lead",
+      "reason": "Old name of sakka-card-list--lead, kept on the same element."
+    },
+    {
+      "class": "section--list",
+      "reason": "Old name of sakka-card-list--list, kept on the same element."
+    },
+    {
+      "class": "section--masonry",
+      "reason": "Old name of sakka-card-list--masonry, kept on the same element."
+    },
+    {
+      "class": "section-item",
+      "reason": "Old name of sakka-card, kept on the same element."
+    },
+    {
+      "class": "series-nav",
+      "reason": "Old name of sakka-post-series, kept on the same element."
+    },
+    {
+      "class": "site-footer",
+      "reason": "Old name of sakka-site-footer, kept on the same element."
+    },
+    {
+      "class": "site-header",
+      "reason": "Old name of sakka-site-header, kept on the same element."
+    },
+    {
+      "class": "site-logo",
+      "reason": "Old name of sakka-site-header-logo, kept on the same element."
+    },
+    {
+      "class": "site-nav",
+      "reason": "Old name of sakka-site-header-nav, kept on the same element."
+    },
+    {
+      "class": "site-title",
+      "reason": "Old name of sakka-site-header-title, kept on the same element."
+    },
+    {
+      "class": "slide-caption",
+      "reason": "Old name of sakka-hero-caption, kept on the same element."
+    },
+    {
+      "class": "slide-panel",
+      "reason": "Old name of sakka-hero-panel, kept on the same element."
+    },
+    {
+      "class": "sp-body",
+      "reason": "Old name of sakka-spoiler-body, kept on the same element."
+    },
+    {
+      "class": "sp-btn",
+      "reason": "Old name of sakka-spoiler-button, kept on the same element."
+    },
+    {
+      "class": "sp-btn-label",
+      "reason": "Old name of sakka-spoiler-button-label, kept on the same element."
+    },
+    {
+      "class": "sp-redacted",
+      "reason": "Old name of sakka-spoiler-redacted, kept on the same element."
+    },
+    {
+      "class": "sp-redacted-text",
+      "reason": "Old name of sakka-spoiler-redacted-text, kept on the same element."
+    },
+    {
+      "class": "sp-rehide",
+      "reason": "Old name of sakka-spoiler-rehide, kept on the same element."
+    },
+    {
+      "class": "sp-toggle",
+      "reason": "Old name of sakka-spoiler-toggle, kept on the same element."
+    },
+    {
+      "class": "sp-wrap",
+      "reason": "Old name of sakka-spoiler-wrap, kept on the same element."
+    },
+    {
+      "class": "space-card",
+      "reason": "Old name of sakka-card, kept on the same element."
+    },
+    {
+      "class": "space-card--chapter",
+      "reason": "Old name of sakka-card--chapter, kept on the same element."
+    },
+    {
+      "class": "space-card--codex",
+      "reason": "Old name of sakka-card--codex, kept on the same element."
+    },
+    {
+      "class": "space-card--dominant",
+      "reason": "Old name of sakka-card--dominant, kept on the same element."
+    },
+    {
+      "class": "space-card--editorial",
+      "reason": "Old name of sakka-card--editorial, kept on the same element."
+    },
+    {
+      "class": "space-card--glass",
+      "reason": "Old name of sakka-card--glass, kept on the same element."
+    },
+    {
+      "class": "space-card--goo",
+      "reason": "Old name of sakka-card--goo, kept on the same element."
+    },
+    {
+      "class": "space-card--minimal",
+      "reason": "Old name of sakka-card--minimal, kept on the same element."
+    },
+    {
+      "class": "space-card--terminal",
+      "reason": "Old name of sakka-card--terminal, kept on the same element."
+    },
+    {
+      "class": "space-grid",
+      "reason": "Old name of sakka-card-list--spaces, kept on the same element."
+    },
+    {
+      "class": "space-header",
+      "reason": "Old name of sakka-space-header, kept on the same element."
+    },
+    {
+      "class": "space-header-desc",
+      "reason": "Old name of sakka-space-header-desc, kept on the same element."
+    },
+    {
+      "class": "theme-toggle",
+      "reason": "Old name of sakka-site-header-theme-toggle, kept on the same element."
+    }
+  ],
+  "objects": [
+    {
+      "class": "sakka-page",
+      "name": "page",
+      "parts": [
+        {
+          "class": "sakka-page-backdrop",
+          "name": "backdrop"
+        },
+        {
+          "class": "sakka-page-decoration",
+          "name": "decoration"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-content",
+      "name": "content",
+      "parts": [],
+      "settings": [
+        {
+          "kind": "length",
+          "name": "max-width",
+          "responsive": true,
+          "stateful": false,
+          "var": "--max-width"
+        },
+        {
+          "kind": "length",
+          "name": "grid-min-width",
+          "responsive": true,
+          "stateful": false,
+          "var": "--grid-min-width"
+        }
+      ],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-card",
+      "name": "card",
+      "parts": [
+        {
+          "class": "sakka-card-media",
+          "name": "media"
+        },
+        {
+          "class": "sakka-card-nameplate",
+          "name": "nameplate"
+        },
+        {
+          "class": "sakka-card-nameplate-text",
+          "name": "nameplate-text"
+        },
+        {
+          "class": "sakka-card-nameplate-tagline",
+          "name": "nameplate-tagline"
+        },
+        {
+          "class": "sakka-card-chrome",
+          "name": "chrome"
+        },
+        {
+          "class": "sakka-card-eyebrow",
+          "name": "eyebrow"
+        },
+        {
+          "class": "sakka-card-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-card-desc",
+          "name": "desc"
+        },
+        {
+          "class": "sakka-card-meta",
+          "name": "meta"
+        },
+        {
+          "class": "sakka-card-footer",
+          "name": "footer"
+        },
+        {
+          "class": "sakka-card-body",
+          "name": "body"
+        },
+        {
+          "class": "sakka-card-corner",
+          "name": "corner"
+        },
+        {
+          "class": "sakka-card-divider",
+          "name": "divider"
+        },
+        {
+          "class": "sakka-card-tags",
+          "name": "tags"
+        },
+        {
+          "class": "sakka-card-space",
+          "name": "space"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "color",
+          "name": "accent",
+          "responsive": false,
+          "stateful": false,
+          "var": "--card-accent"
+        },
+        {
+          "attr": "data-face",
+          "kind": "keyword: cover, og, video, animation, none",
+          "name": "face",
+          "responsive": false,
+          "stateful": false
+        },
+        {
+          "attr": "data-type",
+          "kind": "keyword: blog, wiki, notes",
+          "name": "type",
+          "responsive": false,
+          "stateful": false
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-card--dominant",
+          "name": "dominant"
+        },
+        {
+          "class": "sakka-card--glass",
+          "name": "glass"
+        },
+        {
+          "class": "sakka-card--chapter",
+          "name": "chapter"
+        },
+        {
+          "class": "sakka-card--minimal",
+          "name": "minimal"
+        },
+        {
+          "class": "sakka-card--goo",
+          "name": "goo"
+        },
+        {
+          "class": "sakka-card--terminal",
+          "name": "terminal"
+        },
+        {
+          "class": "sakka-card--editorial",
+          "name": "editorial"
+        },
+        {
+          "class": "sakka-card--codex",
+          "name": "codex"
+        },
+        {
+          "class": "sakka-card--editorial-item",
+          "name": "editorial-item"
+        },
+        {
+          "class": "sakka-card--grid-item",
+          "name": "grid-item"
+        },
+        {
+          "class": "sakka-card--list-item",
+          "name": "list-item"
+        },
+        {
+          "class": "sakka-card--masonry-item",
+          "name": "masonry-item"
+        },
+        {
+          "class": "sakka-card--columns-item",
+          "name": "columns-item"
+        },
+        {
+          "class": "sakka-card--hero-item",
+          "name": "hero-item"
+        },
+        {
+          "class": "sakka-card--lead-item",
+          "name": "lead-item"
+        },
+        {
+          "class": "sakka-card--featured",
+          "name": "featured"
+        }
+      ]
+    },
+    {
+      "class": "sakka-card-list",
+      "name": "card-list",
+      "parts": [],
+      "settings": [
+        {
+          "attr": "data-layout",
+          "kind": "keyword: cards, magazine, masonry, list, broadsheet",
+          "name": "layout",
+          "responsive": false,
+          "stateful": false
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-card-list--spaces",
+          "name": "spaces"
+        },
+        {
+          "class": "sakka-card-list--posts",
+          "name": "posts"
+        },
+        {
+          "class": "sakka-card-list--editorial",
+          "name": "editorial"
+        },
+        {
+          "class": "sakka-card-list--grid",
+          "name": "grid"
+        },
+        {
+          "class": "sakka-card-list--list",
+          "name": "list"
+        },
+        {
+          "class": "sakka-card-list--masonry",
+          "name": "masonry"
+        },
+        {
+          "class": "sakka-card-list--columns",
+          "name": "columns"
+        },
+        {
+          "class": "sakka-card-list--hero",
+          "name": "hero"
+        },
+        {
+          "class": "sakka-card-list--lead",
+          "name": "lead"
+        }
+      ]
+    },
+    {
+      "class": "sakka-masthead",
+      "name": "masthead",
+      "parts": [
+        {
+          "class": "sakka-masthead-dateline",
+          "name": "dateline"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-hero",
+      "name": "hero",
+      "parts": [
+        {
+          "class": "sakka-hero-stage",
+          "name": "stage"
+        },
+        {
+          "class": "sakka-hero-deco",
+          "name": "deco"
+        },
+        {
+          "class": "sakka-hero-topbar",
+          "name": "topbar"
+        },
+        {
+          "class": "sakka-hero-brand",
+          "name": "brand"
+        },
+        {
+          "class": "sakka-hero-nav",
+          "name": "nav"
+        },
+        {
+          "class": "sakka-hero-item",
+          "name": "item"
+        },
+        {
+          "class": "sakka-hero-media",
+          "name": "media"
+        },
+        {
+          "class": "sakka-hero-panel",
+          "name": "panel"
+        },
+        {
+          "class": "sakka-hero-caption",
+          "name": "caption"
+        },
+        {
+          "class": "sakka-hero-kicker",
+          "name": "kicker"
+        },
+        {
+          "class": "sakka-hero-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-hero-summary",
+          "name": "summary"
+        },
+        {
+          "class": "sakka-hero-cta",
+          "name": "cta"
+        },
+        {
+          "class": "sakka-hero-meta",
+          "name": "meta"
+        },
+        {
+          "class": "sakka-hero-scroll-cue",
+          "name": "scroll-cue"
+        },
+        {
+          "class": "sakka-hero-mascot",
+          "name": "mascot"
+        },
+        {
+          "class": "sakka-hero-lead",
+          "name": "lead"
+        },
+        {
+          "class": "sakka-hero-side",
+          "name": "side"
+        },
+        {
+          "class": "sakka-hero-index",
+          "name": "index"
+        },
+        {
+          "class": "sakka-hero-index-item",
+          "name": "index-item"
+        }
+      ],
+      "settings": [
+        {
+          "attr": "data-decorator",
+          "kind": "text",
+          "name": "decorator",
+          "responsive": false,
+          "stateful": false
+        },
+        {
+          "kind": "color",
+          "name": "panel",
+          "responsive": false,
+          "stateful": false,
+          "var": "--hero-panel"
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-hero--carousel",
+          "name": "carousel"
+        },
+        {
+          "class": "sakka-hero--focus",
+          "name": "focus"
+        }
+      ]
+    },
+    {
+      "class": "sakka-carousel",
+      "name": "carousel",
+      "parts": [
+        {
+          "class": "sakka-carousel-viewport",
+          "name": "viewport"
+        },
+        {
+          "class": "sakka-carousel-track",
+          "name": "track"
+        },
+        {
+          "class": "sakka-carousel-slide",
+          "name": "slide"
+        },
+        {
+          "class": "sakka-carousel-prev",
+          "name": "prev"
+        },
+        {
+          "class": "sakka-carousel-next",
+          "name": "next"
+        },
+        {
+          "class": "sakka-carousel-dots",
+          "name": "dots"
+        },
+        {
+          "class": "sakka-carousel-dot",
+          "name": "dot"
+        },
+        {
+          "class": "sakka-carousel-pause",
+          "name": "pause"
+        },
+        {
+          "class": "sakka-carousel-thumbnail",
+          "name": "thumbnail"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "duration",
+          "name": "transition",
+          "responsive": false,
+          "stateful": false,
+          "var": "--carousel-transition"
+        },
+        {
+          "kind": "length",
+          "name": "max-height",
+          "responsive": false,
+          "stateful": false,
+          "var": "--carousel-max-height"
+        },
+        {
+          "kind": "keyword: cover, contain, fill",
+          "name": "object-fit",
+          "responsive": false,
+          "stateful": false,
+          "var": "--carousel-object-fit"
+        }
+      ],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-site-header",
+      "name": "site-header",
+      "parts": [
+        {
+          "class": "sakka-site-header-nav",
+          "name": "nav"
+        },
+        {
+          "class": "sakka-site-header-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-site-header-logo",
+          "name": "logo"
+        },
+        {
+          "class": "sakka-site-header-links",
+          "name": "links"
+        },
+        {
+          "class": "sakka-site-header-link",
+          "name": "link"
+        },
+        {
+          "class": "sakka-site-header-menu-toggle",
+          "name": "menu-toggle"
+        },
+        {
+          "class": "sakka-site-header-theme-toggle",
+          "name": "theme-toggle"
+        },
+        {
+          "class": "sakka-site-header-search-trigger",
+          "name": "search-trigger"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-site-header--logo-right",
+          "name": "logo-right"
+        }
+      ]
+    },
+    {
+      "class": "sakka-site-footer",
+      "name": "site-footer",
+      "parts": [
+        {
+          "class": "sakka-site-footer-links",
+          "name": "links"
+        },
+        {
+          "class": "sakka-site-footer-text",
+          "name": "text"
+        },
+        {
+          "class": "sakka-site-footer-powered",
+          "name": "powered"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-post",
+      "name": "post",
+      "parts": [
+        {
+          "class": "sakka-post-cover",
+          "name": "cover"
+        },
+        {
+          "class": "sakka-post-header",
+          "name": "header"
+        },
+        {
+          "class": "sakka-post-breadcrumb",
+          "name": "breadcrumb"
+        },
+        {
+          "class": "sakka-post-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-post-meta",
+          "name": "meta"
+        },
+        {
+          "class": "sakka-post-read-time",
+          "name": "read-time"
+        },
+        {
+          "class": "sakka-post-tags",
+          "name": "tags"
+        },
+        {
+          "class": "sakka-post-tag",
+          "name": "tag"
+        },
+        {
+          "class": "sakka-post-series",
+          "name": "series"
+        },
+        {
+          "class": "sakka-post-license",
+          "name": "license"
+        },
+        {
+          "class": "sakka-post-nav",
+          "name": "nav"
+        },
+        {
+          "class": "sakka-post-nav-prev",
+          "name": "nav-prev"
+        },
+        {
+          "class": "sakka-post-nav-next",
+          "name": "nav-next"
+        },
+        {
+          "class": "sakka-post-backlinks",
+          "name": "backlinks"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-prose",
+      "name": "prose",
+      "parts": [
+        {
+          "name": "quote",
+          "selector": ".sakka-prose blockquote"
+        },
+        {
+          "name": "code",
+          "selector": ".sakka-prose code"
+        },
+        {
+          "name": "table",
+          "selector": ".sakka-prose table"
+        },
+        {
+          "name": "figure",
+          "selector": ".sakka-prose figure"
+        },
+        {
+          "name": "caption",
+          "selector": ".sakka-prose figcaption"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "length",
+          "name": "measure",
+          "responsive": true,
+          "stateful": false,
+          "var": "--post-width"
+        },
+        {
+          "kind": "number",
+          "name": "leading",
+          "responsive": false,
+          "stateful": false,
+          "var": "--leading"
+        }
+      ],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-toc",
+      "name": "toc",
+      "parts": [
+        {
+          "class": "sakka-toc-label",
+          "name": "label"
+        },
+        {
+          "class": "sakka-toc-item",
+          "name": "item"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-sidebar",
+      "name": "sidebar",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-spoiler",
+      "name": "spoiler",
+      "parts": [
+        {
+          "class": "sakka-spoiler-toggle",
+          "name": "toggle"
+        },
+        {
+          "class": "sakka-spoiler-wrap",
+          "name": "wrap"
+        },
+        {
+          "class": "sakka-spoiler-body",
+          "name": "body"
+        },
+        {
+          "class": "sakka-spoiler-button",
+          "name": "button"
+        },
+        {
+          "class": "sakka-spoiler-button-label",
+          "name": "button-label"
+        },
+        {
+          "class": "sakka-spoiler-rehide",
+          "name": "rehide"
+        },
+        {
+          "class": "sakka-spoiler-redacted",
+          "name": "redacted"
+        },
+        {
+          "class": "sakka-spoiler-redacted-text",
+          "name": "redacted-text"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "length",
+          "name": "blur",
+          "responsive": false,
+          "stateful": false,
+          "var": "--spoiler-blur"
+        },
+        {
+          "kind": "color",
+          "name": "placeholder-bg",
+          "responsive": false,
+          "stateful": false,
+          "var": "--spoiler-placeholder-bg"
+        },
+        {
+          "kind": "color",
+          "name": "placeholder-fg",
+          "responsive": false,
+          "stateful": false,
+          "var": "--spoiler-placeholder-fg"
+        }
+      ],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-spoiler--blur",
+          "name": "blur"
+        },
+        {
+          "class": "sakka-spoiler--mosaic",
+          "name": "mosaic"
+        },
+        {
+          "class": "sakka-spoiler--censored",
+          "name": "censored"
+        },
+        {
+          "class": "sakka-spoiler--redacted",
+          "name": "redacted"
+        }
+      ]
+    },
+    {
+      "class": "sakka-compare",
+      "name": "compare",
+      "parts": [
+        {
+          "class": "sakka-compare-before",
+          "name": "before"
+        },
+        {
+          "class": "sakka-compare-after",
+          "name": "after"
+        },
+        {
+          "class": "sakka-compare-label",
+          "name": "label"
+        },
+        {
+          "class": "sakka-compare-play",
+          "name": "play"
+        },
+        {
+          "class": "sakka-compare-handle",
+          "name": "handle"
+        },
+        {
+          "class": "sakka-compare-handle-line",
+          "name": "handle-line"
+        },
+        {
+          "class": "sakka-compare-handle-thumb",
+          "name": "handle-thumb"
+        }
+      ],
+      "settings": [
+        {
+          "kind": "color",
+          "name": "handle-color",
+          "responsive": false,
+          "stateful": false,
+          "var": "--compare-handle-color"
+        },
+        {
+          "kind": "length",
+          "name": "handle-width",
+          "responsive": false,
+          "stateful": false,
+          "var": "--compare-handle-width"
+        }
+      ],
+      "states": [
+        "playing"
+      ],
+      "variants": []
+    },
+    {
+      "class": "sakka-figure",
+      "name": "figure",
+      "parts": [],
+      "settings": [],
+      "states": [],
+      "variants": [
+        {
+          "class": "sakka-figure--shadow",
+          "name": "shadow"
+        },
+        {
+          "class": "sakka-figure--polaroid",
+          "name": "polaroid"
+        },
+        {
+          "class": "sakka-figure--editorial",
+          "name": "editorial"
+        },
+        {
+          "class": "sakka-figure--vintage",
+          "name": "vintage"
+        }
+      ]
+    },
+    {
+      "class": "sakka-tabs",
+      "name": "tabs",
+      "parts": [
+        {
+          "class": "sakka-tabs-list",
+          "name": "list"
+        },
+        {
+          "class": "sakka-tabs-tab",
+          "name": "tab"
+        },
+        {
+          "class": "sakka-tabs-panel",
+          "name": "panel"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-video",
+      "name": "video",
+      "parts": [
+        {
+          "class": "sakka-video-open",
+          "name": "open"
+        },
+        {
+          "class": "sakka-video-link",
+          "name": "link"
+        },
+        {
+          "class": "sakka-video-dialog",
+          "name": "dialog"
+        },
+        {
+          "class": "sakka-video-close",
+          "name": "close"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-gallery",
+      "name": "gallery",
+      "parts": [
+        {
+          "class": "sakka-gallery-item",
+          "name": "item"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-button-row",
+      "name": "button-row",
+      "parts": [
+        {
+          "class": "sakka-button-row-button",
+          "name": "button"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-space-header",
+      "name": "space-header",
+      "parts": [
+        {
+          "class": "sakka-space-header-title",
+          "name": "title"
+        },
+        {
+          "class": "sakka-space-header-desc",
+          "name": "desc"
+        },
+        {
+          "class": "sakka-space-header-subnav",
+          "name": "subnav"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-pagination",
+      "name": "pagination",
+      "parts": [
+        {
+          "class": "sakka-pagination-prev",
+          "name": "prev"
+        },
+        {
+          "class": "sakka-pagination-info",
+          "name": "info"
+        },
+        {
+          "class": "sakka-pagination-next",
+          "name": "next"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    },
+    {
+      "class": "sakka-directory",
+      "name": "directory",
+      "parts": [
+        {
+          "class": "sakka-directory-header",
+          "name": "header"
+        },
+        {
+          "class": "sakka-directory-count",
+          "name": "count"
+        },
+        {
+          "class": "sakka-directory-search",
+          "name": "search"
+        }
+      ],
+      "settings": [],
+      "states": [],
+      "variants": []
+    }
+  ],
+  "version": 1
+}

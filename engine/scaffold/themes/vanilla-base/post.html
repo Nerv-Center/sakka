@@ -7,7 +7,6 @@
 
 {% block head %}
 <link rel="canonical" href="{{ post.url }}">
-<link rel="stylesheet" href="{{ theme_static }}/highlight.min.css">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{{ post.title }}">
 <meta property="og:url" content="{{ post.url }}">
@@ -43,37 +42,37 @@
 {% endblock %}
 
 {% block content %}
-<article class="post">
+<article class="post sakka-post">
     {% if post.cover %}
-    <figure class="post-cover">
+    <figure class="post-cover sakka-post-cover">
         <img src="{{ post.cover }}" alt="{{ post.title }}" loading="eager">
     </figure>
     {% endif %}
 
-    <header class="post-header">
-        <nav class="breadcrumb">
+    <header class="post-header sakka-post-header">
+        <nav class="breadcrumb sakka-post-breadcrumb">
             <a href="{{ site.base_url }}{{ space.base_path }}/">{{ space.name }}</a>
             <span>/</span>
             <a href="{{ site.base_url }}{{ space.base_path }}/{{ category.slug }}/">{{ category.name }}</a>
         </nav>
-        <h1>{{ post.title }}</h1>
-        <div class="post-meta">
+        <h1 class="sakka-post-title">{{ post.title }}</h1>
+        <div class="post-meta sakka-post-meta">
             <time datetime="{{ post.date }}">{{ post.date }}</time>
             {% if post.read_time > 0 %}
-            <span class="read-time">{{ post.read_time }} min read</span>
+            <span class="read-time sakka-post-read-time">{{ post.read_time }} min read</span>
             {% endif %}
         </div>
         {% if post.tags | length > 0 %}
-        <div class="tags">
+        <div class="tags sakka-post-tags">
             {% for tag in post.tags %}
-            <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag | tag_url_segment }}/" class="tag">{{ tag }}</a>
+            <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag | tag_url_segment }}/" class="tag sakka-post-tag">{{ tag }}</a>
             {% endfor %}
         </div>
         {% endif %}
     </header>
 
     {% if series %}
-    <nav class="series-nav">
+    <nav class="series-nav sakka-post-series">
         <h2>Series: {{ series.slug }}</h2>
         <ol>
             {% for ep in series.episodes %}
@@ -89,31 +88,32 @@
     </nav>
     {% endif %}
 
-    <div class="post-body">
+    <div class="post-body sakka-prose">
         {{ post.body | safe }}
     </div>
 
+    {% set post_license_part = "sakka-post-license" %}
     {% include "partials/post_license.html" %}
 
     {% if prev_post or next_post or prev_post_space or next_post_space %}
-    <nav class="post-nav" aria-label="Post navigation">
+    <nav class="post-nav sakka-post-nav" aria-label="Post navigation">
         {% if prev_post %}
-        <a href="{{ prev_post.url }}" class="post-nav-prev">&larr; {{ prev_post.title }}</a>
+        <a href="{{ prev_post.url }}" class="post-nav-prev sakka-post-nav-prev">&larr; {{ prev_post.title }}</a>
         {% elif prev_post_space %}
-        <a href="{{ prev_post_space.url }}" class="post-nav-prev post-nav-space">&larr; {{ prev_post_space.title }}</a>
+        <a href="{{ prev_post_space.url }}" class="post-nav-prev sakka-post-nav-prev post-nav-space">&larr; {{ prev_post_space.title }}</a>
         {% else %}
         <span></span>
         {% endif %}
         {% if next_post %}
-        <a href="{{ next_post.url }}" class="post-nav-next">{{ next_post.title }} &rarr;</a>
+        <a href="{{ next_post.url }}" class="post-nav-next sakka-post-nav-next">{{ next_post.title }} &rarr;</a>
         {% elif next_post_space %}
-        <a href="{{ next_post_space.url }}" class="post-nav-next post-nav-space">{{ next_post_space.title }} &rarr;</a>
+        <a href="{{ next_post_space.url }}" class="post-nav-next sakka-post-nav-next post-nav-space">{{ next_post_space.title }} &rarr;</a>
         {% endif %}
     </nav>
     {% endif %}
 
     {% if backlinks | length > 0 %}
-    <aside class="backlinks">
+    <aside class="backlinks sakka-post-backlinks">
         <h2>Referenced by</h2>
         <ul>
             {% for link in backlinks %}
@@ -125,11 +125,11 @@
 </article>
 
 {% if post.toc | length > 1 %}
-<nav class="toc-float" aria-label="Table of contents">
-    <div class="toc-float-label">On this page</div>
+<nav class="toc-float sakka-toc" aria-label="Table of contents">
+    <div class="toc-float-label sakka-toc-label">On this page</div>
     <ul>
         {% for entry in post.toc %}
-        <li class="toc-h{{ entry.level }}">
+        <li class="toc-h{{ entry.level }} sakka-toc-item">
             <a href="#{{ entry.id }}">{{ entry.text }}</a>
         </li>
         {% endfor %}

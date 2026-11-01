@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(resolve('../engine/scaffold/themes/vanilla-base/static/components.js'), 'utf8')
 
-function setup(loop: boolean, autoplay = false, reduced = false) {
+function setup(loop: boolean, autoplay = false, reduced = false, markup?: string) {
   const window = new Window({ url: 'http://localhost/' })
   const media = { matches: reduced, addEventListener: (_: string, handler: () => void) => { motionChanged = handler } }
   let motionChanged = () => {}
@@ -16,7 +16,7 @@ function setup(loop: boolean, autoplay = false, reduced = false) {
   window.setInterval = ((fn: () => void) => { timers.set(++timerId, fn); return timerId }) as typeof window.setInterval
   window.clearInterval = ((id: number) => timers.delete(id)) as typeof window.clearInterval
   const { document } = window
-  document.body.innerHTML = `<div class="sakka-carousel" data-loop="${loop}" data-autoplay="${autoplay}">
+  document.body.innerHTML = markup ?? `<div class="sakka-carousel" data-loop="${loop}" data-autoplay="${autoplay}">
     <div class="carousel-track"><div class="carousel-slide"><input aria-label="Caption" value="First"></div><div class="carousel-slide">Second</div></div>
     <button class="carousel-prev">Previous</button><button class="carousel-next">Next</button><div class="carousel-dots"></div>
   </div>`
@@ -151,4 +151,74 @@ it('a pointer click on Pause does not restart autoplay when focusing the button'
     expect(c.timers.size).toBe(0)
     expect(pause.textContent).toBe('Play')
   } finally { await c.window.happyDOM.close() }
+})
+
+// What sakka_helpers.typ wrote for #carousel([One], [Two]) before the carousel
+// moved onto the CSS standard. Posts compiled then may still be served.
+const OLD_POST_CAROUSEL = `<div class="sakka-carousel" id="cr-1" data-autoplay="false" data-interval="5000" data-loop="true"><div class="carousel-track"><div class="carousel-slide carousel-fit-cover">One</div><div class="carousel-slide carousel-fit-cover">Two</div></div><button class="carousel-prev" aria-label="Previous slide">\u2039</button><button class="carousel-next" aria-label="Next slide">\u203a</button><div class="carousel-dots"></div></div>`
+
+const STANDARD_CAROUSEL = `<div class="sakka-carousel" data-loop="true"><div class="sakka-carousel-track"><div class="sakka-carousel-slide">One</div><div class="sakka-carousel-slide" data-thumbnail="/two.webp">Two</div></div><button class="sakka-carousel-prev">Previous</button><button class="sakka-carousel-next">Next</button><div class="sakka-carousel-dots"></div></div>`
+
+describe('carousel class names', () => {
+  it('advances an old post carousel and marks the current dot', async () => {
+    const c = setup(true, false, false, OLD_POST_CAROUSEL)
+    try {
+      c.next()
+      expect(c.track.style.transform).toBe('translateX(-200%)')
+      const dots = c.carousel.querySelectorAll('.carousel-dots > button')
+      expect(dots[1]!.getAttribute('aria-current')).toBe('true')
+      expect(dots[1]!.classList.contains('carousel-dot-active')).toBe(true)
+      expect(dots[0]!.getAttribute('aria-current')).toBe('false')
+      expect(dots[0]!.classList.contains('carousel-dot-active')).toBe(false)
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  it('advances a carousel that has only the standard class names', async () => {
+    const c = setup(true, false, false, STANDARD_CAROUSEL)
+    try {
+      const track = c.document.querySelector('.sakka-carousel-track')!
+      expect(c.carousel.getAttribute('data-enhanced')).toBe('1')
+      c.document.querySelector('button.sakka-carousel-next')!.click()
+      expect(track.style.transform).toBe('translateX(-200%)')
+      const dots = c.carousel.querySelectorAll('.sakka-carousel-dots > button')
+      expect(dots.length).toBe(2)
+      expect(dots[1]!.getAttribute('aria-current')).toBe('true')
+      expect(dots[1]!.classList.contains('carousel-dot-active')).toBe(true)
+      track.dispatchEvent(new c.window.Event('transitionend'))
+      c.document.querySelector('button.sakka-carousel-prev')!.click()
+      expect(track.style.transform).toBe('translateX(-100%)')
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  it('gives the buttons it adds both class names', async () => {
+    const c = setup(true, true, false, STANDARD_CAROUSEL.replace('data-loop="true"', 'data-loop="true" data-autoplay="true"'))
+    try {
+      const dots = c.carousel.querySelectorAll('.sakka-carousel-dot')
+      expect(dots.length).toBe(2)
+      expect(dots[0]!.classList.contains('carousel-dot')).toBe(true)
+      expect(dots[1]!.classList.contains('sakka-carousel-thumbnail')).toBe(true)
+      expect(dots[1]!.classList.contains('carousel-thumbnail')).toBe(true)
+      const pause = c.carousel.querySelector('.sakka-carousel-pause')!
+      expect(pause.classList.contains('carousel-pause')).toBe(true)
+    } finally { await c.window.happyDOM.close() }
+  })
+})
+
+describe('hero index', () => {
+  const INDEX = (item: string) => `<ul><li class="${item}"><a class="np-row" href="#one">One</a></li><li class="${item}"><a class="np-row" href="#two">Two</a></li></ul>`
+
+  for (const item of ['np-item', 'sakka-hero-index-item']) {
+    it(`opens one ${item} at a time on a touch screen`, async () => {
+      const c = setup(true, false, false, INDEX(item))
+      try {
+        const rows = c.document.querySelectorAll('.np-row')
+        const items = c.document.querySelectorAll('li')
+        rows[0]!.click()
+        expect(items[0]!.classList.contains('is-open')).toBe(true)
+        rows[1]!.click()
+        expect(items[0]!.classList.contains('is-open')).toBe(false)
+        expect(items[1]!.classList.contains('is-open')).toBe(true)
+      } finally { await c.window.happyDOM.close() }
+    })
+  }
 })

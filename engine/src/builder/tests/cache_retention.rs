@@ -97,3 +97,52 @@ fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
     assert_eq!(after.posts[keep_key].hash, before.posts[keep_key].hash);
     assert_eq!(after.posts[keep_key].html, before.posts[keep_key].html);
 }
+
+/// A compiled post stored by an engine from before the key held the version:
+/// the same parts as the current key, without it.
+#[test]
+fn a_post_cached_by_an_older_engine_is_compiled_again() {
+    let project = TempDir::new().unwrap();
+    fs::write(
+        project.path().join("sakka.toml"),
+        "title = \"Cache versions\"
+base_url = \"https://example.com\"
+",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(project.path()).unwrap();
+    let category = project.path().join("content/blog/notes");
+    fs::create_dir_all(&category).unwrap();
+    let body = "= Heading
+
+Freshly compiled body.
+";
+    fs::write(
+        category.join("post.typ"),
+        format!(
+            "---
+title = \"Post\"
+date = \"2026-01-01\"
+---
+{body}"
+        ),
+    )
+    .unwrap();
+    let output = project.path().join("public");
+    rebuild(project.path(), &output);
+
+    let mut cache = BuildCache::load(project.path());
+    let key = cache.posts.keys().next().unwrap().clone();
+    let helper_hash = crate::cache::multi_hash(&[]).to_string();
+    let older_hash =
+        crate::cache::multi_hash(&["isolated-compiler-v1", &helper_hash, "", "/media", body]);
+    cache.insert(key, older_hash, "<script>stale()</script>".into());
+    cache.save(project.path()).unwrap();
+
+    rebuild(project.path(), &output);
+
+    let active = crate::publication::Snapshot::open(&output).unwrap();
+    let page = fs::read_to_string(active.path().join("blogs/blog/notes/post/index.html")).unwrap();
+    assert!(!page.contains("stale()"), "cached HTML survived: {page}");
+    assert!(page.contains("Freshly compiled body."), "{page}");
+}

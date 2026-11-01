@@ -90,7 +90,7 @@ fn video_variant_rewrite_ignores_external_urls_and_images() {
 fn video_variant_rewrite_handles_card_cover_video() {
     // The space-card cover video from card.html — class/poster/loop/muted must
     // survive; only the single src becomes <source> children.
-    let html = r#"<span class="card-body" data-face="video"><video class="card-media" src="/media/cover.mp4" poster="/media/c.jpg" loop muted playsinline preload="metadata"></video></span>"#;
+    let html = r#"<span class="card-body sakka-card-body" data-face="video"><video class="card-media sakka-card-media" src="/media/cover.mp4" poster="/media/c.jpg" loop muted playsinline preload="metadata"></video></span>"#;
     let mut manifest = std::collections::HashMap::new();
     manifest.insert("cover.mp4".to_string(), true);
     let out = rewrite_video_variants(html, "/media", &manifest);
@@ -104,7 +104,7 @@ fn video_variant_rewrite_handles_card_cover_video() {
         "original src replaced: {out}"
     );
     assert!(
-        out.contains(r#"class="card-media""#),
+        out.contains(r#"class="card-media sakka-card-media""#),
         "class preserved: {out}"
     );
     assert!(
@@ -116,7 +116,7 @@ fn video_variant_rewrite_handles_card_cover_video() {
         "playback attrs preserved: {out}"
     );
     assert!(
-        out.contains(r#"<span class="card-body" data-face="video">"#),
+        out.contains(r#"<span class="card-body sakka-card-body" data-face="video">"#),
         "surrounding markup intact: {out}"
     );
 }

@@ -78,23 +78,33 @@ export interface SeedPostOptions {
 export async function seedPost(slug: string, title: string, opts: SeedPostOptions = {}) {
   const space = opts.space ?? 'example'
   const category = opts.category ?? 'general'
-  const base = `/spaces/${space}/${category}/posts`
-  const trash = `/trash/${space}/${category}/${slug}`
-  // A previous trashed copy prevents soft-deleting the next live copy.
-  // Purge before and after deletion; never report a failed seed as success.
-  for (const path of [trash, `${base}/${slug}`, trash]) {
-    const removed = await apiFetch(path, { method: 'DELETE' })
-    if (!removed.ok && removed.status !== 404) {
-      throw new Error(`seedPost(${slug}) cleanup failed: ${removed.status} ${await removed.text()}`)
-    }
-  }
-  const response = await apiFetch(base, {
+  await purgePost(slug, { space, category })
+  const response = await apiFetch(`/spaces/${space}/${category}/posts`, {
     method: 'POST',
     body: JSON.stringify({
       title, slug, body: opts.body ?? `= ${title}\n\nContent.\n`, draft: opts.draft ?? false,
     }),
   })
   if (!response.ok) throw new Error(`seedPost(${slug}) failed: ${response.status} ${await response.text()}`)
+}
+
+/**
+ * Delete a post and its trashed copy, and fail unless the server answers 200 or
+ * 404 (already gone). Defaults to `example/general`.
+ */
+export async function purgePost(
+  slug: string,
+  { space = 'example', category = 'general' }: { space?: string; category?: string } = {},
+) {
+  const trash = `/trash/${space}/${category}/${slug}`
+  // A previous trashed copy prevents soft-deleting the next live copy, so the
+  // trash is emptied before and after the delete.
+  for (const path of [trash, `/spaces/${space}/${category}/posts/${slug}`, trash]) {
+    const removed = await apiFetch(path, { method: 'DELETE' })
+    if (!removed.ok && removed.status !== 404) {
+      throw new Error(`purgePost(${slug}): DELETE ${path} answered ${removed.status} ${await removed.text()}`)
+    }
+  }
 }
 
 /** Delete a post and its trashed copy (best-effort; ignores errors). Defaults to `example/general`. */

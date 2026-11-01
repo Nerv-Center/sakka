@@ -8,7 +8,7 @@
 import { test, expect } from './fixtures'
 
 test.afterEach(async ({ request }) => {
-  for (const slug of ['cardtest', 'cardsizetest']) {
+  for (const slug of ['cardtest', 'cardsizetest', 'cardchild']) {
     const response = await request.delete(`/api/themes/${slug}`)
     expect(response.ok() || response.status() === 404).toBe(true)
   }
@@ -91,6 +91,36 @@ test('the built-in theme is read-only in the card editor', async ({ page }) => {
   await page.goto('/_kanri/admin/themes/vanilla-base/cards/chapter')
   // A read-only banner is shown and the Save action is disabled.
   await expect(page.getByText(/read-only/i)).toBeVisible()
+})
+
+test('changing one value of an inherited card keeps the other rules of its block', async ({ page, baseURL }) => {
+  // A copy of terminal keeps `inherits = "vanilla-base"` and has no stylesheet of
+  // its own, so `glass` comes from vanilla.
+  const created = await page.request.post(`${baseURL}/api/themes`, {
+    data: { name: 'cardchild', from: 'terminal' },
+  })
+  expect(created.ok()).toBeTruthy()
+  const cardCss = async () =>
+    (await (await page.request.get(`${baseURL}/api/themes/cardchild/cards/glass`)).json()).css as string
+  expect(await cardCss()).toContain('min-height: 16rem;')
+
+  await page.goto('/_kanri/admin/themes/cardchild/cards/glass')
+  await page.getByRole('button', { name: 'Style' }).click()
+  await expect(page.getByTestId('card-css')).toHaveValue(/min-height: 16rem;/)
+
+  await page.getByRole('button', { name: 'Size', exact: true }).click()
+  await page.getByRole('button', { name: /Portrait/ }).click()
+  await page.getByRole('button', { name: /^save$/i }).click()
+
+  await expect.poll(cardCss, { timeout: 10000 }).toContain('aspect-ratio: 3/4')
+  const saved = await cardCss()
+  expect(saved).toContain('min-height: 16rem;')
+  expect(saved).toContain('justify-content: flex-end;')
+
+  // And the saved block is what the editor loads next time.
+  await page.goto('/_kanri/admin/themes/cardchild/cards/glass')
+  await page.getByRole('button', { name: 'Style' }).click()
+  await expect(page.getByTestId('card-css')).toHaveValue(/min-height: 16rem;/)
 })
 
 test('the preview frame fits a tall card and shrinks for a short one (no scroll)', async ({ page, baseURL }) => {

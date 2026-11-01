@@ -8,13 +8,20 @@
     unchanged, a bare filename is prefixed /media/) — the template renders it
     verbatim, the same contract item.cover already has. #}
 {%- set img = p.hero_image | default(value="") %}
-<div class="hero-stage">
-  <div class="hero-deco{% if deco %} hero-deco--{{ deco }}{% endif %}">
+{#- A page can have several heroes, so the scroll target's id must be unique:
+    section pages give the section an id, and the section loops in home.html and
+    space_index.html pass hero_index. A hero rendered on its own, as the previews
+    do, has neither. #}
+{%- set hero_number = hero_index | default(value=1) %}
+{%- set hero_key = section.id | default(value=hero_number) %}
+{%- set scroll_target = "hero-end-" ~ hero_key %}
+<div class="hero-stage sakka-hero{% if section.style is standard_variant(of="hero") %} sakka-hero--{{ section.style }}{% endif %}"{% if deco %} data-decorator="{{ deco }}"{% endif %}>
+  <div class="hero-deco sakka-hero-deco{% if deco %} hero-deco--{{ deco }}{% endif %}">
     {%- if p.top_bar %}
-    <div class="hero-topbar">
-      <div class="hero-brand">{{ space.name }}</div>
+    <div class="hero-topbar sakka-hero-topbar">
+      <div class="hero-brand sakka-hero-brand">{{ space.name }}</div>
       {%- if categories | length > 1 %}
-      <nav class="hero-nav">
+      <nav class="hero-nav sakka-hero-nav">
         {%- for cat in categories %}
         <a href="{{ site.base_url }}{{ space.base_path }}/{{ cat.slug }}/">{{ cat.name }}</a>
         {%- endfor %}
@@ -24,40 +31,40 @@
     {%- endif %}
 
     {%- if section.mode == "carousel" %}
-    <div class="hero hero--{{ section.style }} sakka-carousel" data-autoplay="true" data-interval="6000">
-      <div class="carousel-viewport"><div class="carousel-track">
+    <div class="hero sakka-hero-stage hero--{{ section.style }} sakka-carousel" data-autoplay="true" data-interval="6000">
+      <div class="carousel-viewport sakka-carousel-viewport"><div class="carousel-track sakka-carousel-track">
         {%- for item in section.items %}
-        <article class="carousel-slide hero-item">
-          <div class="item-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}</div>
-          <div class="slide-panel"></div>
-          <div class="slide-caption">
-            {% if item.kicker %}<span class="item-kicker">{{ item.kicker }}</span>{% endif %}
-            <h2 class="item-title">{{ item.title }}</h2>
-            {% if item.summary %}<p class="item-summary">{{ item.summary }}</p>{% endif %}
-            <a class="item-cta" href="{{ item.link }}">Read</a>
+        <article class="carousel-slide sakka-carousel-slide hero-item sakka-hero-item">
+          <div class="item-media sakka-hero-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}</div>
+          <div class="slide-panel sakka-hero-panel"></div>
+          <div class="slide-caption sakka-hero-caption">
+            {% if item.kicker %}<span class="item-kicker sakka-hero-kicker">{{ item.kicker }}</span>{% endif %}
+            <h2 class="item-title sakka-hero-title">{{ item.title }}</h2>
+            {% if item.summary %}<p class="item-summary sakka-hero-summary">{{ item.summary }}</p>{% endif %}
+            <a class="item-cta sakka-hero-cta" href="{{ item.link }}">Read</a>
           </div>
         </article>
         {%- endfor %}
       </div></div>
-      <button class="carousel-prev" aria-label="Previous"></button>
-      <button class="carousel-next" aria-label="Next"></button>
-      <div class="carousel-dots"></div>
+      <button class="carousel-prev sakka-carousel-prev" aria-label="Previous"></button>
+      <button class="carousel-next sakka-carousel-next" aria-label="Next"></button>
+      <div class="carousel-dots sakka-carousel-dots"></div>
     </div>
     {%- else %}
-    <div class="hero hero--{{ section.style }}">
+    <div class="hero sakka-hero-stage hero--{{ section.style }}">
       {%- for item in section.items %}
       {%- if loop.first %}
-      <article class="focus-lead hero-item" data-hero-lead="true">
+      <article class="focus-lead sakka-hero-lead hero-item sakka-hero-item" data-hero-lead="true">
         <a class="lead-link" href="{{ item.link }}">
-          <div class="item-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}{% if item.kicker %}<span class="lead-kicker"><span class="item-kicker">{{ item.kicker }}</span></span>{% endif %}</div>
-          <h2 class="item-title">{{ item.title }}</h2>
-          {% if item.summary %}<p class="item-summary">{{ item.summary }}</p>{% endif %}
-          <div class="item-meta">{{ item.date }}</div>
+          <div class="item-media sakka-hero-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}{% if item.kicker %}<span class="lead-kicker"><span class="item-kicker sakka-hero-kicker">{{ item.kicker }}</span></span>{% endif %}</div>
+          <h2 class="item-title sakka-hero-title">{{ item.title }}</h2>
+          {% if item.summary %}<p class="item-summary sakka-hero-summary">{{ item.summary }}</p>{% endif %}
+          <div class="item-meta sakka-hero-meta">{{ item.date }}</div>
         </a>
       </article>
       {%- else %}
-      {%- if loop.index == 2 %}<aside class="focus-side{% if p.sidebar_bg | default(value="") == "solid" %} solid{% endif %}"><div class="side-head">{{ space.name }}</div><ul class="np-index">{% endif %}
-        <li class="np-item">
+      {%- if loop.index == 2 %}<aside class="focus-side sakka-hero-side{% if p.sidebar_bg | default(value="") == "solid" %} solid{% endif %}"><div class="side-head">{{ space.name }}</div><ul class="np-index sakka-hero-index">{% endif %}
+        <li class="np-item sakka-hero-index-item">
           <a class="np-row" href="{{ item.link }}"><span class="np-title">{{ item.title }}</span><span class="np-meta">{{ item.date }}</span></a>
           <div class="np-reveal"><div class="np-marquee">
             <span class="np-tick">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
@@ -70,11 +77,12 @@
     </div>
     {%- endif %}
 
-    {%- if deco %}<a class="hero-scroll-cue" href="#content">Scroll</a>{% endif %}
+    {%- if deco %}<a class="hero-scroll-cue sakka-hero-scroll-cue" href="#{{ scroll_target }}">Scroll</a>{% endif %}
   </div>
   {%- if deco and img %}
-  <div class="hero-deco-image m-{{ p.mascot_size | default(value='lg') }} m-{{ p.mascot_layer | default(value='behind') }} m-anchor-{{ p.mascot_anchor | default(value='bottom-right') }}{% if p.mascot_flip %} m-flip{% endif %}" aria-hidden="true">
+  <div class="hero-deco-image sakka-hero-mascot m-{{ p.mascot_size | default(value='lg') }} m-{{ p.mascot_layer | default(value='behind') }} m-anchor-{{ p.mascot_anchor | default(value='bottom-right') }}{% if p.mascot_flip %} m-flip{% endif %}" aria-hidden="true">
     <img class="mascot-photo" src="{{ img }}" alt="">
   </div>
   {%- endif %}
+  {%- if deco %}<div id="{{ scroll_target }}"></div>{% endif %}
 </div>

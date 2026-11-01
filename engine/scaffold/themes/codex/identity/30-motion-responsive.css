@@ -1,0 +1,69 @@
+/* ========================================================================== */
+/* MOTION — only when the reader allows it                                    */
+/* ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+    /* Entries rise a hair on hover, like a page lifting. */
+    body :is(
+        .post-card,
+        .section--grid .section-item,
+        .section--masonry .section-item,
+        .section--columns .section-item,
+        .section--hero .section-item
+    ):hover,
+    body :is(
+        .sakka-card-list--posts .sakka-card,
+        .sakka-card-list--grid .sakka-card,
+        .sakka-card-list--masonry .sakka-card,
+        .sakka-card-list--columns .sakka-card,
+        .sakka-card-list--hero .sakka-card
+    ):hover {
+        transform: translateY(-2px);
+    }
+
+    /* The article's gilt frame gilds itself in on load — the crests, then the
+       inner rule a beat later. Opacity only, so the inset positioning of both
+       overlays stays exact. Decorative: the end state is the static frame, so
+       reduced-motion readers simply see it already drawn. */
+    body .post::before,
+    body .sakka-post::before {
+        animation: cx-frame-in 0.8s ease-out both;
+    }
+    body .post::after,
+    body .sakka-post::after {
+        animation: cx-frame-in 0.8s ease-out 0.18s both;
+    }
+    @keyframes cx-frame-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+}
+
+/* ========================================================================== */
+/* RESPONSIVE — keep the manuscript legible on small leaves                   */
+/* ========================================================================== */
+@media (max-width: 640px) {
+    body .post,
+    body .sakka-post {
+        padding: 36px 22px 44px;
+        margin: 20px auto;
+    }
+    body .post::before,
+    body .sakka-post::before { inset: 8px; }
+    body .post::after,
+    body .sakka-post::after { inset: 16px; }
+    body .post-body { font-size: 1.08rem; }
+    body :where(.sakka-post) .sakka-prose { font-size: 1.08rem; }
+    body .post-body > p:first-of-type::first-letter {
+        font-size: 3em;
+    }
+    body :where(.sakka-post) .sakka-prose > p:first-of-type::first-letter {
+        font-size: 3em;
+    }
+    body .post-nav,
+    body .sakka-post-nav {
+        flex-direction: column;
+        gap: 0.8em;
+    }
+    body .post-nav-next,
+    body .sakka-post-nav-next { text-align: left; }
+}

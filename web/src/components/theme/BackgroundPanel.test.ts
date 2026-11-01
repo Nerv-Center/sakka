@@ -145,7 +145,7 @@ describe('Content contained mode CSS generation', () => {
     const rules: string[] = []
     if (contained) {
       rules.push('main { background: transparent !important; }')
-      rules.push('.content-wrap { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
+      rules.push('.sakka-content, .content-wrap { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
       rules.push('.home-hero { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; }')
     }
     return rules.join('\n')

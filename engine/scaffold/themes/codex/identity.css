@@ -1,9 +1,8 @@
 /* ============================================================================
    Codex theme — POST + INDEX page skin
    ----------------------------------------------------------------------------
-   Loaded only when the space's archetype is "codex" (base.html adds
-   data-archetype="codex" to <body>). EVERY selector below is scoped under
-   body so nothing leaks onto other archetypes.
+   Loaded only when the space's theme is codex. EVERY selector below is scoped
+   under body.
 
    Identity: a fantasy codex / illuminated manuscript. Dark parchment, chiselled
    Cinzel caps, gold accents, ornamental dividers. Continuous with the hub card
@@ -40,28 +39,34 @@ body {
 
 /* The theme's own page-bg layer would paint the default surface on top of our
    parchment; mute it so the codex field shows through in both light and dark. */
-body .page-bg { display: none; }
+body .page-bg,
+body .sakka-page { display: none; }
 
 /* Reading column — the prototype keeps the article narrow (~760px) for a
    manuscript measure. content-wrap already centres; we just tighten the post. */
 body main { color: var(--cx-ink); }
 
 /* ── Site chrome (header / footer) — quiet, gilt-edged ───────────────────── */
-body .site-header {
+body .site-header,
+body .sakka-site-header {
     background: rgba(20, 14, 8, 0.72);
     border-bottom: 2px double var(--cx-gold);
     backdrop-filter: blur(4px);
 }
 body .site-title,
-body .site-nav a {
+body .sakka-site-header-title,
+body .site-nav a,
+body .sakka-site-header-nav a {
     color: var(--cx-ink);
 }
-body .site-title span {
+body .site-title span,
+body .sakka-site-header-title span {
     font-family: var(--font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
-body .site-nav a:hover { color: var(--cx-gold); }
+body .site-nav a:hover,
+body .sakka-site-header-nav a:hover { color: var(--cx-gold); }
 body .nav-type {
     color: var(--cx-gold);
     opacity: 0.75;
@@ -71,34 +76,51 @@ body .nav-type {
     text-transform: uppercase;
 }
 body .theme-toggle,
+body .sakka-site-header-theme-toggle,
 body .search-trigger,
-body .nav-toggle {
+body .sakka-site-header-search-trigger,
+body .nav-toggle,
+body .sakka-site-header-menu-toggle {
     color: var(--cx-ink-soft);
     border-color: var(--cx-rule-soft);
 }
 body .theme-toggle:hover,
+body .sakka-site-header-theme-toggle:hover,
 body .search-trigger:hover,
-body .nav-toggle:hover { color: var(--cx-gold); }
-body .search-trigger kbd {
+body .sakka-site-header-search-trigger:hover,
+body .nav-toggle:hover,
+body .sakka-site-header-menu-toggle:hover { color: var(--cx-gold); }
+body .search-trigger kbd,
+body .sakka-site-header-search-trigger kbd {
     color: var(--cx-ink-soft);
     border-color: var(--cx-rule-soft);
     background: transparent;
 }
 
-body .site-footer {
+body .site-footer,
+body .sakka-site-footer {
     border-top: 2px double var(--cx-gold);
     background: rgba(20, 14, 8, 0.5);
 }
 body .site-footer,
+body .sakka-site-footer,
 body .footer-title,
 body .footer-custom,
-body .footer-powered { color: var(--cx-ink-soft); }
+body .sakka-site-footer-text,
+body .footer-powered,
+body .sakka-site-footer-powered { color: var(--cx-ink-soft); }
 body .footer-title {
     font-family: var(--font-meta);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
-body .site-footer a { color: var(--cx-gold); }
+body :where(.sakka-site-footer-text):has(+ .sakka-site-footer-powered) {
+    font-family: var(--font-meta);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+body .site-footer a,
+body .sakka-site-footer a { color: var(--cx-gold); }
 
 /* ========================================================================== */
 /* POST PAGE                                                                  */
@@ -106,7 +128,8 @@ body .site-footer a { color: var(--cx-gold); }
 
 /* The article as an illuminated leaf: raised parchment panel inside a gold
    corner-crest frame. Generous interior padding leaves room for the crests. */
-body .post {
+body .post,
+body .sakka-post {
     position: relative;
     max-width: 760px;
     margin: 40px auto;
@@ -131,7 +154,8 @@ body .post {
    compositing, no border tricks — so it renders identically in every engine.
    Each bar is a solid gold gradient confined by background-size and pinned to
    a corner with no-repeat. Crest run = 30px, bar weight = 2px. */
-body .post::before {
+body .post::before,
+body .sakka-post::before {
     content: "";
     position: absolute;
     inset: 12px;
@@ -159,7 +183,8 @@ body .post::before {
 /* A faint inner double-rule, set in from the crest frame — the second line of
    a manuscript border. Kept very low-contrast so it frames without competing
    with the text. */
-body .post::after {
+body .post::after,
+body .sakka-post::after {
     content: "";
     position: absolute;
     inset: 22px;
@@ -169,25 +194,29 @@ body .post::after {
 }
 
 /* Cover plate — framed like an inset miniature. */
-body .post-cover {
+body .post-cover,
+body .sakka-post-cover {
     margin: 0 0 36px;
     border: 1px solid var(--cx-rule-soft);
     border-radius: 2px;
     overflow: hidden;
 }
-body .post-cover img {
+body .post-cover img,
+body .sakka-post-cover img {
     display: block;
     width: 100%;
     height: auto;
 }
 
 /* Header — centred, like the prototype's title block. */
-body .post-header {
+body .post-header,
+body .sakka-post-header {
     text-align: center;
     margin-bottom: 40px;
 }
 
-body .breadcrumb {
+body .breadcrumb,
+body .sakka-post-breadcrumb {
     display: flex;
     justify-content: center;
     gap: 0.5em;
@@ -198,20 +227,24 @@ body .breadcrumb {
     color: var(--cx-gold);
     margin-bottom: 18px;
 }
-body .breadcrumb a {
+body .breadcrumb a,
+body .sakka-post-breadcrumb a {
     color: var(--cx-gold);
     text-decoration: none;
     opacity: 0.85;
 }
-body .breadcrumb a:hover {
+body .breadcrumb a:hover,
+body .sakka-post-breadcrumb a:hover {
     opacity: 1;
     text-decoration: underline;
     text-underline-offset: 3px;
 }
-body .breadcrumb span { opacity: 0.5; }
+body .breadcrumb span,
+body .sakka-post-breadcrumb span { opacity: 0.5; }
 
 /* Chiselled uppercase title — the chapter incipit. */
-body .post-header h1 {
+body .post-header h1,
+body .sakka-post-header h1 {
     font-family: var(--font-display);
     font-weight: 800;
     font-size: clamp(2rem, 5vw, 3.4rem);
@@ -226,7 +259,8 @@ body .post-header h1 {
 
 /* Ornamental divider beneath the title: gilt hairline — ❦ — gilt hairline.
    Same ❦ floweret and gradient rule as the hub card's codex-divider. */
-body .post-header h1::after {
+body .post-header h1::after,
+body .sakka-post-header h1::after {
     content: "\2766"; /* ❦ U+2766 FLORAL HEART — same floweret as the hub card */
     display: block;
     margin: 18px auto 0;
@@ -236,7 +270,8 @@ body .post-header h1::after {
     line-height: 1;
 }
 
-body .post-meta {
+body .post-meta,
+body .sakka-post-meta {
     display: flex;
     justify-content: center;
     align-items: center;
@@ -248,21 +283,25 @@ body .post-meta {
     color: var(--cx-ink-soft);
     margin-top: 14px;
 }
-body .post-meta .read-time::before {
+body .post-meta .read-time::before,
+body .sakka-post-meta .sakka-post-read-time::before {
     content: "\00B7"; /* middot */
     margin-right: 0.9em;
     color: var(--cx-gold);
 }
 
 /* Tags — small gilt cartouches. */
-body .tags {
+body .tags,
+body .sakka-post-tags,
+body .sakka-card-tags {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
     margin-top: 18px;
 }
-body .tags .tag {
+body .tags .tag,
+body .sakka-post-tags .sakka-post-tag {
     font-family: var(--font-meta);
     font-size: 0.62rem;
     letter-spacing: 0.16em;
@@ -274,587 +313,8 @@ body .tags .tag {
     border-radius: 2px;
     transition: background-color 0.18s ease, border-color 0.18s ease;
 }
-body .tags .tag:hover {
+body .tags .tag:hover,
+body .sakka-post-tags .sakka-post-tag:hover {
     background: rgba(212, 166, 74, 0.10);
     border-color: var(--cx-gold);
-}
-
-/* ── Rendered article body ──────────────────────────────────────────────── */
-body .post-body {
-    font-family: var(--font-family);
-    font-size: 1.18rem;
-    line-height: 1.75;
-    color: var(--cx-ink);
-    text-wrap: pretty;
-}
-
-/* Illuminated initial: drop-cap on the first paragraph's first letter, gilt,
-   like the prototype's manuscript versal. */
-body .post-body > p:first-of-type::first-letter {
-    float: left;
-    font-family: var(--font-display);
-    font-weight: 800;
-    font-size: 3.6em;
-    line-height: 0.78;
-    padding: 0.06em 0.12em 0 0;
-    color: var(--cx-gold);
-    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
-}
-
-body .post-body p { margin: 0 0 1.25em; }
-
-/* Section heads — chiselled caps, each preceded by an ornamental glyph divider
-   (the signature ❦ gesture, here marking every h2/h3). */
-body .post-body h2,
-body .post-body h3 {
-    font-family: var(--font-display);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--cx-ink);
-    text-align: center;
-    text-wrap: balance;
-    margin: 2.2em 0 0.9em;
-}
-body .post-body h2 { font-size: 1.65rem; }
-body .post-body h3 { font-size: 1.3rem; letter-spacing: 0.04em; }
-
-/* Ornamental divider before each section head: gilt hairline / ❦ / gilt
-   hairline, centred — same construction as the hub card divider. */
-body .post-body h2::before,
-body .post-body h3::before {
-    content: "\2766";
-    display: block;
-    margin: 0 auto 0.55em;
-    width: max-content;
-    padding: 0 0.7em;
-    color: var(--cx-gold);
-    font-size: 0.95em;
-    line-height: 1;
-    /* Hairline wings to either side of the glyph via a wide underlining
-       gradient sized to the glyph box. */
-    background:
-        linear-gradient(90deg, transparent, var(--cx-gold) 48%, var(--cx-gold) 52%, transparent) center / 8em 1px no-repeat;
-    background-clip: padding-box;
-}
-/* Keep the glyph readable over its own hairline: paint a parchment gap behind
-   the character so the rule appears to pass *beside* it, not through it. */
-body .post-body h2::before,
-body .post-body h3::before {
-    text-shadow: 0 0 0.5em var(--cx-parchment), 0 0 0.25em var(--cx-parchment);
-}
-
-/* Deeper heads stay chiselled but unornamented. */
-body .post-body h4,
-body .post-body h5,
-body .post-body h6 {
-    font-family: var(--font-meta);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--cx-ink-soft);
-    margin: 1.8em 0 0.6em;
-}
-
-/* Anchor offset so the centred ::before divider isn't hidden under the fixed
-   header when jumping to a heading via the TOC. */
-body .post-body :is(h2, h3, h4, h5, h6)[id] {
-    scroll-margin-top: 90px;
-}
-
-/* Links — gilt, underlined on hover. */
-body .post-body a {
-    color: var(--cx-gold);
-    text-decoration: none;
-    border-bottom: 1px solid var(--cx-gold-soft);
-    transition: border-color 0.15s ease;
-}
-body .post-body a:hover { border-bottom-color: var(--cx-gold); }
-
-/* Emphasis. */
-body .post-body strong { color: var(--cx-ink); font-weight: 700; }
-body .post-body em { color: var(--cx-ink); }
-
-/* Lists — gilt markers. */
-body .post-body ul,
-body .post-body ol { padding-left: 1.5em; margin: 0 0 1.25em; }
-body .post-body li { margin: 0.35em 0; }
-body .post-body ul li::marker { color: var(--cx-gold); }
-body .post-body ol li::marker {
-    color: var(--cx-gold);
-    font-family: var(--font-meta);
-}
-
-/* Blockquote — a marginal gloss: gilt rule, italic, large opening pilcrow-ish
-   quotation mark in gold. */
-body .post-body blockquote {
-    position: relative;
-    margin: 1.6em 0;
-    padding: 0.3em 0 0.3em 1.6em;
-    border-left: 2px solid var(--cx-gold);
-    color: var(--cx-ink-soft);
-    font-style: italic;
-    font-size: 1.08em;
-}
-body .post-body blockquote p { margin: 0 0 0.6em; }
-body .post-body blockquote p:last-child { margin-bottom: 0; }
-
-/* Inline code & code blocks — raised parchment, gilt-edged, monospace stays
-   the page default (we only recolour, not refont, so highlight.js themes the
-   tokens). */
-body .post-body code {
-    background: var(--cx-parchment-2);
-    color: var(--cx-gold);
-    border: 1px solid var(--cx-rule-soft);
-    border-radius: 2px;
-    padding: 0.08em 0.38em;
-    font-size: 0.86em;
-}
-body .post-body pre {
-    background: var(--cx-parchment-2);
-    border: 1px solid var(--cx-rule-soft);
-    border-radius: 2px;
-    padding: 1.1em 1.3em;
-    margin: 1.4em 0;
-    overflow-x: auto;
-    box-shadow: 0 1px 0 rgba(212, 166, 74, 0.06) inset;
-}
-body .post-body pre code {
-    background: none;
-    border: none;
-    color: var(--cx-ink);
-    padding: 0;
-    font-size: 0.9em;
-}
-
-/* Horizontal rule inside body — gilt floweret, matching the section glyph. */
-body .post-body hr {
-    border: none;
-    height: 1.4em;
-    margin: 2em 0;
-    text-align: center;
-    background: none;
-}
-body .post-body hr::before {
-    content: "\2766";
-    color: var(--cx-gold);
-    font-size: 1.1rem;
-}
-
-/* Images / figures within the article — inset miniatures. */
-body .post-body :is(img, figure) {
-    border-radius: 2px;
-}
-body .post-body figure {
-    margin: 1.6em 0;
-    border: 1px solid var(--cx-rule-soft);
-    padding: 6px;
-}
-body .post-body figcaption {
-    text-align: center;
-    font-style: italic;
-    font-size: 0.86em;
-    color: var(--cx-ink-soft);
-    margin-top: 0.5em;
-}
-
-/* Tables — ledger ruling. */
-body .post-body table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 1.4em 0;
-    font-size: 0.96em;
-}
-body .post-body th,
-body .post-body td {
-    border: 1px solid var(--cx-rule-soft);
-    padding: 0.5em 0.75em;
-    text-align: left;
-}
-body .post-body th {
-    font-family: var(--font-meta);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-size: 0.78em;
-    color: var(--cx-gold);
-    background: rgba(212, 166, 74, 0.06);
-}
-
-/* ── Series nav / backlinks / license — gilt-ruled asides ───────────────── */
-body .series-nav,
-body .backlinks {
-    margin: 2.4em 0 0;
-    padding: 1.2em 1.4em;
-    border: 1px solid var(--cx-rule-soft);
-    border-radius: 2px;
-    background: rgba(212, 166, 74, 0.03);
-}
-body .series-nav h2,
-body .backlinks h2 {
-    font-family: var(--font-meta);
-    font-weight: 700;
-    font-size: 0.82rem;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: var(--cx-gold);
-    margin: 0 0 0.7em;
-    text-align: left;
-}
-body .series-nav h2::before,
-body .backlinks h2::before { content: none; }
-body .series-nav a,
-body .backlinks a { color: var(--cx-gold); }
-body .series-nav .current strong { color: var(--cx-ink); }
-
-/* ── Post navigation (prev / next chronicle) ────────────────────────────── */
-body .post-nav {
-    display: flex;
-    justify-content: space-between;
-    gap: 1.5em;
-    margin-top: 3em;
-    padding-top: 2em;
-    border-top: 2px double var(--cx-gold);
-}
-body .post-nav a {
-    flex: 1;
-    color: var(--cx-ink-soft);
-    text-decoration: none;
-    font-family: var(--font-meta);
-    font-size: 0.82rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    transition: color 0.18s ease;
-}
-body .post-nav a:hover { color: var(--cx-gold); }
-body .post-nav-next { text-align: right; }
-body .post-nav-space { font-style: italic; opacity: 0.85; }
-
-/* ── Floating table of contents — a marginal index, gilt-ruled ──────────── */
-body .toc-float {
-    border: 1px solid var(--cx-rule-soft);
-    border-left: 2px solid var(--cx-gold);
-    border-radius: 2px;
-    background: rgba(20, 14, 8, 0.6);
-    backdrop-filter: blur(3px);
-}
-body .toc-float-label {
-    font-family: var(--font-meta);
-    font-size: 0.66rem;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--cx-gold);
-}
-body .toc-float a {
-    color: var(--cx-ink-soft);
-    text-decoration: none;
-}
-body .toc-float a:hover { color: var(--cx-gold); }
-body .toc-float li.toc-h3 a { opacity: 0.82; }
-
-/* ========================================================================== */
-/* INDEX PAGE (space_index.html + section partials)                          */
-/* ========================================================================== */
-
-/* Default header (when the space has no masthead section) — centred incipit. */
-body .space-header {
-    text-align: center;
-    max-width: 820px;
-    margin: 56px auto 40px;
-}
-body .space-header h1,
-body .broadsheet-masthead h1 {
-    font-family: var(--font-display);
-    font-weight: 800;
-    font-size: clamp(2.6rem, 7vw, 5.2rem);
-    line-height: 0.98;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    text-wrap: balance;
-    color: var(--cx-ink);
-    margin: 0 0 0.4em;
-    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 0 30px rgba(212, 166, 74, 0.15);
-}
-/* Ornamental divider under the masthead title. */
-body .space-header h1::after,
-body .broadsheet-masthead h1::after {
-    content: "\2766";
-    display: block;
-    margin: 0.35em auto 0;
-    width: max-content;
-    color: var(--cx-gold);
-    font-size: 1.6rem;
-    line-height: 1;
-}
-body .space-header-desc,
-body .broadsheet-masthead .dateline {
-    font-family: var(--font-family);
-    font-style: italic;
-    font-size: 1.15rem;
-    line-height: 1.5;
-    color: var(--cx-ink-soft);
-    max-width: 600px;
-    margin: 0 auto;
-    text-wrap: pretty;
-}
-
-/* Masthead section partial wrapper — centred, gilt double rule beneath. */
-body .broadsheet-masthead {
-    text-align: center;
-    padding: 48px 0 36px;
-    margin-bottom: 8px;
-    border-bottom: 2px double var(--cx-gold);
-}
-
-/* Category nav — gilt small-caps. */
-body .cat-nav {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.4em 1.4em;
-    margin-top: 1.2em;
-}
-body .cat-nav a {
-    font-family: var(--font-meta);
-    font-size: 0.72rem;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--cx-gold);
-    text-decoration: none;
-    opacity: 0.85;
-}
-body .cat-nav a:hover { opacity: 1; }
-
-/* Section background-color/image escape hatch: don't let an author-set
-   section background fight the parchment; if none is set, the wrap is
-   transparent and the page field shows through. (We touch only colour.) */
-body .section-wrap { color: var(--cx-ink); }
-
-/* Post-section skins on vanilla-base's generic .section--<style> structure.
-   Bordered "Entry" cards with gold corner crests, chiselled caps, italic
-   vellum summaries. The home page still emits .post-card, so those rules stay
-   alongside the .section--<style> .item-* mirrors.                            */
-
-/* ── Shared entry-card chrome for every section variant ─────────────────── */
-body :is(
-    .post-card,
-    .section--grid .section-item,
-    .section--list .section-item,
-    .section--masonry .section-item,
-    .section--columns .section-item,
-    .section--hero .section-item
-) {
-    position: relative;
-    background: rgba(212, 166, 74, 0.025);
-    border: 1px solid var(--cx-rule);
-    border-radius: 2px;
-    color: var(--cx-ink);
-    text-decoration: none;
-    transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
-}
-body :is(
-    .post-card,
-    .section--grid .section-item,
-    .section--list .section-item,
-    .section--masonry .section-item,
-    .section--columns .section-item,
-    .section--hero .section-item
-):hover {
-    border-color: var(--cx-gold);
-    background: rgba(212, 166, 74, 0.06);
-}
-
-/* Gold corner crests on the grid card + the "well" (columns) entries. Two
-   gradient-painted brackets via ::before/::after. (Masonry's ::before is the
-   image overlay, so crests go on grid + columns only.) */
-body .post-card::before,
-body .post-card::after,
-body .section--grid .section-item::before,
-body .section--grid .section-item::after,
-body .section--columns .section-item::before,
-body .section--columns .section-item::after {
-    content: "";
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    pointer-events: none;
-    opacity: 0.7;
-}
-/* ::before = top-left crest, ::after = bottom-right crest. */
-body .post-card::before,
-body .section--grid .section-item::before,
-body .section--columns .section-item::before {
-    top: -1px;
-    left: -1px;
-    border-top: 2px solid var(--cx-gold);
-    border-left: 2px solid var(--cx-gold);
-}
-body .post-card::after,
-body .section--grid .section-item::after,
-body .section--columns .section-item::after {
-    bottom: -1px;
-    right: -1px;
-    border-bottom: 2px solid var(--cx-gold);
-    border-right: 2px solid var(--cx-gold);
-}
-
-/* Card titles — chiselled caps. */
-body .post-card-body h3,
-body :is(
-    .section--grid,
-    .section--list,
-    .section--masonry,
-    .section--columns,
-    .section--hero,
-    .section--lead
-) .item-title {
-    font-family: var(--font-display);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
-    color: var(--cx-ink);
-    text-wrap: balance;
-}
-
-/* Card summaries — italic vellum. */
-body .post-card-body p,
-body :is(
-    .section--grid,
-    .section--list,
-    .section--columns,
-    .section--hero,
-    .section--lead
-) .item-desc {
-    font-family: var(--font-family);
-    font-style: italic;
-    color: var(--cx-ink-soft);
-    line-height: 1.5;
-    text-wrap: pretty;
-}
-
-/* Card meta / dates / read-time — gilt small-caps. */
-body :is(
-    .post-card-meta,
-    .post-card-read-time,
-    .section--grid .item-meta,
-    .section--list .item-meta,
-    .section--masonry .item-meta,
-    .section--hero .item-meta,
-    .section--lead .section-item:not(:first-child) .item-meta
-) {
-    font-family: var(--font-meta);
-    font-size: 0.66rem;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: var(--cx-ink-soft);
-}
-body .post-card-meta time { color: var(--cx-ink-soft); }
-body .section--list .item-meta { color: var(--cx-gold); opacity: 0.85; }
-
-/* Section labels ("Latest", "More Stories") — gilt rubric with flanking
-   ornaments. The labels are ::before pseudo-elements now, so the ornaments
-   ride in the content. */
-body .section--columns::before,
-body .section--lead .section-item:nth-child(2)::before {
-    color: var(--cx-gold);
-    text-align: center;
-    margin: 2.4em 0 1.4em;
-    letter-spacing: 0.24em;
-}
-body .section--columns::before { content: "\00B7  More Stories  \00B7"; }
-body .section--lead .section-item:nth-child(2)::before { content: "\00B7  Latest  \00B7"; }
-
-/* Tag badge on list items — gilt cartouche. */
-body .section--list .item-eyebrow {
-    font-family: var(--font-meta);
-    font-size: 0.6rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--cx-gold);
-    border: 1px solid var(--cx-gold-soft);
-    border-radius: 2px;
-    padding: 3px 9px;
-    align-self: center;
-}
-
-/* Masonry overlay — darken so chiselled caps stay legible over imagery. */
-body .section--masonry .section-item::before {
-    background: linear-gradient(to top, rgba(20, 14, 8, 0.92), rgba(20, 14, 8, 0.35) 60%, transparent);
-}
-body .section--masonry .item-title { color: var(--cx-ink); }
-
-/* Lead/hero covers — framed inset, gilt edge. */
-body :is(.section--lead .section-item:first-child, .section--hero .section-item:first-child) .item-media {
-    border-radius: 2px;
-    border: 1px solid var(--cx-rule-soft);
-}
-body .section--lead .section-item:first-child .item-title {
-    font-size: clamp(1.6rem, 3.5vw, 2.4rem);
-}
-
-/* Sidebar list (lead section) — ruled entries (keep vanilla's left rule, add
-   the codex top rules). */
-body .section--lead .section-item:not(:first-child) {
-    border-top: 1px solid var(--cx-rule-soft);
-    padding-top: 0.85em;
-    padding-bottom: 0.85em;
-}
-body .section--lead .section-item:nth-child(2) { border-top: none; }
-body .section--lead .section-item:not(:first-child) .item-title {
-    color: var(--cx-ink);
-    margin: 0 0 0.25em;
-}
-body .section--lead .section-item:not(:first-child):hover .item-title { color: var(--cx-gold); }
-
-/* ========================================================================== */
-/* MOTION — only when the reader allows it                                    */
-/* ========================================================================== */
-@media (prefers-reduced-motion: no-preference) {
-    /* Entries rise a hair on hover, like a page lifting. */
-    body :is(
-        .post-card,
-        .section--grid .section-item,
-        .section--masonry .section-item,
-        .section--columns .section-item,
-        .section--hero .section-item
-    ):hover {
-        transform: translateY(-2px);
-    }
-
-    /* The article's gilt frame gilds itself in on load — the crests, then the
-       inner rule a beat later. Opacity only, so the inset positioning of both
-       overlays stays exact. Decorative: the end state is the static frame, so
-       reduced-motion readers simply see it already drawn. */
-    body .post::before {
-        animation: cx-frame-in 0.8s ease-out both;
-    }
-    body .post::after {
-        animation: cx-frame-in 0.8s ease-out 0.18s both;
-    }
-    @keyframes cx-frame-in {
-        from { opacity: 0; }
-        to { opacity: 1; }
-    }
-}
-
-/* ========================================================================== */
-/* RESPONSIVE — keep the manuscript legible on small leaves                   */
-/* ========================================================================== */
-@media (max-width: 640px) {
-    body .post {
-        padding: 36px 22px 44px;
-        margin: 20px auto;
-    }
-    body .post::before { inset: 8px; }
-    body .post::after { inset: 16px; }
-    body .post-body { font-size: 1.08rem; }
-    body .post-body > p:first-of-type::first-letter {
-        font-size: 3em;
-    }
-    body .post-nav {
-        flex-direction: column;
-        gap: 0.8em;
-    }
-    body .post-nav-next { text-align: left; }
 }

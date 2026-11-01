@@ -52,25 +52,31 @@ body {
 /* The fixed page-background layer and the content/footer surfaces all sit
    on the same warm stock — no glassy panel, just paper.                  */
 body .page-bg,
+body .sakka-page,
 body main,
-body .site-footer {
+body .site-footer,
+body .sakka-site-footer {
     background: var(--ed-paper);
     background-image: none;
 }
 
 /* ── Site chrome (shared header/footer) — quiet it down to a dateline ── */
-body .site-header {
+body .site-header,
+body .sakka-site-header {
     background: var(--ed-paper);
     border-bottom: 1px solid var(--ed-rule);
 }
-body .site-title span {
+body .site-title span,
+body .sakka-site-header-title span {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
     letter-spacing: -0.01em;
 }
 body .site-nav a,
-body .site-nav .nav-type {
+body .sakka-site-header-nav a,
+body .site-nav .nav-type,
+body .sakka-site-header-nav .nav-type {
     color: var(--ed-ink);
 }
 body .nav-type {
@@ -81,11 +87,16 @@ body .nav-type {
     color: var(--ed-oxblood);
     opacity: 0.85;
 }
-body .site-footer {
+body .site-footer,
+body .sakka-site-footer {
     border-top: 1px solid var(--ed-rule);
     color: var(--ed-ink-soft);
 }
 body .footer-title {
+    font-family: var(--font-display);
+    font-style: italic;
+}
+body :where(.sakka-site-footer-text):has(+ .sakka-site-footer-powered) {
     font-family: var(--font-display);
     font-style: italic;
 }
@@ -95,24 +106,28 @@ body .footer-title {
    ===================================================================== */
 
 /* Pull the article into a tighter reading measure and centre it.         */
-body .post {
+body .post,
+body .sakka-post {
     max-width: var(--ed-measure);
     margin-inline: auto;
 }
 
 /* Cover plate: square it off (paper, not a rounded web card) and hairline
    it so it reads like a plate rather than a hero image.                   */
-body .post-cover {
+body .post-cover,
+body .sakka-post-cover {
     border-radius: 0;
     border: 1px solid var(--ed-rule);
 }
-body .post-cover img {
+body .post-cover img,
+body .sakka-post-cover img {
     max-height: 30rem;
 }
 
 /* ── Header: kicker rule + small-caps byline above the title ───────── */
 
-body .post-header {
+body .post-header,
+body .sakka-post-header {
     margin-bottom: 2.25rem;
 }
 
@@ -122,7 +137,8 @@ body .post-header {
    by an uppercase tracked label.  Mirrors the card's .ed-kicker + .ed-rule.
    A fixed label is used because the template exposes no kicker field; it
    reads as the section rubric of the piece.                               */
-body .post-header::before {
+body .post-header::before,
+body .sakka-post-header::before {
     content: "Dispatch";
     display: block;
     margin-bottom: 1rem;
@@ -138,7 +154,8 @@ body .post-header::before {
 }
 
 /* The masthead title — Playfair Display italic, the heart of the look.    */
-body .post-header h1 {
+body .post-header h1,
+body .sakka-post-header h1 {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 800;
@@ -151,7 +168,8 @@ body .post-header h1 {
 }
 
 /* Breadcrumb → a quiet uppercase rubric line.                            */
-body .breadcrumb {
+body .breadcrumb,
+body .sakka-post-breadcrumb {
     font-family: var(--font-meta);
     font-size: 0.66rem;
     letter-spacing: 0.16em;
@@ -159,18 +177,21 @@ body .breadcrumb {
     color: var(--ed-ink-soft);
     margin-bottom: 0.4rem;
 }
-body .breadcrumb a {
+body .breadcrumb a,
+body .sakka-post-breadcrumb a {
     color: var(--ed-ink-soft);
     text-decoration: none;
 }
-body .breadcrumb a:hover {
+body .breadcrumb a:hover,
+body .sakka-post-breadcrumb a:hover {
     color: var(--ed-oxblood);
 }
 
 /* Signature gesture #2 — a small-caps BYLINE line under the title, ruled
    off below.  .post-meta is the date + read-time row; render it as the
    masthead byline: small-caps, tracked, sitting on a hairline.           */
-body .post-meta {
+body .post-meta,
+body .sakka-post-meta {
     font-family: var(--font-family);
     font-variant: small-caps;
     font-size: 0.95rem;
@@ -180,12 +201,17 @@ body .post-meta {
     border-bottom: 1px solid var(--ed-rule);
     margin-top: 0.25rem;
 }
-body .post-meta time { color: var(--ed-ink); }
-body .read-time { color: var(--ed-ink-soft); }
+body .post-meta time,
+body .sakka-post-meta time { color: var(--ed-ink); }
+body .read-time,
+body .sakka-post-read-time { color: var(--ed-ink-soft); }
 
 /* Tags → set in oxblood small-caps "filed under" chips, flat not pill.    */
-body .tags { margin-top: 1rem; }
-body .tags .tag {
+body .tags,
+body .sakka-post-tags,
+body .sakka-card-tags { margin-top: 1rem; }
+body .tags .tag,
+body .sakka-post-tags .sakka-post-tag {
     background: transparent;
     border: 1px solid var(--ed-rule-strong);
     border-radius: 0;
@@ -196,7 +222,8 @@ body .tags .tag {
     text-transform: uppercase;
     padding: 0.18rem 0.55rem;
 }
-body .tags .tag:hover {
+body .tags .tag:hover,
+body .sakka-post-tags .sakka-post-tag:hover {
     background: var(--ed-oxblood);
     border-color: var(--ed-oxblood);
     color: var(--ed-paper);
@@ -205,6 +232,13 @@ body .tags .tag:hover {
 /* ── The article body ─────────────────────────────────────────────── */
 
 body .post-body {
+    font-family: var(--font-family);
+    font-size: 1.2rem;
+    line-height: 1.72;
+    color: var(--ed-ink);
+    font-feature-settings: "liga" 1, "onum" 1, "kern" 1;
+}
+body :where(.sakka-post) .sakka-prose {
     font-family: var(--font-family);
     font-size: 1.2rem;
     line-height: 1.72;
@@ -224,82 +258,140 @@ body .post-body > p:first-of-type::first-letter {
     padding: 0.32rem 0.6rem 0 0;
     color: var(--ed-oxblood);
 }
+body :where(.sakka-post) .sakka-prose > p:first-of-type::first-letter {
+    float: left;
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 800;
+    font-size: 4.6rem;
+    line-height: 0.72;
+    padding: 0.32rem 0.6rem 0 0;
+    color: var(--ed-oxblood);
+}
 /* A drop cap looks wrong when the opening paragraph is actually a heading
    or a figure; only the true first paragraph should get it (handled by
    :first-of-type), and we lift the first line slightly for optical fit.   */
 body .post-body > p:first-of-type {
     text-indent: 0;
 }
+body :where(.sakka-post) .sakka-prose > p:first-of-type {
+    text-indent: 0;
+}
 
 /* Body headings — Playfair, the down-page subheads of the piece.          */
 body .post-body h2,
+body .sakka-prose h2,
 body .post-body h3,
-body .post-body h4 {
+body .sakka-prose h3,
+body .post-body h4,
+body .sakka-prose h4 {
     font-family: var(--font-display);
-    font-style: italic;
     font-weight: 700;
-    color: var(--ed-ink);
-    letter-spacing: -0.01em;
     line-height: 1.18;
 }
-body .post-body h2 {
+body .post-body h2,
+body .post-body h3,
+body .post-body h4 {
+    font-style: italic;
+    color: var(--ed-ink);
+    letter-spacing: -0.01em;
+}
+body :where(.sakka-post) .sakka-prose h2,
+body :where(.sakka-post) .sakka-prose h3,
+body :where(.sakka-post) .sakka-prose h4 {
+    font-style: italic;
+    color: var(--ed-ink);
+    letter-spacing: -0.01em;
+}
+body .post-body h2,
+body .sakka-prose h2 {
     font-size: 1.9rem;
     margin: 2.6rem 0 0.7rem;
     /* a hairline above each major subhead — the thin column rule motif    */
     padding-top: 1.1rem;
     border-top: 1px solid var(--ed-rule);
 }
-body .post-body h3 { font-size: 1.5rem; margin: 2.1rem 0 0.5rem; }
-body .post-body h4 {
+body .post-body h3,
+body .sakka-prose h3 { font-size: 1.5rem; margin: 2.1rem 0 0.5rem; }
+body .post-body h4,
+body .sakka-prose h4 {
     font-size: 1.2rem;
+}
+body .post-body h4 {
+    font-style: normal;
+    font-variant: small-caps;
+    letter-spacing: 0.04em;
+}
+body :where(.sakka-post) .sakka-prose h4 {
     font-style: normal;
     font-variant: small-caps;
     letter-spacing: 0.04em;
 }
 
-body .post-body p { margin-bottom: 1.3rem; text-wrap: pretty; }
+body .post-body p,
+body .sakka-prose p { margin-bottom: 1.3rem; text-wrap: pretty; }
 
 /* Links — oxblood, underlined in the classic editorial way (a fine rule
    that thickens, not a colour-only swap).                                 */
-body .post-body a {
+body .post-body a,
+body .sakka-prose a {
     color: var(--ed-oxblood);
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 0.16em;
     text-decoration-color: var(--ed-rule-strong);
 }
-body .post-body a:hover {
+body .post-body a:hover,
+body .sakka-prose a:hover {
     text-decoration-color: var(--ed-oxblood);
 }
 
 /* Pull-quote / blockquote — drop the left bar for a hanging italic set
    off by hairlines top and bottom, centred and larger: a magazine pull.   */
-body .post-body blockquote {
+body .post-body blockquote,
+body .sakka-prose blockquote {
     border-left: none;
     border-top: 1px solid var(--ed-rule);
     border-bottom: 1px solid var(--ed-rule);
     margin: 2rem 0;
     padding: 1.4rem 1.5rem;
-    font-family: var(--font-display);
     font-style: italic;
+    color: var(--ed-ink);
+}
+body .post-body blockquote {
+    font-family: var(--font-display);
     font-size: 1.35rem;
     line-height: 1.4;
-    color: var(--ed-ink);
     text-align: center;
 }
-body .post-body blockquote p { margin-bottom: 0.6rem; }
-body .post-body blockquote p:last-child { margin-bottom: 0; }
+body :where(.sakka-post) .sakka-prose blockquote {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    line-height: 1.4;
+    text-align: center;
+}
+body .post-body blockquote p,
+body .sakka-prose blockquote p { margin-bottom: 0.6rem; }
+body .post-body blockquote p:last-child,
+body .sakka-prose blockquote p:last-child { margin-bottom: 0; }
 
 /* Inline code + code blocks — keep the monospace, but on warm stock with a
    hairline rather than a grey web box, so it sits inside the page.        */
-body .post-body :not(pre) > code {
+body .post-body :not(pre) > code,
+body .sakka-prose :not(pre) > code {
     background: var(--ed-paper-2);
     border: 1px solid var(--ed-rule);
     border-radius: 0;
-    color: var(--ed-ink);
     font-size: 0.84em;
 }
-body .post-body pre {
+body .post-body :not(pre) > code {
+    color: var(--ed-ink);
+}
+body :where(.sakka-post) .sakka-prose :not(pre) > code {
+    color: var(--ed-ink);
+}
+body .post-body pre,
+body .sakka-prose pre {
     background: var(--ed-paper-2);
     border: 1px solid var(--ed-rule);
     border-radius: 0;
@@ -308,28 +400,36 @@ body .post-body pre {
 }
 
 /* Lists — restrained, with old-style markers.                            */
-body .post-body ul { list-style: none; padding-left: 1.4rem; }
-body .post-body ul > li { position: relative; }
-body .post-body ul > li::before {
+body .post-body ul,
+body .sakka-prose ul { list-style: none; padding-left: 1.4rem; }
+body .post-body ul > li,
+body .sakka-prose ul > li { position: relative; }
+body .post-body ul > li::before,
+body .sakka-prose ul > li::before {
     content: "\2014";          /* em dash bullet — a typeset list mark      */
     position: absolute;
     left: -1.4rem;
     color: var(--ed-oxblood);
 }
-body .post-body ol { padding-left: 1.6rem; }
-body .post-body ol > li::marker {
+body .post-body ol,
+body .sakka-prose ol { padding-left: 1.6rem; }
+body .post-body ol > li::marker,
+body .sakka-prose ol > li::marker {
     color: var(--ed-oxblood);
     font-variant-numeric: oldstyle-nums;
 }
-body .post-body li { margin-bottom: 0.4rem; }
+body .post-body li,
+body .sakka-prose li { margin-bottom: 0.4rem; }
 
 /* Horizontal rule → a centred section ornament, the printed "§" pause.    */
-body .post-body hr {
+body .post-body hr,
+body .sakka-prose hr {
     border: none;
     margin: 2.6rem 0;
     text-align: center;
 }
-body .post-body hr::before {
+body .post-body hr::before,
+body .sakka-prose hr::before {
     content: "\00A7";          /* section sign                              */
     color: var(--ed-oxblood);
     font-family: var(--font-display);
@@ -337,30 +437,45 @@ body .post-body hr::before {
 }
 
 body .post-body figcaption,
+body .sakka-prose figcaption,
 body figure figcaption {
     font-family: var(--font-family);
     font-style: italic;
     color: var(--ed-ink-soft);
 }
 body .post-body img,
-body .post-body figure img { border-radius: 0; }
+body .sakka-prose img,
+body .post-body figure img,
+body .sakka-prose figure img { border-radius: 0; }
 
 /* Tables — hairline ruling, small-caps head.                             */
+body .post-body th,
+body .sakka-prose th {
+    border-color: var(--ed-rule-strong);
+}
 body .post-body th {
     font-variant: small-caps;
     letter-spacing: 0.04em;
-    border-color: var(--ed-rule-strong);
 }
-body .post-body td { border-color: var(--ed-rule); }
+body :where(.sakka-post) .sakka-prose th {
+    font-variant: small-caps;
+    letter-spacing: 0.04em;
+}
+body .post-body td,
+body .sakka-prose td { border-color: var(--ed-rule); }
 
 /* ── Series / backlinks / post-nav — quiet apparatus, ruled off ─────── */
 body .series-nav,
-body .backlinks {
+body .sakka-post-series,
+body .backlinks,
+body .sakka-post-backlinks {
     border-top: 1px solid var(--ed-rule);
     padding-top: 1.2rem;
 }
 body .series-nav h2,
-body .backlinks h2 {
+body .sakka-post-series h2,
+body .backlinks h2,
+body .sakka-post-backlinks h2 {
     font-family: var(--font-family);
     font-variant: small-caps;
     letter-spacing: 0.06em;
@@ -368,31 +483,41 @@ body .backlinks h2 {
     color: var(--ed-ink-soft);
 }
 body .series-nav a,
-body .backlinks a { color: var(--ed-oxblood); }
+body .sakka-post-series a,
+body .backlinks a,
+body .sakka-post-backlinks a { color: var(--ed-oxblood); }
 
-body .post-nav {
+body .post-nav,
+body .sakka-post-nav {
     border-top: 1px solid var(--ed-rule-strong);
     padding-top: 1.4rem;
     margin-top: 2.6rem;
 }
-body .post-nav a {
+body .post-nav a,
+body .sakka-post-nav a {
     font-family: var(--font-display);
     font-style: italic;
     color: var(--ed-ink);
 }
-body .post-nav a:hover { color: var(--ed-oxblood); }
+body .post-nav a:hover,
+body .sakka-post-nav a:hover { color: var(--ed-oxblood); }
 body .post-nav-space { font-style: normal; font-variant: small-caps; }
 
 /* ── Floating table of contents — a thin marginal rule, oxblood active ── */
-body .toc-float-label {
+body .toc-float-label,
+body .sakka-toc-label {
     font-family: var(--font-meta);
     letter-spacing: 0.16em;
     color: var(--ed-oxblood);
 }
-body .toc-float ul { border-left-color: var(--ed-rule-strong); }
-body .toc-float li a { color: var(--ed-ink-soft); }
-body .toc-float li a:hover { color: var(--ed-ink); }
-body .toc-float li a.active {
+body .toc-float ul,
+body .sakka-toc ul { border-left-color: var(--ed-rule-strong); }
+body .toc-float li a,
+body .sakka-toc li a { color: var(--ed-ink-soft); }
+body .toc-float li a:hover,
+body .sakka-toc li a:hover { color: var(--ed-ink); }
+body .toc-float li a.active,
+body .sakka-toc li a.active {
     color: var(--ed-oxblood);
     border-left-color: var(--ed-oxblood);
 }
@@ -406,12 +531,14 @@ body .toc-float li a.active {
    ===================================================================== */
 
 /* Fallback header (when no masthead section is configured).               */
-body .space-header {
+body .space-header,
+body .sakka-space-header {
     text-align: center;
     border-bottom: 3px double var(--ed-rule-strong);
     padding-bottom: 1.4rem;
 }
-body .space-header h1 {
+body .space-header h1,
+body .sakka-space-header h1 {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 900;
@@ -421,28 +548,33 @@ body .space-header h1 {
     color: var(--ed-ink);
     text-wrap: balance;
 }
-body .space-header-desc {
+body .space-header-desc,
+body .sakka-space-header-desc {
     font-family: var(--font-meta);
     font-size: 0.72rem;
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: var(--ed-oxblood);
 }
-body .cat-nav a {
+body .cat-nav a,
+body .sakka-space-header-subnav a {
     font-family: var(--font-meta);
     font-size: 0.66rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--ed-ink-soft);
 }
-body .cat-nav a:hover { color: var(--ed-oxblood); }
+body .cat-nav a:hover,
+body .sakka-space-header-subnav a:hover { color: var(--ed-oxblood); }
 
 /* ── Masthead nameplate (section_masthead.html) ────────────────────── */
-body .broadsheet-masthead {
+body .broadsheet-masthead,
+body .sakka-masthead {
     border-bottom: 3px double var(--ed-rule-strong);
     padding: 2.6rem 0 1.6rem;
 }
-body .broadsheet-masthead h1 {
+body .broadsheet-masthead h1,
+body .sakka-masthead h1 {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 900;
@@ -452,7 +584,8 @@ body .broadsheet-masthead h1 {
     color: var(--ed-ink);
     text-wrap: balance;
 }
-body .broadsheet-masthead .dateline {
+body .broadsheet-masthead .dateline,
+body .sakka-masthead .sakka-masthead-dateline {
     font-family: var(--font-meta);
     font-size: 0.72rem;
     letter-spacing: 0.22em;
@@ -467,7 +600,8 @@ body .broadsheet-masthead .dateline {
    emits .post-card, so those rules stay alongside the .section--grid mirror.  */
 
 /* ── Lead feature (.section--lead) ─────────────────────────────────── */
-body .section--lead {
+body .section--lead,
+body .sakka-card-list--lead {
     /* column-gap only — the lead feature spans the sidebar's rows via
        grid-row:1/span N, which relies on the base row-gap:0 (a row-gap here
        would multiply across the empty spanned tracks). */
@@ -475,8 +609,10 @@ body .section--lead {
     padding-bottom: 2rem;
     border-bottom: 1px solid var(--ed-rule);
 }
-body .section--lead .section-item:first-child .item-media { border-radius: 0; }
-body .section--lead .section-item:first-child .item-title {
+body .section--lead .section-item:first-child .item-media,
+body .sakka-card-list--lead .sakka-card:first-child .sakka-card-media { border-radius: 0; }
+body .section--lead .section-item:first-child .item-title,
+body .sakka-card-list--lead .sakka-card:first-child .sakka-card-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
@@ -486,7 +622,8 @@ body .section--lead .section-item:first-child .item-title {
     color: var(--ed-ink);
     text-wrap: balance;
 }
-body .section--lead .section-item:first-child .item-desc {
+body .section--lead .section-item:first-child .item-desc,
+body .sakka-card-list--lead .sakka-card:first-child .sakka-card-desc {
     font-family: var(--font-family);
     font-size: 1.05rem;
     line-height: 1.5;
@@ -495,22 +632,27 @@ body .section--lead .section-item:first-child .item-desc {
 /* The "Latest" rule above the sidebar + the well's "More Stories" rule are
    both ::before labels now — the section-label gesture (oxblood meta).     */
 body .section--lead .section-item:nth-child(2)::before,
-body .section--columns::before {
+body .sakka-card-list--lead .sakka-card:nth-child(2)::before,
+body .section--columns::before,
+body .sakka-card-list--columns::before {
     font-family: var(--font-meta);
     letter-spacing: 0.18em;
     color: var(--ed-oxblood);
 }
 /* The sidebar "Latest" items — their left bar is the column rule.         */
-body .section--lead .section-item:not(:first-child) {
+body .section--lead .section-item:not(:first-child),
+body .sakka-card-list--lead .sakka-card:not(:first-child) {
     border-left-color: var(--ed-oxblood);
 }
-body .section--lead .section-item:not(:first-child) .item-title {
+body .section--lead .section-item:not(:first-child) .item-title,
+body .sakka-card-list--lead .sakka-card:not(:first-child) .sakka-card-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
     color: var(--ed-ink);
 }
-body .section--lead .section-item:not(:first-child) .item-meta {
+body .section--lead .section-item:not(:first-child) .item-meta,
+body .sakka-card-list--lead .sakka-card:not(:first-child) .sakka-card-meta {
     font-family: var(--font-meta);
     font-size: 0.66rem;
     letter-spacing: 0.1em;
@@ -519,22 +661,27 @@ body .section--lead .section-item:not(:first-child) .item-meta {
 }
 
 /* ── The well: three-column "More Stories" (.section--columns) ─────── */
-body .section--columns {
+body .section--columns,
+body .sakka-card-list--columns {
     gap: 0;
 }
 /* Signature gesture #4 — thin COLUMN RULES between the well columns, the
    way a printed page divides its grid.  Items are a flat list, so rule
    every one but the first.                                                */
-body .section--columns .section-item {
+body .section--columns .section-item,
+body .sakka-card-list--columns .sakka-card {
     padding: 0 1.6rem;
     border-left: 1px solid var(--ed-rule);
 }
-body .section--columns .section-item:first-child {
+body .section--columns .section-item:first-child,
+body .sakka-card-list--columns .sakka-card:first-child {
     border-left: none;
     padding-left: 0;
 }
-body .section--columns .item-media { border-radius: 0; margin-bottom: 0.8rem; }
-body .section--columns .item-title {
+body .section--columns .item-media,
+body .sakka-card-list--columns .sakka-card-media { border-radius: 0; margin-bottom: 0.8rem; }
+body .section--columns .item-title,
+body .sakka-card-list--columns .sakka-card-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
@@ -544,7 +691,8 @@ body .section--columns .item-title {
     color: var(--ed-ink);
     text-wrap: balance;
 }
-body .section--columns .item-desc {
+body .section--columns .item-desc,
+body .sakka-card-list--columns .sakka-card-desc {
     font-family: var(--font-family);
     font-size: 0.95rem;
     line-height: 1.5;
@@ -552,32 +700,38 @@ body .section--columns .item-desc {
 }
 
 /* ── Plain post list (.section--list) — ruled rows ─────────────────── */
-body .section--list .section-item {
+body .section--list .section-item,
+body .sakka-card-list--list .sakka-card {
     border-bottom: 1px solid var(--ed-rule);
 }
-body .section--list .section-item:hover {
+body .section--list .section-item:hover,
+body .sakka-card-list--list .sakka-card:hover {
     background: color-mix(in srgb, var(--ed-ink) 5%, transparent);
 }
-body .section--list .item-meta {
+body .section--list .item-meta,
+body .sakka-card-list--list .sakka-card-meta {
     font-family: var(--font-meta);
     font-size: 0.7rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ed-ink-soft);
 }
-body .section--list .item-title {
+body .section--list .item-title,
+body .sakka-card-list--list .sakka-card-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
     font-size: 1.25rem;
     color: var(--ed-ink);
 }
-body .section--list .item-desc {
+body .section--list .item-desc,
+body .sakka-card-list--list .sakka-card-desc {
     font-family: var(--font-family);
     font-size: 0.95rem;
     color: var(--ed-ink-soft);
 }
-body .section--list .item-eyebrow {
+body .section--list .item-eyebrow,
+body .sakka-card-list--list .sakka-card-eyebrow {
     background: transparent;
     border: 1px solid var(--ed-rule-strong);
     border-radius: 0;
@@ -592,8 +746,16 @@ body .section--list .item-eyebrow {
    serif treatment; the .post-card rules stay for the home page.          */
 body .post-card,
 body .section--grid .section-item,
+body .sakka-card-list--grid .sakka-card,
 body .section--hero .section-item:first-child,
-body .section--hero .section-item:not(:first-child) {
+body .sakka-card-list--hero .sakka-card:first-child,
+body .section--hero .section-item:not(:first-child),
+body .sakka-card-list--hero .sakka-card:not(:first-child) {
+    background: var(--ed-paper);
+    border: 1px solid var(--ed-rule);
+    border-radius: 0;
+}
+body :where(.sakka-card-list--posts) .sakka-card {
     background: var(--ed-paper);
     border: 1px solid var(--ed-rule);
     border-radius: 0;
@@ -601,12 +763,27 @@ body .section--hero .section-item:not(:first-child) {
 body .post-card-cover,
 body .post-card img,
 body .section--grid .item-media,
+body .sakka-card-list--grid .sakka-card-media,
 body .section--hero .item-media,
-body .section--masonry .item-media { border-radius: 0; }
+body .sakka-card-list--hero .sakka-card-media,
+body .section--masonry .item-media,
+body .sakka-card-list--masonry .sakka-card-media { border-radius: 0; }
+body :where(.sakka-card-list--posts) .sakka-card-body,
+body :where(.sakka-card-list--posts) .sakka-card img { border-radius: 0; }
 body .post-card-body h3,
 body .section--grid .item-title,
+body .sakka-card-list--grid .sakka-card-title,
 body .section--hero .item-title,
-body .section--masonry .item-title {
+body .sakka-card-list--hero .sakka-card-title,
+body .section--masonry .item-title,
+body .sakka-card-list--masonry .sakka-card-title {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ed-ink);
+}
+body :where(.sakka-card-list--posts) h3.sakka-card-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
@@ -615,14 +792,30 @@ body .section--masonry .item-title {
 }
 body .post-card-body p,
 body .section--grid .item-desc,
-body .section--hero .item-desc {
+body .sakka-card-list--grid .sakka-card-desc,
+body .section--hero .item-desc,
+body .sakka-card-list--hero .sakka-card-desc {
+    font-family: var(--font-family);
+    color: var(--ed-ink-soft);
+}
+body :where(.sakka-card-list--posts) p.sakka-card-desc {
     font-family: var(--font-family);
     color: var(--ed-ink-soft);
 }
 body .post-card-meta,
 body .section--grid .item-meta,
+body .sakka-card-list--grid .sakka-card-meta,
 body .section--hero .item-meta,
-body .section--masonry .item-meta {
+body .sakka-card-list--hero .sakka-card-meta,
+body .section--masonry .item-meta,
+body .sakka-card-list--masonry .sakka-card-meta {
+    font-family: var(--font-meta);
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ed-ink-soft);
+}
+body :where(.sakka-card-list--posts) .sakka-card-meta {
     font-family: var(--font-meta);
     font-size: 0.66rem;
     letter-spacing: 0.1em;
@@ -631,14 +824,18 @@ body .section--masonry .item-meta {
 }
 /* Masonry items carry light text over the image; keep those white.        */
 body .section--masonry .item-title,
-body .section--masonry .item-meta { color: #fff; }
+body .sakka-card-list--masonry .sakka-card-title,
+body .section--masonry .item-meta,
+body .sakka-card-list--masonry .sakka-card-meta { color: #fff; }
 
 /* ── Motion: only a whisper, and only when the reader allows it ─────── */
 @media (prefers-reduced-motion: no-preference) {
-    body .post-header h1 {
+    body .post-header h1,
+    body .sakka-post-header h1 {
         animation: ed-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
-    body .post-header::before {
+    body .post-header::before,
+    body .sakka-post-header::before {
         animation: ed-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
         animation-delay: 60ms;
     }
@@ -658,13 +855,22 @@ body .section--masonry .item-meta { color: #fff; }
         padding: 0;
         color: var(--ed-oxblood);
     }
+    body :where(.sakka-post) .sakka-prose > p:first-of-type::first-letter {
+        float: none;
+        font-size: inherit;
+        line-height: inherit;
+        padding: 0;
+        color: var(--ed-oxblood);
+    }
     /* The 3-up well stacks to one column; drop the inter-column rules.    */
-    body .section--columns .section-item {
+    body .section--columns .section-item,
+    body .sakka-card-list--columns .sakka-card {
         border-left: none;
         padding: 1.2rem 0;
         border-top: 1px solid var(--ed-rule);
     }
-    body .section--columns .section-item:first-child {
+    body .section--columns .section-item:first-child,
+    body .sakka-card-list--columns .sakka-card:first-child {
         border-top: none;
     }
 }

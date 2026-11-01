@@ -46,6 +46,7 @@ use lightningcss::values::url::Url;
 use lightningcss::visit_types;
 use lightningcss::visitor::{Visit, VisitTypes, Visitor};
 
+mod nesting;
 mod references;
 
 /// Why a finding was raised.
@@ -136,6 +137,41 @@ fn parser_options<'a>() -> ParserOptions<'a> {
     ParserOptions::default()
 }
 
+/// Why [`parse_stylesheet`] returned no stylesheet.
+enum ParseFailure<'i> {
+    /// Past [`nesting::MAX_NESTING_DEPTH`] or [`nesting::MAX_PAREN_DEPTH`];
+    /// never handed to the parser.
+    TooDeep,
+    Invalid(LcssError<ParserError<'i>>),
+}
+
+impl std::fmt::Debug for ParseFailure<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooDeep => write!(
+                f,
+                "nested more than {} levels deep, or parentheses more than {}",
+                nesting::MAX_NESTING_DEPTH,
+                nesting::MAX_PAREN_DEPTH
+            ),
+            Self::Invalid(error) => error.fmt(f),
+        }
+    }
+}
+
+/// Parse a stylesheet, unless its blocks or parentheses nest past the limits in
+/// [`nesting`]. Those limits bound depth, not the size or cost of what the parser
+/// builds within it. Every stylesheet this crate parses comes through here.
+fn parse_stylesheet<'i>(
+    css: &'i str,
+    options: ParserOptions<'i>,
+) -> Result<StyleSheet<'i>, ParseFailure<'i>> {
+    if nesting::nested_too_deep(css) {
+        return Err(ParseFailure::TooDeep);
+    }
+    StyleSheet::parse(css, options).map_err(ParseFailure::Invalid)
+}
+
 /// Minified CSS plus every parse diagnostic recovered along the way.
 #[derive(Debug, Clone)]
 pub struct MinifyResult {
@@ -167,11 +203,18 @@ pub fn minify(css: &str) -> MinifyResult {
         warnings: Some(Arc::clone(&recovered)),
         ..ParserOptions::default()
     };
-    let Ok(sheet) = StyleSheet::parse(css, options) else {
-        return MinifyResult {
-            css: css.to_string(),
-            warnings: vec!["CSS failed to parse; file left unminified".into()],
-        };
+    let sheet = match parse_stylesheet(css, options) {
+        Ok(sheet) => sheet,
+        Err(error) => {
+            let reason = match error {
+                ParseFailure::TooDeep => "CSS is nested too deep to parse",
+                ParseFailure::Invalid(_) => "CSS failed to parse",
+            };
+            return MinifyResult {
+                css: css.to_string(),
+                warnings: vec![format!("{reason}; file left unminified")],
+            };
+        }
     };
     let mut warnings: Vec<String> = recovered
         .read()
@@ -221,7 +264,7 @@ fn format_parse_warning(e: &LcssError<ParserError<'_>>) -> String {
 pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
     // Parse. A parse failure is itself a rejection: if we cannot fully model
     // the CSS we cannot guarantee anything about it, so we refuse to serve it.
-    let mut stylesheet = match StyleSheet::parse(css, parser_options()) {
+    let mut stylesheet = match parse_stylesheet(css, parser_options()) {
         Ok(s) => s,
         Err(e) => {
             return ScanResult::rejected(vec![Finding::reject(
@@ -325,7 +368,7 @@ fn scope_stylesheet(stylesheet: &mut StyleSheet<'_>, ctx: &ScanContext) -> Resul
         String::new()
     } else {
         let wrapped = format!("{} {{\n{}\n}}", ctx.scope_selector, body_css);
-        let sheet = StyleSheet::parse(&wrapped, ParserOptions::default())
+        let sheet = parse_stylesheet(&wrapped, ParserOptions::default())
             .map_err(|e| format!("re-parse of scoped body failed: {e:?}"))?;
         sheet
             .to_css(PrinterOptions::default())
@@ -422,7 +465,7 @@ struct SecurityVisitor {
 /// Validate static SVG styling, permitting only fragment and raster-data URLs.
 /// Styles are parsed as CSS; escaped URL tokens follow the same checks.
 pub fn validate_svg_styles(css: &str) -> bool {
-    let Ok(mut sheet) = StyleSheet::parse(css, ParserOptions::default()) else {
+    let Ok(mut sheet) = parse_stylesheet(css, ParserOptions::default()) else {
         return false;
     };
     let mut visitor = SecurityVisitor {
@@ -864,3 +907,7 @@ mod minify_tests;
 mod tests;
 
 pub mod color;
+pub mod imports;
+pub mod layering;
+pub mod standard;
+pub mod urls;

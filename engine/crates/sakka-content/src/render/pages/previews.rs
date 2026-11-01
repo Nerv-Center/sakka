@@ -1,8 +1,6 @@
 //! Isolated previews for theme cards, sections and hero styles.
 use super::*;
 
-mod css_urls;
-
 /// A self-contained sample cover (an inline gradient) so preview tiles need no
 /// media fixture and every theme renders comparably.
 pub(super) const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
@@ -103,18 +101,20 @@ pub(super) fn wrap_card_preview_page(
     wrap_preview_page(&inner, style_css, anim_css, extra_css)
 }
 
-/// Read a theme's source `style.css` + `card-animations.css` for inlining into a
-/// preview page. Missing files yield empty strings (an unbuilt/partial theme
-/// still previews, just without those rules). Relative URLs are rebased with
+/// Read a theme's source `style.css`, with its local imports inlined as the
+/// build publishes it, + `card-animations.css` for inlining into a preview
+/// page. Missing files yield empty strings (an unbuilt/partial theme still
+/// previews, just without those rules). Relative URLs are rebased with
 /// [`rebase_theme_css`].
 pub(super) fn read_theme_preview_css(themes_dir: &Path, theme: &str) -> (String, String) {
-    let static_dir = themes_dir.join(theme).join("static");
-    let read = |name: &str| {
-        std::fs::read_to_string(static_dir.join(name))
+    let style = crate::render::theme_css::read_theme_style(themes_dir, theme)
+        .map(|css| rebase_theme_css(&css, theme))
+        .unwrap_or_default();
+    let animations =
+        std::fs::read_to_string(themes_dir.join(theme).join("static/card-animations.css"))
             .map(|css| rebase_theme_css(&css, theme))
-            .unwrap_or_default()
-    };
-    (read("style.css"), read("card-animations.css"))
+            .unwrap_or_default();
+    (style, animations)
 }
 
 /// Point the relative URLs of CSS written for `theme`'s `static/` directory at
@@ -131,7 +131,7 @@ pub(super) fn rebase_theme_css(css: &str, theme: &str) -> String {
         }
     }
     directory.push('/');
-    css_urls::rebase(css, &directory)
+    sakka_css::urls::rebase(css, &directory)
 }
 
 /// Render one sample card in `style` for the CMS picker's live preview tile: the

@@ -22,9 +22,7 @@ pub(super) fn generate_og_images(
 
     // Extract theme colors from the active theme's style.css
     let theme_name = config.theme();
-    let style_path = themes_dir.join(theme_name).join("static").join("style.css");
-    let style_css = std::fs::read_to_string(&style_path).unwrap_or_default();
-    let colors = og::extract_theme_colors(&style_css);
+    let colors = theme_colors(themes_dir, theme_name);
 
     // Load site icon if configured
     let media_dir = project_dir.join("media");
@@ -206,10 +204,7 @@ pub(super) fn generate_og_images(
         };
         let colors_for_space = space_theme_colors
             .entry(theme_name.to_string())
-            .or_insert_with(|| {
-                let p = themes_dir.join(theme_name).join("static").join("style.css");
-                og::extract_theme_colors(&std::fs::read_to_string(&p).unwrap_or_default())
-            });
+            .or_insert_with(|| theme_colors(themes_dir, theme_name));
 
         let prefix = type_prefix(&space.config.space_type);
         let cover_bytes = space
@@ -288,3 +283,20 @@ pub(super) fn generate_og_images(
 
     Ok(())
 }
+
+/// The OG image colours of `theme`: each from its tokens, as the build emits
+/// them, else from the stylesheet it publishes, which for a theme with no
+/// `static/style.css` of its own is its nearest ancestor's.
+fn theme_colors(themes_dir: &Path, theme: &str) -> og::ThemeColors {
+    let css = sakka_content::render::theme_css::read_published_style(themes_dir, theme);
+    // A token file that cannot be read aborts publication where the stylesheet
+    // is written; a social card alone does not need to fail for it.
+    let tokens = super::assets::theme_token_css(themes_dir, theme).unwrap_or_else(|error| {
+        tracing::warn!("reading tokens of theme {theme}: {error:#}");
+        None
+    });
+    og::theme_colors_with_tokens(tokens.as_deref(), &css.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests;

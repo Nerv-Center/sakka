@@ -71,8 +71,11 @@ async fn held_delete_orders_before_password_change(table: &str, ip: &str) {
     // The main test database has one connection. A guarded DELETE holds it
     // while waiting on the separate firewall database; the vulnerable route
     // leaves it free. Observe that ordering before starting password change.
+    // The write queue is per process, so the DELETE may first wait behind a
+    // write from another test, including the other table's run of this one.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut guard_acquired = false;
-    for _ in 0..30 {
+    while tokio::time::Instant::now() < deadline {
         if tokio::time::timeout(std::time::Duration::from_millis(50), state.pool.acquire())
             .await
             .is_err()

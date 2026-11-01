@@ -9,7 +9,7 @@ function setup(html: string) {
   const window = new Window({ url: 'http://localhost/', settings: { disableIframePageLoading: true } })
   const { document } = window
   document.body.innerHTML = html
-  runInNewContext(source, { window, document, navigator: window.navigator })
+  runInNewContext(source, { window, document, navigator: window.navigator, setInterval: () => 0 })
   return { window, document }
 }
 
@@ -87,6 +87,87 @@ describe('authored page interactions', () => {
     try {
       c.document.querySelector('button')!.click()
       expect(c.document.querySelector('iframe')).toBeNull()
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  const videoMarkup = (object: string, open: string) =>
+    `<div class="${object}" data-video-url="https://www.youtube-nocookie.com/embed/abcdefghijk" data-video-remote="true" data-video-presentation="overlay"><button class="${open}">Play video</button></div>`
+  it.each([
+    ['legacy', 'page-video', 'page-video-open'],
+    ['standard', 'sakka-video', 'sakka-video-open'],
+  ])('opens a page video from %s classes and names the dialog parts both ways', async (_name, object, open) => {
+    const c = setup(videoMarkup(object, open))
+    try {
+      c.document.querySelector('button')!.click()
+      expect(c.document.querySelector('iframe')).not.toBeNull()
+      const dialog = c.document.querySelector('dialog')!
+      expect(dialog.className).toBe('page-video-dialog sakka-video-dialog')
+      expect(dialog.querySelector('button')!.className).toBe('page-video-close sakka-video-close')
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  const spoilerMarkup = (c: { root: string; toggle: string; wrap: string; body: string; btn: string; label: string }) =>
+    `<div class="${c.root}" data-labels='{"en":"Show"}'><input type="checkbox" id="s" class="${c.toggle}"><div class="${c.wrap}"><div class="sp-blur"><div class="${c.body}">Hidden</div></div><label for="s" class="${c.btn}"><span class="${c.label}">x</span></label></div></div>`
+  it.each([
+    ['legacy', { root: 'sakka-spoiler', toggle: 'sp-toggle', wrap: 'sp-wrap', body: 'sp-body', btn: 'sp-btn', label: 'sp-btn-label' }],
+    ['standard', { root: 'sakka-spoiler', toggle: 'sakka-spoiler-toggle', wrap: 'sakka-spoiler-wrap', body: 'sakka-spoiler-body', btn: 'sakka-spoiler-button', label: 'sakka-spoiler-button-label' }],
+  ])('enhances a spoiler from %s classes', async (_name, classes) => {
+    const c = setup(spoilerMarkup(classes))
+    try {
+      const button = c.document.querySelector('label')!
+      expect(button.getAttribute('role')).toBe('button')
+      expect(button.querySelector('span')!.textContent).toBe('Show')
+      const toggle = c.document.querySelector('input')!
+      toggle.checked = true
+      c.document.querySelector<HTMLElement>(`.${classes.body}`)!.click()
+      expect(toggle.checked).toBe(false)
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  it.each([
+    ['legacy', 'sp-redacted'],
+    ['standard', 'sakka-spoiler-redacted'],
+  ])('toggles a redacted span from %s classes', async (_name, redacted) => {
+    const c = setup(`<span class="${redacted}"><span>Secret</span></span>`)
+    try {
+      const span = c.document.querySelector('span')!
+      expect(span.getAttribute('role')).toBe('button')
+      expect(span.getAttribute('aria-pressed')).toBe('false')
+      span.click()
+      expect(span.classList.contains('revealed')).toBe(true)
+      expect(span.getAttribute('aria-pressed')).toBe('true')
+      span.click()
+      expect(span.classList.contains('revealed')).toBe(false)
+      expect(span.getAttribute('aria-pressed')).toBe('false')
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  it.each([
+    ['legacy', { after: 'compare-after', handle: 'compare-handle', before: 'compare-before', play: 'compare-play' }],
+    ['standard', { after: 'sakka-compare-after', handle: 'sakka-compare-handle', before: 'sakka-compare-before', play: 'sakka-compare-play' }],
+  ])('moves a compare slider from %s classes', async (_name, classes) => {
+    const c = setup(`<div class="sakka-compare" data-position="30"><img class="${classes.before}" alt=""><div class="${classes.after}"><img alt=""></div><button class="${classes.play}"></button><div class="${classes.handle}" tabindex="0"></div></div>`)
+    try {
+      const handle = c.document.querySelector<HTMLElement>(`.${classes.handle}`)!
+      expect(handle.getAttribute('aria-valuenow')).toBe('30')
+      handle.dispatchEvent(new c.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      expect(handle.getAttribute('aria-valuenow')).toBe('35')
+      expect(c.document.querySelector('button')!.style.display).toBe('none')
+    } finally { await c.window.happyDOM.close() }
+  })
+
+  it.each([
+    ['legacy', { after: 'compare-after', handle: 'compare-handle', before: 'compare-before', play: 'compare-play' }],
+    ['standard', { after: 'sakka-compare-after', handle: 'sakka-compare-handle', before: 'sakka-compare-before', play: 'sakka-compare-play' }],
+  ])('plays both compare videos from %s classes', async (_name, classes) => {
+    const c = setup(`<div class="sakka-compare"><video class="${classes.before}"></video><div class="${classes.after}"><video></video></div><button class="${classes.play}"></button><div class="${classes.handle}" tabindex="0"></div></div>`)
+    try {
+      const play = c.document.querySelector('button')!
+      expect(play.style.display).toBe('')
+      play.click()
+      expect(play.classList.contains('is-playing')).toBe(true)
+      play.click()
+      expect(play.classList.contains('is-playing')).toBe(false)
     } finally { await c.window.happyDOM.close() }
   })
 })

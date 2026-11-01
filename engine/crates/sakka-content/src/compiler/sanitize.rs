@@ -389,6 +389,30 @@ mod tests {
     }
 
     #[test]
+    fn preserves_carousel_standard_classes() {
+        let html = concat!(
+            r#"<div class="sakka-carousel"><div class="carousel-track sakka-carousel-track">"#,
+            r#"<div class="carousel-slide sakka-carousel-slide carousel-fit-cover">x</div></div>"#,
+            r#"<button class="carousel-prev sakka-carousel-prev">p</button>"#,
+            r#"<button class="carousel-next sakka-carousel-next">n</button>"#,
+            r#"<div class="carousel-dots sakka-carousel-dots"></div></div>"#,
+        );
+        let clean = sanitize_html(html);
+        for class in [
+            "carousel-track sakka-carousel-track",
+            "carousel-slide sakka-carousel-slide carousel-fit-cover",
+            "carousel-prev sakka-carousel-prev",
+            "carousel-next sakka-carousel-next",
+            "carousel-dots sakka-carousel-dots",
+        ] {
+            assert!(
+                clean.contains(&format!(r#"class="{class}""#)),
+                "{class}: {clean}"
+            );
+        }
+    }
+
+    #[test]
     fn preserves_svg_compare() {
         let html = concat!(
             r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" "#,

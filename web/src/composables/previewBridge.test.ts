@@ -28,7 +28,7 @@ describe('opaque preview bridge', () => {
   }
 
   it('updates widths, mode, structure, styles and decoration without parent DOM access', () => {
-    doc.body.innerHTML = '<div class="page-bg"></div><main class="content-wrap"><article class="post-body"></article></main><div class="sakka-deco-container"><div class="sakka-deco-floating"></div></div>'
+    doc.body.innerHTML = '<div class="page-bg sakka-page"></div><main class="content-wrap sakka-content"><article class="post-body"></article></main><div class="sakka-deco-container"><div class="sakka-deco-floating"></div></div>'
     install()
     const send = vi.spyOn(child, 'postMessage').mockImplementation(() => {})
     Object.defineProperty(frame, 'contentDocument', { get() { throw new DOMException('Opaque origin', 'SecurityError') } })
@@ -40,7 +40,7 @@ describe('opaque preview bridge', () => {
     expect(doc.documentElement.dataset.theme).toBe('dark')
     expect(doc.body.dataset.ornaments).toBe('off')
     expect(doc.getElementById('sakka-visibility')?.textContent).toContain('display:none')
-    expect(doc.querySelector<HTMLElement>('.page-bg')?.style.opacity).toBe('0.4')
+    expect(doc.querySelector<HTMLElement>('.sakka-page')?.style.opacity).toBe('0.4')
     expect(doc.querySelector<HTMLElement>('.sakka-deco-floating')?.style.left).toBe('27%')
     expect(doc.querySelector('[data-sakka-hl]')?.className).toBe('post-body')
   })

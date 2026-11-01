@@ -731,20 +731,29 @@ pub(super) fn merge_component_cfg(
     serde_json::Value::Object(obj)
 }
 
-/// Append user-supplied custom CSS to all output style.css files.
-/// Called after component vars so custom CSS has highest specificity.
-pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
+/// Append `text` to an existing file. Returns once the write has finished:
+/// tokio's `write_all` only queues it, and a file dropped before a flush may
+/// still have it in flight, with any error lost.
+pub(super) async fn append_to_file(path: &Path, text: &str) -> Result<()> {
     use tokio::io::AsyncWriteExt;
 
+    let mut file = tokio::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .await?;
+    file.write_all(text.as_bytes()).await?;
+    file.flush().await?;
+    Ok(())
+}
+
+/// Append user-supplied custom CSS to all output style.css files.
+/// It sits outside every layer, so it beats all the layered sheets of a page.
+pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
     let block = format!("\n/* custom css */\n{}\n", custom_css);
 
     let style_path = output_dir.join("static").join("style.css");
     if style_path.exists() {
-        let mut file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .open(&style_path)
-            .await?;
-        file.write_all(block.as_bytes()).await?;
+        append_to_file(&style_path, &block).await?;
     }
 
     let themes_static = output_dir.join("static").join("themes");
@@ -753,11 +762,7 @@ pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Re
             let entry = entry?;
             let theme_style = entry.path().join("style.css");
             if theme_style.exists() {
-                let mut file = tokio::fs::OpenOptions::new()
-                    .append(true)
-                    .open(&theme_style)
-                    .await?;
-                file.write_all(block.as_bytes()).await?;
+                append_to_file(&theme_style, &block).await?;
             }
         }
     }
@@ -792,7 +797,11 @@ pub(super) async fn resolve_custom_snippets(
         {
             continue;
         }
-        let code = s["code"].as_str().unwrap_or("");
+        // Text pasted from a file can start with a byte order mark.
+        let code = s["code"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start_matches('\u{feff}');
         if code.is_empty() {
             continue;
         }

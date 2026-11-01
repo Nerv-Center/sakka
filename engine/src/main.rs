@@ -39,6 +39,18 @@ use clap::Parser;
 
 use cli::{Cli, Command};
 
+/// Without a subscriber `tracing::warn!` prints nothing, so a command would
+/// finish without saying what went wrong.
+fn print_warnings_to_stderr() {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        .without_time()
+        .init();
+}
+
 fn main() -> Result<()> {
     if let Some(result) =
         compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>())
@@ -47,6 +59,14 @@ fn main() -> Result<()> {
     }
     let cli = Cli::parse();
     let project_dir = std::env::current_dir()?;
+
+    #[cfg(feature = "serve")]
+    let sets_up_its_own_subscriber = matches!(cli.command, Command::Serve { .. });
+    #[cfg(not(feature = "serve"))]
+    let sets_up_its_own_subscriber = false;
+    if !sets_up_its_own_subscriber {
+        print_warnings_to_stderr();
+    }
 
     match cli.command {
         Command::Init { name } => commands::init(&project_dir, name),

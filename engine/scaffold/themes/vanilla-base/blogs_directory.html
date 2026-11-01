@@ -10,20 +10,20 @@
 {% endblock %}
 
 {% block content %}
-<div class="dir-page">
-    <div class="dir-header">
+<div class="dir-page sakka-directory">
+    <div class="dir-header sakka-directory-header">
         <h1>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Blogs
         </h1>
-        <span class="dir-count">{{ spaces | length }} blogs</span>
-        <div class="dir-search">
+        <span class="dir-count sakka-directory-count">{{ spaces | length }} blogs</span>
+        <div class="dir-search sakka-directory-search">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input type="search" class="dir-search-input" placeholder="Search blogs..." autocomplete="off" spellcheck="false">
         </div>
     </div>
 
-    <div class="dir-grid">
+    <div class="dir-grid sakka-card-list">
         {% for sb in spaces %}
         {# Each space renders through the universal card partial: its theme's
            [card] identity if it ships one, else the theme's default catalog style. #}

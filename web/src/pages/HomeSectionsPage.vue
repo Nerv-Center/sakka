@@ -91,7 +91,7 @@ function esc(s: unknown): string {
 const previewHeaderHtml = computed((): string => {
   if (!showHeader.value) return ''
   const navLinksHtml = displayNavLinks.value.map(l =>
-    `<li><a href="${esc(l.url)}">${l.icon ? esc(l.icon) + ' ' : ''}${esc(l.label)}</a></li>`
+    `<li><a class="sakka-site-header-link" href="${esc(l.url)}">${l.icon ? esc(l.icon) + ' ' : ''}${esc(l.label)}</a></li>`
   ).join('\n            ')
   const logoSizeMap: Record<string, string> = { small: '24px', medium: '32px', large: '48px' }
   const logoUrl = displayHeader.value.logo_url
@@ -102,13 +102,13 @@ const previewHeaderHtml = computed((): string => {
   const titleContent = logoUrl
     ? (displayHeader.value.logo_position === 'right' ? titleSpan + logoHtml : logoHtml + titleSpan)
     : titleSpan || 'Homepage Preview'
-  return `<header class="site-header">
-    <nav class="site-nav">
-        <a href="#" class="site-title${logoUrl ? ' site-title--has-logo' : ''}" style="${logoUrl ? 'display:flex;align-items:center;gap:0.5rem;' : ''}">${titleContent}</a>
-        <ul>
+  return `<header class="site-header sakka-site-header">
+    <nav class="site-nav sakka-site-header-nav">
+        <a href="#" class="site-title sakka-site-header-title${logoUrl ? ' site-title--has-logo' : ''}" style="${logoUrl ? 'display:flex;align-items:center;gap:0.5rem;' : ''}">${titleContent}</a>
+        <ul class="sakka-site-header-links">
             ${navLinksHtml}
         </ul>
-        <button id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode">
+        <button id="theme-toggle" class="theme-toggle sakka-site-header-theme-toggle" aria-label="Toggle dark mode">
             <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
             <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
@@ -120,10 +120,10 @@ const previewFooterHtml = computed((): string => {
   if (!showFooter.value) return ''
   const footerText = displayFooter.value.text
   const footerContent = footerText.trim()
-    ? `<p class="footer-custom">${esc(footerText)}</p>`
-    : `<p class="footer-title">Homepage Preview</p>
-        <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>`
-  return `<footer class="site-footer"><div class="footer-wrap">
+    ? `<p class="footer-custom sakka-site-footer-text">${esc(footerText)}</p>`
+    : `<p class="footer-title sakka-site-footer-text">Homepage Preview</p>
+        <p class="footer-powered sakka-site-footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>`
+  return `<footer class="site-footer sakka-site-footer"><div class="footer-wrap">
         ${footerContent}
     </div></footer>`
 })
