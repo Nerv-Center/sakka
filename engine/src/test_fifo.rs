@@ -19,7 +19,8 @@ const WATCHDOG: Duration = Duration::from_secs(5);
 ///
 /// The caller runs on a current-thread runtime. A request that reads `path`
 /// with blocking std::fs holds that only thread, so the watchdog has to
-/// release the read and this panics. The request must open `path` once.
+/// release the read and this panics. Only the first open is held: once it is
+/// open, `path` becomes a regular file with the same contents for later reads.
 pub(crate) async fn assert_reads_off_runtime<T: Send + 'static>(
     path: &Path,
     contents: &[u8],
@@ -47,7 +48,12 @@ pub(crate) async fn assert_reads_off_runtime<T: Send + 'static>(
         let contents = contents.to_vec();
         let opened = opened.clone();
         move || {
-            let mut fifo = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            let mut fifo = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            // The held reader keeps the FIFO; any later open finds a regular file.
+            let name = path.file_name().unwrap().to_string_lossy();
+            let copy = path.with_file_name(format!(".{name}.fifo-copy"));
+            std::fs::write(&copy, &contents).unwrap();
+            std::fs::rename(&copy, &path).unwrap();
             opened.store(true, Ordering::SeqCst);
             let watchdog = released.recv_timeout(WATCHDOG).is_err();
             fifo.write_all(&contents).unwrap();
