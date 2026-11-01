@@ -207,12 +207,14 @@ impl Bundler<'_> {
     }
 
     /// The text of the file at `path`, with its relative URLs and import
-    /// targets rewritten against the root, where its rules will sit.
+    /// targets rewritten against the root, where its rules will sit, and without
+    /// the top-level `<!--` and `-->` that a block cannot hold.
     fn text(&mut self, path: &str) -> Result<std::rc::Rc<str>, ImportError> {
         if let Some(text) = self.loaded.get(path) {
             return Ok(text.clone());
         }
         let text = (self.load)(path).ok_or_else(|| ImportError::Missing(path.to_owned()))?;
+        let text = crate::layering::without_html_markers(&text);
         let directory = parent_dir(path);
         let text: std::rc::Rc<str> = if directory.is_empty() {
             text.into()
@@ -314,13 +316,18 @@ impl Statement<'_> {
 }
 
 /// The `@charset`, `@layer` statement and `@import` rules before the first
-/// other rule. Whitespace and comments between them are not part of a span.
+/// other rule. Whitespace, comments, `<!--` and `-->` between them are not part
+/// of a span.
 fn leading_statements(css: &str) -> Vec<Statement<'_>> {
     let bytes = css.as_bytes();
     let mut statements = Vec::new();
     let mut i = 0;
     loop {
         i = skip_trivia(bytes, i);
+        if let Some(length) = html_marker_len(bytes, i) {
+            i += length;
+            continue;
+        }
         let start = i;
         let Some(end) = statement_end(bytes, i) else {
             break;
@@ -519,6 +526,19 @@ pub(crate) fn skip_trivia(bytes: &[u8], mut i: usize) -> usize {
             Some(b'/') if bytes.get(i + 1) == Some(&b'*') => i = comment_end(bytes, i + 2),
             _ => return i,
         }
+    }
+}
+
+/// The length of the `<!--` or `-->` at `i`. A browser skips these before a
+/// top-level rule, and nowhere else.
+pub(crate) fn html_marker_len(bytes: &[u8], i: usize) -> Option<usize> {
+    let rest = bytes.get(i..)?;
+    if rest.starts_with(b"<!--") {
+        Some(4)
+    } else if rest.starts_with(b"-->") {
+        Some(3)
+    } else {
+        None
     }
 }
 

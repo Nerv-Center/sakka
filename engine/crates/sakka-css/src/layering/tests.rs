@@ -146,3 +146,72 @@ fn a_part_of_a_layer_statement_that_is_no_name_is_not_listed() {
         format!("@layer e, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
     );
 }
+
+/// A browser skips `<!--` and `-->` between top-level rules, but inside a block
+/// they make the next rule invalid.
+#[test]
+fn html_comment_markers_stay_outside_the_wrapper() {
+    assert_eq!(
+        wrap_loose_rules("<!-- .a { color: red } -->\n", "theme"),
+        "<!-- @layer theme {\n.a { color: red }\n} -->\n"
+    );
+    assert_eq!(
+        wrap_loose_rules(".a {}\n<!--\n.b {}\n--> .c {}\n", "theme"),
+        "@layer theme {\n.a {}\n}\n<!--\n@layer theme {\n.b {}\n}\n--> @layer theme {\n.c {}\n}\n"
+    );
+    assert_eq!(
+        wrap_loose_rules("<!----> /* c */ <!-- .a {}", "theme"),
+        "<!----> /* c */ <!-- @layer theme {\n.a {}\n}"
+    );
+}
+
+/// There a marker is part of the rule, and a browser drops that rule with it.
+#[test]
+fn a_marker_inside_a_rule_is_left_in_the_rule() {
+    for css in [
+        ".a <!-- .b { color: red }\n",
+        ".a { color: red; <!-- color: blue; }\n",
+        ".a --> { color: red }\n",
+    ] {
+        assert_eq!(
+            wrap_loose_rules(css, "theme"),
+            format!("@layer theme {{\n{}\n}}\n", css.trim_end()),
+        );
+    }
+}
+
+/// In a comment or a string, `<!--` is not a marker.
+#[test]
+fn a_marker_in_a_comment_or_string_is_not_a_marker() {
+    let css = "/* <!-- */ .a { content: \"-->\"; } /* --> */ .b {}\n";
+    assert_eq!(
+        wrap_loose_rules(css, "theme"),
+        "/* <!-- */ @layer theme {\n.a { content: \"-->\"; } /* --> */ .b {}\n}\n"
+    );
+}
+
+#[test]
+fn a_layer_statement_after_a_marker_still_names_its_layers() {
+    let css = "<!-- @layer a, b; -->\n.c {}\n";
+    assert_eq!(
+        declare_layer_order(css),
+        format!("@layer a, b, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
+    );
+}
+
+#[test]
+fn the_markers_at_the_start_of_top_level_statements_can_be_removed() {
+    assert_eq!(
+        without_html_markers("<!-- .a { b: \"<!--\"; } --> /* --> */ .c <!-- {}"),
+        " .a { b: \"<!--\"; }  /* --> */ .c <!-- {}"
+    );
+    assert_eq!(without_html_markers(".a {}\n"), ".a {}\n");
+}
+
+#[test]
+fn a_rule_after_a_marker_survives_the_minifier_once_wrapped() {
+    let wrapped = wrap_loose_rules("<!-- .a { color: red } -->", "theme");
+    let result = crate::minify(&wrapped);
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert!(result.css.contains(".a{color:red}"), "{}", result.css);
+}

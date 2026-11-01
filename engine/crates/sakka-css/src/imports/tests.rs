@@ -407,3 +407,49 @@ fn lists_local_import_paths_relative_to_the_root() {
         Vec::<String>::new()
     );
 }
+
+/// A browser skips `<!--` and `-->` before a top-level rule, so what follows
+/// them is still an import.
+#[test]
+fn an_import_after_an_html_comment_marker_counts_as_an_import() {
+    let css = "<!-- @import \"a.css\"; -->\n.page {}\n";
+    assert_eq!(local_import_paths(css, "style.css"), ["a.css"]);
+    assert_eq!(
+        bundle(css, &[("a.css", ".a {}")]).unwrap(),
+        "<!-- @layer theme {\n.a {}\n} -->\n.page {}\n"
+    );
+    assert_eq!(
+        layer_unlayered_imports(css, "theme"),
+        "<!-- @import \"a.css\" layer(theme); -->\n.page {}\n"
+    );
+    assert_eq!(
+        local_import_paths(
+            "<!-- @import \"a.css\"; --> <!-- @import \"b.css\";",
+            "style.css"
+        ),
+        ["a.css", "b.css"]
+    );
+}
+
+/// An imported file's rules land inside a block, where a marker would make the
+/// next rule invalid.
+#[test]
+fn an_imported_file_loses_its_html_comment_markers() {
+    assert_eq!(
+        bundle(
+            "@import \"a.css\" layer(x);\n",
+            &[
+                ("a.css", "<!-- @import \"b.css\"; .a {} -->\n"),
+                ("b.css", "<!-- .b {} -->")
+            ]
+        )
+        .unwrap(),
+        "@layer x {\n  .b {}  .a {} \n\n}\n"
+    );
+}
+
+/// `@import` in a prelude is no statement; a marker there is not trivia.
+#[test]
+fn a_marker_inside_an_import_is_not_trivia() {
+    assert!(local_import_paths("@import <!-- \"a.css\";", "style.css").is_empty());
+}

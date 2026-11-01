@@ -14,8 +14,15 @@
 //! The scan is token-aware: comments, strings (including one a newline ends
 //! early, as browsers end it), escapes and nested brackets are skipped, so
 //! no `{`, `}` or `;` inside them splits a statement.
+//!
+//! A browser skips `<!--` and `-->` before a top-level rule, but inside a block
+//! they make the next rule invalid. Between statements they stay outside every
+//! wrapper, and a run of loose statements ends at one. Within a rule they are
+//! part of the rule, as they are in a browser.
 
-use crate::imports::{after_trivia, at_keyword, comment_end, is_whitespace_char, skip_trivia};
+use crate::imports::{
+    after_trivia, at_keyword, comment_end, html_marker_len, is_whitespace_char, skip_trivia,
+};
 
 /// The layer a theme's rules rank in.
 pub const THEME_LAYER: &str = "theme";
@@ -38,6 +45,9 @@ enum Kind {
     Statement,
     /// A `}` with no block open: copied as written, outside any wrapper.
     Stray,
+    /// `<!--` or `-->` where a statement could start: copied as written, outside
+    /// any wrapper.
+    HtmlMarker,
     /// Any other rule: a style rule, `@media`, `@font-face`, `@keyframes`, or
     /// `@layer { }` with no name.
     Loose,
@@ -130,6 +140,21 @@ pub fn declare_layer_order(css: &str) -> String {
     )
 }
 
+/// `css` without the `<!--` and `-->` that start a top-level statement, for text
+/// that is going inside a block.
+pub fn without_html_markers(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut copied = 0;
+    for (span, kind) in top_level_statements(css) {
+        if kind == Kind::HtmlMarker {
+            out.push_str(&css[copied..span.start]);
+            copied = span.end;
+        }
+    }
+    out.push_str(&css[copied..]);
+    out
+}
+
 /// The top-level layers a statement names, `a` for `a.b`.
 fn top_level_layers(statement: &str) -> Vec<&str> {
     let names = if let Some(rest) = at_keyword(statement, "layer") {
@@ -202,6 +227,9 @@ fn top_level_statements(css: &str) -> Vec<(std::ops::Range<usize>, Kind)> {
         let kind = if bytes[i] == b'}' {
             i += 1;
             Kind::Stray
+        } else if let Some(length) = html_marker_len(bytes, i) {
+            i += length;
+            Kind::HtmlMarker
         } else {
             i = statement_end(bytes, i);
             let text = &css[start..i];

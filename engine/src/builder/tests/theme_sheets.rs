@@ -535,8 +535,14 @@ fn anonymous_layers_of_the_child_stay_below_tokens_and_settings() {
     let css = build_on_small_stack(tmp.path());
     let order = "@layer theme,sakka-tokens,sakka-settings,sakka-reader;";
     assert!(css.starts_with(order), "{}", &css[..120]);
-    assert!(css.contains("@layer theme{:root{--from-import:1}}"), "{css}");
-    assert!(css.contains("@layer theme{@layer{:root{--from-block:1}}}"), "{css}");
+    assert!(
+        css.contains("@layer theme{:root{--from-import:1}}"),
+        "{css}"
+    );
+    assert!(
+        css.contains("@layer theme{@layer{:root{--from-block:1}}}"),
+        "{css}"
+    );
 }
 
 #[test]
@@ -666,4 +672,47 @@ fn custom_css_is_in_the_file_when_the_append_returns() {
         }
     });
     assert!(fs::read_to_string(&style).unwrap().contains(".mine {}"));
+}
+
+/// A browser skips `<!--` and `-->` between top-level rules, so a rule between
+/// them applies. Inside the block a loose rule goes into, it would not.
+#[test]
+fn a_rule_between_html_comment_markers_is_published() {
+    let tmp = TempDir::new().unwrap();
+    project_with_child(&tmp, "<!-- .t1 { color: rgb(3,3,3) } -->\n");
+
+    let css = build_on_small_stack(tmp.path());
+
+    assert!(css.contains(".t1"), "{css}");
+    assert!(css.contains("@layer theme{.t1{color:"), "{css}");
+}
+
+#[test]
+fn an_import_after_an_html_comment_marker_is_inlined() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, "<!-- @import \"a.css\"; -->\n");
+    fs::write(
+        child.join("static/a.css"),
+        "<!-- .t2 { color: rgb(4,4,4) } -->\n",
+    )
+    .unwrap();
+
+    let css = build_on_small_stack(tmp.path());
+
+    assert!(css.contains("@layer theme{.t2{color:"), "{css}");
+}
+
+#[test]
+fn a_rule_between_html_comment_markers_in_a_once_linked_sheet_is_published() {
+    let tmp = TempDir::new().unwrap();
+    let child = project_with_child(&tmp, ".mine-rule { color: red; }\n");
+    fs::write(
+        child.join("static/contact-icons.css"),
+        "<!-- .t3 { color: rgb(5,5,5) } -->\n",
+    )
+    .unwrap();
+
+    let css = build_on_small_stack(tmp.path());
+
+    assert!(css.contains("@layer theme{.t3{color:"), "{css}");
 }

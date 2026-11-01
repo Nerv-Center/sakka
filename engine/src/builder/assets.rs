@@ -196,6 +196,7 @@ fn bundle_theme_style(
                 .any(|template| template_comes_from_base_theme(directories, template))
             && let Some(rules) = theme_css::read_from_chain(sources, sheet)
         {
+            let rules = sakka_css::layering::without_html_markers(&rules);
             published.push_str(&format!("\n@layer {THEME_LAYER} {{\n{rules}\n}}\n"));
         }
     }
