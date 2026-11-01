@@ -436,6 +436,13 @@ fn a_theme_without_the_base_theme_gets_nothing_added() {
     let theme = tmp.path().join("themes/alone");
     fs::create_dir_all(theme.join("static")).unwrap();
     fs::write(theme.join("static/style.css"), ".alone { color: red; }\n").unwrap();
+    // The chain holds the sheet, and a template of the name that used to link it.
+    fs::write(
+        theme.join("static/contact-icons.css"),
+        ".contact-icon { color: red; }\n",
+    )
+    .unwrap();
+    write_template(&theme, "base.html");
     let out = tmp.path().join("out");
 
     copy_theme_static_assets(&tmp.path().join("themes"), &out, "alone", &["alone"]).unwrap();
