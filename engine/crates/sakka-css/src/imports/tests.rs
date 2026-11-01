@@ -130,6 +130,36 @@ fn an_anonymous_import_takes_the_default_layer() {
     }
 }
 
+/// A comment in the statement changes nothing about what it asks for.
+#[test]
+fn comments_in_an_import_are_skipped() {
+    for css in [
+        "@import url(\"a.css\") /* c */;",
+        "@import /* c */ \"a.css\";",
+        "@import /* c */ url(a.css) /* d */ ;",
+        "@import url( \"a.css\" /* c */ );",
+        "@import \"a.css\" /* c */ layer /* d */;",
+        "@import \"a.css\" /* ; ) */ layer(/* c */ theme /* d */);",
+    ] {
+        assert_eq!(
+            bundle(css, &[("a.css", ".a {}")]).unwrap(),
+            "@layer theme {\n.a {}\n}",
+            "{css}"
+        );
+    }
+    let kept = "@import \"https://x.example/a.css\" /* c */;";
+    assert_eq!(
+        bundle(kept, &[]).unwrap(),
+        "@import \"https://x.example/a.css\" layer(theme) /* c */;"
+    );
+    let conditional = "@import \"a.css\" /* c */ layer(y) /* d */ print;";
+    assert_eq!(bundle(conditional, &[]).unwrap(), conditional);
+    assert_eq!(
+        local_import_paths("@import /* c */ \"a.css\";", "style.css"),
+        ["a.css"]
+    );
+}
+
 #[test]
 fn a_nested_unlayered_import_joins_the_enclosing_layer() {
     let files = [("a.css", "@import \"b.css\";\n.a{}"), ("b.css", ".b{}")];
@@ -167,7 +197,7 @@ fn a_kept_import_with_no_layer_gets_the_default_layer_before_its_conditions() {
             "@import \"a.css\" print;",
             "@import \"a.css\" layer(theme) print;",
         ),
-        // These name a layer already, or cannot be read reliably.
+        // These name a layer already.
         (
             "@import url(\"https://x.example/a.css\") layer(y);",
             "@import url(\"https://x.example/a.css\") layer(y);",
@@ -177,8 +207,8 @@ fn a_kept_import_with_no_layer_gets_the_default_layer_before_its_conditions() {
             "@import url(\"https://x.example/a.css\") LAYER(y) print;",
         ),
         (
-            "@import url(a.css) /* c */ layer(y);",
-            "@import url(a.css) /* c */ layer(y);",
+            "@import url(https://x.example/a.css) /* c */ layer(y);",
+            "@import url(https://x.example/a.css) /* c */ layer(y);",
         ),
     ] {
         assert_eq!(bundle(written, &[]).unwrap(), expected);

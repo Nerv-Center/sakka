@@ -393,9 +393,9 @@ fn statement_end(bytes: &[u8], mut i: usize) -> Option<usize> {
 
 /// Read an import prelude, the text after `@import`, which starts `offset`
 /// bytes into the statement. None when it is not a target and an optional layer
-/// and conditions, or holds a comment, which this reading does not skip.
+/// and conditions.
 fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
-    let rest = prelude.trim_start_matches(is_whitespace_char);
+    let rest = after_trivia(prelude);
     let (target, rest) = if let Some(rest) = strip_prefix_ignore_case(rest, "url(") {
         let rest = rest.trim_start_matches(is_whitespace_char);
         let (target, rest) = match rest.as_bytes().first() {
@@ -408,27 +408,23 @@ fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
                 )
             }
         };
-        let rest = rest
-            .trim_start_matches(is_whitespace_char)
-            .strip_prefix(')')?;
-        (target, rest)
+        (target, after_trivia(rest).strip_prefix(')')?)
     } else {
         quoted(rest, *rest.as_bytes().first()?)?
     };
-    if rest.contains("/*") {
-        return None;
-    }
     let target_end = offset + prelude.len() - rest.len();
-    let rest = rest.trim_start_matches(is_whitespace_char);
+    let rest = after_trivia(rest);
     let (layer, conditions) = if let Some(named) = strip_prefix_ignore_case(rest, "layer(") {
-        let (name, conditions) = named.split_once(')')?;
-        let name = name.trim_matches(is_whitespace_char);
-        let layer = if is_layer_name(name) {
-            ImportLayer::Named(name)
-        } else {
-            ImportLayer::Other
-        };
-        (layer, conditions)
+        let named = after_trivia(named);
+        let name_end = named
+            .find(|c: char| is_whitespace_char(c) || matches!(c, ')' | '/'))
+            .unwrap_or(named.len());
+        let (name, after_name) = named.split_at(name_end);
+        match after_trivia(after_name).strip_prefix(')') {
+            Some(conditions) if is_layer_name(name) => (ImportLayer::Named(name), conditions),
+            Some(conditions) => (ImportLayer::Other, conditions),
+            None => (ImportLayer::Other, named.split_once(')')?.1),
+        }
     } else if let Some(conditions) = strip_prefix_ignore_case(rest, "layer")
         .filter(|after| !after.bytes().next().is_some_and(is_name))
     {
@@ -441,8 +437,13 @@ fn import_prelude(prelude: &str, offset: usize) -> Option<ImportPrelude<'_>> {
         target_end,
         layer_end: offset + prelude.len() - conditions.len(),
         layer,
-        conditional: !conditions.trim_matches(is_whitespace_char).is_empty(),
+        conditional: !after_trivia(conditions).is_empty(),
     })
+}
+
+/// `text` from its first byte that is no whitespace or comment.
+fn after_trivia(text: &str) -> &str {
+    &text[skip_trivia(text.as_bytes(), 0)..]
 }
 
 /// The layer named by an import prelude, the text after `@import`.

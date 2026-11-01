@@ -107,3 +107,12 @@ fn a_layer_named_after_the_engine_order_stays_below_the_engine_layers() {
     let unchanged = format!("@layer {engine};\n@layer theme.base {{ .a {{}} }}\n");
     assert_eq!(declare_layer_order(&unchanged), unchanged);
 }
+
+#[test]
+fn a_layer_named_by_an_import_with_a_comment_is_listed() {
+    let css = "@import url(\"p.css\") /* c */ layer(mine);\n";
+    assert_eq!(
+        declare_layer_order(css),
+        format!("@layer mine, theme, sakka-tokens, sakka-settings, sakka-reader;\n{css}")
+    );
+}
