@@ -21,7 +21,7 @@ test('crawler policy protects content while browser clearance and editor recover
     expect(robots.status()).toBe(200)
     expect(robots.headers()['content-type']).toContain('text/plain')
     expect(await robots.text()).toContain('User-agent: Claude-SearchBot\nDisallow: /')
-    expect(await robots.text()).toContain('Disallow: /_mamori/crawler-trap')
+    expect(await robots.text()).toContain('Disallow: /_sakka/crawler-trap')
     const search = await visitor.get('/', { headers: { 'User-Agent': 'Googlebot/2.1' } })
     expect(search.status()).toBe(200)
     expect(await search.text()).not.toContain('<title>Verifying</title>')
@@ -32,7 +32,7 @@ test('crawler policy protects content while browser clearance and editor recover
       expect(challenge.headers()['cache-control']).toBe('private, no-store')
     }
     await page.goto('/?keep=this')
-    await expect(page.locator('#mamori-crawler-trap')).toHaveAttribute('href', '/_mamori/crawler-trap')
+    await expect(page.locator('#mamori-crawler-trap')).toHaveAttribute('href', '/_sakka/crawler-trap')
     await expect(page).toHaveURL(/\/?\?keep=this$/)
     const cookies = await page.context().cookies()
     expect(cookies.find(cookie => cookie.name === 'mamori_crawler_clearance')?.value).toMatch(/^v1\.\d+\.[0-9a-f]{64}$/)
@@ -49,7 +49,7 @@ test('crawler policy protects content while browser clearance and editor recover
     const hitsAfter = await (await request.get('/api/admin/honeypot')).json() as { total: number }
     expect(hitsAfter.total).toBe(hitsBefore.total)
 
-    expect((await visitor.get('/_mamori/crawler-trap')).status()).toBe(403)
+    expect((await visitor.get('/_sakka/crawler-trap')).status()).toBe(403)
     expect((await visitor.get(content)).status()).toBe(403)
     const hits = await (await request.get('/api/admin/honeypot')).json() as { entries: Array<{ ip: string; user_agent: string }> }
     trappedIp = hits.entries.find(entry => entry.user_agent === 'Mozilla/5.0')?.ip

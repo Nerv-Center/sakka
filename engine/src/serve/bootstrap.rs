@@ -643,7 +643,7 @@ pub fn run(
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))
-            .route(crawlers::HONEYPOT_PATH, axum::routing::get(honeypot_trap))
+            .route(crate::CRAWLER_TRAP_PATH, axum::routing::get(honeypot_trap))
             .with_state(robots_state);
 
         let application = Router::new()

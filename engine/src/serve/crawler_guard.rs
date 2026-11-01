@@ -126,7 +126,7 @@ pub(crate) async fn reader_middleware(
             .is_some_and(|bot| bot.category == crawlers::BotCategory::SearchEngine);
     let challenge = crawlers::js_challenge_active(&flags)
         && !allowed_search
-        && !crawlers::js_challenge_exempt(path);
+        && !crawlers::js_challenge_exempt(path, crate::CRAWLER_TRAP_PATH);
     if challenge {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -200,7 +200,7 @@ mod tests {
                 axum::routing::get(super::super::serve_robots_txt),
             )
             .route(
-                crawlers::HONEYPOT_PATH,
+                crate::CRAWLER_TRAP_PATH,
                 axum::routing::get(super::super::honeypot_trap),
             )
             .route("/", axum::routing::get(|| async { "public content" }))
@@ -257,11 +257,19 @@ mod tests {
     }
 
     #[test]
-    fn crawler_wire_strings_are_the_mamori_ones() {
-        assert_eq!(crawlers::HONEYPOT_PATH, "/_mamori/crawler-trap");
+    fn crawler_trap_url_stays_fixed_for_cached_robots_files() {
+        assert_eq!(crate::CRAWLER_TRAP_PATH, "/_sakka/crawler-trap");
+        let page =
+            crawlers::inject_honeypot("<html><body></body></html>", crate::CRAWLER_TRAP_PATH);
+        assert!(page.contains(r#"<a id="mamori-crawler-trap" href="/_sakka/crawler-trap""#));
+        let flags = CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
+        let robots =
+            crawlers::generate_robots_txt(&flags, "https://example.com", crate::CRAWLER_TRAP_PATH);
+        assert!(
+            robots.contains("Disallow: /_sakka/crawler-trap\n"),
+            "{robots}"
+        );
         assert_eq!(crawlers::JS_CHALLENGE_COOKIE, "mamori_crawler_clearance");
-        let page = crawlers::inject_honeypot("<html><body></body></html>");
-        assert!(page.contains(r#"<a id="mamori-crawler-trap" href="/_mamori/crawler-trap""#));
     }
 
     #[tokio::test]
@@ -349,7 +357,7 @@ mod tests {
         assert_eq!(sakka_db::honeypot::count(&state.pool).await.unwrap(), 0);
         assert_eq!(
             app.clone()
-                .oneshot(request(crawlers::HONEYPOT_PATH, "Mozilla/5.0", None))
+                .oneshot(request(crate::CRAWLER_TRAP_PATH, "Mozilla/5.0", None))
                 .await
                 .unwrap()
                 .status(),
@@ -410,8 +418,9 @@ mod tests {
                 "public content"
             );
         }
-        let robots = crawlers::generate_robots_txt(&flags, "https://example.com");
-        assert!(robots.contains(&format!("Disallow: {}\n", crawlers::HONEYPOT_PATH)));
+        let robots =
+            crawlers::generate_robots_txt(&flags, "https://example.com", crate::CRAWLER_TRAP_PATH);
+        assert!(robots.contains(&format!("Disallow: {}\n", crate::CRAWLER_TRAP_PATH)));
         state
             .crawler_cache
             .write()
@@ -439,7 +448,7 @@ mod tests {
         state.pool.close().await;
         assert_eq!(
             app(state.clone())
-                .oneshot(request(crawlers::HONEYPOT_PATH, "Mozilla/5.0", None))
+                .oneshot(request(crate::CRAWLER_TRAP_PATH, "Mozilla/5.0", None))
                 .await
                 .unwrap()
                 .status(),

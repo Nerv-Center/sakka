@@ -198,7 +198,8 @@ pub(super) fn start(
                     // `refresh_lists` is a plain blocking call (`mamori`
                     // has no tokio dependency) — most ticks are a fast no-op
                     // because each list rate-limits itself internally (Tor:
-                    // hourly, VPN: every 6h), but when a window is open this
+                    // hourly, VPN: every 6h, sooner after a failed download), but
+                    // when a window is open this
                     // is a real synchronous HTTP fetch. Run it on the blocking
                     // pool so it can't stall this task's tokio worker thread;
                     // `checker` is an `Arc`, so it moves into the closure

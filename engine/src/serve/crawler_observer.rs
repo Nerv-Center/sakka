@@ -43,7 +43,7 @@ fn eligible(path: &str, surface: Surface) -> bool {
         || path.starts_with("/api/")
         || path.starts_with("/invite/")
         || path.starts_with("/.well-known/")
-        || path == mamori::crawlers::HONEYPOT_PATH
+        || path == crate::CRAWLER_TRAP_PATH
         || matches!(path, "/robots.txt" | "/sitemap.xml" | "/favicon.ico")
     {
         return false;

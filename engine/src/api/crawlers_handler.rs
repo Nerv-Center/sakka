@@ -52,7 +52,7 @@ pub async fn robots_preview(
         .unwrap_or_default();
     let base_url = base_url.trim_end_matches('/');
 
-    let robots_txt = crawlers::generate_robots_txt(&flags, base_url);
+    let robots_txt = crawlers::generate_robots_txt(&flags, base_url, crate::CRAWLER_TRAP_PATH);
 
     Ok(Json(RobotsPreviewResponse {
         policy,

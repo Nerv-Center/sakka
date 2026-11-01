@@ -1,3 +1,9 @@
+/// Public URL of the hidden crawler trap link. It stays fixed: a new path would appear
+/// in pages before crawlers holding a cached robots.txt know to avoid it, and following
+/// the link blocks the crawler's IP.
+#[cfg(feature = "serve")]
+pub(crate) const CRAWLER_TRAP_PATH: &str = "/_sakka/crawler-trap";
+
 mod builder;
 mod cache;
 mod cli;

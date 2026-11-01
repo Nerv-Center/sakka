@@ -746,7 +746,7 @@ struct TopLevelRoute {
 /// fails the build until a human classifies it here (or governs it under `/api`).
 ///
 /// Not listed here but pinned by the same test:
-///   - `GET crawlers::HONEYPOT_PATH` (`/_mamori/crawler-trap`) — a
+///   - `GET crate::CRAWLER_TRAP_PATH` (`/_sakka/crawler-trap`) — a
 ///     constant, not a string literal, so the textual route extraction cannot
 ///     see it; asserted separately. Deliberately public: it exists to be
 ///     crawled, and a hit only feeds the honeypot IP blocklist.
@@ -884,9 +884,9 @@ fn top_level_app_router_is_exactly_allowlisted() {
          TOP_LEVEL_APP_ROUTES and asserted here"
     );
     assert!(
-        region.contains(".route(crawlers::HONEYPOT_PATH"),
+        region.contains(".route(crate::CRAWLER_TRAP_PATH"),
         "the single constant-path route must be the crawler honeypot \
-         (GET mamori::crawlers::HONEYPOT_PATH — public trap by design; \
+         (GET crate::CRAWLER_TRAP_PATH — public trap by design; \
          hits only feed the honeypot IP blocklist)"
     );
 

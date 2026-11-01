@@ -416,7 +416,7 @@ pub(super) fn render_with_portals(
         let out = crate::page_controls::inject_page_scripts(&html, base_url, edit, admin);
         #[cfg(feature = "serve")]
         let out = {
-            let out = mamori::crawlers::inject_honeypot(&out);
+            let out = mamori::crawlers::inject_honeypot(&out, crate::CRAWLER_TRAP_PATH);
             match _canary_secret {
                 Some(secret) => mamori::crawlers::inject_canary(&out, secret, _page_path),
                 None => out,
@@ -435,7 +435,7 @@ pub(super) fn render_with_portals(
         let out = crate::page_controls::inject_page_scripts_ext(&html, base_url, edit, admin, new);
         #[cfg(feature = "serve")]
         let out = {
-            let out = mamori::crawlers::inject_honeypot(&out);
+            let out = mamori::crawlers::inject_honeypot(&out, crate::CRAWLER_TRAP_PATH);
             match _canary_secret {
                 Some(secret) => mamori::crawlers::inject_canary(&out, secret, _page_path),
                 None => out,
