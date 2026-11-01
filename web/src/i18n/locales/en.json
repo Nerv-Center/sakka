@@ -1756,8 +1756,8 @@
         "optional": "If set up",
         "required": "Required",
         "exempt": "Skip MFA",
-        "enforced": "Always required for site admins on LAN and WAN.",
-        "enforcedSummary": "Site admins must use MFA on LAN and WAN, including with a user override."
+        "enforced": "Always required for site admins on the local network and the internet.",
+        "enforcedSummary": "Site admins must use MFA on the local network and the internet, including with a user override."
       },
       "mfaAriaLabel": "{subject} — {zone} MFA",
       "zoneStatus": {
@@ -1770,11 +1770,11 @@
       "wanWarning": {
         "optional": "Internet sign-in does not require MFA. Accounts without MFA can sign in with a password alone.",
         "exempt": "MFA is skipped for internet sign-in, even when it is set up.",
-        "unknownRole": "This override does not require MFA on WAN. Site admins still require MFA on LAN and WAN."
+        "unknownRole": "This override does not require MFA on the internet. Site admins still require MFA on the local network and the internet."
       },
       "userOverrides": {
         "title": "Account overrides",
-        "hint": "Site admins still require MFA on LAN and WAN.",
+        "hint": "Site admins still require MFA on the local network and the internet.",
         "remove": "Remove",
         "none": "All accounts use their role policy.",
         "placeholder": "User ID",
@@ -1782,19 +1782,19 @@
         "cancel": "Cancel",
         "addOverride": "Add override",
         "userLabel": "User #{id}",
-        "newHelp": "New overrides start with all networks allowed and MFA used if set up. Site admins still require MFA on LAN and WAN.",
-        "lookupUnavailable": "Account names and roles could not be loaded. Stored overrides are shown below; site admins still require MFA on LAN and WAN."
+        "newHelp": "New overrides start with all networks allowed and MFA used if set up. Site admins still require MFA on the local network and the internet.",
+        "lookupUnavailable": "Account names and roles could not be loaded. Stored overrides are shown below; site admins still require MFA on the local network and the internet."
       },
       "confirm": {
         "title": "Reduce protection?",
-        "message": "This reduces protection for {role} in {zone}.",
+        "message": "This reduces protection for {role}. Network: {zone}.",
         "confirm": "Apply change"
       },
       "overrideConfirm": {
         "title": "Change user override?",
         "message": "This changes the effective access policy for user {userId} across all zones.",
         "confirm": "Apply change",
-        "addMessage": "Add an override for user #{userId}? This allows all networks and uses MFA if set up, replacing the account role policy. Site admins still require MFA on LAN and WAN.",
+        "addMessage": "Add an override for user #{userId}? This allows all networks and uses MFA if set up, replacing the account role policy. Site admins still require MFA on the local network and the internet.",
         "removeMessage": "Remove the override for user #{userId} and use the account role policy again?"
       },
       "invalidUserId": "Enter a valid numeric user ID.",

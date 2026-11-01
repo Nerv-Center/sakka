@@ -26,6 +26,7 @@ const ZONES: { key: ZoneName; label: string; icon: string }[] = [
   { key: 'lan', label: t('settings.securitySettings.zones.lan'), icon: 'i-carbon-network-2' },
   { key: 'wan', label: t('settings.securitySettings.zones.wan'), icon: 'i-carbon-earth' },
 ]
+const zoneLabel = (key: string) => ZONES.find(zone => zone.key === key)?.label ?? key
 
 // System tier is binary after the 5→2-tier migration: every account is either
 // `admin` or `user`. (Editorial roles are per-space, not WAN/MFA-policy roles.)
@@ -339,7 +340,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
     :title="pendingChange.kind === 'override' ? t('settings.securitySettings.overrideConfirm.title') : t('settings.securitySettings.confirm.title')"
     :message="pendingChange.kind === 'override'
       ? t(pendingChange.change.after.users[pendingChange.change.role] ? 'settings.securitySettings.overrideConfirm.addMessage' : 'settings.securitySettings.overrideConfirm.removeMessage', { userId: pendingChange.change.role })
-      : t('settings.securitySettings.confirm.message', { role: pendingChange.change.role, zone: pendingChange.change.zone.toUpperCase() })"
+      : t('settings.securitySettings.confirm.message', { role: pendingChange.change.role, zone: zoneLabel(pendingChange.change.zone) })"
     :confirm-label="t('settings.securitySettings.confirm.confirm')" variant="danger"
     @confirm="confirmPendingChange" @cancel="cancelPendingChange"
   />

@@ -87,6 +87,7 @@ describe('SecuritySettings — whole-policy commits', () => {
     await wan.get('[role="switch"]').trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('Reduce protection?')
+    expect(document.body.textContent).toContain('This reduces protection for admin. Network: Internet.')
     expect(client.patchInstanceSettings).not.toHaveBeenCalled()
 
     document.querySelector<HTMLElement>('[data-testid="confirm-modal-cancel"]')!.click()
