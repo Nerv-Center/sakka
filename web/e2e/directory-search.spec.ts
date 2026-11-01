@@ -1,23 +1,17 @@
 import { test, expect } from './fixtures'
 import { rebuild } from './_build'
+import { ensureSpace } from './_portal'
 
 // The search box on a directory page filters its space cards by name and
-// description. The seed has one blog, so the test adds a second one.
+// description. The seed has one blog, so the test adds a second one. It stays
+// afterwards: no route deletes a space, and a worker that takes the second
+// test separately runs this beforeAll again on the same server.
 
 test.describe('Directory search', () => {
-  let slug = ''
   const name = `Zebra Directory ${Date.now()}`
 
   test.beforeAll(async ({ request }) => {
-    const created = await request.post('/api/spaces', { data: { name, space_type: 'blog', visibility: 'public' } })
-    expect(created.ok(), await created.text()).toBe(true)
-    slug = (await created.json()).slug
-    await rebuild(request)
-  })
-
-  test.afterAll(async ({ request }) => {
-    if (!slug) return
-    await request.delete(`/api/spaces/${slug}`)
+    await ensureSpace(request, { name, space_type: 'blog' })
     await rebuild(request)
   })
 
