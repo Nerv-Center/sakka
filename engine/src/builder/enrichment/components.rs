@@ -1,6 +1,6 @@
 //! Append resolved component properties to built theme styles.
 
-use crate::builder::enrichment::merge_component_cfg;
+use crate::builder::enrichment::{append_to_file, merge_component_cfg};
 use anyhow::Result;
 use std::path::Path;
 
@@ -279,8 +279,6 @@ pub(in crate::builder) async fn append_component_vars(
         css
     };
 
-    use tokio::io::AsyncWriteExt;
-
     for theme in &themes {
         // The theme's manifest provides both its layout posture and its
         // component-chrome defaults (the middle leg of each cascade).
@@ -331,11 +329,7 @@ pub(in crate::builder) async fn append_component_vars(
             // Default theme → /static/style.css
             let style_path = output_dir.join("static").join("style.css");
             if style_path.exists() {
-                let mut file = tokio::fs::OpenOptions::new()
-                    .append(true)
-                    .open(&style_path)
-                    .await?;
-                file.write_all(full_css.as_bytes()).await?;
+                append_to_file(&style_path, &full_css).await?;
             }
         }
         // All themes (including default) → /static/themes/{name}/style.css
@@ -345,11 +339,7 @@ pub(in crate::builder) async fn append_component_vars(
             .join(theme)
             .join("style.css");
         if theme_style.exists() {
-            let mut file = tokio::fs::OpenOptions::new()
-                .append(true)
-                .open(&theme_style)
-                .await?;
-            file.write_all(full_css.as_bytes()).await?;
+            append_to_file(&theme_style, &full_css).await?;
         }
     }
 

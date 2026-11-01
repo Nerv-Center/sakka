@@ -588,3 +588,47 @@ async fn a_byte_order_mark_does_not_reach_a_custom_snippet() {
     assert!(css.contains(".snippet-rule"), "{css}");
     assert!(!css.contains('\u{feff}'), "{css}");
 }
+
+/// tokio hands a file's write to its blocking pool and `write_all` returns at
+/// once, so a file dropped without a flush can still have that write queued. The
+/// pool's one thread is held here, after the open and before the write, which
+/// makes that gap last until the test has looked at the file.
+#[test]
+fn custom_css_is_in_the_file_when_the_append_returns() {
+    let tmp = TempDir::new().unwrap();
+    let style = tmp.path().join("static/style.css");
+    fs::create_dir_all(style.parent().unwrap()).unwrap();
+    fs::write(&style, "").unwrap();
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let append = crate::builder::enrichment::append_custom_css(tmp.path(), ".mine {}");
+        tokio::pin!(append);
+        let first_poll =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(append.as_mut().poll(cx))).await;
+        assert!(first_poll.is_pending(), "the open is queued");
+
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let held = tokio::task::spawn_blocking(move || released.recv());
+
+        let returned =
+            tokio::time::timeout(std::time::Duration::from_millis(500), &mut append).await;
+        if returned.is_ok() {
+            assert!(
+                fs::read_to_string(&style).unwrap().contains(".mine {}"),
+                "the append returned with its write still queued"
+            );
+        }
+
+        release.send(()).unwrap();
+        held.await.unwrap().unwrap();
+        if returned.is_err() {
+            append.await.unwrap();
+        }
+    });
+    assert!(fs::read_to_string(&style).unwrap().contains(".mine {}"));
+}
