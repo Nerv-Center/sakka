@@ -95,3 +95,20 @@ fn rejects_svg_local_name_in_an_annotation_namespace_at_root() {
     let svg = br#"<svg xmlns="http://creativecommons.org/ns#"><Work/></svg>"#;
     assert!(validate_svg_safe(svg, "test.svg").is_err());
 }
+
+/// The style text the CSS check reads has its XML entities decoded, so `&lt;!--`
+/// reaches it as `<!--`, one token to the parser.
+#[test]
+fn a_style_deep_only_in_the_parsers_tokens_is_refused_on_a_small_stack() {
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg'><style>a{{--x:&lt;!--url(/*)}}{}</style></svg>",
+        "@media screen{".repeat(5000)
+    );
+    let refused = std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || validate_svg_safe(svg.as_bytes(), "test.svg").is_err())
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(refused);
+}

@@ -271,3 +271,66 @@ fn nesting_in_real_use_still_minifies() {
     assert_eq!(result.warnings, Vec::<String>::new(), "{held}");
     assert!(result.css.starts_with("a{transform:"), "{}", result.css);
 }
+
+/// Input where the parser's tokens nest deep while a reading of the text by hand
+/// could count fewer levels.
+fn deep_only_in_the_tokens() -> Vec<(&'static str, String)> {
+    let media = "@media screen{".repeat(5000);
+    vec![
+        ("mismatched closers", "a{);".repeat(5000)),
+        ("<!-- before url(", format!("a{{--x:<!--url(/*)}}{media}")),
+        (
+            "NUL before url(",
+            format!("a{{--x:\0url({}{}}}", "(".repeat(5000), ")".repeat(5000)),
+        ),
+    ]
+}
+
+#[test]
+fn deep_tokens_are_found_and_stay_away_from_the_parser() {
+    for (name, css) in deep_only_in_the_tokens() {
+        assert!(nested_too_deep(&css), "{name}");
+    }
+}
+
+#[test]
+fn deep_tokens_through_minify_on_a_small_stack() {
+    for (name, css) in deep_only_in_the_tokens() {
+        let copy = css.clone();
+        let minified = on_small_stack(move || crate::minify(&copy));
+        assert_eq!(minified.css, css, "{name} left as written");
+        assert!(minified.warnings[0].contains("nested"), "{name}");
+    }
+}
+
+#[test]
+fn deep_tokens_through_scan_on_a_small_stack() {
+    for (name, css) in deep_only_in_the_tokens() {
+        let scanned = on_small_stack(move || crate::scan(&css, &slot()));
+        assert!(scanned.rejected, "{name}");
+    }
+}
+
+#[test]
+fn deep_tokens_through_svg_styles_on_a_small_stack() {
+    for (name, css) in deep_only_in_the_tokens() {
+        assert!(
+            !on_small_stack(move || crate::validate_svg_styles(&css)),
+            "{name}"
+        );
+    }
+}
+
+/// The walk takes one pass over the tokens, however a long sheet is laid out.
+#[test]
+fn long_flat_input_takes_one_pass() {
+    for css in [
+        "a{b:c}".repeat(256 * 1024),
+        format!("a{{width:calc({}1px)}}", "1px + ".repeat(200_000)),
+        ")}]".repeat(512 * 1024),
+    ] {
+        within(std::time::Duration::from_secs(20), move || {
+            assert!(!nested_too_deep(&css));
+        });
+    }
+}

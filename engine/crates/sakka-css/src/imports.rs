@@ -543,7 +543,7 @@ fn is_whitespace_char(c: char) -> bool {
     u8::try_from(c).is_ok_and(is_whitespace)
 }
 
-pub(crate) fn is_name(b: u8) -> bool {
+fn is_name(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b >= 0x80
 }
 

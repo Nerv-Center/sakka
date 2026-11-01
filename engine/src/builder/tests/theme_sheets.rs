@@ -106,6 +106,18 @@ fn a_theme_with_calc_nested_24_deep_builds_and_stays_unminified() {
     );
 }
 
+/// A mismatched `)` keeps nothing from nesting: the parser recovers from it and
+/// carries on inside the block.
+#[test]
+fn a_theme_with_mismatched_closers_builds_and_stays_unminified() {
+    let tmp = TempDir::new().unwrap();
+    let deep = "a{);".repeat(5000);
+    project_with_child(&tmp, &deep);
+
+    let css = build_on_small_stack(tmp.path());
+    assert!(css.contains(&deep), "left as written");
+}
+
 #[test]
 fn a_theme_nested_too_deep_builds_and_stays_unminified() {
     let tmp = TempDir::new().unwrap();
