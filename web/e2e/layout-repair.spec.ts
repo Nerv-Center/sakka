@@ -101,7 +101,7 @@ test('reading ceiling works inside a smaller page without overwriting either val
   await pageWidth.press('Tab')
   await reading.fill('20')
   await reading.press('Tab')
-  await page.getByRole('button', { name: 'Blog Post', exact: true }).click()
+  await page.getByRole('button', { name: 'Blog post', exact: true }).click()
   const body = page.locator('iframe.preview-frame:not(.preview-frame-hidden)').contentFrame().locator('.post-body')
   await expect.poll(() => body.evaluate(el => el.getBoundingClientRect().width)).toBe(320)
   await reading.fill('42')

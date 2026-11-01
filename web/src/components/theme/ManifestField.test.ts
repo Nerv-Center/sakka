@@ -46,6 +46,22 @@ describe('ManifestField — select', () => {
   })
 })
 
+describe('ManifestField — select option labels', () => {
+  it('shows display labels for density and monospace, and capitalises other raw values', () => {
+    const density = mountField('density', { control: 'select', options: ['compact', 'comfy', 'spacious'] }, 'comfy')
+    expect(density.findAll('option').map(o => o.text())).toEqual(['Compact', 'Comfortable', 'Spacious'])
+    expect(density.findAll('option').map(o => o.element.value)).toEqual(['compact', 'comfy', 'spacious'])
+
+    const font = mountField('font-meta', { control: 'select', options: ['ui-monospace', 'IBM Plex Mono', 'system-ui'] }, 'ui-monospace')
+    expect(font.findAll('option').map(o => o.text())).toEqual(['Monospace', 'IBM Plex Mono', 'System-ui'])
+  })
+
+  it('does not print the CSS variable name beside the label', () => {
+    const w = mountField('accent', { control: 'color' }, '#ff0000')
+    expect(w.text()).not.toContain('--accent')
+  })
+})
+
 describe('ManifestField — range', () => {
   it('emits the slider number with the value unit (px)', async () => {
     const w = mountField('radius', { control: 'range', min: '0', max: '20px', step: '1px' }, '8px')

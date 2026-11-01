@@ -47,7 +47,7 @@ export function useTokenScope(themeSlug: string) {
   /** Site-wide + (Homepage, when it uses this theme) + each space on this theme. */
   const options = computed<TokenScopeOption[]>(() => {
     const opts: TokenScopeOption[] = [
-      { label: 'Site-wide', value: 'default', icon: 'i-carbon-earth' },
+      { label: 'All pages', value: 'default', icon: 'i-carbon-earth' },
     ]
     if (homepageUsesTheme.value) {
       opts.push({ label: 'Homepage', value: 'homepage', icon: 'i-carbon-home' })

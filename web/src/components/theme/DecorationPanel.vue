@@ -367,7 +367,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               @update:model-value="updateLayer(layer.id, { grain: $event } as Partial<GrainLayer>)"
             />
             <RangeSlider :model-value="layer.grainSize" :min="1" :max="4" :step="1"
-              label="Grain Size" unit="px" :default-value="1" :disabled="readOnly" class="mb-2"
+              label="Grain size" unit="px" :default-value="1" :disabled="readOnly" class="mb-2"
               @update:model-value="updateLayer(layer.id, { grainSize: $event } as Partial<GrainLayer>)"
             />
             <label class="deco-sublabel">{{ t('theme.decorationPanel.speed') }}</label>
@@ -443,9 +443,6 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
     <div v-else class="deco-empty">
       <div class="i-carbon-image text-2xl text-admin-muted mb-1"></div>
       <div class="text-xs text-admin-muted mb-1">{{ t('theme.decorationPanel.noLayers') }}</div>
-      <div class="text-xs text-admin-muted mb-3 leading-relaxed px-2 text-center">
-        {{ t('theme.decorationPanel.noLayersHint') }}
-      </div>
     </div>
 
     <!-- Add button -->

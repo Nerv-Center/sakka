@@ -4,7 +4,7 @@ import { test, expect } from './fixtures'
 // set of page tabs (Homepage / Blog / Wiki / Space / Login / Register /
 // Invitation). The earlier "scope dropdown filters the visible tabs" behaviour
 // was removed: the toolbar scope selector now chooses which token scope you edit
-// (Site-wide / Homepage / a space), and all preview tabs stay available
+// (All pages / Homepage / a space), and all preview tabs stay available
 // regardless. These tests verify the surviving behaviour — every tab is present
 // and the active tab follows the user's selection.
 test.describe('Theme Editor - Preview tabs', () => {
@@ -20,18 +20,18 @@ test.describe('Theme Editor - Preview tabs', () => {
   test('all seven page tabs are present', async ({ page }) => {
     const tabs = page.locator('.preview-tab')
     await expect(tabs).toHaveCount(7)
-    for (const label of ['Homepage', 'Blog Post', 'Wiki Page', 'Space Index', 'Login', 'Register', 'Invitation']) {
+    for (const label of ['Homepage', 'Blog post', 'Wiki page', 'Space index', 'Login', 'Register', 'Invitation']) {
       await expect(page.locator('.preview-tab', { hasText: label })).toBeVisible()
     }
   })
 
   test('selecting a tab marks it active', async ({ page }) => {
-    // Blog Post is the default active tab.
-    await expect(page.locator('.preview-tab-active')).toHaveText('Blog Post')
+    // Blog post is the default active tab.
+    await expect(page.locator('.preview-tab-active')).toHaveText('Blog post')
 
     await page.locator('.preview-tab', { hasText: 'Login' }).click()
     await expect(page.locator('.preview-tab', { hasText: 'Login' })).toHaveClass(/preview-tab-active/)
-    await expect(page.locator('.preview-tab', { hasText: 'Blog Post' })).not.toHaveClass(/preview-tab-active/)
+    await expect(page.locator('.preview-tab', { hasText: 'Blog post' })).not.toHaveClass(/preview-tab-active/)
 
     await page.locator('.preview-tab', { hasText: 'Homepage' }).click()
     await expect(page.locator('.preview-tab', { hasText: 'Homepage' })).toHaveClass(/preview-tab-active/)
@@ -40,15 +40,15 @@ test.describe('Theme Editor - Preview tabs', () => {
 
   test('the toolbar scope selector offers token scopes, not page scopes', async ({ page }) => {
     // The scope selector chooses which token scope is edited; it does not filter
-    // the preview tabs. It always offers Site-wide and any scope that renders
+    // the preview tabs. It always offers All pages and any scope that renders
     // with this theme (Homepage / a space).
     const trigger = page.locator('.ui-toolbar .select-trigger')
     await expect(trigger).toBeVisible()
     await trigger.click()
-    const choices = page.getByRole('listbox', { name: 'Site-wide' })
-    await expect(choices.getByRole('option', { name: 'Site-wide', exact: true })).toBeVisible()
+    const choices = page.getByRole('listbox', { name: 'All pages' })
+    await expect(choices.getByRole('option', { name: 'All pages', exact: true })).toBeVisible()
     await expect(choices.getByRole('option', { name: 'Homepage', exact: true })).toBeVisible()
-    await expect(choices.getByRole('option', { name: 'Blog Post', exact: true })).toHaveCount(0)
+    await expect(choices.getByRole('option', { name: 'Blog post', exact: true })).toHaveCount(0)
 
     // Tabs remain unaffected by the scope selector being open.
     await expect(page.locator('.preview-tab')).toHaveCount(7)

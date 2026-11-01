@@ -44,7 +44,7 @@ test('width ceilings are explained without implying mobile overflow', async ({ p
   await custom.press('Tab')
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
   // Changing fixture pages retains the simulated viewport across iframe swaps.
-  await page.getByRole('button', { name: 'Wiki Page', exact: true }).click()
+  await page.getByRole('button', { name: 'Wiki page', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBe(430)
   await page.getByRole('button', { name: 'Fit available space', exact: true }).click()
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(() => innerWidth)).toBeLessThan(540)

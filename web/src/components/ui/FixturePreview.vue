@@ -107,9 +107,9 @@ const contentContained = ref(false)
 
 const tabs = [
   { key: 'home', label: 'Homepage' },
-  { key: 'blog', label: 'Blog Post' },
-  { key: 'wiki', label: 'Wiki Page' },
-  { key: 'space', label: 'Space Index' },
+  { key: 'blog', label: 'Blog post' },
+  { key: 'wiki', label: 'Wiki page' },
+  { key: 'space', label: 'Space index' },
   { key: 'cards', label: 'Space cards' },
   { key: 'login', label: 'Login' },
   { key: 'register', label: 'Register' },
@@ -268,7 +268,7 @@ function buildPage(tab: string): PreviewDoc {
 ${content}
 ${buildBgEffectScripts()}
 ${buildCardScript()}`
-    return { theme: props.theme, body, bodyClass: 'auth-page', headExtra, themeJs: false, title: 'Theme Preview' }
+    return { theme: props.theme, body, bodyClass: 'auth-page', headExtra, themeJs: false, title: 'Theme preview' }
   }
 
   // Normal pages: full site chrome
@@ -305,7 +305,7 @@ ${buildBgEffectScripts()}`
     bodyClass: tab === 'home' ? 'page-home' : '',
     headExtra,
     themeJs: true,
-    title: 'Theme Preview',
+    title: 'Theme preview',
   }
 }
 
