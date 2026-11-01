@@ -142,7 +142,7 @@ pub fn to_markdown(s: &Standard) -> String {
 
     out.push_str("\n## Stylesheet order\n\n");
     out.push_str("Styles apply in this order, later entries overriding earlier ones:\n\n");
-    out.push_str("1. `theme`: the base theme's own rules sit in its `theme.base` sublayer; a theme's identity skin and rules written directly in `theme` beat them at any specificity\n");
+    out.push_str("1. `theme`: the base theme's own rules sit in its `theme.base` sublayer; a theme's `identity.css` and `identity/*.css` and rules written directly in `theme` beat them at any specificity\n");
     out.push_str("2. `sakka-tokens`\n3. `sakka-settings`\n4. `sakka-reader`\n");
     out.push_str("5. Custom CSS outside any layer: snippets, addons and page-builder CSS\n");
 

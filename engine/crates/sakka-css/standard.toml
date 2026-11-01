@@ -220,7 +220,7 @@ description = "Text only."
 
 [[objects.variants]]
 name = "goo"
-description = "Tall poster with a merged-box title."
+description = "A tall card filled by its cover, with the title at the top left on white boxes joined into one shape."
 
 [[objects.variants]]
 name = "terminal"
@@ -440,7 +440,7 @@ description = "The decorator around the hero; absent when it has none."
 name = "panel"
 var = "--hero-panel"
 kind = "color"
-description = "The colour of the slide panel, the buttons and the index marquee."
+description = "The colour of the slide panel, the buttons and the scrolling strip under an index item."
 
 [[objects]]
 name = "carousel"

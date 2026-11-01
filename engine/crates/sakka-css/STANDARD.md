@@ -81,7 +81,7 @@ Class: `sakka-card`
 - `sakka-card--glass`: Media fills the card with a dark panel of text over it.
 - `sakka-card--chapter`: Square media frame with the name on a nameplate.
 - `sakka-card--minimal`: Text only.
-- `sakka-card--goo`: Tall poster with a merged-box title.
+- `sakka-card--goo`: A tall card filled by its cover, with the title at the top left on white boxes joined into one shape.
 - `sakka-card--terminal`: A terminal window.
 - `sakka-card--editorial`: A magazine card.
 - `sakka-card--codex`: A manuscript page with corner ornaments.
@@ -454,7 +454,7 @@ Class: `sakka-directory`
 
 Styles apply in this order, later entries overriding earlier ones:
 
-1. `theme`: the base theme's own rules sit in its `theme.base` sublayer; a theme's identity skin and rules written directly in `theme` beat them at any specificity
+1. `theme`: the base theme's own rules sit in its `theme.base` sublayer; a theme's `identity.css` and `identity/*.css` and rules written directly in `theme` beat them at any specificity
 2. `sakka-tokens`
 3. `sakka-settings`
 4. `sakka-reader`
