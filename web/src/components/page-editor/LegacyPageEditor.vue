@@ -53,7 +53,7 @@ onMounted(async () => {
     }
     savedState.value = currentState.value
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load page')
+    error.value = toErrorMessage(e, 'Could not load page. Reload the page to try again.')
   } finally {
     loading.value = false
   }
@@ -80,7 +80,7 @@ async function save(): Promise<boolean> {
     setTimeout(() => { saved.value = false }, 2000)
     return true
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to save')
+    error.value = toErrorMessage(e, 'Could not save. Try again.')
     return false
   } finally {
     saving.value = false

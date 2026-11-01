@@ -60,7 +60,7 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
     if (res.status === 401) {
       removeToken() // clean up stale localStorage entries
       import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Authentication required')
+      throw new Error('Your session has ended. Sign in again.')
     }
 
     const body: ApiError & { code?: unknown } = await res.json().catch(() => ({

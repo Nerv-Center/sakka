@@ -62,7 +62,7 @@ describe('theme page Duplicate', () => {
     expect(push).toHaveBeenCalledWith('/admin/themes/harbour-copy')
     expect(getThemeOverrides).toHaveBeenLastCalledWith('harbour-copy')
     expect(wrapper.text()).toContain('Build failed. Check the server logs.')
-    expect(wrapper.text()).not.toContain('Failed to duplicate theme')
+    expect(wrapper.text()).not.toContain('Could not duplicate theme')
   })
 
   it('stays and shows the error when the copy is not created', async () => {

@@ -25,7 +25,7 @@ describe('section page API contracts', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true })))
     vi.stubGlobal('fetch', fetch)
-    await expect(publishPageDraft('release', 4, 'request')).rejects.toThrow('Unexpected response shape')
+    await expect(publishPageDraft('release', 4, 'request')).rejects.toThrow('The server sent a response this page could not read')
     expect(fetch).toHaveBeenCalledWith('/api/admin/pages/release/publish', expect.objectContaining({ method: 'POST', body: JSON.stringify({ expected_revision: 4, request_id: 'request' }) }))
   })
   it('ordinary previews exclude scripts and testing requests explicitly opt in', async () => {

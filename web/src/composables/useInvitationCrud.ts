@@ -98,7 +98,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
       allInvitations.value = allInvitations.value.filter(i => i.token_hash !== tokenHash)
       counts.value = { ...counts.value, active: Math.max(0, counts.value.active - 1) }
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to revoke invitation')
+      error.value = toErrorMessage(e, 'Could not revoke invitation. Try again.')
     }
   }
 
@@ -110,7 +110,7 @@ export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
       allInvitations.value = resp.invitations
       counts.value = resp.counts
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to purge')
+      error.value = toErrorMessage(e, 'Could not purge. Try again.')
     }
   }
 

@@ -81,7 +81,7 @@ async function load() {
     allTags.value = t
     spaces.value = s
   } catch (e) {
-    error.value = toErrorMessage(e, 'Failed to load posts')
+    error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
   } finally {
     loading.value = false
   }

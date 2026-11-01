@@ -138,7 +138,7 @@ describe('useSpaceNotesCache', () => {
     const cache = useSpaceNotesCache(spaceSlug)
     await cache.refresh()
 
-    expect(cache.error.value).toBe('Failed to load notes')
+    expect(cache.error.value).toBe('Could not load notes. Reload the page to try again.')
   })
 
   // ── invalidate(slug) ──────────────────────────────────────────────

@@ -41,7 +41,7 @@ async function setDefault(kind: DefaultKind, rawValue: string) {
     catalog.value = await updateEncodingDefault({ kind, preset_id: rawValue ? Number(rawValue) : null })
     emit('defaultsChanged', { ...catalog.value.defaults })
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update automatic encoding default')
+    error.value = toErrorMessage(e, 'Could not update automatic encoding default. Try again.')
   } finally {
     savingKind.value = null
   }
@@ -53,7 +53,7 @@ async function load() {
     catalog.value = await getEncodingCatalog()
     emit('defaultsChanged', { ...catalog.value.defaults })
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load automatic encoding defaults')
+    error.value = toErrorMessage(e, 'Could not load automatic encoding defaults. Reload the page to try again.')
   }
 }
 

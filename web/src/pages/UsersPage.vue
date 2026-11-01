@@ -114,7 +114,7 @@ async function handleRoleChange(user: UserEntry, newRole: string) {
     const idx = users.value.findIndex(u => u.id === updated.id)
     if (idx !== -1) users.value[idx] = updated
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update role')
+    error.value = toErrorMessage(e, 'Could not update role. Try again.')
   }
 }
 
@@ -127,7 +127,7 @@ async function confirmDelete() {
     users.value = users.value.filter(u => u.id !== user.id)
     pendingDelete.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete user')
+    error.value = toErrorMessage(e, 'Could not delete user. Try again.')
   } finally {
     deleting.value = false
   }

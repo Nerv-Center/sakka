@@ -30,7 +30,7 @@ async function load() {
     [spaces.value, assignments.value, settings] = await Promise.all([listSpaces(), getThemeAssignments(), getSettings()])
     siteDefault.value = settings.config.default_theme ?? 'vanilla-base'
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load spaces')
+    error.value = toErrorMessage(e, 'Could not load spaces. Reload the page to try again.')
   }
 }
 load()
@@ -51,7 +51,7 @@ async function toggle(scope: string) {
     assignments.value = await getThemeAssignments()
     emit('changed')
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update assignment')
+    error.value = toErrorMessage(e, 'Could not update assignment. Try again.')
   }
 }
 </script>

@@ -18,7 +18,7 @@ watch(() => String(route.params.slug), async slug => {
   const request = ++sequence
   mode.value = null; error.value = ''
   try { const page = await getPage(slug); if (request === sequence) mode.value = page.mode }
-  catch (e) { if (request === sequence) error.value = toErrorMessage(e, 'Failed to load page') }
+  catch (e) { if (request === sequence) error.value = toErrorMessage(e, 'Could not load page. Reload the page to try again.') }
 }, { immediate: true })
 </script>
 

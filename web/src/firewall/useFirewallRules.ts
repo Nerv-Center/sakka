@@ -203,7 +203,7 @@ export function useFirewallRules(): UseFirewallRules {
       const sources: RuleVerdict[] = filter.value === 'all' ? ['allow', 'block'] : [filter.value]
       await Promise.all(sources.map(fetchSource))
     } catch (e) {
-      error.value = toErrorMessage(e, 'Failed to load rules')
+      error.value = toErrorMessage(e, 'Could not load rules. Reload the page to try again.')
     } finally {
       fetching = false
       loading.value = false

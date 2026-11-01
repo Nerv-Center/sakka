@@ -70,7 +70,7 @@ async function handleCreateRemote() {
     newToken.value = ''
     showNewForm.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create remote')
+    error.value = toErrorMessage(e, 'Could not create remote. Try again.')
   } finally {
     creating.value = false
   }
@@ -97,7 +97,7 @@ async function saveEditRemote() {
     if (idx !== -1) remotes.value[idx] = updated
     editingCodename.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update remote')
+    error.value = toErrorMessage(e, 'Could not update remote. Try again.')
   }
 }
 
@@ -113,7 +113,7 @@ async function executeDeleteRemote() {
       await deleteGitRemote(codename)
       remotes.value = remotes.value.filter(r => r.codename !== codename)
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to delete remote')
+      error.value = toErrorMessage(e, 'Could not delete remote. Try again.')
       throw e
     }
   })

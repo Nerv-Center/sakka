@@ -133,7 +133,7 @@ async function executeSingleMove() {
     selected.value = null
     showSingleMoveModal.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Move failed')
+    error.value = toErrorMessage(e, 'Could not move the files. Try again.')
   } finally {
     bulkMoving.value = false
   }
@@ -482,7 +482,7 @@ async function onDrop(e: DragEvent) {
     await uploadMedia(dt.files, uploadTargetSpace(), uploadBackend.value || undefined)
     files.value = await listAdminMedia()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Upload failed')
+    error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
   } finally {
     uploading.value = false
   }
@@ -503,7 +503,7 @@ async function handleFileSelect(e: Event) {
     files.value = await listAdminMedia()
     showUpload.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Upload failed')
+    error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
   } finally {
     uploading.value = false
     input.value = ''
@@ -520,7 +520,7 @@ async function executeDelete() {
     selected.value = null
     confirmDelete.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Delete failed')
+    error.value = toErrorMessage(e, 'Could not delete the file. Try again.')
   } finally {
     deleting.value = false
   }
@@ -579,7 +579,7 @@ async function executeBulkDelete() {
       error.value = `${result.deleted.length} deleted, ${result.failed.length} failed: ${result.failed[0]!.error}`
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Bulk delete failed')
+    error.value = toErrorMessage(e, 'Could not delete the files. Try again.')
   } finally {
     bulkDeleting.value = false
   }
@@ -603,7 +603,7 @@ async function executeBulkMove() {
       error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0]!.error}`
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Move failed')
+    error.value = toErrorMessage(e, 'Could not move the files. Try again.')
   } finally {
     bulkMoving.value = false
   }
@@ -615,7 +615,7 @@ async function executeBulkDownload() {
   try {
     await downloadMediaZip([...bulkSelected.value])
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Download failed')
+    error.value = toErrorMessage(e, 'Could not download the files. Try again.')
   } finally {
     bulkDownloading.value = false
   }

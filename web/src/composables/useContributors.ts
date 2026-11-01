@@ -26,7 +26,7 @@ export function useContributors(
       contributors.value = res.contributors
       lastEditor.value   = res.last_editor
     } catch (e: unknown) {
-      error.value = e instanceof Error ? e.message : 'Failed to load contributors'
+      error.value = e instanceof Error ? e.message : 'Could not load contributors. Reload the page to try again.'
     } finally {
       loading.value = false
     }

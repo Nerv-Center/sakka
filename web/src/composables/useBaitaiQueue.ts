@@ -168,7 +168,7 @@ export function useBaitaiQueue() {
         syncTick()
       } catch (e: unknown) {
         if (!disposed) {
-          error.value = toErrorMessage(e, 'Failed to load encoder queue')
+          error.value = toErrorMessage(e, 'Could not load encoder queue. Reload the page to try again.')
           stale.value = true
         }
       } finally {

@@ -88,7 +88,7 @@ async function savePreset() {
     }
     closeEditor()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to save preset')
+    error.value = toErrorMessage(e, 'Could not save preset. Try again.')
   } finally {
     saving.value = false
   }
@@ -104,7 +104,7 @@ async function executeDelete() {
     if (catalog.value) catalog.value.presets = catalog.value.presets.filter(item => item.id !== target.id)
     deleteTarget.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete preset')
+    error.value = toErrorMessage(e, 'Could not delete preset. Try again.')
   } finally {
     saving.value = false
   }
@@ -115,7 +115,7 @@ async function load() {
   try {
     catalog.value = await getEncodingCatalog()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load encoding presets')
+    error.value = toErrorMessage(e, 'Could not load encoding presets. Reload the page to try again.')
   } finally {
     loading.value = false
   }

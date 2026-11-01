@@ -61,7 +61,7 @@ async function resetChrome(name: string, keys: string[]) {
     await updateComponentConfig(name, { reset: keys }, slug.value)
     await loadChromeOverrides()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to reset component overrides')
+    error.value = toErrorMessage(e, 'Could not reset component overrides. Try again.')
   } finally {
     busy.value = ''
   }
@@ -94,7 +94,7 @@ watch(slug, async () => {
   try {
     await reload()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load')
+    error.value = toErrorMessage(e, 'Could not load this page. Reload the page to try again.')
   }
 })
 
@@ -162,7 +162,7 @@ async function resetScope(s: ThemeScopeOverrides) {
     await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope as ThemeScope)
     data.value = await getThemeOverrides(slug.value)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to reset scope')
+    error.value = toErrorMessage(e, 'Could not reset scope. Try again.')
   } finally {
     busy.value = ''
   }
@@ -176,7 +176,7 @@ async function duplicate() {
   try {
     theme = await createTheme({ name: name.trim(), from: slug.value, copy_settings: true })
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to duplicate theme')
+    error.value = toErrorMessage(e, 'Could not duplicate theme. Try again.')
     return
   } finally {
     busy.value = ''
@@ -196,7 +196,7 @@ async function doExport() {
   try {
     await exportTheme(slug.value)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to export theme')
+    error.value = toErrorMessage(e, 'Could not export theme. Try again.')
   }
 }
 async function doDelete() {
@@ -207,7 +207,7 @@ async function doDelete() {
     await deleteTheme(slug.value)
     router.push('/admin/themes')
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete theme')
+    error.value = toErrorMessage(e, 'Could not delete theme. Try again.')
     busy.value = ''
   }
 }

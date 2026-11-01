@@ -66,7 +66,7 @@ async function load() {
     shares.value = s
     members.value = m
   } catch (e) {
-    error.value = toErrorMessage(e, 'Failed to load sharing')
+    error.value = toErrorMessage(e, 'Could not load sharing. Reload the page to try again.')
   }
 }
 

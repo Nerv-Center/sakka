@@ -28,7 +28,7 @@ describe('validateResponse', () => {
   it('dev mode: throws on mismatch and logs the tagged line', () => {
     contractMode.throwOnMismatch = true
     expect(() => validateResponse(Schema, { name: 5 }, '/x'))
-      .toThrow('Unexpected response shape from /x')
+      .toThrow('The server sent a response this page could not read')
     expect(errorSpy).toHaveBeenCalledTimes(1)
     expect(String(errorSpy.mock.calls[0]![0])).toContain('[api]')
     expect(String(errorSpy.mock.calls[0]![0])).toContain('failed validation')

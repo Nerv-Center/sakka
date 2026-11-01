@@ -39,12 +39,12 @@ const sidebarThemes = ref<{ slug: string; name: string }[]>([])
 const sidebarCreating = ref(false)
 async function openSidebarModal() {
   try { sidebarThemes.value = (await getPageEditorCatalog()).themes; sidebarTheme.value = sidebarThemes.value[0]?.slug ?? ''; sidebarTitle.value = ''; sidebarModal.value = true }
-  catch (e) { error.value = toErrorMessage(e, 'Failed to load themes') }
+  catch (e) { error.value = toErrorMessage(e, 'Could not load themes. Reload the page to try again.') }
 }
 async function addSidebar() {
   sidebarCreating.value = true
   try { const sidebar = await createSidebar(sidebarTitle.value.trim(), sidebarTheme.value); sidebarModal.value = false; await router.push(`/admin/sidebars/${sidebar.slug}`) }
-  catch (e) { error.value = toErrorMessage(e, 'Failed to create sidebar') }
+  catch (e) { error.value = toErrorMessage(e, 'Could not create sidebar. Try again.') }
   finally { sidebarCreating.value = false }
 }
 const error = ref('')
@@ -64,7 +64,7 @@ async function load() {
   try {
     const [pageRows, sidebarRows, spaceRows] = await Promise.all([listPages(), listSidebars(), listSpaces()])
     pages.value = pageRows; sidebars.value = sidebarRows; spaces.value = spaceRows; loaded.value = true
-  } catch (e) { error.value = toErrorMessage(e, 'Failed to load pages') }
+  } catch (e) { error.value = toErrorMessage(e, 'Could not load pages. Reload the page to try again.') }
   finally { loading.value = false }
 }
 onMounted(load)
@@ -125,7 +125,7 @@ async function doCreate() {
     showNewModal.value = false
     router.push(`/pages/${result.slug}`)
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create page')
+    error.value = toErrorMessage(e, 'Could not create page. Try again.')
   } finally {
     creating.value = false
   }

@@ -82,7 +82,7 @@ export function useDraftPublication<D>(slug: string, api: DraftApi<D>, options: 
       publicUrl.value = result.public_url
       if (result.publication) followPublication(result.publication)
       return true
-    } catch (e) { if (alive && sequence === loadSequence) error.value = toErrorMessage(e, 'Failed to load draft') }
+    } catch (e) { if (alive && sequence === loadSequence) error.value = toErrorMessage(e, 'Could not load draft. Reload the page to try again.') }
     finally { if (alive && sequence === loadSequence) loading.value = false }
     return false
   }
@@ -103,7 +103,7 @@ export function useDraftPublication<D>(slug: string, api: DraftApi<D>, options: 
     if (busy.value) return
     busy.value = 'save'; error.value = ''
     try { await persist() }
-    catch (e) { if (alive) error.value = toErrorMessage(e, 'Failed to save draft') }
+    catch (e) { if (alive) error.value = toErrorMessage(e, 'Could not save draft. Try again.') }
     finally { if (alive) busy.value = null }
   }
   async function publish() {
@@ -127,7 +127,7 @@ export function useDraftPublication<D>(slug: string, api: DraftApi<D>, options: 
       if (!alive) return
       if (!publishAttempt || (e instanceof HttpError && e.status >= 400 && e.status < 500)) {
         publishAttempt = undefined
-        error.value = toErrorMessage(e, 'Failed to publish draft')
+        error.value = toErrorMessage(e, 'Could not publish draft. Try again.')
       } else {
         // The acknowledgement may have been lost after acceptance. Read status
         // without resubmitting; an explicit retry reuses the exact request ID.

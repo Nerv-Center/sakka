@@ -57,7 +57,7 @@ export function useSpaceNotesCache(spaceSlug: Ref<string | null>) {
       entry.fetchedAt = Date.now()
       entry.notes.value = fresh
     } catch (e: unknown) {
-      error.value = e instanceof Error ? e.message : 'Failed to load notes'
+      error.value = e instanceof Error ? e.message : 'Could not load notes. Reload the page to try again.'
     } finally {
       loading.value = false
     }

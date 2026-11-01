@@ -44,7 +44,7 @@ const master = useSettingCommit<boolean>({
   key: 'security.ip_reputation_enabled',
   initial: false,
   mode: 'atomic',
-  fallbackError: 'Failed to update automated blocking',
+  fallbackError: 'Could not update automated blocking. Try again.',
   onSuccess: () => { void refreshStatus() },
 })
 

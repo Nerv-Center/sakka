@@ -42,7 +42,7 @@ export function useSpaceRole(spaceSlug: Ref<string | null | undefined>) {
       cache.set(slug, { fetchedAt: Date.now(), perm: fresh })
       perm.value = fresh
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Failed to load space permission'
+      error.value = e instanceof Error ? e.message : 'Could not load space permission. Reload the page to try again.'
       perm.value = null
     } finally {
       loading.value = false
