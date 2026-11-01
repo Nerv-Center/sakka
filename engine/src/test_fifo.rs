@@ -1,0 +1,75 @@
+//! Prove that a request waits for a file without holding its runtime thread.
+//!
+//! A handler that calls blocking std::fs on a runtime worker stalls every
+//! task queued on that worker for as long as the file takes, including the
+//! task that returns its released database connection to the pool.
+
+use std::future::Future;
+use std::io::Write;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+/// How long the FIFO writer waits for the runtime before it releases the read itself.
+const WATCHDOG: Duration = Duration::from_secs(5);
+
+/// Replace `path` with a FIFO and drive `request` while the FIFO yields
+/// `contents` only after another task on the same runtime has run.
+///
+/// The caller runs on a current-thread runtime. A request that reads `path`
+/// with blocking std::fs holds that only thread, so the watchdog has to
+/// release the read and this panics. The request must open `path` once.
+pub(crate) async fn assert_reads_off_runtime<T: Send + 'static>(
+    path: &Path,
+    contents: &[u8],
+    request: impl Future<Output = T> + Send + 'static,
+) -> T {
+    assert_eq!(
+        tokio::runtime::Handle::current().runtime_flavor(),
+        tokio::runtime::RuntimeFlavor::CurrentThread,
+        "a multi-thread runtime keeps running while one worker blocks"
+    );
+    if path.exists() {
+        std::fs::remove_file(path).unwrap();
+    }
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let opened = Arc::new(AtomicBool::new(false));
+    let (release, released) = mpsc::channel::<()>();
+    let writer = std::thread::spawn({
+        let path = path.to_path_buf();
+        let contents = contents.to_vec();
+        let opened = opened.clone();
+        move || {
+            let mut fifo = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            opened.store(true, Ordering::SeqCst);
+            let watchdog = released.recv_timeout(WATCHDOG).is_err();
+            fifo.write_all(&contents).unwrap();
+            watchdog
+        }
+    });
+    let request = tokio::spawn(request);
+    let deadline = tokio::time::Instant::now() + WATCHDOG * 2;
+    while !opened.load(Ordering::SeqCst) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the request never opened {}",
+            path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let _ = release.send(());
+    let output = request.await.unwrap();
+    assert!(
+        !writer.join().unwrap(),
+        "the request held the runtime thread while it read {}",
+        path.display()
+    );
+    output
+}

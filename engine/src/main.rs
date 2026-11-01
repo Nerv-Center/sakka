@@ -20,6 +20,8 @@ mod publication;
 mod site_themes;
 #[cfg(feature = "serve")]
 mod table_sources;
+#[cfg(all(test, unix))]
+mod test_fifo;
 
 #[cfg(feature = "serve")]
 mod api;

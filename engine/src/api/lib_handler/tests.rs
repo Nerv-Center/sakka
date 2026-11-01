@@ -129,3 +129,42 @@ async fn drive_relative_module_name_cannot_write_outside_library() {
     );
     assert!(!planted, "drive-relative module was written outside lib");
 }
+
+/// Library reads wait for the file without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn library_reads_leave_the_runtime_thread_free() {
+    use crate::api::rbac_http_test::{create_test_user, grant_space_role, seed_space};
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("lib")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+    let module = tmp.path().join("lib/held.typ");
+    let source = b"#let held_marker = 1\n";
+
+    let one = crate::test_fifo::assert_reads_off_runtime(
+        &module,
+        source,
+        get_one(State(state.clone()), Path("held".into())),
+    )
+    .await
+    .unwrap();
+    assert_eq!(one.content.as_bytes(), source);
+
+    seed_space(&pool, tmp.path(), "library-space", "public").await;
+    let (id, _) = create_test_user(&pool, "library-writer", sakka_db::users::Role::User).await;
+    grant_space_role(&pool, id, "library-space", "editor").await;
+    let writer = AuthUser {
+        id,
+        username: "library-writer".into(),
+        role: "user".into(),
+    };
+    let listed = crate::test_fifo::assert_reads_off_runtime(
+        &module,
+        source,
+        list(State(state), Extension(writer)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed[0].exports, ["held_marker"]);
+}
