@@ -209,7 +209,11 @@ fn template_comes_from_base_theme(directories: &[std::path::PathBuf], template: 
         .iter()
         .rev()
         .find(|directory| directory.join(template).is_file())
-        .is_some_and(|directory| directory.file_name().is_some_and(|name| name == "vanilla-base"))
+        .is_some_and(|directory| {
+            directory
+                .file_name()
+                .is_some_and(|name| name == "vanilla-base")
+        })
 }
 
 pub(super) fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {

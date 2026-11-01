@@ -793,7 +793,10 @@ pub(super) async fn resolve_custom_snippets(
             continue;
         }
         // Text pasted from a file can start with a byte order mark.
-        let code = s["code"].as_str().unwrap_or("").trim_start_matches('\u{feff}');
+        let code = s["code"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start_matches('\u{feff}');
         if code.is_empty() {
             continue;
         }
