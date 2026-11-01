@@ -160,6 +160,7 @@ pub async fn list_bundles(
     })
     .await
     .unwrap_or_default();
+    let installed = read_installed(lib_dir, &catalog).await?;
 
     let bundles = catalog
         .iter()
@@ -172,13 +173,12 @@ pub async fn list_bundles(
             });
 
             let template = build_template(entry, &version, &description);
-            let file_path = lib_dir.join(format!("{}.typ", entry.slug));
 
-            // Read installed file to determine version and freeze state
+            // The installed file determines version and freeze state
             let (installed, installed_version, frozen) =
-                if let Ok(content) = std::fs::read_to_string(&file_path) {
-                    let ver = parse_installed_version(&content, entry.package);
-                    let frozen = is_frozen(&content);
+                if let Some(content) = installed.get(entry.slug) {
+                    let ver = parse_installed_version(content, entry.package);
+                    let frozen = is_frozen(content);
                     (true, ver, frozen)
                 } else {
                     (false, None, false)
@@ -206,6 +206,24 @@ pub async fn list_bundles(
     Ok(Json(bundles))
 }
 
+/// Installed bundle sources by slug; an unreadable file counts as not installed.
+async fn read_installed(
+    lib_dir: std::path::PathBuf,
+    catalog: &[CatalogEntry],
+) -> Result<HashMap<&'static str, String>, ApiError> {
+    let slugs: Vec<&'static str> = catalog.iter().map(|entry| entry.slug).collect();
+    Ok(tokio::task::spawn_blocking(move || {
+        slugs
+            .into_iter()
+            .filter_map(|slug| {
+                let source = std::fs::read_to_string(lib_dir.join(format!("{slug}.typ")));
+                source.ok().map(|content| (slug, content))
+            })
+            .collect()
+    })
+    .await?)
+}
+
 #[derive(Deserialize)]
 pub struct FreezeRequest {
     pub frozen: bool,
@@ -231,12 +249,17 @@ pub async fn freeze_bundle(
             .await?;
 
     let file_path = state.project_dir.join("lib").join(format!("{}.typ", slug));
-    if !file_path.exists() {
-        return Err(ApiError::not_found("Bundle is not installed"));
-    }
-
-    let content = std::fs::read_to_string(&file_path)
-        .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
+    let content = tokio::task::spawn_blocking({
+        let file_path = file_path.clone();
+        move || {
+            file_path
+                .exists()
+                .then(|| std::fs::read_to_string(&file_path))
+        }
+    })
+    .await?
+    .ok_or_else(|| ApiError::not_found("Bundle is not installed"))?
+    .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
 
     let already_frozen = is_frozen(&content);
 
@@ -257,7 +280,8 @@ pub async fn freeze_bundle(
         }));
     };
 
-    std::fs::write(&file_path, new_content)
+    tokio::task::spawn_blocking(move || std::fs::write(&file_path, new_content))
+        .await?
         .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
     writer.commit().await?;
 
@@ -272,6 +296,24 @@ mod inflight_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Installed bundles are read without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn installed_bundles_are_read_off_the_runtime_thread() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let lib_dir = tmp.path().join("lib");
+        std::fs::create_dir_all(&lib_dir).unwrap();
+        let source = b"// @frozen\n#import \"@preview/note-me:0.5.0\": *\n";
+        let installed = crate::test_fifo::assert_reads_off_runtime(
+            &lib_dir.join("note-me.typ"),
+            source,
+            async move { read_installed(lib_dir, &bundle_catalog()).await },
+        )
+        .await
+        .unwrap();
+        assert_eq!(installed["note-me"].as_bytes(), source);
+    }
 
     #[test]
     fn catalog_slugs_are_valid() {
