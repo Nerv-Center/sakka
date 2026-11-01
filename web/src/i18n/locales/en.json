@@ -953,31 +953,21 @@
     "cardsConfig": {
       "depthLabel": "Depth",
       "depthFlatLabel": "Flat",
-      "depthFlatDesc": "No shadows — clean and minimal",
       "depthSubtleLabel": "Subtle",
-      "depthSubtleDesc": "Light shadow — gentle depth cue",
       "depthElevatedLabel": "Elevated",
-      "depthElevatedDesc": "Pronounced shadow — cards float above the page",
       "bordersLabel": "Borders",
       "borderNoneLabel": "None",
-      "borderNoneDesc": "No borders — relies on shadow for separation",
       "borderHairlineLabel": "Hairline",
-      "borderHairlineDesc": "Very subtle border — just enough to define edges",
       "borderVisibleLabel": "Visible",
-      "borderVisibleDesc": "Clear border — strong card definition",
-      "imageStyleLabel": "Image Style",
-      "imageStyleHint": "Default cover image treatment for cards across the site. Spaces can override per-space.",
+      "imageStyleLabel": "Image style",
       "noCardStyles": "No card styles available for this theme."
     },
     "carouselConfig": {
       "maxHeightLabel": "Max height",
       "imageFitLabel": "Image fit",
       "fitFillLabel": "Fill",
-      "fitFillTitle": "Stretch to fill — may distort",
       "fitContainLabel": "Fit",
-      "fitContainTitle": "Show full image — may letterbox",
       "fitCoverLabel": "Cover",
-      "fitCoverTitle": "Fill and crop — no empty space",
       "showArrowsLabel": "Show arrows",
       "showDotsLabel": "Show dots",
       "transitionSpeedLabel": "Transition speed"
@@ -989,18 +979,13 @@
       "showLabelsLabel": "Show labels"
     },
     "figureConfig": {
-      "figureStyleLabel": "Figure Style",
+      "figureStyleLabel": "Figure style",
       "styleNoneLabel": "None",
-      "styleNoneDesc": "Plain figure, no decoration",
       "styleShadowLabel": "Shadow",
-      "styleShadowDesc": "Soft drop shadow with rounded corners",
       "stylePolaroidLabel": "Polaroid",
-      "stylePolaroidDesc": "White border, slight tilt, serif caption",
       "styleEditorialLabel": "Editorial",
-      "styleEditorialDesc": "Thin border with separated caption",
       "styleVintageLabel": "Vintage",
-      "styleVintageDesc": "Aged paper, sepia tint, serif caption",
-      "captionAlignmentLabel": "Caption Alignment",
+      "captionAlignmentLabel": "Caption alignment",
       "alignLeft": "Left",
       "alignCenter": "Center",
       "alignRight": "Right"
@@ -2634,7 +2619,6 @@
     },
     "componentsPage": {
       "heading": "Components",
-      "subheading": "Configure interactive components used in your content.",
       "searchPlaceholder": "Search components...",
       "noMatch": "No components match your search."
     },
@@ -3357,7 +3341,7 @@
     "componentEditorPage": {
       "loading": "Loading...",
       "loadingComponent": "Loading component...",
-      "dismiss": "dismiss",
+      "dismiss": "Dismiss",
       "backLabelComponents": "Components",
       "previewMedia": "Preview media",
       "image": "Image",

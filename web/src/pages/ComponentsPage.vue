@@ -26,7 +26,7 @@ const filtered = computed(() => {
   const q = search.value.toLowerCase()
   if (!q) return components.value
   return components.value.filter(
-    c => c.name.includes(q) || c.label.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)
+    c => c.name.includes(q) || c.label.toLowerCase().includes(q)
   )
 })
 </script>
@@ -36,7 +36,6 @@ const filtered = computed(() => {
     <!-- Header -->
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
       <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.componentsPage.heading') }}</h1>
-      <p class="text-sm text-admin-muted mt-1">{{ t('pages.componentsPage.subheading') }}</p>
     </div>
 
     <div class="flex-1 overflow-y-auto p-8">
@@ -71,7 +70,6 @@ const filtered = computed(() => {
                 <span class="text-xs text-admin-muted font-mono">{{ c.name }}</span>
               </div>
             </div>
-            <p class="text-sm text-admin-muted leading-relaxed">{{ c.description }}</p>
           </div>
         </div>
 

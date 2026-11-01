@@ -16,9 +16,9 @@ const emit = defineEmits<{
 }>()
 
 const fitOptions = [
-  { value: 'fill',    label: t('componentEditors.carouselConfig.fitFillLabel'),    title: t('componentEditors.carouselConfig.fitFillTitle'),    icon: iconFill },
-  { value: 'contain', label: t('componentEditors.carouselConfig.fitContainLabel'), title: t('componentEditors.carouselConfig.fitContainTitle'), icon: iconContain },
-  { value: 'cover',   label: t('componentEditors.carouselConfig.fitCoverLabel'),   title: t('componentEditors.carouselConfig.fitCoverTitle'),   icon: iconCover },
+  { value: 'fill',    label: t('componentEditors.carouselConfig.fitFillLabel'),    icon: iconFill },
+  { value: 'contain', label: t('componentEditors.carouselConfig.fitContainLabel'), icon: iconContain },
+  { value: 'cover',   label: t('componentEditors.carouselConfig.fitCoverLabel'),   icon: iconCover },
 ]
 </script>
 
@@ -44,7 +44,6 @@ const fitOptions = [
         <button
           v-for="opt in fitOptions"
           :key="opt.value"
-          :title="opt.title"
           class="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
           :class="(config.object_fit ?? 'contain') === opt.value
             ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'

@@ -120,7 +120,7 @@ test.describe('Spoiler Editor', () => {
     // All preset chips should be visible
     await expect(page.getByRole('button', { name: 'Spoiler' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'NSFW' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Content Warning' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Content warning' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Answer' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Hidden' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Custom', exact: true })).toBeVisible()
