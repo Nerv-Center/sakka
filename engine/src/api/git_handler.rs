@@ -428,12 +428,14 @@ pub async fn trigger_sync(
         .filter(|u| !u.is_empty())
         .ok_or_else(|| ApiError::bad_request("No remote URL configured"))?;
 
-    // Ensure remote is configured
-    git::configure_remote(&state.project_dir, remote_url)?;
-
     let auth = build_auth_method(git_config);
-
-    git::push_to_remote(&state.project_dir, &auth)?;
+    let (project_dir, remote_url) = (state.project_dir.clone(), remote_url.to_owned());
+    // Configure the remote and push in one task off the runtime.
+    crate::blocking::run(move || {
+        git::configure_remote(&project_dir, &remote_url)?;
+        git::push_to_remote(&project_dir, &auth)
+    })
+    .await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -519,11 +521,14 @@ pub async fn update_config(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
 
-    // If remote URL changed, update the git remote too
-    if let Some(ref url) = config.git.remote_url
-        && let Err(e) = git::configure_remote(&state.project_dir, url)
-    {
-        eprintln!("Warning: failed to configure git remote: {}", e);
+    // If remote URL changed, update the git remote too, off the runtime.
+    if let Some(url) = config.git.remote_url.clone() {
+        let project_dir = state.project_dir.clone();
+        if let Err(e) =
+            crate::blocking::run(move || git::configure_remote(&project_dir, &url)).await
+        {
+            eprintln!("Warning: failed to configure git remote: {}", e);
+        }
     }
 
     crate::site_config::save(&config, &state.project_dir).await?;

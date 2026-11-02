@@ -89,3 +89,60 @@ async fn status_reads_the_site_repository_off_the_runtime_thread() {
         .unwrap();
     assert!(status.0.initialized);
 }
+
+/// A bare repository libgit2 can push to, laid out by hand.
+fn bare_remote(dir: &std::path::Path) {
+    for sub in ["objects/info", "objects/pack", "refs/heads", "refs/tags"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    std::fs::write(dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        dir.join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = true\n",
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sync_configures_and_pushes_off_the_runtime_thread() {
+    let (tmp, state, user, _, _) = mirrored_post("held-sync").await;
+    let remote = tmp.path().join("remote.git");
+    bare_remote(&remote);
+    std::fs::create_dir_all(tmp.path().join("themes/held")).unwrap();
+    std::fs::write(tmp.path().join("themes/held/style.css"), "body {}\n").unwrap();
+    sakka_git::commit_content(tmp.path(), "Seed")
+        .unwrap()
+        .unwrap();
+    let mut config = sakka_content::config::SiteConfig::load(tmp.path()).unwrap();
+    config.git.remote_url = Some(remote.display().to_string());
+    config.save(tmp.path()).unwrap();
+
+    let request = trigger_sync(State(state), Extension(user));
+    let _synced = assert_opens_off_runtime(&tmp.path().join(".git/config"), request)
+        .await
+        .unwrap();
+    assert!(remote.join("refs/heads/main").is_file());
+}
+
+#[tokio::test]
+async fn config_update_configures_the_remote_off_the_runtime_thread() {
+    let (tmp, state, user, headers, _) = mirrored_post("held-remote").await;
+    sakka_git::configure_remote(tmp.path(), "https://example.invalid/old.git").unwrap();
+    let body = Json(UpdateGitConfig {
+        enabled: None,
+        remote_url: Some("https://example.invalid/new.git".into()),
+        auth_method: None,
+        username: None,
+        token: None,
+        ssh_key_path: None,
+    });
+    let request = update_config(State(state), Extension(user), headers, body);
+    let _updated = assert_opens_off_runtime(&tmp.path().join(".git/config"), request)
+        .await
+        .unwrap();
+    let status = sakka_git::repo_status(tmp.path()).unwrap();
+    assert_eq!(
+        status.remote_url.as_deref(),
+        Some("https://example.invalid/new.git")
+    );
+}
