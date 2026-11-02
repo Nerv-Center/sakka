@@ -5,7 +5,8 @@ use super::*;
 ///
 /// Files unchanged since the last sync (same `file_mtime`) are skipped.
 pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
-    if !content_dir.exists() {
+    let content = content_dir.to_path_buf();
+    if !tokio::task::spawn_blocking(move || content.exists()).await? {
         return Ok(());
     }
 
@@ -13,45 +14,10 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     let mut tx = crate::content_references::begin_write(pool).await?;
     let mut contributor_updates = Vec::new();
 
-    // Collect (space, category, slug, path) for all .typ files on disk.
-    let mut on_disk: Vec<(String, String, String, std::path::PathBuf)> = Vec::new();
-
-    for sp_entry in std::fs::read_dir(content_dir)? {
-        let sp_entry = sp_entry?;
-        let sp_path = sp_entry.path();
-        if !sp_path.is_dir() {
-            continue;
-        }
-        let space = match sp_path.file_name().and_then(|n| n.to_str()) {
-            Some(s) if !s.starts_with('.') => s.to_string(),
-            _ => continue,
-        };
-
-        for cat_entry in std::fs::read_dir(&sp_path)? {
-            let cat_entry = cat_entry?;
-            let cat_path = cat_entry.path();
-            if !cat_path.is_dir() {
-                continue;
-            }
-            let category = match cat_path.file_name().and_then(|n| n.to_str()) {
-                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
-                _ => continue,
-            };
-
-            for file_entry in std::fs::read_dir(&cat_path)? {
-                let file_entry = file_entry?;
-                let path = file_entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
-                    continue;
-                }
-                let slug = match path.file_stem().and_then(|n| n.to_str()) {
-                    Some(s) => s.to_string(),
-                    None => continue,
-                };
-                on_disk.push((space.clone(), category.clone(), slug, path));
-            }
-        }
-    }
+    // Collect (space, category, slug, path) for all .typ files on disk, off
+    // the runtime.
+    let content = content_dir.to_path_buf();
+    let on_disk = tokio::task::spawn_blocking(move || list_sources(&content)).await??;
 
     // Fetch all current DB mtimes in a single query.
     let db_mtimes: HashMap<(String, String, String), i64> = {
@@ -80,41 +46,50 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         rows.into_iter().collect()
     };
 
+    // Which sources belong to managed posts.
+    let mut managed = Vec::with_capacity(on_disk.len());
+    for (space, category, slug, _) in &on_disk {
+        managed.push(super::managed::managed_at_in(&mut tx, space, category, slug).await?);
+    }
+    // Read what each source needs off the runtime, in the same order.
+    let sources = on_disk
+        .iter()
+        .zip(&managed)
+        .map(|((space, category, slug, path), post)| {
+            let key = (space.clone(), category.clone(), slug.clone());
+            (path.clone(), post.is_some(), db_mtimes.get(&key).copied())
+        })
+        .collect();
+    let observed = tokio::task::spawn_blocking(move || observe_sources(sources)).await??;
+
     // Upsert any file whose mtime differs from the DB.
-    for (space, category, slug, path) in &on_disk {
-        if let Some(post) = super::managed::managed_at_in(&mut tx, space, category, slug).await? {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            std::fs::File::open(path)?
-                .take(8 * 1024 * 1024 + 1)
-                .read_to_end(&mut bytes)?;
-            if bytes.len() > 8 * 1024 * 1024 {
-                anyhow::bail!("External managed source exceeds 8 MiB; source file retained");
+    for (((space, category, slug, path), post), observed) in
+        on_disk.iter().zip(managed).zip(observed)
+    {
+        let (mtime, raw) = match (post, observed) {
+            (Some(post), Observed::Managed(raw)) => {
+                crate::post_documents::proposals::observe_in(
+                    &mut tx,
+                    &post,
+                    &crate::post_documents::PostLocation {
+                        space: space.clone(),
+                        category: category.clone(),
+                        slug: slug.clone(),
+                    },
+                    &raw,
+                )
+                .await?;
+                continue;
             }
-            let raw = String::from_utf8(bytes)?;
-            crate::post_documents::proposals::observe_in(
-                &mut tx,
-                &post,
-                &crate::post_documents::PostLocation {
-                    space: space.clone(),
-                    category: category.clone(),
-                    slug: slug.clone(),
+            (
+                None,
+                Observed::Changed {
+                    mtime,
+                    raw: Some(raw),
                 },
-                &raw,
-            )
-            .await?;
-            continue;
-        }
-        let mtime = file_mtime_ms(path)?;
-        let key = (space.clone(), category.clone(), slug.clone());
-
-        if db_mtimes.get(&key) == Some(&mtime) {
-            continue; // unchanged, skip
-        }
-
-        let raw = match std::fs::read_to_string(path) {
-            Ok(r) => r,
-            Err(_) => continue,
+            ) => (mtime, raw),
+            // Unchanged since the last sync, or unreadable.
+            _ => continue,
         };
         let (fm, _) = match parse_frontmatter_file(&raw, path) {
             Ok(r) => r,
@@ -189,4 +164,88 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             .await;
     }
     Ok(())
+}
+
+/// One `.typ` source on disk: `(space, category, slug, path)`.
+type Source = (String, String, String, std::path::PathBuf);
+
+/// Every `.typ` source under `content_dir`, in directory order.
+fn list_sources(content_dir: &Path) -> Result<Vec<Source>> {
+    let mut on_disk: Vec<Source> = Vec::new();
+
+    for sp_entry in std::fs::read_dir(content_dir)? {
+        let sp_entry = sp_entry?;
+        let sp_path = sp_entry.path();
+        if !sp_path.is_dir() {
+            continue;
+        }
+        let space = match sp_path.file_name().and_then(|n| n.to_str()) {
+            Some(s) if !s.starts_with('.') => s.to_string(),
+            _ => continue,
+        };
+
+        for cat_entry in std::fs::read_dir(&sp_path)? {
+            let cat_entry = cat_entry?;
+            let cat_path = cat_entry.path();
+            if !cat_path.is_dir() {
+                continue;
+            }
+            let category = match cat_path.file_name().and_then(|n| n.to_str()) {
+                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
+                _ => continue,
+            };
+
+            for file_entry in std::fs::read_dir(&cat_path)? {
+                let file_entry = file_entry?;
+                let path = file_entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                    continue;
+                }
+                let slug = match path.file_stem().and_then(|n| n.to_str()) {
+                    Some(s) => s.to_string(),
+                    None => continue,
+                };
+                on_disk.push((space.clone(), category.clone(), slug, path));
+            }
+        }
+    }
+    Ok(on_disk)
+}
+
+/// What the sync read from one source.
+enum Observed {
+    /// A managed post's external source text.
+    Managed(String),
+    /// A legacy source whose mtime matches the stored one.
+    Unchanged,
+    /// A legacy source whose mtime differs, with its text unless unreadable.
+    Changed { mtime: i64, raw: Option<String> },
+}
+
+/// Read each `(path, managed, stored mtime)` source in order: a managed
+/// post's text (at most 8 MiB), or a legacy source's mtime and, when it
+/// differs from the stored one, its text.
+fn observe_sources(sources: Vec<(std::path::PathBuf, bool, Option<i64>)>) -> Result<Vec<Observed>> {
+    sources
+        .into_iter()
+        .map(|(path, managed, stored)| {
+            if managed {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                std::fs::File::open(&path)?
+                    .take(8 * 1024 * 1024 + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() > 8 * 1024 * 1024 {
+                    anyhow::bail!("External managed source exceeds 8 MiB; source file retained");
+                }
+                return Ok(Observed::Managed(String::from_utf8(bytes)?));
+            }
+            let mtime = file_mtime_ms(&path)?;
+            if stored == Some(mtime) {
+                return Ok(Observed::Unchanged);
+            }
+            let raw = std::fs::read_to_string(&path).ok();
+            Ok(Observed::Changed { mtime, raw })
+        })
+        .collect()
 }
