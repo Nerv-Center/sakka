@@ -181,6 +181,75 @@ pub(crate) async fn assert_write_finishes<T: Send + 'static>(
     (output, read.split_off(filled))
 }
 
+/// Replace `path` with a FIFO that has no writer and drive `request`, which
+/// opens `path` for reading, possibly several times. Each open waits for a
+/// writer, and only another task on the same runtime supplies one, at once
+/// closed, so the reader sees an empty file. A request that opens `path` on
+/// the runtime thread holds that only thread until the watchdog supplies the
+/// writer, and this panics. Nothing is renamed over `path`, so a request may
+/// replace it, as libgit2 does when it writes a repository's config.
+#[cfg(target_os = "linux")]
+pub(crate) async fn assert_opens_off_runtime<T: Send + 'static>(
+    path: &Path,
+    request: impl Future<Output = T> + Send + 'static,
+) -> T {
+    replace_with_fifo(path);
+    // A second name for the FIFO still reaches readers once `path` is replaced.
+    let name = path.file_name().unwrap().to_string_lossy();
+    let link = path.with_file_name(format!(".{name}.fifo-link"));
+    std::fs::hard_link(path, &link).unwrap();
+    let finished = Arc::new(AtomicBool::new(false));
+    let watchdog = std::thread::spawn({
+        let (link, finished) = (link.clone(), finished.clone());
+        move || {
+            let deadline = std::time::Instant::now() + WATCHDOG;
+            let mut fired = false;
+            while !finished.load(Ordering::SeqCst) {
+                if std::time::Instant::now() >= deadline {
+                    fired |= let_reader_through(&link);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            fired
+        }
+    });
+    let request = tokio::spawn(request);
+    let mut opened = false;
+    while !request.is_finished() {
+        opened |= let_reader_through(&link);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    finished.store(true, Ordering::SeqCst);
+    let fired = watchdog.join().unwrap();
+    std::fs::remove_file(&link).unwrap();
+    assert!(
+        !fired,
+        "the request held the runtime thread while it opened {}",
+        path.display()
+    );
+    assert!(
+        opened,
+        "the request finished without opening {}",
+        path.display()
+    );
+    request.await.unwrap()
+}
+
+/// Open the FIFO's write end if a reader is waiting, and close it at once.
+#[cfg(target_os = "linux")]
+fn let_reader_through(fifo: &Path) -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    let opened = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(fifo);
+    match opened {
+        Ok(_) => true,
+        Err(e) if e.raw_os_error() == Some(libc::ENXIO) => false,
+        Err(e) => panic!("opening {} for writing: {e}", fifo.display()),
+    }
+}
+
 fn replace_with_fifo(path: &Path) {
     assert_eq!(
         tokio::runtime::Handle::current().runtime_flavor(),

@@ -11,6 +11,9 @@ mod restore_authority_tests;
 #[cfg(test)]
 mod config_revocation_tests;
 
+#[cfg(all(test, target_os = "linux"))]
+mod held_git_tests;
+
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -117,7 +120,8 @@ async fn require_history_read(
     Ok(sakka_db::posts::history_start_oid(&state.pool, space, category, slug).await?)
 }
 
-fn history_entries(
+/// The post's readable revisions, read from Git off the runtime.
+async fn history_entries(
     state: &AppState,
     user: &AuthUser,
     codename: Option<&str>,
@@ -125,28 +129,27 @@ fn history_entries(
     history_start_oid: Option<&str>,
     limit: usize,
 ) -> Vec<git::VersionEntry> {
-    let result = match (codename, user.role == "admin") {
-        (Some(codename), true) => {
-            git::codename_file_history(&state.project_dir, codename, repo_rel, limit)
-        }
-        (Some(codename), false) => history_start_oid.map_or_else(
-            || Ok(Vec::new()),
-            |start| {
-                git::codename_file_history_since(
-                    &state.project_dir,
-                    codename,
-                    repo_rel,
-                    start,
-                    limit,
-                )
-            },
-        ),
-        (None, true) => {
-            git::file_history(&state.project_dir, &format!("content/{repo_rel}"), limit)
-        }
-        (None, false) => Ok(Vec::new()),
-    };
-    result.unwrap_or_default()
+    let (project_dir, admin) = (state.project_dir.clone(), user.role == "admin");
+    let (codename, repo_rel) = (codename.map(str::to_owned), repo_rel.to_owned());
+    let history_start_oid = history_start_oid.map(str::to_owned);
+    crate::blocking::run(move || {
+        let (project_dir, repo_rel) = (project_dir.as_path(), repo_rel.as_str());
+        let result = match (codename.as_deref(), admin) {
+            (Some(codename), true) => {
+                git::codename_file_history(project_dir, codename, repo_rel, limit)
+            }
+            (Some(codename), false) => history_start_oid.as_deref().map_or_else(
+                || Ok(Vec::new()),
+                |start| {
+                    git::codename_file_history_since(project_dir, codename, repo_rel, start, limit)
+                },
+            ),
+            (None, true) => git::file_history(project_dir, &format!("content/{repo_rel}"), limit),
+            (None, false) => Ok(Vec::new()),
+        };
+        result.unwrap_or_default()
+    })
+    .await
 }
 
 fn require_history_version(
@@ -177,7 +180,9 @@ pub async fn get_status(
     let config = crate::site_config::load(&state.project_dir).await.ok();
     let enabled = config.as_ref().is_some_and(|c| c.git.enabled);
 
-    let status = git::repo_status(&state.project_dir).unwrap_or(git::RepoStatus {
+    let project_dir = state.project_dir.clone();
+    let status = crate::blocking::run(move || git::repo_status(&project_dir));
+    let status = status.await.unwrap_or(git::RepoStatus {
         initialized: false,
         has_remote: false,
         remote_url: None,
@@ -237,7 +242,8 @@ pub async fn get_history(
         &repo_rel,
         history_start_oid.as_deref(),
         limit,
-    );
+    )
+    .await;
 
     Ok(Json(entries))
 }
@@ -266,19 +272,17 @@ pub async fn get_version(
         &repo_rel,
         history_start_oid.as_deref(),
         HISTORY_MAX_LIMIT,
-    );
+    )
+    .await;
     require_history_version(&auth_user, &entries, &commit_id)?;
 
-    let raw = if let Some(ref cn) = codename {
-        let r = git::codename_file_at_version(&state.project_dir, cn, &commit_id, &repo_rel)?
-            .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        r
-    } else {
-        let rel_path = format!("content/{repo_rel}");
-        let r = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
-            .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        r
-    };
+    let (project_dir, commit) = (state.project_dir.clone(), commit_id.clone());
+    let raw = crate::blocking::run(move || match codename {
+        Some(cn) => git::codename_file_at_version(&project_dir, &cn, &commit, &repo_rel),
+        None => git::file_at_version(&project_dir, &commit, &format!("content/{repo_rel}")),
+    })
+    .await?
+    .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
 
     let (fm, body) = parse_frontmatter(&raw)
         .map_err(|e| ApiError::bad_request(format!("Failed to parse version: {}", e)))?;
@@ -322,16 +326,17 @@ pub async fn get_diff(
             &repo_rel,
             history_start_oid.as_deref(),
             HISTORY_MAX_LIMIT,
-        );
+        )
+        .await;
         require_history_version(&auth_user, &entries, &commit_id)?;
     }
 
-    let lines = if let Some(ref cn) = codename {
-        git::codename_file_diff(&state.project_dir, cn, &commit_id, &repo_rel)?
-    } else {
-        let rel_path = format!("content/{repo_rel}");
-        git::file_diff(&state.project_dir, &commit_id, &rel_path)?
-    };
+    let project_dir = state.project_dir.clone();
+    let lines = crate::blocking::run(move || match codename {
+        Some(cn) => git::codename_file_diff(&project_dir, &cn, &commit_id, &repo_rel),
+        None => git::file_diff(&project_dir, &commit_id, &format!("content/{repo_rel}")),
+    })
+    .await?;
 
     Ok(Json(lines))
 }
@@ -389,7 +394,8 @@ pub async fn restore(
             &repo_rel,
             history_start_oid.as_deref(),
             HISTORY_MAX_LIMIT,
-        );
+        )
+        .await;
         require_history_version(&auth_user, &entries, &payload.version_id)?;
     }
 
