@@ -1,6 +1,7 @@
-//! The content sync waits for post sources without holding the runtime thread.
+//! The content sync waits for post sources and contributor history without
+//! holding the runtime thread.
 
-use crate::test_fifo::assert_reads_off_runtime;
+use crate::test_fifo::{assert_opens_off_runtime, assert_reads_off_runtime};
 
 const SOURCE: &str = "---\ntitle = \"Held\"\ndate = \"2026-01-01\"\n---\n= Held\n";
 
@@ -42,4 +43,23 @@ async fn sync_reads_post_sources_off_the_runtime_thread() {
         .await
         .unwrap();
     assert_eq!(title(&pool, "held-sync").await.as_deref(), Some("Held"));
+}
+
+/// libgit2 opens the space mirror's config when the sync reads a changed
+/// post's contributor history from it.
+#[tokio::test]
+async fn sync_reads_contributor_history_off_the_runtime_thread() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    add_space(&pool, "held-history", Some("fixture")).await;
+    let dir = tmp.path().join("content/held-history/general");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("held.typ"), SOURCE).unwrap();
+    let source = "content/held-history/general/held.typ";
+    sakka_git::commit_to_codename(tmp.path(), "fixture", &[source], "Seed").unwrap();
+
+    let request = sync(&pool, tmp.path());
+    let config = tmp.path().join(".repos/fixture/.git/config");
+    assert_opens_off_runtime(&config, request).await.unwrap();
+    assert_eq!(title(&pool, "held-history").await.as_deref(), Some("Held"));
 }
