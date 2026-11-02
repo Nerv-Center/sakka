@@ -2,8 +2,7 @@
 //! process-and-pipe lifetime, including termination and reaping on failure.
 
 use crate::compiler_process::{
-    CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, MAX_SVG_BYTES, ProcessLimits,
-    ProcessPolicy,
+    CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
     os::{self, LaunchSpec},
     process::OwnedProcess,
     protocol,
@@ -21,6 +20,7 @@ use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(any(feature = "serve", test))]
 const SVG_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Default)]
@@ -81,7 +81,7 @@ pub(crate) fn shared() -> &'static CompilerService {
 
 /// The process-wide SVG validation pool, with its own two permits so uploads
 /// and compiles never wait for one another.
-#[allow(dead_code)]
+#[cfg(any(feature = "serve", test))]
 pub(crate) fn svg_validator() -> &'static CompilerService {
     static SERVICE: OnceLock<CompilerService> = OnceLock::new();
     SERVICE.get_or_init(|| CompilerService::svg_pool(worker_image()))
@@ -120,6 +120,7 @@ impl CompilerService {
     pub(crate) fn standalone_svg() -> Self {
         Self::svg_pool(crate::compiler_process::tests::support::probe_location())
     }
+    #[cfg(any(feature = "serve", test))]
     fn svg_pool(image: PathBuf) -> Self {
         Self::new(
             image,
@@ -378,13 +379,13 @@ impl CompilerService {
     }
     /// Whether `data` is a static SVG, decided in a confined worker. A full pool
     /// answers [`CompileError::Busy`] at once.
-    #[allow(dead_code)]
+    #[cfg(any(feature = "serve", test))]
     pub fn validate_svg(
         &self,
         data: impl AsRef<[u8]> + Send + 'static,
         cancel: CancelSignal,
     ) -> Result<bool, CompileError> {
-        if data.as_ref().len() > MAX_SVG_BYTES {
+        if data.as_ref().len() > crate::compiler_process::MAX_SVG_BYTES {
             return Err(CompileError::InputLimit);
         }
         let permit = self.try_reserve()?;

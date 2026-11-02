@@ -75,17 +75,6 @@ pub fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError>
     Ok(())
 }
 
-/// Validate a static SVG using parsed XML attributes and CSS URL tokens.
-pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
-    if sakka_content::svg::is_static_svg(data) {
-        Ok(())
-    } else {
-        Err(ApiError::bad_request(format!(
-            "SVG file '{filename}' contains unsupported or active content"
-        )))
-    }
-}
-
 /// Sanitize a media filename: strip path components, reject dangerous patterns,
 /// enforce length limit.
 pub fn sanitize_filename(filename: &str) -> Result<String, ApiError> {
@@ -271,24 +260,6 @@ mod tests {
     fn mp4_wrong_magic() {
         let data = b"\x00\x00\x00\x1cXXXXisom";
         assert!(validate_magic_bytes(data, "video.mp4").is_err());
-    }
-
-    // --- SVG upload check ---
-
-    #[test]
-    fn unsupported_svg_is_refused_with_its_filename() {
-        let err = validate_svg_safe(b"<svg><script/></svg>", "evil.svg").unwrap_err();
-        assert!(
-            format!("{err:?}")
-                .contains("SVG file 'evil.svg' contains unsupported or active content"),
-            "{err:?}"
-        );
-    }
-
-    #[test]
-    fn static_svg_is_allowed() {
-        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><rect fill='red'/></svg>";
-        assert!(validate_svg_safe(svg, "icon.svg").is_ok());
     }
 
     // --- Filename sanitization ---

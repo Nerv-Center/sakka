@@ -35,6 +35,7 @@ impl ProcessLimits {
     /// 146 MiB of address space on Linux, measured on the 39 MiB release bench
     /// binary. A 39 MiB SVG with 20 attributes per element peaks at 341 MiB and
     /// 380 MiB.
+    #[cfg(any(feature = "serve", test))]
     pub const SVG_VALIDATOR: Self = Self {
         memory_bytes: 512 * 1024 * 1024,
         cpu_seconds: 5,

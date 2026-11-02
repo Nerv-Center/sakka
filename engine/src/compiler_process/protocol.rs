@@ -273,6 +273,7 @@ fn read_svg_frame(input: &mut impl Read) -> Result<Vec<u8>, CompileError> {
     Ok(data)
 }
 
+#[cfg(any(feature = "serve", test))]
 pub(crate) fn write_svg_request(output: &mut impl Write, data: &[u8]) -> Result<(), CompileError> {
     if data.len() > MAX_SVG_BYTES {
         return Err(CompileError::InputLimit);
@@ -296,6 +297,7 @@ pub(crate) fn write_svg_verdict(
     output.flush().map_err(io_error)
 }
 
+#[cfg(any(feature = "serve", test))]
 pub(crate) fn read_svg_verdict(input: &mut impl Read) -> Result<bool, CompileError> {
     let mut frame = [0; 9];
     input.read_exact(&mut frame).map_err(io_error)?;
