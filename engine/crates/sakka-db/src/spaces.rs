@@ -415,23 +415,14 @@ pub async fn ingest_from_filesystem(
     let mut spaces_added = 0usize;
     let mut cats_added = 0usize;
 
-    if !content_dir.exists() {
-        return Ok((0, 0));
-    }
+    // The directories and their TOML files are read off the runtime.
+    let content = content_dir.to_path_buf();
+    let scanned = tokio::task::spawn_blocking(move || scan_content(&content))
+        .await
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic.into_panic()));
 
-    let entries: Vec<_> = std::fs::read_dir(content_dir)
-        .map(|rd| rd.filter_map(|e| e.ok()).collect())
-        .unwrap_or_default();
-
-    for entry in entries {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let slug = match path.file_name().and_then(|n| n.to_str()) {
-            Some(s) if !s.starts_with('.') => s.to_string(),
-            _ => continue,
-        };
+    for space in scanned {
+        let slug = space.slug;
 
         // Skip if space already in DB
         if exists(pool, &slug).await? {
@@ -439,7 +430,7 @@ pub async fn ingest_from_filesystem(
         }
 
         // Try to load _space.toml
-        let config_path = path.join("_space.toml");
+        let config_path = space.dir.join("_space.toml");
         let (
             name,
             description,
@@ -452,8 +443,8 @@ pub async fn ingest_from_filesystem(
             default_visibility,
             default_license,
             backend_name,
-        ) = if config_path.exists() {
-            if let Ok(content) = std::fs::read_to_string(&config_path) {
+        ) = if let Some(read) = space.config {
+            if let Some(content) = read {
                 if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
                     let t = cfg.as_table().cloned().unwrap_or_default();
                     let sections_json = t
@@ -539,27 +530,13 @@ pub async fn ingest_from_filesystem(
         spaces_added += 1;
 
         // Ingest categories
-        let sub_entries: Vec<_> = std::fs::read_dir(&path)
-            .map(|rd| rd.filter_map(|e| e.ok()).collect())
-            .unwrap_or_default();
-
-        for sub in sub_entries {
-            let sub_path = sub.path();
-            if !sub_path.is_dir() {
-                continue;
-            }
-            let cat_slug = match sub_path.file_name().and_then(|n| n.to_str()) {
-                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
-                _ => continue,
-            };
-
+        for (cat_slug, cat_config) in space.categories {
             if super::categories::exists(pool, &slug, &cat_slug).await? {
                 continue;
             }
 
-            let cat_config_path = sub_path.join("_category.toml");
-            let (cat_name, cat_desc, cat_icon, cat_color) = if cat_config_path.exists() {
-                if let Ok(content) = std::fs::read_to_string(&cat_config_path) {
+            let (cat_name, cat_desc, cat_icon, cat_color) = if let Some(read) = cat_config {
+                if let Some(content) = read {
                     if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
                         let t = cfg.as_table().cloned().unwrap_or_default();
                         (
@@ -604,6 +581,58 @@ pub async fn ingest_from_filesystem(
     }
 
     Ok((spaces_added, cats_added))
+}
+
+/// A space directory found by [`scan_content`]. A TOML file is `None` when
+/// absent and `Some(None)` when present but unreadable.
+struct ScannedSpace {
+    slug: String,
+    dir: std::path::PathBuf,
+    config: Option<Option<String>>,
+    categories: Vec<(String, Option<Option<String>>)>,
+}
+
+/// Each space directory under `content_dir` with its `_space.toml` and its
+/// category directories with their `_category.toml`, in directory order.
+fn scan_content(content_dir: &std::path::Path) -> Vec<ScannedSpace> {
+    let read = |path: std::path::PathBuf| path.exists().then(|| std::fs::read_to_string(path).ok());
+    let dirs = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(dir)
+            .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+            .unwrap_or_default()
+    };
+    if !content_dir.exists() {
+        return Vec::new();
+    }
+    let mut spaces = Vec::new();
+    for path in dirs(content_dir) {
+        if !path.is_dir() {
+            continue;
+        }
+        let slug = match path.file_name().and_then(|n| n.to_str()) {
+            Some(s) if !s.starts_with('.') => s.to_string(),
+            _ => continue,
+        };
+        let mut categories = Vec::new();
+        for sub_path in dirs(&path) {
+            if !sub_path.is_dir() {
+                continue;
+            }
+            let cat_slug = match sub_path.file_name().and_then(|n| n.to_str()) {
+                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
+                _ => continue,
+            };
+            categories.push((cat_slug, read(sub_path.join("_category.toml"))));
+        }
+        let config = read(path.join("_space.toml"));
+        spaces.push(ScannedSpace {
+            slug,
+            dir: path,
+            config,
+            categories,
+        });
+    }
+    spaces
 }
 
 #[cfg(test)]
