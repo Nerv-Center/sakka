@@ -4,7 +4,7 @@
 pub fn parse_srgba(value: &str) -> Option<[u8; 4]> {
     use lightningcss::{traits::Parse, values::color::CssColor};
 
-    if value.len() > 256 || crate::nesting::nested_too_deep(value) {
+    if value.len() > 256 || crate::nesting::past_parser_limits(value) {
         return None;
     }
     let value = value.trim();

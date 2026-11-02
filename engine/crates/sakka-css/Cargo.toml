@@ -22,3 +22,12 @@ cssparser = "0.37"
 serde = { workspace = true }
 toml = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Slim criterion (no plotters/rayon) — just the measurement harness + textual
+# stats, as sakka-content uses it.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "parse_limits"
+harness = false

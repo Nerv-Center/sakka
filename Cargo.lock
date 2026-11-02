@@ -5487,6 +5487,7 @@ dependencies = [
 name = "sakka-css"
 version = "1.0.0-rc.26"
 dependencies = [
+ "criterion",
  "cssparser",
  "lightningcss",
  "serde",

@@ -105,6 +105,53 @@ fn sums_of_sums_pass_the_svg_style_check() {
     });
 }
 
+/// `count` functions that merge with nothing.
+fn functions(count: usize) -> String {
+    " + abs(1%)".repeat(count)
+}
+
+/// `css` with a long custom property after it, so what it shows is not the cost limit.
+fn with_room(css: &str, room: usize) -> String {
+    format!("{css}b{{--x:\"{}\"}}", "x".repeat(room))
+}
+
+/// `minify` keeps `functions` of the functions and `lengths` of the `1em` terms, and
+/// the SVG style check passes. A sum this long prints flat, so scan's parse of its own
+/// output counts more terms than a block may hold, and refuses it.
+fn keeps_terms(css: String, functions: usize, lengths: usize) {
+    on_small_stack(move || {
+        let out = minify(&css);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        assert_eq!(out.css.matches("abs(1%)").count(), functions);
+        assert_eq!(out.css.matches("1em").count(), lengths);
+        assert!(scan(&css, &ctx()).rejected);
+        assert!(validate_svg_styles(&css));
+    });
+}
+
+#[test]
+fn a_large_sum_of_sums_keeps_every_term() {
+    let mut value = format!("1em{}", functions(31));
+    for _ in 0..2 {
+        value = vec![format!("({value})"); 16].join(" + ");
+    }
+    let css = with_room(&format!("a{{width:calc({value})}}"), 256 * 1024);
+    keeps_terms(css, 31 * 256, 256);
+}
+
+#[test]
+fn two_deeply_nested_sums_added_keep_every_term() {
+    let mut value = format!("1em{}", functions(32));
+    for _ in 1..8 {
+        value = format!("({value}){}", functions(32));
+    }
+    let css = with_room(
+        &format!("a{{width:calc(({value}) + ({value}))}}"),
+        512 * 1024,
+    );
+    keeps_terms(css, 2 * 8 * 32, 2);
+}
+
 const MERGES: &[(&str, &str)] = &[
     ("calc(1em + abs(1vw + 1ex) - 1em)", "calc(abs(1vw + 1ex))"),
     ("calc(1px + 1vw + 2px)", "calc(3px + 1vw)"),

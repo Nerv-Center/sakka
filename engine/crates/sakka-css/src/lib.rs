@@ -139,35 +139,31 @@ fn parser_options<'a>() -> ParserOptions<'a> {
 
 /// Why [`parse_stylesheet`] returned no stylesheet.
 enum ParseFailure<'i> {
-    /// Past [`nesting::MAX_NESTING_DEPTH`] or [`nesting::MAX_PAREN_DEPTH`];
-    /// never handed to the parser.
-    TooDeep,
+    /// Past a limit in [`nesting`]; never handed to the parser.
+    PastLimits,
     Invalid(LcssError<ParserError<'i>>),
 }
 
 impl std::fmt::Debug for ParseFailure<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::TooDeep => write!(
-                f,
-                "nested more than {} levels deep, or parentheses more than {}",
-                nesting::MAX_NESTING_DEPTH,
-                nesting::MAX_PAREN_DEPTH
+            Self::PastLimits => f.write_str(
+                "too complex to parse: reduce nesting, parentheses or the terms in a calculation",
             ),
             Self::Invalid(error) => error.fmt(f),
         }
     }
 }
 
-/// Parse a stylesheet, unless its blocks or parentheses nest past the limits in
-/// [`nesting`]. Those limits bound depth, not the size or cost of what the parser
-/// builds within it. Every stylesheet this crate parses comes through here.
+/// Parse a stylesheet, unless it is past the limits in [`nesting`]. Those limits
+/// bound its depth, its terms and its cost, not work that is linear per byte.
+/// Every stylesheet this crate parses comes through here.
 fn parse_stylesheet<'i>(
     css: &'i str,
     options: ParserOptions<'i>,
 ) -> Result<StyleSheet<'i>, ParseFailure<'i>> {
-    if nesting::nested_too_deep(css) {
-        return Err(ParseFailure::TooDeep);
+    if nesting::past_parser_limits(css) {
+        return Err(ParseFailure::PastLimits);
     }
     StyleSheet::parse(css, options).map_err(ParseFailure::Invalid)
 }
@@ -207,7 +203,7 @@ pub fn minify(css: &str) -> MinifyResult {
         Ok(sheet) => sheet,
         Err(error) => {
             let reason = match error {
-                ParseFailure::TooDeep => "CSS is nested too deep to parse",
+                ParseFailure::PastLimits => "CSS is past the parser's limits",
                 ParseFailure::Invalid(_) => "CSS failed to parse",
             };
             return MinifyResult {
