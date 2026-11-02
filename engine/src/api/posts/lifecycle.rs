@@ -111,9 +111,9 @@ pub async fn move_post(
         return Err(error.into());
     }
 
-    let target_head_before = target_codename
-        .as_deref()
-        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
+    let target_head_before =
+        crate::api::posts::mirror_head::before(&state.project_dir, target_codename.as_deref())
+            .await;
 
     // Commit removal from source space and addition to target space
     let old_rel = format!("content/{}/{}/{}.typ", space, category, slug);
@@ -135,9 +135,10 @@ pub async fn move_post(
             "{}/{}/{}.typ",
             payload.target_space, payload.target_category, slug
         );
-        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
-            && Some(&head_after) != target_head_before.as_ref()
-            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        let project_dir = &state.project_dir;
+        let before = target_head_before.as_ref();
+        if let Some(head_after) =
+            crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before).await
         {
             sakka_db::posts::record_history_start(
                 &state.pool,

@@ -200,9 +200,8 @@ pub async fn create(
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .and_then(|row| row.git_remote);
-    let head_before = codename
-        .as_deref()
-        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
+    let head_before =
+        crate::api::posts::mirror_head::before(&state.project_dir, codename.as_deref()).await;
     let content = serialize_post(&fm, &payload.body)?;
     // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
     let author_id = if auth_user.id != 0 {
@@ -290,9 +289,10 @@ pub async fn create(
         && auth_user.id != 0
     {
         let repo_rel = format!("{space}/{category}/{slug}.typ");
-        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
-            && Some(&head_after) != head_before.as_ref()
-            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        let project_dir = &state.project_dir;
+        let before = head_before.as_ref();
+        if let Some(head_after) =
+            crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before).await
         {
             sakka_db::posts::record_history_start(
                 &state.pool,
@@ -544,9 +544,8 @@ pub async fn update(
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
         .and_then(|row| row.git_remote);
-    let head_before = codename
-        .as_deref()
-        .and_then(|codename| sakka_git::codename_head_oid(&state.project_dir, codename));
+    let head_before =
+        crate::api::posts::mirror_head::before(&state.project_dir, codename.as_deref()).await;
     let content = serialize_post(&fm, &body)?;
 
     // Slug rename — `new_slug` was computed above (hoisted to support the
@@ -750,9 +749,10 @@ pub async fn update(
         && let Some(author_id) = author_id
     {
         let repo_rel = format!("{space}/{category}/{new_slug}.typ");
-        if let Some(head_after) = sakka_git::codename_head_oid(&state.project_dir, codename)
-            && Some(&head_after) != head_before.as_ref()
-            && sakka_git::codename_head_matches_source(&state.project_dir, codename, &repo_rel)
+        let project_dir = &state.project_dir;
+        let before = head_before.as_ref();
+        if let Some(head_after) =
+            crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before).await
         {
             sakka_db::posts::record_history_start(
                 &state.pool,

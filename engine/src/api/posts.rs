@@ -34,6 +34,7 @@ mod mutations;
 pub(crate) use mutations::write_new_source;
 pub use mutations::{create, update};
 mod lifecycle;
+mod mirror_head;
 #[cfg(test)]
 use lifecycle::MovePost;
 pub use lifecycle::{delete, move_post};
