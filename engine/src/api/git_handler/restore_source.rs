@@ -33,15 +33,16 @@ pub(super) async fn restore_snapshot(
         )
         .await?;
         let inner = relative.strip_prefix("content/").unwrap_or(&relative);
-        let raw = match &codename {
-            Some(name) => sakka_git::codename_file_at_version(
-                &state.project_dir,
-                name,
-                &request.version_id,
-                inner,
-            )?,
-            None => sakka_git::file_at_version(&state.project_dir, &request.version_id, &relative)?,
-        }
+        // The earlier version is read from Git off the runtime.
+        let (project_dir, version) = (state.project_dir.clone(), request.version_id.clone());
+        let (name, inner_path, rel) = (codename.clone(), inner.to_owned(), relative.clone());
+        let raw = crate::blocking::run(move || match name {
+            Some(name) => {
+                sakka_git::codename_file_at_version(&project_dir, &name, &version, &inner_path)
+            }
+            None => sakka_git::file_at_version(&project_dir, &version, &rel),
+        })
+        .await?
         .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
         let (fm, _) = parse_frontmatter(&raw)
             .map_err(|error| ApiError::bad_request(format!("Failed to parse version: {error}")))?;

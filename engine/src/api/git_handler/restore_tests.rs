@@ -81,6 +81,76 @@ async fn restore_backs_up_the_source_off_the_runtime_thread() {
     );
 }
 
+/// Restore reads the earlier version from the space's mirror without holding
+/// the runtime thread. libgit2 opens the mirror's config when it opens it.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn restore_reads_the_version_off_the_runtime_thread() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "held-version", "public").await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, actor, "held-version", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-version",
+        "general",
+        "held",
+        actor,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/held-version/general/held.typ");
+    let current = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        current.replace("title = \"held\"", "title = \"Earlier\""),
+    )
+    .unwrap();
+    sqlx::query("UPDATE spaces SET git_remote='fixture' WHERE slug='held-version'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let version = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/held-version/general/held.typ"],
+        "Earlier version",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    std::fs::write(&path, &current).unwrap();
+    let request = restore(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: actor,
+            username: "restorer".into(),
+            role: "admin".into(),
+        }),
+        session_headers(&session),
+        Json(RestoreRequest {
+            space: "held-version".into(),
+            category: "general".into(),
+            slug: "held".into(),
+            version_id: version,
+        }),
+    );
+    let config = tmp.path().join(".repos/fixture/.git/config");
+    let restored = crate::test_fifo::assert_opens_off_runtime(&config, request)
+        .await
+        .unwrap();
+    assert!(restored.0.restored);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("title = \"Earlier\"")
+    );
+}
+
 #[tokio::test]
 async fn restore_audit_failure_preserves_source_and_reports_failure() {
     let tmp = tempfile::TempDir::new().unwrap();
