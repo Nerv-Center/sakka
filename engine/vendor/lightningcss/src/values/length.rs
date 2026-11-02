@@ -620,8 +620,8 @@ fn unwrap_calc(length: Length) -> Length {
 }
 
 impl AddInternal for Length {
-  fn add(self, other: Self) -> Self {
-    match self.try_add(&other) {
+  fn add(mut self, mut other: Self) -> Self {
+    match self.add_recursive(&mut other) {
       Some(r) => r,
       None => self.add(other),
     }
@@ -643,6 +643,63 @@ impl Length {
     }
   }
 
+  /// Adds `other` to the first term of `self` it merges with. A merge moves terms out
+  /// of whichever of the two holds a sum, so both must then be dropped. Without a
+  /// merge, both are unchanged.
+  fn add_recursive(&mut self, other: &mut Length) -> Option<Length> {
+    match (self, other) {
+      // Two sums add side by side, which grows the tree by one level.
+      (Length::Calc(a), Length::Calc(b)) if matches!((&**a, &**b), (Calc::Sum(..), Calc::Sum(..))) => None,
+      (Length::Value(a), Length::Value(b)) => a.try_add(b).map(Length::Value),
+      (Length::Calc(a), other) => Self::add_to_left_calc(a, other),
+      (other, Length::Calc(b)) => other.add_to_right_calc(b),
+    }
+  }
+
+  /// Moves a term out of a sum that has merged and is about to be dropped.
+  fn take_term(calc: &mut Calc<Length>) -> Length {
+    Length::from(std::mem::replace(calc, Calc::Number(0.0)))
+  }
+
+  /// Adds `other` to the first term of `calc` it merges with. A merge moves the terms
+  /// around that one out of `calc`.
+  fn add_to_left_calc(calc: &mut Calc<Length>, other: &mut Length) -> Option<Length> {
+    match calc {
+      Calc::Value(v) => v.add_recursive(other),
+      Calc::Sum(a, b) => {
+        if let Some(res) = Self::add_to_left_calc(a, other) {
+          return Some(res.add(Self::take_term(b)));
+        }
+
+        if let Some(res) = Self::add_to_left_calc(b, other) {
+          return Some(Self::take_term(a).add(res));
+        }
+
+        None
+      }
+      _ => None,
+    }
+  }
+
+  /// The same as [`Self::add_to_left_calc`], with `self` not a `Calc` and on the left.
+  fn add_to_right_calc(&mut self, calc: &mut Calc<Length>) -> Option<Length> {
+    match calc {
+      Calc::Value(v) => self.add_recursive(v),
+      Calc::Sum(a, b) => {
+        if let Some(res) = self.add_to_right_calc(a) {
+          return Some(res.add(Self::take_term(b)));
+        }
+
+        if let Some(res) = self.add_to_right_calc(b) {
+          return Some(Self::take_term(a).add(res));
+        }
+
+        None
+      }
+      _ => None,
+    }
+  }
+
   fn add(self, other: Length) -> Length {
     let mut a = self;
     let mut b = other;
@@ -660,7 +717,10 @@ impl Length {
     }
 
     match (a, b) {
-      (Length::Calc(a), Length::Calc(b)) => return Length::Calc(Box::new(a.add(*b).unwrap())),
+      (Length::Calc(a), Length::Calc(b)) => match (*a, *b) {
+        (a @ Calc::Sum(..), b @ Calc::Sum(..)) => Length::Calc(Box::new(Calc::Sum(Box::new(a), Box::new(b)))),
+        (a, b) => Length::Calc(Box::new(a.add(b).unwrap())),
+      },
       (Length::Calc(calc), b) => {
         if let Calc::Value(a) = *calc {
           a.add(b)
@@ -698,50 +758,6 @@ impl Zero for Length {
     match self {
       Length::Value(v) => v.is_zero(),
       _ => false,
-    }
-  }
-}
-
-impl TryAdd<Length> for Length {
-  fn try_add(&self, other: &Length) -> Option<Length> {
-    match (self, other) {
-      (Length::Value(a), Length::Value(b)) => {
-        if let Some(res) = a.try_add(b) {
-          Some(Length::Value(res))
-        } else {
-          None
-        }
-      }
-      (Length::Calc(a), other) => match &**a {
-        Calc::Value(v) => v.try_add(other),
-        Calc::Sum(a, b) => {
-          if let Some(res) = Length::Calc(Box::new(*a.clone())).try_add(other) {
-            return Some(res.add(Length::from(*b.clone())));
-          }
-
-          if let Some(res) = Length::Calc(Box::new(*b.clone())).try_add(other) {
-            return Some(Length::from(*a.clone()).add(res));
-          }
-
-          None
-        }
-        _ => None,
-      },
-      (other, Length::Calc(b)) => match &**b {
-        Calc::Value(v) => other.try_add(&*v),
-        Calc::Sum(a, b) => {
-          if let Some(res) = other.try_add(&Length::Calc(Box::new(*a.clone()))) {
-            return Some(res.add(Length::from(*b.clone())));
-          }
-
-          if let Some(res) = other.try_add(&Length::Calc(Box::new(*b.clone()))) {
-            return Some(Length::from(*a.clone()).add(res));
-          }
-
-          None
-        }
-        _ => None,
-      },
     }
   }
 }

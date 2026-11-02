@@ -26,8 +26,8 @@ impl<'i> Parse<'i> for Percentage {
   fn parse<'t>(input: &mut Parser<'i, 't>) -> Result<Self, ParseError<'i, ParserError<'i>>> {
     match input.try_parse(Calc::parse) {
       Ok(Calc::Value(v)) => return Ok(*v),
-      // Percentages are always compatible, so they will always compute to a value.
-      Ok(_) => unreachable!(),
+      // A calc that does not reduce to one value is not a plain percentage.
+      Ok(_) => return Err(input.new_custom_error(ParserError::InvalidValue)),
       _ => {}
     }
 
@@ -276,8 +276,8 @@ fn unwrap_calc<D>(v: DimensionPercentage<D>) -> DimensionPercentage<D> {
 }
 
 impl<D: TryAdd<D> + Clone + Zero + TrySign + std::fmt::Debug> AddInternal for DimensionPercentage<D> {
-  fn add(self, other: Self) -> Self {
-    match self.add_recursive(&other) {
+  fn add(mut self, mut other: Self) -> Self {
+    match self.add_recursive(&mut other) {
       Some(r) => r,
       None => self.add(other),
     }
@@ -285,8 +285,17 @@ impl<D: TryAdd<D> + Clone + Zero + TrySign + std::fmt::Debug> AddInternal for Di
 }
 
 impl<D: TryAdd<D> + Clone + Zero + TrySign + std::fmt::Debug> DimensionPercentage<D> {
-  fn add_recursive(&self, other: &DimensionPercentage<D>) -> Option<DimensionPercentage<D>> {
+  /// Adds `other` to the first term of `self` it merges with. A merge moves terms out
+  /// of whichever of the two holds a sum, so both must then be dropped. Without a
+  /// merge, both are unchanged.
+  fn add_recursive(&mut self, other: &mut DimensionPercentage<D>) -> Option<DimensionPercentage<D>> {
     match (self, other) {
+      // Two sums add side by side, which grows the tree by one level.
+      (DimensionPercentage::Calc(a), DimensionPercentage::Calc(b))
+        if matches!((&**a, &**b), (Calc::Sum(..), Calc::Sum(..))) =>
+      {
+        None
+      }
       (DimensionPercentage::Dimension(a), DimensionPercentage::Dimension(b)) => {
         if let Some(res) = a.try_add(b) {
           Some(DimensionPercentage::Dimension(res))
@@ -297,36 +306,52 @@ impl<D: TryAdd<D> + Clone + Zero + TrySign + std::fmt::Debug> DimensionPercentag
       (DimensionPercentage::Percentage(a), DimensionPercentage::Percentage(b)) => {
         Some(DimensionPercentage::Percentage(Percentage(a.0 + b.0)))
       }
-      (DimensionPercentage::Calc(a), other) => match &**a {
-        Calc::Value(v) => v.add_recursive(other),
-        Calc::Sum(a, b) => {
-          if let Some(res) = DimensionPercentage::Calc(Box::new(*a.clone())).add_recursive(other) {
-            return Some(res.add(DimensionPercentage::from(*b.clone())));
-          }
+      (DimensionPercentage::Calc(a), other) => Self::add_to_left_calc(a, other),
+      (other, DimensionPercentage::Calc(b)) => other.add_to_right_calc(b),
+      _ => None,
+    }
+  }
 
-          if let Some(res) = DimensionPercentage::Calc(Box::new(*b.clone())).add_recursive(other) {
-            return Some(DimensionPercentage::from(*a.clone()).add(res));
-          }
+  /// Moves a term out of a sum that has merged and is about to be dropped.
+  fn take_term(calc: &mut Calc<Self>) -> Self {
+    Self::from(std::mem::replace(calc, Calc::Number(0.0)))
+  }
 
-          None
+  /// Adds `other` to the first term of `calc` it merges with. A merge moves the terms
+  /// around that one out of `calc`.
+  fn add_to_left_calc(calc: &mut Calc<Self>, other: &mut Self) -> Option<Self> {
+    match calc {
+      Calc::Value(v) => v.add_recursive(other),
+      Calc::Sum(a, b) => {
+        if let Some(res) = Self::add_to_left_calc(a, other) {
+          return Some(res.add(Self::take_term(b)));
         }
-        _ => None,
-      },
-      (other, DimensionPercentage::Calc(b)) => match &**b {
-        Calc::Value(v) => other.add_recursive(&*v),
-        Calc::Sum(a, b) => {
-          if let Some(res) = other.add_recursive(&DimensionPercentage::Calc(Box::new(*a.clone()))) {
-            return Some(res.add(DimensionPercentage::from(*b.clone())));
-          }
 
-          if let Some(res) = other.add_recursive(&DimensionPercentage::Calc(Box::new(*b.clone()))) {
-            return Some(DimensionPercentage::from(*a.clone()).add(res));
-          }
-
-          None
+        if let Some(res) = Self::add_to_left_calc(b, other) {
+          return Some(Self::take_term(a).add(res));
         }
-        _ => None,
-      },
+
+        None
+      }
+      _ => None,
+    }
+  }
+
+  /// The same as [`Self::add_to_left_calc`], with `self` not a `Calc` and on the left.
+  fn add_to_right_calc(&mut self, calc: &mut Calc<Self>) -> Option<Self> {
+    match calc {
+      Calc::Value(v) => self.add_recursive(v),
+      Calc::Sum(a, b) => {
+        if let Some(res) = self.add_to_right_calc(a) {
+          return Some(res.add(Self::take_term(b)));
+        }
+
+        if let Some(res) = self.add_to_right_calc(b) {
+          return Some(Self::take_term(a).add(res));
+        }
+
+        None
+      }
       _ => None,
     }
   }
@@ -348,9 +373,12 @@ impl<D: TryAdd<D> + Clone + Zero + TrySign + std::fmt::Debug> DimensionPercentag
     }
 
     match (a, b) {
-      (DimensionPercentage::Calc(a), DimensionPercentage::Calc(b)) => {
-        DimensionPercentage::Calc(Box::new(a.add(*b).unwrap()))
-      }
+      (DimensionPercentage::Calc(a), DimensionPercentage::Calc(b)) => match (*a, *b) {
+        (a @ Calc::Sum(..), b @ Calc::Sum(..)) => {
+          DimensionPercentage::Calc(Box::new(Calc::Sum(Box::new(a), Box::new(b))))
+        }
+        (a, b) => DimensionPercentage::Calc(Box::new(a.add(b).unwrap())),
+      },
       (DimensionPercentage::Calc(calc), b) => {
         if let Calc::Value(a) = *calc {
           a.add(b)

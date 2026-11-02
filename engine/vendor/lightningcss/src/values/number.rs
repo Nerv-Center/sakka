@@ -57,12 +57,14 @@ impl std::convert::Into<Calc<CSSNumber>> for CSSNumber {
   }
 }
 
-impl std::convert::From<Calc<CSSNumber>> for CSSNumber {
-  fn from(calc: Calc<CSSNumber>) -> CSSNumber {
+impl std::convert::TryFrom<Calc<CSSNumber>> for CSSNumber {
+  type Error = ();
+
+  fn try_from(calc: Calc<CSSNumber>) -> Result<CSSNumber, Self::Error> {
     match calc {
-      Calc::Value(v) => *v,
-      Calc::Number(n) => n,
-      _ => unreachable!(),
+      Calc::Value(v) => Ok(*v),
+      Calc::Number(n) => Ok(n),
+      _ => Err(()),
     }
   }
 }

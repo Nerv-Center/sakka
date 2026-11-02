@@ -8136,15 +8136,15 @@ mod tests {
     );
     minify_test(
       ".foo { width: calc((100px - 1em) + (-50px + 1em)) }",
-      ".foo{width:50px}",
+      ".foo{width:calc(100px - 1em + 1em - 50px)}",
     );
     minify_test(
       ".foo { width: calc(100% + (2 * 100px) - ((75.37% - 63.5px) - 900px)) }",
-      ".foo{width:calc(24.63% + 1163.5px)}",
+      ".foo{width:calc(100% + 200px + -75.37% + 963.5px)}",
     );
     minify_test(
       ".foo { width: calc(((((100% + (2 * 30px) + 63.5px) / 0.7537) - (100vw - 60px)) / 2) + 30px) }",
-      ".foo{width:calc(66.3394% + 141.929px - 50vw)}",
+      ".foo{width:calc(66.3394% + 111.929px + -50vw + 30px)}",
     );
     minify_test(
       ".foo { width: calc(((75.37% - 63.5px) - 900px) + (2 * 100px)) }",

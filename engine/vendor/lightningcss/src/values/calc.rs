@@ -233,6 +233,10 @@ impl<V: ToCss + std::ops::Mul<f32, Output = V> + TrySign + Clone + std::fmt::Deb
   }
 }
 
+/// How many kept `min()` or `max()` arguments a new one is compared with. Comparable
+/// units number about 50, so a real value still merges.
+const MAX_COMPARED_ARGS: usize = 64;
+
 /// A mathematical expression used within the [`calc()`](https://www.w3.org/TR/css-values-4/#calc-func) function.
 ///
 /// This type supports generic value types. Values such as [Length](super::length::Length), [Percentage](super::percentage::Percentage),
@@ -659,12 +663,14 @@ impl<
     // Reduces the arguments of a min() or max() expression, combining compatible values.
     // e.g. min(1px, 1em, 2px, 3in) => min(1px, 1em)
     // Also handles plain numbers: min(1, 2, 3) => min(1, 2)
+    // An argument is compared with the first MAX_COMPARED_ARGS kept ones, and past
+    // them simply kept, which is still a correct min() or max().
     let mut reduced: Vec<Calc<V>> = vec![];
     for arg in args.drain(..) {
       let mut found = None;
       match &arg {
         Calc::Value(val) => {
-          for b in reduced.iter_mut() {
+          for b in reduced.iter_mut().take(MAX_COMPARED_ARGS) {
             if let Calc::Value(v) = b {
               match val.partial_cmp(v) {
                 Some(ord) if ord == cmp => {
@@ -681,7 +687,7 @@ impl<
           }
         }
         Calc::Number(val) => {
-          for b in reduced.iter_mut() {
+          for b in reduced.iter_mut().take(MAX_COMPARED_ARGS) {
             if let Calc::Number(v) = b {
               match val.partial_cmp(v) {
                 Some(ord) if ord == cmp => {

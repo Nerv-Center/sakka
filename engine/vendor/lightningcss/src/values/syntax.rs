@@ -165,6 +165,10 @@ pub enum ParsedComponent<'i> {
   TokenList(crate::properties::custom::TokenList<'i>),
 }
 
+/// How many `|` alternatives a syntax string may hold. A syntax string holding
+/// more alternatives than this is a parse error.
+const MAX_SYNTAX_ALTERNATIVES: usize = 16;
+
 impl<'i> SyntaxString {
   /// Parses a syntax string.
   pub fn parse_string(input: &'i str) -> Result<SyntaxString, ()> {
@@ -182,6 +186,9 @@ impl<'i> SyntaxString {
     loop {
       let component = SyntaxComponent::parse_string(&mut input)?;
       components.push(component);
+      if components.len() > MAX_SYNTAX_ALTERNATIVES {
+        return Err(());
+      }
 
       input = input.trim_start_matches(SPACE_CHARACTERS);
       if input.is_empty() {
