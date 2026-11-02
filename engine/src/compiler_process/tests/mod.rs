@@ -1,6 +1,7 @@
 //! Regression tests use real child processes, not simulated isolation status.
 
 pub(crate) mod support;
+mod svg;
 
 #[test]
 fn production_typst_calls_exist_only_in_the_confined_worker() {

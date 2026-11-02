@@ -1,5 +1,6 @@
-//! One document per process, using only the virtual inputs supplied over stdin.
-//! This entry has no configuration, database, cache or publication access.
+//! One request per process, a document to compile or an SVG to validate, using
+//! only the inputs supplied over stdin. This entry has no configuration,
+//! database, cache or publication access.
 
 use crate::compiler_process::{CompileError, MAX_DIAGNOSTIC_BYTES, MAX_HTML_BYTES, protocol};
 use std::ffi::OsString;
@@ -19,7 +20,13 @@ pub(crate) fn dispatch_worker(args: &[OsString]) -> Option<anyhow::Result<()>> {
 }
 
 pub(crate) fn run_worker(mut input: impl Read, mut output: impl Write) -> Result<(), CompileError> {
-    let request = protocol::read_request(&mut input)?;
+    let request = match protocol::read_worker_request(&mut input)? {
+        protocol::WorkerRequest::Compile(request) => request,
+        protocol::WorkerRequest::Svg(data) => {
+            let is_static = sakka_content::svg::is_static_svg(&data);
+            return protocol::write_svg_verdict(&mut output, is_static);
+        }
+    };
     let result = sakka_content::compiler::typst_compiler::compile_document(&request)
         .map_err(|error| {
             let mut message = error.to_string();

@@ -2,7 +2,7 @@
 
 use super::{
     CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, MAX_DOCUMENT_BYTES, MAX_HTML_BYTES,
-    MAX_MANIFEST_BYTES, MAX_MODULES, MAX_SOURCE_BYTES,
+    MAX_MANIFEST_BYTES, MAX_MODULES, MAX_SOURCE_BYTES, MAX_SVG_BYTES,
 };
 use sakka_content::compiler::virtual_inputs::{
     MAX_DATA_BYTES, MAX_DATA_FILES, VirtualDataFile, valid_virtual_data_path, validate_virtual_data,
@@ -13,6 +13,8 @@ use std::collections::HashSet;
 use std::io::{BufReader, BufWriter, Read, Write};
 
 const REQUEST_MAGIC: &[u8; 8] = b"SAKKAC02";
+const SVG_REQUEST_MAGIC: &[u8; 8] = b"SAKKAS01";
+const SVG_VERDICT_MAGIC: &[u8; 8] = b"SAKKAV01";
 // Coalesce short headers and helper modules without copying a complete frame.
 // Large payloads pass straight through. This is not a protocol size limit.
 const IO_BUFFER_BYTES: usize = 8 * 1024;
@@ -46,7 +48,7 @@ fn invalid(message: &str) -> CompileError {
 }
 
 fn io_error(error: std::io::Error) -> CompileError {
-    CompileError::Protocol(format!("Compiler transport failed: {error}"))
+    CompileError::Protocol(format!("Worker transport failed: {error}"))
 }
 
 pub(crate) fn valid_module_name(name: &str) -> bool {
@@ -195,28 +197,48 @@ fn read_utf8(input: &mut impl Read, length: u64, limit: usize) -> Result<String,
     String::from_utf8(bytes).map_err(|_| invalid("Compiler frame is not UTF-8"))
 }
 
-pub(crate) fn read_request(input: &mut impl Read) -> Result<CompileRequest, CompileError> {
+pub(crate) enum WorkerRequest {
+    Compile(CompileRequest),
+    Svg(Vec<u8>),
+}
+
+pub(crate) fn read_worker_request(input: &mut impl Read) -> Result<WorkerRequest, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     let mut magic = [0; 8];
     input.read_exact(&mut magic).map_err(io_error)?;
-    if &magic != REQUEST_MAGIC {
-        return Err(invalid("Unsupported compiler protocol"));
+    match &magic {
+        REQUEST_MAGIC => read_compile_frame(&mut input).map(WorkerRequest::Compile),
+        SVG_REQUEST_MAGIC => read_svg_frame(&mut input).map(WorkerRequest::Svg),
+        _ => Err(invalid("Unsupported worker protocol")),
     }
+}
+
+/// The production worker uses [`read_worker_request`]. This stays for fixtures
+/// that handle only compile requests.
+#[allow(dead_code)]
+pub(crate) fn read_request(input: &mut impl Read) -> Result<CompileRequest, CompileError> {
+    match read_worker_request(input)? {
+        WorkerRequest::Compile(request) => Ok(request),
+        WorkerRequest::Svg(_) => Err(invalid("Unsupported compiler protocol")),
+    }
+}
+
+fn read_compile_frame(input: &mut impl Read) -> Result<CompileRequest, CompileError> {
     let mut length = [0; 8];
     input.read_exact(&mut length).map_err(io_error)?;
-    let manifest = read_utf8(&mut input, u64::from_be_bytes(length), MAX_MANIFEST_BYTES)?;
+    let manifest = read_utf8(input, u64::from_be_bytes(length), MAX_MANIFEST_BYTES)?;
     let manifest: Manifest =
         serde_json::from_str(&manifest).map_err(|_| invalid("Invalid compiler metadata"))?;
     validate_manifest(&manifest)?;
-    let body = read_utf8(&mut input, manifest.body_bytes, MAX_DOCUMENT_BYTES)?;
+    let body = read_utf8(input, manifest.body_bytes, MAX_DOCUMENT_BYTES)?;
     let mut modules = Vec::with_capacity(manifest.modules.len());
     for module in manifest.modules {
-        let source = read_utf8(&mut input, module.bytes, MAX_SOURCE_BYTES)?;
+        let source = read_utf8(input, module.bytes, MAX_SOURCE_BYTES)?;
         modules.push((module.name, source));
     }
     let mut data = Vec::with_capacity(manifest.data.len());
     for file in manifest.data {
-        let bytes = read_utf8(&mut input, file.bytes, MAX_DATA_BYTES)?.into_bytes();
+        let bytes = read_utf8(input, file.bytes, MAX_DATA_BYTES)?.into_bytes();
         data.push(VirtualDataFile {
             path: file.path,
             bytes,
@@ -233,6 +255,62 @@ pub(crate) fn read_request(input: &mut impl Read) -> Result<CompileRequest, Comp
         spoiler_labels_json: manifest.labels,
         media_base: manifest.media,
     })
+}
+
+fn read_svg_frame(input: &mut impl Read) -> Result<Vec<u8>, CompileError> {
+    let mut length = [0; 8];
+    input.read_exact(&mut length).map_err(io_error)?;
+    let length = u64::from_be_bytes(length);
+    if length > MAX_SVG_BYTES as u64 {
+        return Err(CompileError::InputLimit);
+    }
+    let mut data = vec![0; length as usize];
+    input.read_exact(&mut data).map_err(io_error)?;
+    let mut extra = [0];
+    if input.read(&mut extra).map_err(io_error)? != 0 {
+        return Err(invalid("Unexpected data after SVG request"));
+    }
+    Ok(data)
+}
+
+pub(crate) fn write_svg_request(output: &mut impl Write, data: &[u8]) -> Result<(), CompileError> {
+    if data.len() > MAX_SVG_BYTES {
+        return Err(CompileError::InputLimit);
+    }
+    let mut output = BufWriter::with_capacity(IO_BUFFER_BYTES, output);
+    output.write_all(SVG_REQUEST_MAGIC).map_err(io_error)?;
+    output
+        .write_all(&(data.len() as u64).to_be_bytes())
+        .map_err(io_error)?;
+    output.write_all(data).map_err(io_error)?;
+    output.flush().map_err(io_error)
+}
+
+pub(crate) fn write_svg_verdict(
+    output: &mut impl Write,
+    is_static: bool,
+) -> Result<(), CompileError> {
+    let mut output = BufWriter::with_capacity(IO_BUFFER_BYTES, output);
+    output.write_all(SVG_VERDICT_MAGIC).map_err(io_error)?;
+    output.write_all(&[u8::from(is_static)]).map_err(io_error)?;
+    output.flush().map_err(io_error)
+}
+
+pub(crate) fn read_svg_verdict(input: &mut impl Read) -> Result<bool, CompileError> {
+    let mut frame = [0; 9];
+    input.read_exact(&mut frame).map_err(io_error)?;
+    if &frame[..8] != SVG_VERDICT_MAGIC {
+        return Err(invalid("Unsupported SVG verdict"));
+    }
+    let mut extra = [0];
+    if input.read(&mut extra).map_err(io_error)? != 0 {
+        return Err(invalid("Unexpected data after SVG verdict"));
+    }
+    match frame[8] {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(invalid("Invalid SVG verdict")),
+    }
 }
 
 #[cfg(test)]

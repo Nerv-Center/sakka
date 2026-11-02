@@ -5,6 +5,7 @@ use crate::compiler_process::{
     ProcessLimits, ProcessPolicy,
     os::{LaunchSpec, spawn},
     process::OwnedProcess,
+    supervisor::CompilerService,
 };
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -27,6 +28,12 @@ pub(crate) fn process_exists(pid: u32) -> bool {
 #[cfg(target_os = "linux")]
 pub(crate) fn process_exists(pid: u32) -> bool {
     unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
+pub(crate) fn assert_child_gone(service: &CompilerService) {
+    let pid = service.last_pid();
+    assert!(pid != 0);
+    assert!(!process_exists(pid), "worker {pid} survived cleanup");
 }
 
 #[cfg(windows)]

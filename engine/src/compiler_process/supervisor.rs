@@ -2,7 +2,8 @@
 //! process-and-pipe lifetime, including termination and reaping on failure.
 
 use crate::compiler_process::{
-    CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
+    CompileError, CompileRequest, MAX_DIAGNOSTIC_BYTES, MAX_SVG_BYTES, ProcessLimits,
+    ProcessPolicy,
     os::{self, LaunchSpec},
     process::OwnedProcess,
     protocol,
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
+const SVG_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Default)]
 pub(crate) struct CancelSignal(Arc<AtomicBool>);
@@ -74,13 +76,23 @@ impl Drop for CompilePermit {
 /// permits, so at most two compilers run at once.
 pub(crate) fn shared() -> &'static CompilerService {
     static SERVICE: OnceLock<CompilerService> = OnceLock::new();
-    SERVICE.get_or_init(|| {
-        #[cfg(test)]
-        let image = crate::compiler_process::tests::support::probe_path();
-        #[cfg(not(test))]
-        let image = std::env::current_exe().unwrap_or_default();
-        CompilerService::worker_pool(image)
-    })
+    SERVICE.get_or_init(|| CompilerService::worker_pool(worker_image()))
+}
+
+/// The process-wide SVG validation pool, with its own two permits so uploads
+/// and compiles never wait for one another.
+#[allow(dead_code)]
+pub(crate) fn svg_validator() -> &'static CompilerService {
+    static SERVICE: OnceLock<CompilerService> = OnceLock::new();
+    SERVICE.get_or_init(|| CompilerService::svg_pool(worker_image()))
+}
+
+fn worker_image() -> PathBuf {
+    #[cfg(test)]
+    let image = crate::compiler_process::tests::support::probe_path();
+    #[cfg(not(test))]
+    let image = std::env::current_exe().unwrap_or_default();
+    image
 }
 
 impl CompilerService {
@@ -102,6 +114,21 @@ impl CompilerService {
     #[cfg(test)]
     pub(crate) fn standalone() -> Self {
         Self::worker_pool(crate::compiler_process::tests::support::probe_location())
+    }
+    /// A pool with the settings of [`svg_validator`] that only its owner uses.
+    #[cfg(test)]
+    pub(crate) fn standalone_svg() -> Self {
+        Self::svg_pool(crate::compiler_process::tests::support::probe_location())
+    }
+    fn svg_pool(image: PathBuf) -> Self {
+        Self::new(
+            image,
+            vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+            ProcessPolicy::Compiler,
+            ProcessLimits::SVG_VALIDATOR,
+            2,
+            SVG_TIMEOUT,
+        )
     }
     fn new(
         image: PathBuf,
@@ -247,11 +274,11 @@ impl CompilerService {
         debug_assert!(Arc::ptr_eq(&self.0, &permit.0));
         self.check_budget(cancel, deadline)?;
         let workspace = tempfile::Builder::new()
-            .prefix("sakka-compiler-")
+            .prefix("sakka-worker-")
             .tempdir()
             .map_err(|error| {
                 CompileError::IsolationUnavailable(format!(
-                    "Cannot create compiler workspace: {error}"
+                    "Cannot create worker workspace: {error}"
                 ))
             })?;
         let child = os::spawn(LaunchSpec {
@@ -263,7 +290,7 @@ impl CompilerService {
             runtime_reads: vec![],
         })?;
         #[cfg(feature = "serve")]
-        tracing::debug!(pid = child.id(), "Started isolated compiler");
+        tracing::debug!(pid = child.id(), "Started isolated worker");
         // Declared after the workspace, and the caller holds the permit: every
         // exit path reaps and joins before either workspace removal or
         // admission-slot release.
@@ -277,24 +304,24 @@ impl CompilerService {
         let (events, received) = mpsc::sync_channel(3);
         let mut stdin = running.child.take_stdin()?;
         let sender = events.clone();
-        running.start("compiler-input", move || {
+        running.start("worker-input", move || {
             let result = write(&mut *stdin);
             drop(stdin);
             let _ = sender.send(Event::Input(result));
         })?;
         let mut stdout = running.child.take_stdout()?;
         let sender = events.clone();
-        running.start("compiler-output", move || {
+        running.start("worker-output", move || {
             let result = read(&mut *stdout);
             let _ = sender.send(Event::Output(result));
         })?;
         let stderr = running.child.take_stderr()?;
-        running.start("compiler-errors", move || {
+        running.start("worker-errors", move || {
             let mut errors = Vec::new();
             let result = stderr
                 .take(MAX_DIAGNOSTIC_BYTES as u64 + 1)
                 .read_to_end(&mut errors)
-                .map_err(|error| CompileError::Protocol(format!("Compiler stderr failed: {error}")))
+                .map_err(|error| CompileError::Protocol(format!("Worker stderr failed: {error}")))
                 .and({
                     if errors.len() > MAX_DIAGNOSTIC_BYTES {
                         Err(CompileError::OutputLimit)
@@ -329,7 +356,7 @@ impl CompilerService {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) if complete < 3 => {
                     break Err(CompileError::WorkerFailed(
-                        "Compiler transport stopped".into(),
+                        "Worker transport stopped".into(),
                     ));
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {}
@@ -337,17 +364,38 @@ impl CompilerService {
             if observation.exited && complete == 3 {
                 if observation.exit_code != Some(0) {
                     break Err(CompileError::WorkerFailed(
-                        "Compiler process exited unsuccessfully".into(),
+                        "Worker process exited unsuccessfully".into(),
                     ));
                 }
                 break output
                     .take()
-                    .ok_or_else(|| CompileError::Protocol("Compiler returned no result".into()));
+                    .ok_or_else(|| CompileError::Protocol("Worker returned no result".into()));
             }
         };
         running.finish()?;
         self.check_budget(cancel, deadline)?;
         result
+    }
+    /// Whether `data` is a static SVG, decided in a confined worker. A full pool
+    /// answers [`CompileError::Busy`] at once.
+    #[allow(dead_code)]
+    pub fn validate_svg(
+        &self,
+        data: impl AsRef<[u8]> + Send + 'static,
+        cancel: CancelSignal,
+    ) -> Result<bool, CompileError> {
+        if data.as_ref().len() > MAX_SVG_BYTES {
+            return Err(CompileError::InputLimit);
+        }
+        let permit = self.try_reserve()?;
+        let deadline = Instant::now() + self.0.timeout;
+        self.exchange(
+            &permit,
+            deadline,
+            &cancel,
+            move |mut stdin| protocol::write_svg_request(&mut stdin, data.as_ref()),
+            |mut stdout| protocol::read_svg_verdict(&mut stdout),
+        )
     }
     fn check_budget(&self, cancel: &CancelSignal, deadline: Instant) -> Result<(), CompileError> {
         if cancel.is_cancelled() || self.0.shutdown.load(Ordering::Acquire) {
@@ -381,7 +429,7 @@ impl Running {
                 .name(name.into())
                 .spawn(work)
                 .map_err(|error| {
-                    CompileError::WorkerFailed(format!("Cannot start compiler transport: {error}"))
+                    CompileError::WorkerFailed(format!("Cannot start worker transport: {error}"))
                 })?,
         );
         Ok(())
@@ -394,7 +442,7 @@ impl Running {
         }
         if panicked {
             return Err(CompileError::WorkerFailed(
-                "Compiler transport panicked".into(),
+                "Worker transport panicked".into(),
             ));
         }
         Ok(())
@@ -406,12 +454,12 @@ impl Drop for Running {
         // Abort is the last resort: Windows closes the private kill-on-close
         // job and Linux delivers the configured parent-death signal.
         if let Err(error) = self.child.terminate_and_reap() {
-            eprintln!("Compiler cleanup failed: {error}");
+            eprintln!("Worker cleanup failed: {error}");
             std::process::abort();
         }
         for thread in self.threads.drain(..) {
             if thread.join().is_err() {
-                eprintln!("Compiler transport panicked during cleanup");
+                eprintln!("Worker transport panicked during cleanup");
             }
         }
     }
