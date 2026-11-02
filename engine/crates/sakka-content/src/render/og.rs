@@ -146,14 +146,14 @@ pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
 
 /// Build the SVG template string with text content.
 fn build_svg(params: &OgParams) -> String {
-    let fg = &params.colors.fg;
-    let accent = &params.colors.accent;
+    let fg = xml_escape(&params.colors.fg);
+    let accent = xml_escape(&params.colors.accent);
 
     // Determine if we have a cover (use transparent bg so cover shows through)
     let bg_fill = if params.cover_bytes.is_some() {
         "transparent".to_string()
     } else {
-        params.colors.bg.clone()
+        xml_escape(&params.colors.bg)
     };
 
     let title_lines = wrap_text(params.title, 32, 3);
@@ -523,6 +523,42 @@ body { color: var(--fg); }
         assert_eq!(parse_hex_color("#ff0000"), (255, 0, 0));
         assert_eq!(parse_hex_color("#1a1a2e"), (26, 26, 46));
         assert_eq!(parse_hex_color("ffffff"), (255, 255, 255));
+    }
+
+    #[test]
+    fn test_theme_color_stays_inside_its_attribute() {
+        let value = "#000\"/><circle r=\"9\"/><rect a=\"";
+        let colors = ThemeColors {
+            bg: value.to_string(),
+            fg: value.to_string(),
+            accent: value.to_string(),
+        };
+        let tags = ["tag".to_string()];
+        let svg = build_svg(&OgParams {
+            site_title: "Site",
+            title: "Title",
+            summary: "Summary",
+            space_name: "",
+            category_name: "",
+            date: "2026-11-02",
+            tags: &tags,
+            colors: &colors,
+            icon_png: None,
+            cover_bytes: None,
+        });
+        assert!(!svg.contains("<circle"), "{svg}");
+    }
+
+    #[test]
+    fn test_card_is_generated_for_a_long_theme_color() {
+        let value = format!("#000\"/>{}", "<g>".repeat(100_000));
+        let colors = ThemeColors {
+            bg: value.clone(),
+            fg: value.clone(),
+            accent: value,
+        };
+        let png = generate_site_card("Site", "Description", &colors, None).unwrap();
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
     }
 
     #[test]
