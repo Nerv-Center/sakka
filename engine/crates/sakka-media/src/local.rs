@@ -457,11 +457,16 @@ impl MediaBackend for LocalBackend {
         }
 
         let path = self.media_dir.join(filename);
-        if !path.exists() || !path.is_file() {
+        let is_file = tokio::fs::metadata(&path)
+            .await
+            .is_ok_and(|meta| meta.is_file());
+        if !is_file {
             anyhow::bail!("File not found: {}", filename);
         }
 
-        std::fs::read(&path).with_context(|| format!("Failed to read {}", path.display()))
+        tokio::fs::read(&path)
+            .await
+            .with_context(|| format!("Failed to read {}", path.display()))
     }
 
     async fn output_access(&self, filename: &str, _expiry_secs: u32) -> Result<OutputAccess> {

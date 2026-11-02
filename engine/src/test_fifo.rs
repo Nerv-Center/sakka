@@ -250,6 +250,86 @@ fn let_reader_through(fifo: &Path) -> bool {
     }
 }
 
+/// Take a write lease on the regular file at `path` and drive `request`,
+/// which opens it. Linux makes that open wait until the lease goes, and only
+/// another task on the same runtime removes it once an open waits, so a
+/// request that opens `path` on the runtime thread holds that only thread
+/// until the watchdog removes the lease, and this panics. Unlike a FIFO, the
+/// file stays a regular file with its contents.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+pub(crate) async fn assert_opens_file_off_runtime<T: Send + 'static>(
+    path: &Path,
+    request: impl Future<Output = T> + Send + 'static,
+) -> T {
+    use std::os::fd::AsRawFd;
+    /// fcntl(2) F_SETSIG on Linux, which the libc crate does not export.
+    const F_SETSIG: libc::c_int = 10;
+    assert_eq!(
+        tokio::runtime::Handle::current().runtime_flavor(),
+        tokio::runtime::RuntimeFlavor::CurrentThread,
+        "a multi-thread runtime keeps running while one worker blocks"
+    );
+    let lease = std::fs::File::open(path).unwrap();
+    let fd = lease.as_raw_fd();
+    // SAFETY: fcntl on a descriptor `lease` owns until the watchdog is joined.
+    // Breaking a lease signals its holder; SIGWINCH is ignored by default.
+    unsafe {
+        assert_eq!(libc::fcntl(fd, F_SETSIG, libc::SIGWINCH), 0);
+        assert_eq!(
+            libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK),
+            0,
+            "lease on {}: {}",
+            path.display(),
+            std::io::Error::last_os_error()
+        );
+    }
+    let released = Arc::new(AtomicBool::new(false));
+    let watchdog = std::thread::spawn({
+        let released = released.clone();
+        move || {
+            let deadline = std::time::Instant::now() + WATCHDOG;
+            while std::time::Instant::now() < deadline {
+                if released.load(Ordering::SeqCst) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if released.swap(true, Ordering::SeqCst) {
+                return false;
+            }
+            // SAFETY: as above.
+            unsafe { libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) };
+            true
+        }
+    });
+    let request = tokio::spawn(request);
+    loop {
+        // SAFETY: as above. A waiting open shows as the lease type it allows.
+        if unsafe { libc::fcntl(fd, libc::F_GETLEASE) } != libc::F_WRLCK {
+            if !released.swap(true, Ordering::SeqCst) {
+                // SAFETY: as above.
+                unsafe { libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) };
+            }
+            break;
+        }
+        assert!(
+            !request.is_finished(),
+            "the request finished without opening {}",
+            path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let output = request.await.unwrap();
+    assert!(
+        !watchdog.join().unwrap(),
+        "the request held the runtime thread while it opened {}",
+        path.display()
+    );
+    drop(lease);
+    output
+}
+
 fn replace_with_fifo(path: &Path) {
     assert_eq!(
         tokio::runtime::Handle::current().runtime_flavor(),
