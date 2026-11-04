@@ -102,6 +102,7 @@ pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate:
         let _ = project_dir;
         let reopened = sqlx::postgres::PgPoolOptions::new()
             .max_connections(4)
+            .min_connections(1)
             .connect_with((*pool.connect_options()).clone())
             .await
             .unwrap();
@@ -117,33 +118,101 @@ pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate:
 
 #[cfg(feature = "postgres")]
 pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> crate::Pool {
+    use sqlx::Connection;
     use std::str::FromStr;
     let url = std::env::var("SAKKA_TEST_DATABASE_URL")
         .expect("SAKKA_TEST_DATABASE_URL is required for PostgreSQL tests");
-    let admin = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&url)
-        .await
-        .unwrap();
-    let schema = format!("owned_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
-        .execute(&admin)
-        .await
-        .unwrap();
-    admin.close().await;
+    let schema = format!("{FIXTURE_SCHEMA_PREFIX}{}", uuid::Uuid::new_v4().simple());
     let options = sqlx::postgres::PgConnectOptions::from_str(&url)
         .unwrap()
-        .application_name(&schema)
-        .options([("search_path", schema)]);
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(4)
-        .connect_with(options)
+        .application_name(&schema);
+    // Every connection to a fixture schema carries its name, this one from
+    // before the schema exists, so no other test process mistakes a fixture
+    // still being set up for one left behind.
+    let mut admin = sqlx::postgres::PgConnection::connect_with(&options)
         .await
         .unwrap();
+    drop_orphaned_schemas(&mut admin).await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    // The database's clock dates the schema, so every test host ages it alike.
+    let created: i64 = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM now())::BIGINT")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "COMMENT ON SCHEMA {schema} IS '{created}'"
+    )))
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    // One connection stays open for the pool's lifetime, so the schema keeps
+    // a named session until the fixture is dropped.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .min_connections(1)
+        .connect_with(options.options([("search_path", schema.as_str())]))
+        .await
+        .unwrap();
+    admin.close().await.unwrap();
     // Each schema has its own migration history; SQLx's advisory lock is
     // database-wide and would serialize unrelated fixtures. Production keeps it.
     migrations.set_locking(false).run(&pool).await.unwrap();
     pool
+}
+
+/// Names every PostgreSQL fixture schema starts with.
+#[cfg(feature = "postgres")]
+const FIXTURE_SCHEMA_PREFIX: &str = "owned_test_";
+
+/// How long an unnamed fixture schema is kept. A test may close its pool and
+/// open another on the same schema, leaving it briefly without a session.
+#[cfg(feature = "postgres")]
+const ORPHAN_GRACE_SECONDS: i64 = 120;
+
+/// Drop fixture schemas that no live session names and that are older than
+/// the grace period, or carry no creation time at all. A dropped pool closes
+/// its connections but cannot drop its schema, so each new fixture removes
+/// those left by finished tests and earlier test processes.
+#[cfg(feature = "postgres")]
+async fn drop_orphaned_schemas(connection: &mut sqlx::postgres::PgConnection) {
+    let orphans: Vec<String> = sqlx::query_scalar(
+        "SELECT nspname FROM pg_namespace n
+         WHERE starts_with(nspname, $1)
+           AND nspname NOT IN (
+               SELECT application_name FROM pg_stat_activity
+               WHERE application_name IS NOT NULL)
+           AND NOT COALESCE(
+               obj_description(n.oid, 'pg_namespace') ~ '^[0-9]{1,18}$'
+               AND obj_description(n.oid, 'pg_namespace')::BIGINT
+                   > EXTRACT(EPOCH FROM now())::BIGINT - $2,
+               false)",
+    )
+    .bind(FIXTURE_SCHEMA_PREFIX)
+    .bind(ORPHAN_GRACE_SECONDS)
+    .fetch_all(&mut *connection)
+    .await
+    .unwrap();
+    for orphan in orphans {
+        let valid = orphan
+            .strip_prefix(FIXTURE_SCHEMA_PREFIX)
+            .is_some_and(|suffix| {
+                suffix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            });
+        if !valid {
+            continue;
+        }
+        // Another test process may drop the same orphan first.
+        let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA IF EXISTS {orphan} CASCADE"
+        )))
+        .execute(&mut *connection)
+        .await;
+    }
 }
 
 pub async fn seed(pool: &crate::Pool) {
@@ -263,4 +332,80 @@ pub async fn cleanup(pool: crate::Pool) {
             .unwrap();
     }
     pool.close().await;
+}
+
+#[cfg(all(test, feature = "postgres"))]
+mod fixture_schema_tests {
+    use super::*;
+    use sqlx::{Connection, postgres::PgConnection};
+    use std::str::FromStr;
+
+    async fn connect(application: &str) -> PgConnection {
+        let url = std::env::var("SAKKA_TEST_DATABASE_URL").unwrap();
+        let options = sqlx::postgres::PgConnectOptions::from_str(&url)
+            .unwrap()
+            .application_name(application);
+        PgConnection::connect_with(&options).await.unwrap()
+    }
+
+    async fn execute(connection: &mut PgConnection, statement: String) {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+    }
+
+    async fn exists(connection: &mut PgConnection, schema: &str) -> bool {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)")
+            .bind(schema)
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap()
+    }
+
+    /// A new fixture drops schemas finished tests left behind: an old one no
+    /// session names, and one with no creation time. A recent unnamed schema,
+    /// which a test reopening its pool may own, and an old schema a live
+    /// session names stay.
+    #[tokio::test]
+    async fn fixtures_drop_schemas_left_behind_and_keep_live_or_recent_ones() {
+        let name = || format!("{FIXTURE_SCHEMA_PREFIX}{}", uuid::Uuid::new_v4().simple());
+        let (stale, undated, recent, held) = (name(), name(), name(), name());
+        let mut setup = connect("fixture-schema-test").await;
+        let now: i64 = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM now())::BIGINT")
+            .fetch_one(&mut setup)
+            .await
+            .unwrap();
+        for schema in [&stale, &undated, &recent, &held] {
+            execute(&mut setup, format!("CREATE SCHEMA {schema}")).await;
+        }
+        let old = now - 2 * ORPHAN_GRACE_SECONDS;
+        execute(&mut setup, format!("COMMENT ON SCHEMA {stale} IS '{old}'")).await;
+        execute(&mut setup, format!("COMMENT ON SCHEMA {recent} IS '{now}'")).await;
+        execute(&mut setup, format!("COMMENT ON SCHEMA {held} IS '{old}'")).await;
+        let holder = connect(&held).await;
+
+        let pool = postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await;
+
+        assert!(
+            !exists(&mut setup, &stale).await,
+            "an old unnamed schema is dropped"
+        );
+        assert!(
+            !exists(&mut setup, &undated).await,
+            "an undated schema is dropped"
+        );
+        assert!(exists(&mut setup, &recent).await, "a recent schema is kept");
+        assert!(
+            exists(&mut setup, &held).await,
+            "a schema with a live session is kept"
+        );
+
+        for schema in [&recent, &held] {
+            execute(&mut setup, format!("DROP SCHEMA {schema} CASCADE")).await;
+        }
+        holder.close().await.unwrap();
+        setup.close().await.unwrap();
+        cleanup(pool).await;
+    }
 }

@@ -60,12 +60,17 @@ mod tests {
         let main = test_support::pool().await;
         let options = (*main.connect_options()).clone();
         let schema = format!("owned_test_{}", uuid::Uuid::new_v4().simple());
+        // Connections to a fixture schema carry its name, so other tests
+        // never take it for one left behind.
+        let options = options.application_name(&schema);
         let firewall = connect(options.clone(), Some(&schema)).await.unwrap();
         firewall::allow_add(&firewall, "192.0.2.1", "persisted")
             .await
             .unwrap();
-        firewall.close().await;
+        // The restarted pool opens before the first closes, so the schema,
+        // which carries no fixture creation time, never lacks a session.
         let reopened = connect(options, Some(&schema)).await.unwrap();
+        firewall.close().await;
         assert!(
             firewall::allow_contains(&reopened, "192.0.2.1")
                 .await
