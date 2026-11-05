@@ -170,3 +170,100 @@ async fn closed_registration_preserves_linked_oidc_sign_in() {
     assert_eq!(sessions, 1);
     provider.abort();
 }
+
+#[tokio::test]
+async fn linked_oidc_sign_in_leaves_the_browser_a_working_session_cookie() {
+    let (_tmp, state, router, provider) = provider_app("cookie-oidc", "cookie-sub").await;
+    drop(router);
+    let mut state = Arc::try_unwrap(state).ok().unwrap();
+    // With a global token configured, a request without a valid credential
+    // is refused instead of falling back to the local development account.
+    state.api_token_hash = Some(crate::api::auth::hash_password("synthetic-global").unwrap());
+    let state = Arc::new(state);
+    let router = oidc_router(state.clone());
+    let user_id =
+        sakka_db::users::create(&state.pool, "cookie-oidc", "*", sakka_db::users::Role::User)
+            .await
+            .unwrap();
+    sakka_db::oidc::link(&state.pool, user_id, "test", "cookie-sub")
+        .await
+        .unwrap();
+
+    let mut cookies = BrowserCookies::default();
+    let start = start_request(&router, &cookies, 0).await;
+    let key = authorization_state(&start);
+    cookies.receive(&start, 0);
+    let callback = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/auth/oidc/callback?code=synthetic&state={key}"
+                ))
+                .header(header::COOKIE, cookies.header(1, "/api/auth/oidc/callback"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let location = callback.headers()[header::LOCATION].to_str().unwrap();
+    let code = location
+        .strip_prefix("/_kanri/login?oidc_code=")
+        .unwrap_or_else(|| panic!("no exchange code: {location}"))
+        .to_owned();
+
+    let exchanged = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/oidc/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, cookies.header(2, "/api/auth/oidc/exchange"))
+                .body(Body::from(serde_json::json!({ "code": code }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(exchanged.status(), StatusCode::OK);
+    let set_cookies: Vec<&str> = exchanged
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap())
+        .collect();
+    assert_eq!(set_cookies.len(), 2, "{set_cookies:?}");
+    assert!(
+        set_cookies
+            .iter()
+            .any(|cookie| cookie.starts_with("__Host-sakka_session=")),
+        "{set_cookies:?}"
+    );
+    cookies.receive(&exchanged, 2);
+
+    // The browser's next request carries only its cookies, as the login
+    // page's user lookup does.
+    let app = crate::api::router(state.clone());
+    let me = |cookie: String| {
+        let mut request = Request::builder()
+            .uri("/auth/me")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap();
+        let ip = std::net::IpAddr::from([127, 0, 0, 1]);
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::new(
+                ip, 40000,
+            )));
+        request
+            .extensions_mut()
+            .insert(ClientIp(Some(ip.to_string())));
+        app.clone().oneshot(request)
+    };
+    let signed_in = me(cookies.header(3, "/api/auth/me")).await.unwrap();
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    let without_cookies = me(String::new()).await.unwrap();
+    assert_eq!(without_cookies.status(), StatusCode::UNAUTHORIZED);
+    provider.abort();
+}

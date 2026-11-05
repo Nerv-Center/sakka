@@ -883,8 +883,10 @@ pub async fn exchange(
 
     let token_str = (*session_token).clone();
     let cookie = session_cookie(&token_str, state.is_https);
+    // `AppendHeaders` keeps both cookies; a plain header array inserts each
+    // entry, so the second `Set-Cookie` would replace the session cookie.
     Ok((
-        [
+        axum::response::AppendHeaders([
             (header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap()),
             (
                 header::SET_COOKIE,
@@ -895,7 +897,7 @@ pub async fn exchange(
                 ))
                 .unwrap(),
             ),
-        ],
+        ]),
         Json(AuthResponse {
             token: token_str,
             user: UserInfo {
