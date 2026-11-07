@@ -91,11 +91,14 @@ next claimable job, encodes it, and reports progress/completion back.
 | Flag              | Env var                | Default | Description                                             |
 |-------------------|------------------------|---------|---------------------------------------------------------|
 | `--sakka-url`     | `SAKKA_URL`            | —       | API base URL. Job paths are joined onto this.           |
+| `--media-url`     | `BAITAI_MEDIA_URL`     | —       | Trusted Sakka media API base for hub mode capability URLs. |
 | `--token`         | `SAKKA_BAITAI_TOKEN`   | —       | A `baitai`-scoped API token (required).                 |
 | `--jobs`          | —                      | `2`     | Number of concurrent encode threads.                    |
 | `--poll-interval` | —                      | `5`     | Seconds to wait between polls when the queue is empty.  |
 
 Both `--sakka-url` and `--token` are required; there is no default.
+Updated servers require the claim token sent by this worker on job state changes;
+upgrade workers with the hub or Sakka server.
 
 ## Lease and retry
 

@@ -45,6 +45,19 @@ pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<ApiKey>>
     Ok(row)
 }
 
+/// Check current key authority after a request has finished reading its body.
+pub async fn is_active(pool: &Pool, id: i64, role: &str) -> Result<bool> {
+    let active = sqlx::query_scalar::<_, bool>(super::sq(
+        "SELECT EXISTS(SELECT 1 FROM baitai_api_keys \
+         WHERE id = $1 AND role = $2 AND revoked = 0)",
+    ))
+    .bind(id)
+    .bind(role)
+    .fetch_one(pool)
+    .await?;
+    Ok(active)
+}
+
 /// Bump `last_used_at` to now (called on each authenticated request).
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();

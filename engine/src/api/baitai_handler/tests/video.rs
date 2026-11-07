@@ -101,6 +101,7 @@ async fn video_job_round_trip() {
                 .method("POST")
                 .uri(format!("/v1/baitai/jobs/{}/complete", job.id))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", job.claim_token.as_deref().unwrap())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -229,6 +230,7 @@ async fn video_job_av1_dual_variant_round_trip() {
                 .method("POST")
                 .uri(format!("/v1/baitai/jobs/{}/complete", job.id))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", job.claim_token.as_deref().unwrap())
                 .body(Body::empty())
                 .unwrap(),
         )

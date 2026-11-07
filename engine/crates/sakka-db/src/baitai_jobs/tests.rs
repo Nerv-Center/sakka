@@ -519,6 +519,37 @@ async fn a_stale_processing_job_is_reclaimed() {
 }
 
 #[tokio::test]
+async fn an_old_claim_cannot_finish_after_the_same_token_reclaims_a_job() {
+    let pool = test_database().await;
+    let worker = make_token(&pool, "shared-claim").await;
+    let id = enqueue_one(&pool).await;
+    let first = claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2",
+    ))
+    .bind(1_i64)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let second = claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.claimed_by, second.claimed_by);
+    assert_ne!(first.claim_token, second.claim_token);
+    assert!(
+        !mark_done_claimed(&pool, id, worker, first.claim_token.as_deref().unwrap())
+            .await
+            .unwrap()
+    );
+    assert_eq!(get(&pool, id).await.unwrap().unwrap().status, "processing");
+}
+
+#[tokio::test]
 async fn mark_failed_requeues_until_max_then_fails_terminally() {
     let pool = test_database().await;
     let tid = make_token(&pool, "e").await;

@@ -62,8 +62,12 @@ baitai-hub serve --db baitai-hub.db --bind 0.0.0.0:4500
 | `--db`  | `BAITAI_HUB_DB`  | `baitai-hub.db`    |
 | `--bind`| `BAITAI_HUB_BIND`| `127.0.0.1:4500`   |
 
-The sqlite DB is created on first run. The hub holds only job rows + key hashes —
-no media, no Sakka data.
+The sqlite DB is created on first run. The hub holds job metadata, key hashes,
+and short-lived media capability URLs. It stores no media bytes.
+
+The hub retains the latest 1,000 completed, failed, or canceled jobs per submit
+key. Later terminal transitions remove older terminal rows for that key; pending
+and processing jobs are retained. Status requests for removed jobs return 404.
 
 ## Pointing Sakka at the hub
 
@@ -91,11 +95,15 @@ bare IP literal (WebAuthn's RP-ID rule rejects those).
 The worker binary is `baitai` (in the sibling `baitai` crate):
 
 ```sh
-baitai --sakka-url http://hub-host:4500 --token bk_…
+baitai --sakka-url http://hub-host:4500 \
+  --media-url https://sakka.example.com/api --token bk_…
 ```
 
 - `--sakka-url` (env `SAKKA_URL`) is the **job-source base**: the hub's URL in
   cutover mode, or Sakka's `…/api` when talking to Sakka directly (in-tree).
+- `--media-url` (env `BAITAI_MEDIA_URL`) is the trusted Sakka media API base in
+  hub mode. Absolute capability URLs must point to its `/media-cap/` route.
+  The worker refuses absolute job URLs if this is omitted.
 - `--token` (env `SAKKA_BAITAI_TOKEN`) is the **worker auth token**: a hub
   `worker`-role key (`bk_…`) in cutover mode, or a Sakka `baitai`-scoped API token
   in-tree. (The `SAKKA_…` env name is historical; in cutover mode it carries the
@@ -105,6 +113,8 @@ baitai --sakka-url http://hub-host:4500 --token bk_…
 
 A worker advertises which kinds it supports (image/video today) and only claims
 those. Run as many workers as you have capacity for — each claims independently.
+Upgrade workers with the hub: updated hub versions require a per-claim token on
+progress, completion and failure requests.
 
 ## End-to-end smoke test (one box)
 
@@ -121,7 +131,8 @@ BAITAI_SUBMIT_KEY=$SUBMIT BAITAI_ADMIN_KEY=$ADMIN \
   sakka serve --port 4444 &
 
 # 3. a worker
-baitai --sakka-url http://127.0.0.1:4500 --token $WORKER &
+baitai --sakka-url http://127.0.0.1:4500 \
+  --media-url http://localhost:4444/api --token $WORKER &
 
 # Upload an image in Sakka (with an encode format enabled) → the job appears in
 # the admin "Encoder Queue", the worker encodes it, and the variant lands back in

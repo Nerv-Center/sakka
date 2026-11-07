@@ -98,6 +98,7 @@ async fn claim_download_complete_round_trip() {
                 .method("POST")
                 .uri(format!("/v1/baitai/jobs/{}/complete", job.id))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", job.claim_token.as_deref().unwrap())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -240,12 +241,14 @@ async fn put_variant_rejects_mismatched_format() {
         .await
         .unwrap()[0]
         .id;
+    let claim = claim_token_for(&state, id).await;
     let res = app
         .oneshot(
             Request::builder()
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{id}/variant/jxl"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .body(Body::from("x"))
                 .unwrap(),
         )
@@ -289,6 +292,7 @@ async fn claimed_job_rejects_traversal_media_filename() {
         .await
         .unwrap()[0]
         .id;
+    let claim = claim_token_for(&state, id).await;
 
     let src = app
         .clone()
@@ -296,6 +300,7 @@ async fn claimed_job_rejects_traversal_media_filename() {
             Request::builder()
                 .uri(format!("/v1/baitai/jobs/{id}/source"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -313,6 +318,7 @@ async fn claimed_job_rejects_traversal_media_filename() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{id}/variant/avif"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .body(Body::from("x"))
                 .unwrap(),
         )

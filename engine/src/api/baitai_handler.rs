@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{Request, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -213,6 +213,7 @@ async fn next_job(
 
     let job = Job {
         id: r.id,
+        claim_token: r.claim_token,
         media_filename: r.media_filename,
         kind,
         quality: r.quality.clamp(1, 100) as u8,
@@ -257,16 +258,28 @@ async fn claimed_job(
     state: &AppState,
     id: i64,
     tid: i64,
+    claim_token: &str,
 ) -> Result<sakka_db::baitai_jobs::JobRow, ApiError> {
     let job = sakka_db::baitai_jobs::get(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found("job not found"))?;
-    if job.status != "processing" || job.claimed_by != Some(tid) {
+    if job.status != "processing"
+        || job.claimed_by != Some(tid)
+        || job.claim_token.as_deref() != Some(claim_token)
+    {
         return Err(ApiError::forbidden("job is not claimed by this token"));
     }
     // Self-defense: never derive a backend path from an unsafe media_filename.
     reject_unsafe_media_filename(&job.media_filename)?;
     Ok(job)
+}
+
+fn request_claim_token(headers: &HeaderMap) -> Result<&str, ApiError> {
+    headers
+        .get("x-baitai-claim")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ApiError::forbidden("claim token is required"))
 }
 
 fn job_capability(
@@ -331,9 +344,10 @@ fn job_capability(
 async fn get_source(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Response, ApiError> {
-    let job = claimed_job(&state, id, tid).await?;
+    let job = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
     let capability = job_capability(&state, &job, None)?;
     let bytes = super::media_cap_handler::read_bound(&state, &capability).await?;
     Ok((StatusCode::OK, bytes).into_response())
@@ -348,7 +362,7 @@ async fn put_variant(
     Path((id, format)): Path<(i64, String)>,
     request: Request<axum::body::Body>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let job = claimed_job(&state, id, tid).await?;
+    let job = claimed_job(&state, id, tid, request_claim_token(request.headers())?).await?;
     let capability = job_capability(&state, &job, Some(&format))?;
     let stored = capability.media_path.clone();
     super::media_cap_handler::store_output(state, capability, request).await?;
@@ -359,12 +373,16 @@ async fn put_variant(
 async fn progress(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(body): Json<ProgressRequest>,
 ) -> Result<StatusCode, ApiError> {
-    claimed_job(&state, id, tid).await?;
+    let token = request_claim_token(&headers)?;
+    claimed_job(&state, id, tid, token).await?;
     let pct = body.percent.min(100) as i64;
-    sakka_db::baitai_jobs::set_progress(&state.pool, id, pct).await?;
+    if !sakka_db::baitai_jobs::set_progress_claimed(&state.pool, id, tid, token, pct).await? {
+        return Err(ApiError::forbidden("claim is no longer current"));
+    }
     crate::api::baitai_admin_handler::emit(&state, id, "processing", pct);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -373,10 +391,14 @@ async fn progress(
 async fn complete(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    claimed_job(&state, id, tid).await?;
-    sakka_db::baitai_jobs::mark_done(&state.pool, id).await?;
+    let token = request_claim_token(&headers)?;
+    claimed_job(&state, id, tid, token).await?;
+    if !sakka_db::baitai_jobs::mark_done_claimed(&state.pool, id, tid, token).await? {
+        return Err(ApiError::forbidden("claim is no longer current"));
+    }
     crate::api::baitai_admin_handler::emit(&state, id, "done", 100);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -385,25 +407,32 @@ async fn complete(
 async fn fail(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(body): Json<FailRequest>,
 ) -> Result<StatusCode, ApiError> {
-    claimed_job(&state, id, tid).await?;
+    let token = request_claim_token(&headers)?;
+    claimed_job(&state, id, tid, token).await?;
     // Truncate the worker-supplied error string so a misbehaving worker cannot
     // write unbounded text to the DB.
     let msg: String = body.error.chars().take(MAX_ERROR_MSG_CHARS).collect();
     let stage = body.stage.as_deref().unwrap_or("encode");
     let log = body.log.as_deref().unwrap_or("");
-    sakka_db::baitai_jobs::mark_failed_detailed(
+    if !sakka_db::baitai_jobs::mark_failed_detailed_claimed(
         &state.pool,
         id,
+        tid,
+        token,
         &msg,
         stage,
         body.exit_code,
         log,
         MAX_ATTEMPTS,
     )
-    .await?;
+    .await?
+    {
+        return Err(ApiError::forbidden("claim is no longer current"));
+    }
     // The resulting status may be `failed` or (auto-retry) `pending`; either way
     // this differs from the worker's `processing`, so the client refetches and
     // reads the true status from the enriched list.

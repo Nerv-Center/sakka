@@ -16,6 +16,11 @@ struct Args {
     #[arg(long, env = "SAKKA_URL")]
     sakka_url: String,
 
+    /// Trusted Sakka media API base for hub-mode capability URLs, for example
+    /// https://sakka.example/api. Absolute job URLs are refused without it.
+    #[arg(long, env = "BAITAI_MEDIA_URL")]
+    media_url: Option<String>,
+
     /// Worker auth token. In cutover mode a baitai-hub `worker`-role key (bk_...);
     /// talking to Sakka directly a `baitai`-scoped Sakka API token (POST
     /// /api/auth/tokens with scope=baitai). The SAKKA_BAITAI_TOKEN env name is
@@ -49,7 +54,13 @@ fn main() -> anyhow::Result<()> {
         .parse()
         .map_err(|e: String| anyhow::anyhow!("--sandbox: {e}"))?;
     sakka_media::convert::confine::set_sandbox_mode(mode);
-    worker::run(args.sakka_url, args.token, args.jobs, args.poll_interval)
+    worker::run(
+        args.sakka_url,
+        args.media_url,
+        args.token,
+        args.jobs,
+        args.poll_interval,
+    )
 }
 
 mod worker;

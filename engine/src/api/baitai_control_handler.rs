@@ -149,10 +149,10 @@ async fn submit(
 /// `GET /v1/baitai/status/{id}` — read a job's status.
 async fn status(
     State(state): State<Arc<AppState>>,
-    Extension(_key): Extension<SubmitKey>,
+    Extension(key): Extension<SubmitKey>,
     Path(id): Path<i64>,
 ) -> Result<Json<JobStatusView>, ApiError> {
-    let row = sakka_db::baitai_jobs::get(&state.pool, id)
+    let row = sakka_db::baitai_jobs::get_for_creator_key(&state.pool, id, key.id)
         .await?
         .ok_or_else(|| ApiError::not_found("no such job"))?;
     Ok(Json(JobStatusView {
@@ -572,13 +572,24 @@ mod tests {
     async fn status_returns_job_state() {
         let tmp = TempDir::new().unwrap();
         let (state, raw) = state_with_submit_key(tmp.path()).await;
-        let id = sakka_db::baitai_jobs::enqueue(
+        let owner = sakka_db::baitai_api_keys::find_by_hash(
+            &state.pool,
+            &crate::api::auth::sha256_hex(&raw),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let id = sakka_db::baitai_jobs::enqueue_with_refs(
             &state.pool,
             "blog/cat.png",
             Some("blog"),
             &state.default_backend,
             "avif",
             80,
+            None,
+            None,
+            Some(owner.id),
+            None,
             None,
         )
         .await
@@ -600,6 +611,53 @@ mod tests {
         let view: baitai_types::JobStatusView = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(view.id, id);
         assert_eq!(view.status, "pending");
+    }
+
+    #[tokio::test]
+    async fn another_submit_key_cannot_read_job_status() {
+        let tmp = TempDir::new().unwrap();
+        let (state, owner_raw) = state_with_submit_key(tmp.path()).await;
+        let owner = sakka_db::baitai_api_keys::find_by_hash(
+            &state.pool,
+            &crate::api::auth::sha256_hex(&owner_raw),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        sakka_db::baitai_api_keys::create(
+            &state.pool,
+            &crate::api::auth::sha256_hex("other-submit"),
+            "submit",
+            "other",
+        )
+        .await
+        .unwrap();
+        let id = sakka_db::baitai_jobs::enqueue_with_refs(
+            &state.pool,
+            "blog/cat.png",
+            Some("blog"),
+            &state.default_backend,
+            "avif",
+            80,
+            None,
+            None,
+            Some(owner.id),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let response = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/baitai/status/{id}"))
+                    .header("authorization", "Bearer other-submit")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     /// A submit key must NOT be able to steer the minted cap onto a caller-chosen

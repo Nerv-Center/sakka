@@ -79,6 +79,10 @@ pub struct BlenderParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Job {
     pub id: i64,
+    /// Worker claim authority. Rotates on each lease claim in both the hub and
+    /// Sakka's direct worker API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_token: Option<String>,
     pub media_filename: String,
     pub kind: JobKind,
     /// Encoder quality on a 1–100 scale (the engine clamps before enqueue).
@@ -421,6 +425,7 @@ mod tests {
         // A video Job carries Some(params); an image Job carries None.
         let job = Job {
             id: 1,
+            claim_token: None,
             media_filename: "c.mp4".into(),
             kind: JobKind::Video,
             quality: 0,
@@ -483,6 +488,7 @@ mod tests {
     fn job_serializes_with_expected_fields() {
         let job = Job {
             id: 7,
+            claim_token: None,
             media_filename: "blog/photo.png".into(),
             kind: JobKind::Avif,
             quality: 80,
@@ -517,6 +523,7 @@ mod tests {
         };
         let job = Job {
             id: 42,
+            claim_token: None,
             media_filename: "media/clip.mkv".into(),
             kind: JobKind::Video,
             quality: 0,

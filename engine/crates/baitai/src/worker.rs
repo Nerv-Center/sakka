@@ -222,6 +222,8 @@ fn join(base: &str, path: &str) -> String {
 
 struct Client {
     base: String,
+    media_base: Option<url::Url>,
+    byte_agent: ureq::Agent,
     auth: String,
     /// Comma-joined supported kinds, URL-encoded for the `?kinds=` query param.
     /// Computed once at startup so capability probes don't run per-poll.
@@ -229,7 +231,12 @@ struct Client {
 }
 
 impl Client {
-    fn new(base: String, token: String, kinds: &[String]) -> Self {
+    fn new(
+        base: String,
+        media_url: Option<String>,
+        token: String,
+        kinds: &[String],
+    ) -> Result<Self> {
         // Kind strings are lowercase ASCII identifiers ("avif", "jxl", "video",
         // "blender") — no percent-encoding required. The comma separator is safe
         // in a query value when the server splits on comma (not on `&`).
@@ -238,11 +245,69 @@ impl Client {
         } else {
             format!("?kinds={}", kinds.join(","))
         };
-        Client {
+        let media_base = media_url
+            .map(|raw| {
+                let parsed = url::Url::parse(&raw).context("parse trusted media URL")?;
+                anyhow::ensure!(
+                    matches!(parsed.scheme(), "http" | "https")
+                        && parsed.host_str().is_some()
+                        && parsed.username().is_empty()
+                        && parsed.password().is_none()
+                        && parsed.query().is_none()
+                        && parsed.fragment().is_none(),
+                    "invalid trusted media URL"
+                );
+                Ok(parsed)
+            })
+            .transpose()?;
+        let byte_agent = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .build()
+            .into();
+        Ok(Client {
             base,
+            media_base,
+            byte_agent,
             auth: format!("Bearer {token}"),
             kinds_param,
-        }
+        })
+    }
+
+    /// Resolve only a media-cap URL at the configured media API. Job fields are
+    /// untrusted even when they arrived from an authenticated hub submit key.
+    fn media_cap_url(&self, reference: &str) -> Result<String> {
+        let trusted = match &self.media_base {
+            Some(base) => base.clone(),
+            None => url::Url::parse(&self.base).context("parse worker API URL")?,
+        };
+        let target = if reference.starts_with('/') && !reference.starts_with("//") {
+            anyhow::ensure!(
+                reference.starts_with("/media-cap/"),
+                "untrusted media origin"
+            );
+            url::Url::parse(&format!(
+                "{}{}",
+                trusted.as_str().trim_end_matches('/'),
+                reference
+            ))?
+        } else {
+            anyhow::ensure!(self.media_base.is_some(), "untrusted media origin");
+            url::Url::parse(reference).context("untrusted media origin")?
+        };
+        let cap_prefix = format!("{}/media-cap/", trusted.path().trim_end_matches('/'));
+        let token = target.path().strip_prefix(&cap_prefix);
+        anyhow::ensure!(
+            target.origin() == trusted.origin()
+                && target.username().is_empty()
+                && target.password().is_none()
+                && target.query().is_none()
+                && target.fragment().is_none()
+                && token
+                    .is_some_and(|token| !token.is_empty()
+                        && token.bytes().all(|b| b.is_ascii_alphanumeric())),
+            "untrusted media origin"
+        );
+        Ok(target.to_string())
     }
 
     /// Claim the next job, or `None` if the queue is empty.
@@ -274,9 +339,13 @@ impl Client {
         // No auth header: `download_url` is a capability URL — the signed cap is
         // the authorization. The byte plane is deliberately separate from the
         // job plane (and points at the media host, not necessarily baitai).
-        let mut resp = ureq::get(&join(&self.base, &job.download_url))
+        let url = self.media_cap_url(&job.download_url)?;
+        let mut resp = self
+            .byte_agent
+            .get(&url)
             .call()
             .context("download original failed")?;
+        anyhow::ensure!(resp.status().is_success(), "download redirected or failed");
         resp.body_mut()
             .with_config()
             .limit(MAX_SOURCE_BYTES)
@@ -286,43 +355,55 @@ impl Client {
 
     fn upload_variant(&self, variant_url: &str, bytes: &[u8]) -> Result<()> {
         // No auth header: `variant_url` is a capability URL (cap is the auth).
-        ureq::put(&join(&self.base, variant_url))
+        let url = self.media_cap_url(variant_url)?;
+        let resp = self
+            .byte_agent
+            .put(&url)
             .header("content-type", "application/octet-stream")
             .send(bytes)
             .context("upload variant failed")?;
+        anyhow::ensure!(resp.status().is_success(), "upload redirected or failed");
         Ok(())
     }
 
     fn progress(&self, job: &Job, percent: u8) -> Result<()> {
-        ureq::post(&join(
+        let mut request = ureq::post(&join(
             &self.base,
             &format!("/v1/baitai/jobs/{}/progress", job.id),
         ))
-        .header("authorization", &self.auth)
-        .send_json(ProgressRequest { percent })
-        .context("progress report failed")?;
+        .header("authorization", &self.auth);
+        if let Some(token) = &job.claim_token {
+            request = request.header("x-baitai-claim", token);
+        }
+        request
+            .send_json(ProgressRequest { percent })
+            .context("progress report failed")?;
         Ok(())
     }
 
     fn complete(&self, job: &Job) -> Result<()> {
-        ureq::post(&join(
+        let mut request = ureq::post(&join(
             &self.base,
             &format!("/v1/baitai/jobs/{}/complete", job.id),
         ))
-        .header("authorization", &self.auth)
-        .send_empty()
-        .context("complete report failed")?;
+        .header("authorization", &self.auth);
+        if let Some(token) = &job.claim_token {
+            request = request.header("x-baitai-claim", token);
+        }
+        request.send_empty().context("complete report failed")?;
         Ok(())
     }
 
     fn fail(&self, job: &Job, req: FailRequest) -> Result<()> {
-        ureq::post(&join(
+        let mut request = ureq::post(&join(
             &self.base,
             &format!("/v1/baitai/jobs/{}/fail", job.id),
         ))
-        .header("authorization", &self.auth)
-        .send_json(req)
-        .context("fail report failed")?;
+        .header("authorization", &self.auth);
+        if let Some(token) = &job.claim_token {
+            request = request.header("x-baitai-claim", token);
+        }
+        request.send_json(req).context("fail report failed")?;
         Ok(())
     }
 }
@@ -429,11 +510,17 @@ fn process_one(client: &Client, job: &Job) {
     }
 }
 
-pub fn run(sakka_url: String, token: String, jobs: usize, poll_interval: u64) -> Result<()> {
+pub fn run(
+    sakka_url: String,
+    media_url: Option<String>,
+    token: String,
+    jobs: usize,
+    poll_interval: u64,
+) -> Result<()> {
     // Probe tool availability once at startup; all worker threads share the result.
     let kinds = supported_kinds();
     println!("baitai: supported job kinds: {}", kinds.join(", "));
-    let client = Arc::new(Client::new(sakka_url, token, &kinds));
+    let client = Arc::new(Client::new(sakka_url, media_url, token, &kinds)?);
     println!(
         "baitai: polling {} with {jobs} worker thread(s)",
         client.base
@@ -477,6 +564,9 @@ pub fn run(sakka_url: String, token: String, jobs: usize, poll_interval: u64) ->
 }
 
 #[cfg(test)]
+mod security_batch_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -489,6 +579,7 @@ mod tests {
         };
         Job {
             id: 1,
+            claim_token: None,
             media_filename: "x.png".into(),
             kind,
             quality: 80,
