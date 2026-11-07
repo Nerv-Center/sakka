@@ -37,7 +37,7 @@ pub(super) fn inventory(in_space: bool) -> String {
  WHERE (q.space IS NULL OR p.space=q.space)
  AND (s.visibility='public' OR EXISTS(SELECT 1 FROM space_permissions permission WHERE permission.user_id=q.user_id AND permission.space_slug=p.space))
  AND ((p.draft=FALSE AND (p.visibility='public' OR (p.visibility='unlisted' AND EXISTS(SELECT 1 FROM space_permissions membership WHERE membership.user_id=q.user_id AND membership.space_slug=p.space))) AND {due})
- OR p.author_id=q.user_id OR EXISTS(SELECT 1 FROM post_shares share WHERE share.user_id=q.user_id AND share.space_slug=p.space AND share.category_slug=p.category AND share.post_slug=p.slug))
+ OR p.author_id=q.user_id OR EXISTS(SELECT 1 FROM post_shares share WHERE p.draft=TRUE AND share.user_id=q.user_id AND share.space_slug=p.space AND share.category_slug=p.category AND share.post_slug=p.slug))
  AND NOT EXISTS(SELECT 1 FROM writer_routes route WHERE route.space=p.space AND route.category=p.category AND route.slug=p.slug
  AND NOT EXISTS(SELECT 1 FROM post_document_heads active WHERE active.space=p.space AND active.category=p.category AND active.slug=p.slug AND active.deleted_at IS NULL
  AND NOT EXISTS(SELECT 1 FROM writer_heads writer WHERE writer.post_id=active.post_id)))

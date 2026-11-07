@@ -30,6 +30,7 @@ pub struct LspTicket {
     pub expiry: std::time::Instant,
     pub user_id: i64,
     pub space: String,
+    pub credential_hash: String,
 }
 
 /// LSP-friendly stub of the Sakka helper library (no html.elem calls).
@@ -172,7 +173,11 @@ pub async fn lsp_ws_handler(
 #[derive(Debug, Clone)]
 pub(crate) enum LspAuth {
     /// A per-space ticket: tinymist root is scoped to this space's content dir.
-    Space { user_id: i64, slug: String },
+    Space {
+        user_id: i64,
+        slug: String,
+        credential_hash: String,
+    },
     /// The operator API token (CLI/scripts): project-wide root.
     Operator,
 }
@@ -180,9 +185,20 @@ pub(crate) enum LspAuth {
 impl LspAuth {
     /// Fail closed when an account or its space write permission disappears.
     async fn currently_allowed(&self, pool: &sakka_db::Pool) -> bool {
-        let Self::Space { user_id, slug } = self else {
+        let Self::Space {
+            user_id,
+            slug,
+            credential_hash,
+        } = self
+        else {
             return true;
         };
+        if !matches!(
+            sakka_db::users::credential_active(pool, *user_id, credential_hash).await,
+            Ok(true)
+        ) {
+            return false;
+        }
         let Ok(Some(_)) = sakka_db::users::find_by_id(pool, *user_id).await else {
             return false;
         };
@@ -215,6 +231,7 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Opt
         let scope = LspAuth::Space {
             user_id: ticket.user_id,
             slug: ticket.space,
+            credential_hash: ticket.credential_hash,
         };
         return scope.currently_allowed(&state.pool).await.then_some(scope);
     }

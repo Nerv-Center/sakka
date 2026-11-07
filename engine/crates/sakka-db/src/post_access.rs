@@ -5,6 +5,7 @@ use super::Pool;
 /// Result of admitting a post access grant under current administrator authority.
 pub enum AccessGrantAdmission {
     Current(u32),
+    Missing,
     CredentialRevoked,
     AuthorityRevoked,
 }
@@ -27,7 +28,9 @@ pub async fn grant_access_authorized(
         GrantStatus::AuthorityRevoked => return Ok(AccessGrantAdmission::AuthorityRevoked),
         GrantStatus::Current => {}
     }
-    let bit_index = ensure_bit_index_in(&mut tx, space, category, slug).await?;
+    let Some(bit_index) = ensure_bit_index_in(&mut tx, space, category, slug).await? else {
+        return Ok(AccessGrantAdmission::Missing);
+    };
     crate::grant_authority::lock_user(&mut tx, user_id).await?;
     let mask: Option<Vec<u8>> =
         sqlx::query_scalar(crate::sq("SELECT post_access FROM users WHERE id = $1"))
@@ -149,7 +152,9 @@ pub async fn ensure_bit_index(
     slug: &str,
 ) -> Result<u32, sqlx::Error> {
     let mut tx = crate::content_references::begin_write(pool).await?;
-    let bit_index = ensure_bit_index_in(&mut tx, space, category, slug).await?;
+    let bit_index = ensure_bit_index_in(&mut tx, space, category, slug)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
     Ok(bit_index)
 }
@@ -159,26 +164,41 @@ async fn ensure_bit_index_in(
     space: &str,
     category: &str,
     slug: &str,
-) -> Result<u32, sqlx::Error> {
-    // Check if already assigned
-    let existing: Option<(i64,)> = sqlx::query_as(
-        crate::sq("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3 AND bit_index IS NOT NULL"),
-    )
-    .bind(space).bind(category).bind(slug)
+) -> Result<Option<u32>, sqlx::Error> {
+    let existing: Option<Option<i64>> = sqlx::query_scalar(crate::sq(
+        "SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
     .fetch_optional(&mut **tx)
     .await?;
 
-    if let Some((idx,)) = existing {
-        return Ok(idx as u32);
+    let Some(existing) = existing else {
+        return Ok(None);
+    };
+    if let Some(idx) = existing {
+        return Ok(Some(idx as u32));
     }
 
-    // Assign next available index (atomic within this transaction)
-    let max: (Option<i64>,) = sqlx::query_as(crate::sq("SELECT MAX(bit_index) FROM posts"))
+    // Hold the allocation row until the post assignment commits. Its value is
+    // monotonic even when a previously granted post is deleted.
+    #[cfg(feature = "postgres")]
+    let allocator_sql = "SELECT next_bit FROM post_access_allocator WHERE id=1 FOR UPDATE";
+    #[cfg(feature = "sqlite")]
+    let allocator_sql = "SELECT next_bit FROM post_access_allocator WHERE id=1";
+    let next: i64 = sqlx::query_scalar(crate::sq(allocator_sql))
         .fetch_one(&mut **tx)
         .await?;
-    let next = max.0.map_or(0, |m| m + 1);
+    let bit = u32::try_from(next).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
 
     sqlx::query(crate::sq(
+        "UPDATE post_access_allocator SET next_bit=next_bit+1 WHERE id=1",
+    ))
+    .execute(&mut **tx)
+    .await?;
+
+    let updated = sqlx::query(crate::sq(
         "UPDATE posts SET bit_index = $1 WHERE space = $2 AND category = $3 AND slug = $4",
     ))
     .bind(next)
@@ -187,8 +207,11 @@ async fn ensure_bit_index_in(
     .bind(slug)
     .execute(&mut **tx)
     .await?;
+    if updated.rows_affected() != 1 {
+        return Err(sqlx::Error::RowNotFound);
+    }
 
-    Ok(next as u32)
+    Ok(Some(bit))
 }
 
 /// Get the `bit_index` for a post, if assigned.
@@ -472,6 +495,79 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first, second);
+    }
+
+    #[tokio::test]
+    async fn deleting_private_post_does_not_grant_its_reader_a_new_post() {
+        let pool = test_database().await;
+        let mut first = post_row("blog", "general", "first-private");
+        first.visibility = sakka_content::content::post_visibility::PostVisibility::Private;
+        crate::posts::upsert(&pool, &first).await.unwrap();
+        let reader = make_user(&pool, "former-private-reader").await;
+        let first_bit = ensure_bit_index(&pool, "blog", "general", "first-private")
+            .await
+            .unwrap();
+        grant(&pool, reader, first_bit).await.unwrap();
+        assert!(has_access(&pool, reader, first_bit).await.unwrap());
+
+        crate::posts::delete(&pool, "blog", "general", "first-private")
+            .await
+            .unwrap();
+        let mut second = post_row("blog", "general", "second-private");
+        second.visibility = sakka_content::content::post_visibility::PostVisibility::Private;
+        crate::posts::upsert(&pool, &second).await.unwrap();
+        let second_bit = ensure_bit_index(&pool, "blog", "general", "second-private")
+            .await
+            .unwrap();
+
+        assert_ne!(
+            second_bit, first_bit,
+            "a deleted grant bit must not be reused"
+        );
+        assert!(!has_access(&pool, reader, second_bit).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn missing_post_cannot_reserve_a_grant_bit() {
+        let pool = test_database().await;
+        assert!(
+            ensure_bit_index(&pool, "blog", "general", "not-created")
+                .await
+                .is_err(),
+            "a missing post must not yield a bit that a later post can reuse"
+        );
+    }
+
+    #[tokio::test]
+    async fn migration_preserves_bits_from_previously_deleted_posts() {
+        let pool = crate::test_support::pool_at_version(115).await;
+        let reader = make_user(&pool, "pre-migration-reader").await;
+        let mut first = post_row("blog", "general", "deleted-before-upgrade");
+        first.visibility = sakka_content::content::post_visibility::PostVisibility::Private;
+        crate::posts::upsert(&pool, &first).await.unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE posts SET bit_index=0 WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind("blog")
+        .bind("general")
+        .bind("deleted-before-upgrade")
+        .execute(&pool)
+        .await
+        .unwrap();
+        grant(&pool, reader, 0).await.unwrap();
+        crate::posts::delete(&pool, "blog", "general", "deleted-before-upgrade")
+            .await
+            .unwrap();
+
+        crate::test_support::finish_migrations(&pool).await;
+        let mut second = post_row("blog", "general", "created-after-upgrade");
+        second.visibility = sakka_content::content::post_visibility::PostVisibility::Private;
+        crate::posts::upsert(&pool, &second).await.unwrap();
+        let bit = ensure_bit_index(&pool, "blog", "general", "created-after-upgrade")
+            .await
+            .unwrap();
+        assert!(bit >= 8, "backfill must include stored grant-mask bytes");
+        assert!(!has_access(&pool, reader, bit).await.unwrap());
     }
 
     #[tokio::test]

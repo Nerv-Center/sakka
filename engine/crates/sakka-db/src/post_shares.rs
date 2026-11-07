@@ -47,10 +47,10 @@ async fn check_current_author(
         }
     }
     #[cfg(feature = "postgres")]
-    let post_sql =
-        "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 FOR UPDATE";
+    let post_sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 AND draft=TRUE FOR UPDATE";
     #[cfg(feature = "sqlite")]
-    let post_sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3";
+    let post_sql =
+        "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 AND draft=TRUE";
     let post_author: Option<Option<i64>> = sqlx::query_scalar(crate::sq(post_sql))
         .bind(space_slug)
         .bind(category_slug)
@@ -218,8 +218,10 @@ pub async fn shared_keys_for_user(
     user_id: i64,
 ) -> Result<std::collections::HashSet<(String, String)>> {
     let rows: Vec<(String, String)> = sqlx::query_as(crate::sq(
-        "SELECT category_slug, post_slug FROM post_shares
-         WHERE space_slug = $1 AND user_id = $2",
+        "SELECT share.category_slug, share.post_slug FROM post_shares share
+         JOIN posts p ON p.space = share.space_slug
+           AND p.category = share.category_slug AND p.slug = share.post_slug
+         WHERE share.space_slug = $1 AND share.user_id = $2 AND p.draft = TRUE",
     ))
     .bind(space_slug)
     .bind(user_id)
@@ -228,9 +230,9 @@ pub async fn shared_keys_for_user(
     Ok(rows.into_iter().collect())
 }
 
-/// Remove all shares for a post (e.g. when it is published).
-pub async fn remove_all_for_post(
-    pool: &Pool,
+/// Revoke draft shares within the transaction that publishes the post.
+pub async fn remove_all_for_post_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
     space_slug: &str,
     category_slug: &str,
     post_slug: &str,
@@ -242,7 +244,7 @@ pub async fn remove_all_for_post(
     .bind(space_slug)
     .bind(category_slug)
     .bind(post_slug)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
@@ -349,6 +351,45 @@ mod tests {
         );
         assert!(
             is_shared_with(&pool, "notes", "general", "draft", recipient)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn author_cannot_grant_draft_share_to_published_private_post() {
+        let pool = setup().await;
+        let author = make_user(&pool, "published-author").await;
+        let recipient = make_user(&pool, "published-recipient").await;
+        make_post(&pool, "notes", "general", "published-private", author).await;
+        sqlx::query(crate::sq(
+            "UPDATE posts SET draft=FALSE WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind("notes")
+        .bind("general")
+        .bind("published-private")
+        .execute(&pool)
+        .await
+        .unwrap();
+        let hash = session_hash(&pool, author, "published-author-session").await;
+
+        assert_eq!(
+            add_if_current_author(
+                &pool,
+                author,
+                &hash,
+                "notes",
+                "general",
+                "published-private",
+                recipient,
+            )
+            .await
+            .unwrap(),
+            AuthorShareOutcome::PostUnavailable,
+            "published-private access must use the administrator grant path",
+        );
+        assert!(
+            !is_shared_with(&pool, "notes", "general", "published-private", recipient)
                 .await
                 .unwrap()
         );
@@ -501,7 +542,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remove_all_for_post_clears_shares() {
+    async fn remove_all_for_post_in_clears_shares() {
         let pool = setup().await;
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
@@ -514,9 +555,11 @@ mod tests {
             .await
             .unwrap();
 
-        remove_all_for_post(&pool, "notes", "general", "shared-post")
+        let mut tx = crate::begin_write(&pool).await.unwrap();
+        remove_all_for_post_in(&mut tx, "notes", "general", "shared-post")
             .await
             .unwrap();
+        tx.commit().await.unwrap();
 
         assert!(
             !is_shared_with(&pool, "notes", "general", "shared-post", u1)

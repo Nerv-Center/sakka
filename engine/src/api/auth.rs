@@ -592,6 +592,7 @@ const MAX_LSP_TICKETS_PER_USER: usize = 8;
 pub async fn lsp_ticket(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<LspTicketRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     crate::api::validate_slug(&body.space)?;
@@ -602,6 +603,13 @@ pub async fn lsp_ticket(
             .map_err(ApiError::internal)?;
     if !allowed {
         return Err(ApiError::forbidden("no write access to this space"));
+    }
+    let credential_hash = super::presented_credential_hash(&headers, state.is_https)
+        .ok_or_else(|| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
+    if !sakka_db::users::credential_active(&state.pool, auth_user.id, &credential_hash).await? {
+        return Err(ApiError::from_auth(
+            sakka_auth::AuthError::InvalidCredentials,
+        ));
     }
     let raw = generate_token();
     let hash = sha256_hex(&raw);
@@ -633,6 +641,7 @@ pub async fn lsp_ticket(
                 expiry,
                 user_id: auth_user.id,
                 space: body.space.clone(),
+                credential_hash,
             },
         );
     }

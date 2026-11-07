@@ -38,6 +38,7 @@ const DEFAULT_IMAGE_QUALITY: i64 = 80;
 /// gets the hub's generous machine bound, not the interactive upload path's
 /// smaller per-user cap (50). Generous; legitimate use won't approach it.
 const MAX_PENDING_JOBS_PER_SUBMIT_KEY: i64 = 1000;
+const MAX_PARAMS_JSON_BYTES: usize = 8 * 1024;
 
 /// The exact authenticated submit key, injected by `submit_auth_middleware`.
 #[derive(Clone)]
@@ -128,6 +129,12 @@ async fn submit(
         return Err(ApiError::too_many_requests());
     }
     let params = req.params.as_ref().map(|v| v.to_string());
+    if params
+        .as_ref()
+        .is_some_and(|json| json.len() > MAX_PARAMS_JSON_BYTES)
+    {
+        return Err(ApiError::bad_request("params are too large"));
+    }
     // Mint submit-time caps + enqueue with the refs stored (the cap authority).
     let job_id = crate::api::baitai_submit::submit_key(
         &state,
@@ -566,6 +573,40 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn submit_key_cannot_store_oversized_params() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        seed_media(&state.pool, "oversized-params.png").await;
+        let body = serde_json::json!({
+            "kind": "avif",
+            "media_filename": "oversized-params.png",
+            "space": null,
+            "backend": null,
+            "params": {"padding": "x".repeat(16 * 1024)}
+        });
+        let response = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(
+            sakka_db::baitai_jobs::list_recent(&state.pool, 1)
+                .await
+                .unwrap()
+                .is_empty(),
+            "rejected params must not leave a queued job",
+        );
     }
 
     #[tokio::test]

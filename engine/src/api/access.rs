@@ -278,10 +278,9 @@ pub struct PostMeta<'a> {
 /// - `visibility = "public"` or `"unlisted"`, `draft = false`
 ///   → readable by anyone who can access the space (no extra check here;
 ///   `require_space_read` has already been called by the handler).
-/// - `draft = true` or `visibility = "private"`
-///   → readable only when:
-///     1. `auth_user.id == post.author_id`, OR
-///     2. A `post_shares` row exists for `(space, category, slug, user_id)`.
+/// - `draft = true` → readable by the author or a named draft-share recipient.
+/// - published private → readable by the author; published-post grants are
+///   checked by the route that serves the post body.
 ///
 /// System admin role does NOT bypass this rule.
 ///
@@ -313,6 +312,11 @@ pub async fn can_read_post(
         return Ok(true);
     }
 
+    // Old share rows cannot authorize published private posts.
+    if !post.draft {
+        return Ok(false);
+    }
+
     // post_shares check.
     let shared = sakka_db::post_shares::is_shared_with(
         &state.pool,
@@ -336,7 +340,7 @@ pub async fn can_read_post(
 /// historical snapshot being viewed:
 /// - public / unlisted, non-draft → `Ok` (space access already checked)
 /// - draft → author or `post_shares` only; else 404 (don't reveal it exists)
-/// - published-private → author or `post_shares` only; else 403
+/// - published-private → author only on this history route; else 403
 /// - no current DB row (deleted / unindexed) → admin only (a recovery surface;
 ///   don't expose a vanished draft/private post's content to space readers)
 ///
@@ -362,6 +366,13 @@ pub async fn require_post_read(
             Err(ApiError::not_found("Post not found"))
         };
     };
+
+    if !meta.draft
+        && super::posts::is_future_publish_at(meta.publish_at.as_deref())
+        && meta.author_id != Some(auth_user.id)
+    {
+        return Err(ApiError::not_found("Post not found"));
+    }
 
     let post = PostMeta {
         space_slug: space,
@@ -581,6 +592,68 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn scheduled_post_history_rejects_stale_draft_share() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        let author = sakka_db::users::create(
+            &state.pool,
+            "scheduled-author",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let reader = sakka_db::users::create(
+            &state.pool,
+            "scheduled-reader",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        seed(
+            &state.pool,
+            "scheduled",
+            author,
+            false,
+            PostVisibility::Public,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE posts SET publish_at = '2099-01-01T00:00:00Z' WHERE slug = 'scheduled'",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sakka_db::post_shares::add(&state.pool, "docs", "general", "scheduled", reader)
+            .await
+            .unwrap();
+
+        let denied = require_post_read(
+            &state,
+            &user(reader, "user"),
+            "docs",
+            "general",
+            "scheduled",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(denied.0, axum::http::StatusCode::NOT_FOUND);
+        assert!(
+            require_post_read(
+                &state,
+                &user(author, "user"),
+                "docs",
+                "general",
+                "scheduled",
+            )
+            .await
+            .is_ok()
+        );
     }
 
     /// A public post's history is readable by anyone who can read the space.

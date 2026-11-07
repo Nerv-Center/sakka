@@ -121,6 +121,10 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
         .await
         .unwrap();
     let raw = "rawtoken123";
+    let session = "rawtoken-issuer-session";
+    sakka_db::sessions::create(&state.pool, session, user_id, 3600)
+        .await
+        .unwrap();
     let hash = crate::api::auth::sha256_hex(raw);
     state.lsp_tickets.lock().await.insert(
         hash,
@@ -128,6 +132,7 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
             expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
             user_id,
             space: "alpha".into(),
+            credential_hash: crate::api::auth::sha256_hex(session),
         },
     );
     match authenticate_lsp_token(&state, raw).await {
@@ -154,6 +159,10 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
     sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
         .await
         .unwrap();
+    let session = "revoked-writer-session";
+    sakka_db::sessions::create(&state.pool, session, user_id, 3600)
+        .await
+        .unwrap();
 
     let response = crate::api::auth::lsp_ticket(
         axum::extract::State(state.clone()),
@@ -162,6 +171,10 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
             username: "revoked-writer".into(),
             role: "user".into(),
         }),
+        axum::http::HeaderMap::from_iter([(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {session}").parse().unwrap(),
+        )]),
         axum::Json(crate::api::auth::LspTicketRequest {
             space: "alpha".into(),
         }),
@@ -196,12 +209,53 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
             expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
             user_id,
             space: "alpha".into(),
+            credential_hash: crate::api::auth::sha256_hex(session),
         },
     );
     assert!(matches!(
         authenticate_lsp_token(&state, fresh).await,
         Some(LspAuth::Space { slug: space, .. }) if space == "alpha"
     ));
+}
+
+#[tokio::test]
+async fn logged_out_session_cannot_redeem_its_lsp_ticket() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "logged-out-writer",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+    let session = "logged-out-writer-session";
+    sakka_db::sessions::create(&state.pool, session, user_id, 3600)
+        .await
+        .unwrap();
+    let ticket = "logged-out-writer-ticket";
+    state.lsp_tickets.lock().await.insert(
+        crate::api::auth::sha256_hex(ticket),
+        LspTicket {
+            expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            user_id,
+            space: "alpha".into(),
+            credential_hash: crate::api::auth::sha256_hex(session),
+        },
+    );
+    sakka_db::sessions::delete(&state.pool, session)
+        .await
+        .unwrap();
+
+    assert!(
+        authenticate_lsp_token(&state, ticket).await.is_none(),
+        "a ticket must not outlive the session that issued it",
+    );
 }
 
 async fn read_websocket_frame(stream: &mut tokio::net::TcpStream) -> (u8, Vec<u8>) {
@@ -241,6 +295,10 @@ async fn active_lsp_session_closes_after_space_access_is_revoked() {
     sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
         .await
         .unwrap();
+    let session = "active-writer-session";
+    sakka_db::sessions::create(&state.pool, session, user_id, 3600)
+        .await
+        .unwrap();
 
     let handler_state = state.clone();
     let image = probe_path();
@@ -261,6 +319,7 @@ async fn active_lsp_session_closes_after_space_access_is_revoked() {
                         LspAuth::Space {
                             user_id,
                             slug: "alpha".into(),
+                            credential_hash: crate::api::auth::sha256_hex(session),
                         },
                         state.pool.clone(),
                         permit,

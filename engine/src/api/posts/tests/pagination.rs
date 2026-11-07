@@ -305,13 +305,15 @@ async fn list_readable_applies_access_before_global_date_pagination() {
         .await
         .unwrap();
         if shared {
+            // The published-private row models a stale draft share. It must
+            // not make that post discoverable in the management feed.
             sakka_db::post_shares::add(&state.pool, space, "general", slug, reader)
                 .await
                 .unwrap();
         }
     }
 
-    // A system admin still needs space membership, authorship or a share.
+    // A system admin still needs space membership, authorship or a draft share.
     let user = AuthUser {
         id: reader,
         username: "feed-reader".into(),
@@ -336,7 +338,6 @@ async fn list_readable_applies_access_before_global_date_pagination() {
         [
             "unlisted-member-post",
             "private-member-post",
-            "shared-private",
             "shared-draft",
             "own-private",
             "own-draft",

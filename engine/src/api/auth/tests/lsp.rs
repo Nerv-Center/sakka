@@ -1,6 +1,23 @@
 //! LSP ticket issuance and single-use authentication tests.
 use super::*;
 
+async fn lsp_ticket(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    body: Json<LspTicketRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    let session = generate_token();
+    sakka_db::sessions::create(&state.pool, &session, user.id, 3600).await?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {session}")
+            .parse()
+            .expect("test token is ASCII"),
+    );
+    crate::api::auth::lsp_ticket(State(state), Extension(user), headers, body).await
+}
+
 // --- lsp_ticket ---
 
 #[tokio::test]

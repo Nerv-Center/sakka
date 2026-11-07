@@ -71,6 +71,12 @@ pub async fn list_for_post(
             .await
             .ok()
             .flatten();
+        if !fm.draft && auth_user.as_ref().map(|u| u.id) != author_id {
+            return Err(ApiError::not_found(format!(
+                "Post not found: {}/{}/{}",
+                space, category, slug
+            )));
+        }
         let meta = PostMeta {
             space_slug: &space,
             category_slug: &category,
@@ -99,7 +105,7 @@ pub async fn list_for_post(
             Some(Ok(())) => {} // valid token — allow
             Some(Err(e)) => return Err(e),
             None => {
-                // No share token: check bitfield + post_shares.
+                // No share token: check the published-post bitfield.
                 let mut allowed = false;
                 if let Some(ref u) = auth_user {
                     if let Some(bit_idx) =
@@ -108,17 +114,6 @@ pub async fn list_for_post(
                     {
                         allowed =
                             sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                    }
-                    if !allowed {
-                        allowed = sakka_db::post_shares::is_shared_with(
-                            &state.pool,
-                            &space,
-                            &category,
-                            &slug,
-                            u.id,
-                        )
-                        .await
-                        .unwrap_or(false);
                     }
                 }
                 if !allowed {

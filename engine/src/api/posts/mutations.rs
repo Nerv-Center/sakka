@@ -536,6 +536,7 @@ pub async fn update(
         && (fm.draft
             || !fm.visibility.is_readable_without_grant()
             || sakka_content::content::graph::is_future_publish_at(&fm));
+    let is_publishing = changes.contains(&"publish");
 
     // Use proper TOML serialization (prevents injection)
     let codename = sakka_db::spaces::get(&state.pool, &space)
@@ -595,6 +596,12 @@ pub async fn update(
             if loses_public_readability {
                 sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
             }
+            if is_publishing {
+                sakka_db::post_shares::remove_all_for_post_in(
+                    &mut tx, &space, &category, &new_slug,
+                )
+                .await?;
+            }
             tx.commit().await?;
             Ok::<_, anyhow::Error>(())
         }
@@ -642,6 +649,10 @@ pub async fn update(
             if loses_public_readability {
                 sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
             }
+            if is_publishing {
+                sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &slug)
+                    .await?;
+            }
             tx.commit().await?;
             Ok::<_, anyhow::Error>(())
         }
@@ -677,19 +688,6 @@ pub async fn update(
         {
             eprintln!("post_contributors write failed (update): {}", e);
         }
-    }
-
-    let is_publishing = changes.contains(&"publish");
-
-    // Publishing a draft revokes its per-user shares: the post is no longer
-    // author-only, so the explicit read grants are obsolete (and would
-    // otherwise silently linger if the post were later unpublished).
-    if is_publishing
-        && let Err(e) =
-            sakka_db::post_shares::remove_all_for_post(&state.pool, &space, &category, &new_slug)
-                .await
-    {
-        eprintln!("post_shares revoke-on-publish failed: {}", e);
     }
 
     let audit_action = if is_publishing {

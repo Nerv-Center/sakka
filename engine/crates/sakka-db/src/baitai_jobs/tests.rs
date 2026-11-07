@@ -5,6 +5,117 @@ const LEASE: i64 = 600;
 const MAX_ATTEMPTS: i64 = 3;
 
 #[tokio::test]
+async fn worker_failure_stage_is_bounded_in_job_history() {
+    let pool = test_database().await;
+    let worker = make_token(&pool, "stage-bound").await;
+    let id = enqueue(&pool, "stage.png", None, "local", "avif", 80, None)
+        .await
+        .unwrap();
+    claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    mark_failed_detailed(&pool, id, "failed", &"x".repeat(16 * 1024), None, "", 1)
+        .await
+        .unwrap();
+    let row = get(&pool, id).await.unwrap().unwrap();
+    let entries: Vec<AttemptFailure> =
+        serde_json::from_str(row.error_log.as_deref().unwrap()).unwrap();
+    assert!(entries[0].stage.len() <= 64);
+    assert!(row.error_log.unwrap().len() < 1024);
+}
+
+#[tokio::test]
+async fn worker_failure_summary_is_bounded_in_job_history() {
+    let pool = test_database().await;
+    let worker = make_token(&pool, "summary-bound").await;
+    let id = enqueue(&pool, "summary.png", None, "local", "avif", 80, None)
+        .await
+        .unwrap();
+    claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    mark_failed_detailed(&pool, id, &"x".repeat(16 * 1024), "encode", None, "", 1)
+        .await
+        .unwrap();
+    let row = get(&pool, id).await.unwrap().unwrap();
+    let entries: Vec<AttemptFailure> =
+        serde_json::from_str(row.error_log.as_deref().unwrap()).unwrap();
+    assert!(row.last_error.as_deref().unwrap().len() <= 2000);
+    assert!(entries[0].summary.len() <= 2000);
+}
+
+#[tokio::test]
+async fn submit_key_terminal_history_is_bounded() {
+    let pool = test_database().await;
+    let key = crate::baitai_api_keys::create(&pool, "terminal-history-key", "submit", "test")
+        .await
+        .unwrap();
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    for _ in 0..1001 {
+        let id = enqueue_with_refs_in(
+            &mut tx,
+            "small.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            Some(key),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE baitai_jobs SET status='done' WHERE id=$1",
+        ))
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let newest = enqueue_with_refs(
+        &pool,
+        "small.png",
+        None,
+        "local",
+        "avif",
+        80,
+        None,
+        None,
+        Some(key),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET status='processing' WHERE id=$1",
+    ))
+    .bind(newest)
+    .execute(&pool)
+    .await
+    .unwrap();
+    mark_done(&pool, newest).await.unwrap();
+    let retained: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM baitai_jobs WHERE created_by_key=$1 AND status='done'",
+    ))
+    .bind(key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        retained <= 1000,
+        "retained {retained} terminal jobs for one submit key"
+    );
+}
+
+#[tokio::test]
 async fn retry_with_refs_preserves_snapshot_and_updates_only_a_failed_job() {
     let pool = test_database().await;
     let token = make_token(&pool, "bound-retry").await;

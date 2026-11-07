@@ -117,9 +117,9 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
 
 /// Page the authenticated management feed after applying space and post access.
 /// Private and unlisted spaces require membership. Unlisted posts require
-/// space membership, authorship or a share for discovery; drafts, private
-/// posts and scheduled posts require authorship or a share. System roles
-/// grant no additional access.
+/// space membership or authorship for discovery. Drafts require authorship or
+/// a draft share; published private and scheduled posts require authorship.
+/// System roles grant no additional access.
 pub async fn list_readable(
     pool: &Pool,
     user_id: i64,
@@ -145,7 +145,7 @@ pub async fn list_readable(
                     AND {publication_due})
              OR p.author_id = $3 OR EXISTS (
                  SELECT 1 FROM post_shares share
-                 WHERE share.user_id = $4 AND share.space_slug = p.space
+                 WHERE p.draft = TRUE AND share.user_id = $4 AND share.space_slug = p.space
                    AND share.category_slug = p.category AND share.post_slug = p.slug
              ))
          ORDER BY p.date_sort_seconds DESC NULLS LAST, p.date_sort_nanos DESC,
@@ -190,7 +190,7 @@ pub async fn list_discoverable_in_space(
                  AND {publication_due})
                 OR p.author_id = $3 OR EXISTS (
                     SELECT 1 FROM post_shares share
-                    WHERE share.user_id = $4 AND share.space_slug = p.space
+                    WHERE p.draft = TRUE AND share.user_id = $4 AND share.space_slug = p.space
                       AND share.category_slug = p.category AND share.post_slug = p.slug
                 ))
          ORDER BY p.date DESC
