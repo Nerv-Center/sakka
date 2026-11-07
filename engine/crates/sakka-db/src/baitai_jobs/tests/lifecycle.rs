@@ -2,6 +2,67 @@
 use super::*;
 
 #[tokio::test]
+async fn user_and_unattributed_terminal_history_are_bounded() {
+    let pool = test_database().await;
+    let mut counts = Vec::new();
+    for creator in [Some(41_i64), None] {
+        let mut tx = crate::begin_write(&pool).await.unwrap();
+        for _ in 0..1001 {
+            let id = enqueue_with_refs_in(
+                &mut tx,
+                "small.png",
+                None,
+                "local",
+                "avif",
+                80,
+                None,
+                creator,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            sqlx::query(crate::sq(
+                "UPDATE baitai_jobs SET status='done' WHERE id=$1",
+            ))
+            .bind(id)
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+
+        let newest =
+            enqueue_attributed(&pool, "small.png", None, "local", "avif", 80, None, creator)
+                .await
+                .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE baitai_jobs SET status='processing' WHERE id=$1",
+        ))
+        .bind(newest)
+        .execute(&pool)
+        .await
+        .unwrap();
+        mark_done(&pool, newest).await.unwrap();
+        let retained: i64 = sqlx::query_scalar(crate::sq(
+            "SELECT COUNT(*) FROM baitai_jobs
+             WHERE (created_by = $1 OR (created_by IS NULL AND $1 IS NULL))
+               AND created_by_key IS NULL AND status='done'",
+        ))
+        .bind(creator)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        counts.push((creator, retained));
+    }
+    assert!(
+        counts.iter().all(|(_, count)| *count <= 1000),
+        "terminal history remains unbounded: {counts:?}"
+    );
+}
+
+#[tokio::test]
 async fn retry_resets_failed_job_to_pending() {
     let pool = test_database().await;
     let tid = make_token(&pool, "r1").await;

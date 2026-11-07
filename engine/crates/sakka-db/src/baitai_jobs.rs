@@ -27,6 +27,8 @@ pub struct JobRow {
     pub claim_token: Option<String>,
     pub created_at: i64,
     pub completed_at: Option<i64>,
+    /// User that queued this job, if it came from an interactive request.
+    pub created_by: Option<i64>,
     /// Submit key that owns this job, if it came through the control plane.
     pub created_by_key: Option<i64>,
     /// Submit-time source read-cap URL; `None` for legacy rows minted at claim.
@@ -46,23 +48,59 @@ const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
 const MAX_FAILURE_STAGE_CHARS: usize = 64;
 const MAX_FAILURE_SUMMARY_CHARS: usize = 2000;
-const MAX_TERMINAL_JOBS_PER_KEY: i64 = 1000;
+const MAX_TERMINAL_JOBS_PER_CREATOR: i64 = 1000;
 
-/// Retain bounded diagnostics for one submit key; active jobs are never deleted.
-async fn prune_terminal_for_creator_key(pool: &Pool, creator_key: i64) -> Result<()> {
-    sqlx::query(crate::sq(
-        "DELETE FROM baitai_jobs
-         WHERE created_by_key=$1 AND status IN ('done', 'failed', 'canceled')
-           AND id NOT IN (
-             SELECT id FROM baitai_jobs
-              WHERE created_by_key=$2 AND status IN ('done', 'failed', 'canceled')
-              ORDER BY id DESC LIMIT $3)",
-    ))
-    .bind(creator_key)
-    .bind(creator_key)
-    .bind(MAX_TERMINAL_JOBS_PER_KEY)
-    .execute(pool)
-    .await?;
+/// Retain bounded diagnostics for each creator cohort; active jobs are never deleted.
+async fn prune_terminal_for_creator(
+    pool: &Pool,
+    created_by: Option<i64>,
+    created_by_key: Option<i64>,
+) -> Result<()> {
+    if let Some(key) = created_by_key {
+        sqlx::query(crate::sq(
+            "DELETE FROM baitai_jobs
+             WHERE created_by_key=$1 AND status IN ('done', 'failed', 'canceled')
+               AND id NOT IN (
+                 SELECT id FROM baitai_jobs
+                  WHERE created_by_key=$2 AND status IN ('done', 'failed', 'canceled')
+                  ORDER BY id DESC LIMIT $3)",
+        ))
+        .bind(key)
+        .bind(key)
+        .bind(MAX_TERMINAL_JOBS_PER_CREATOR)
+        .execute(pool)
+        .await?;
+    }
+    if let Some(user) = created_by {
+        sqlx::query(crate::sq(
+            "DELETE FROM baitai_jobs
+             WHERE created_by=$1 AND status IN ('done', 'failed', 'canceled')
+               AND id NOT IN (
+                 SELECT id FROM baitai_jobs
+                  WHERE created_by=$2 AND status IN ('done', 'failed', 'canceled')
+                  ORDER BY id DESC LIMIT $3)",
+        ))
+        .bind(user)
+        .bind(user)
+        .bind(MAX_TERMINAL_JOBS_PER_CREATOR)
+        .execute(pool)
+        .await?;
+    }
+    if created_by.is_none() && created_by_key.is_none() {
+        sqlx::query(crate::sq(
+            "DELETE FROM baitai_jobs
+             WHERE created_by IS NULL AND created_by_key IS NULL
+               AND status IN ('done', 'failed', 'canceled')
+               AND id NOT IN (
+                 SELECT id FROM baitai_jobs
+                  WHERE created_by IS NULL AND created_by_key IS NULL
+                    AND status IN ('done', 'failed', 'canceled')
+                  ORDER BY id DESC LIMIT $1)",
+        ))
+        .bind(MAX_TERMINAL_JOBS_PER_CREATOR)
+        .execute(pool)
+        .await?;
+    }
     Ok(())
 }
 
@@ -399,16 +437,16 @@ pub async fn set_progress_claimed(
 /// Mark a job done.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    let creator = sqlx::query_scalar::<_, Option<i64>>(crate::sq(
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(crate::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
-          WHERE id=$2 AND status='processing' RETURNING created_by_key",
+          WHERE id=$2 AND status='processing' RETURNING created_by, created_by_key",
     ))
     .bind(now)
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    if let Some(Some(key)) = creator {
-        prune_terminal_for_creator_key(pool, key).await?;
+    if let Some((user, key)) = creator {
+        prune_terminal_for_creator(pool, user, key).await?;
     }
     Ok(())
 }
@@ -421,13 +459,13 @@ pub async fn mark_done_claimed(
     claim_token: &str,
 ) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
-    let creator = sqlx::query_scalar::<_, Option<i64>>(crate::sq(
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(crate::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
           WHERE id=$2 AND status='processing' AND claimed_by=$3 AND claim_token=$4
             AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
                          WHERE t.id=$5 AND t.scope='baitai' AND u.role='admin'
                            AND (t.expires_at IS NULL OR t.expires_at > $6))
-          RETURNING created_by_key",
+          RETURNING created_by, created_by_key",
     ))
     .bind(now)
     .bind(id)
@@ -437,8 +475,8 @@ pub async fn mark_done_claimed(
     .bind(now)
     .fetch_optional(pool)
     .await?;
-    if let Some(Some(key)) = creator {
-        prune_terminal_for_creator_key(pool, key).await?;
+    if let Some((user, key)) = creator {
+        prune_terminal_for_creator(pool, user, key).await?;
     }
     Ok(creator.is_some())
 }
@@ -594,9 +632,7 @@ async fn mark_failed_detailed_inner(
     }
     let changed = query.execute(pool).await?.rows_affected() == 1;
     if changed && attempt >= max_attempts {
-        if let Some(key) = row.created_by_key {
-            prune_terminal_for_creator_key(pool, key).await?;
-        }
+        prune_terminal_for_creator(pool, row.created_by, row.created_by_key).await?;
     }
     Ok(changed)
 }
@@ -651,16 +687,16 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
 /// `canceled`. Net: the result is discarded and the status is authoritative
 /// immediately.
 pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
-    let creator = sqlx::query_scalar::<_, Option<i64>>(crate::sq(
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(crate::sq(
         "UPDATE baitai_jobs
             SET status='canceled', claimed_by=NULL, claimed_at=NULL, claim_token=NULL
-          WHERE id=$1 AND status IN ('pending','processing') RETURNING created_by_key",
+          WHERE id=$1 AND status IN ('pending','processing') RETURNING created_by, created_by_key",
     ))
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    if let Some(Some(key)) = creator {
-        prune_terminal_for_creator_key(pool, key).await?;
+    if let Some((user, key)) = creator {
+        prune_terminal_for_creator(pool, user, key).await?;
     }
     Ok(creator.is_some())
 }
