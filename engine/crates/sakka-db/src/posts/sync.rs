@@ -2,6 +2,9 @@
 //! is logged and skipped; only a database failure stops a sync.
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 fn read_managed_source(path: &Path) -> Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -74,12 +77,17 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             (path.clone(), post.is_some(), db_mtimes.get(&key).copied())
         })
         .collect();
-    let observed = tokio::task::spawn_blocking(move || observe_sources(sources)).await?;
+    let mut observations = observe_sources(sources);
 
-    // Upsert any file whose mtime differs from the DB.
-    for (((space, category, slug, path), post), observed) in
-        on_disk.iter().zip(managed).zip(observed)
-    {
+    // Read and process one source at a time so source text never accumulates
+    // across the corpus. The cursor owns only paths and stored metadata.
+    for ((space, category, slug, path), post) in on_disk.iter().zip(managed) {
+        let (remaining, observed) = tokio::task::spawn_blocking(move || {
+            let observed = observations.next().expect("one observation per source");
+            (observations, observed)
+        })
+        .await?;
+        observations = remaining;
         let (mtime, raw) = match (post, observed) {
             (Some(post), Ok(Observed::Managed(raw))) => {
                 let observed = crate::post_documents::proposals::observe_in(
@@ -253,22 +261,21 @@ enum Observed {
     Changed { mtime: i64, raw: Option<String> },
 }
 
-/// Read each `(path, managed, stored mtime)` source in order: a managed
+/// Lazily read each `(path, managed, stored mtime)` source in order: a managed
 /// post's text (at most 8 MiB), or a legacy source's mtime and, when it
 /// differs from the stored one, its text.
-fn observe_sources(sources: Vec<(std::path::PathBuf, bool, Option<i64>)>) -> Vec<Result<Observed>> {
-    sources
-        .into_iter()
-        .map(|(path, managed, stored)| {
-            if managed {
-                return read_managed_source(&path).map(Observed::Managed);
-            }
-            let mtime = file_mtime_ms(&path)?;
-            if stored == Some(mtime) {
-                return Ok(Observed::Unchanged);
-            }
-            let raw = std::fs::read_to_string(&path).ok();
-            Ok(Observed::Changed { mtime, raw })
-        })
-        .collect()
+fn observe_sources(
+    sources: Vec<(std::path::PathBuf, bool, Option<i64>)>,
+) -> impl Iterator<Item = Result<Observed>> {
+    sources.into_iter().map(|(path, managed, stored)| {
+        if managed {
+            return read_managed_source(&path).map(Observed::Managed);
+        }
+        let mtime = file_mtime_ms(&path)?;
+        if stored == Some(mtime) {
+            return Ok(Observed::Unchanged);
+        }
+        let raw = std::fs::read_to_string(&path).ok();
+        Ok(Observed::Changed { mtime, raw })
+    })
 }
