@@ -1,0 +1,439 @@
+//! Disk intent records and artifact ownership for reversible filesystem work.
+
+use crate::mutation_store::actions::{Action, Expected};
+use crate::mutation_store::cleanup;
+use crate::mutation_store::manifest::{self, Manifest, Record, Resolution, artifact_name};
+use crate::mutation_store::paths::{self, State, checked, ordinary, relative, state};
+use anyhow::{Result, ensure};
+use sakka_db::filesystem_mutations::Outcome;
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub(crate) struct Journal {
+    project: PathBuf,
+    directory: PathBuf,
+    manifest: Manifest,
+    poisoned: bool,
+    #[cfg(test)]
+    metadata_written: std::cell::Cell<u64>,
+}
+
+impl Journal {
+    pub(crate) fn create(project: &Path, id: &str) -> Result<Self> {
+        ensure!(paths::valid_id(id), "Invalid filesystem operation ID");
+        let directory = paths::store(project)?.join("operations").join(id);
+        ensure!(
+            ordinary(&directory)?.is_none(),
+            "Filesystem journal already exists"
+        );
+        paths::private_directory(&directory)?;
+        let (manifest, written) = Manifest::create(&directory.join(manifest::NAME), id)?;
+        #[cfg(not(test))]
+        let _ = written;
+        Ok(Self {
+            project: project.canonicalize()?,
+            directory,
+            manifest,
+            poisoned: false,
+            #[cfg(test)]
+            metadata_written: std::cell::Cell::new(written),
+        })
+    }
+
+    pub(crate) fn open(project: &Path, id: &str) -> Result<Self> {
+        ensure!(paths::valid_id(id), "Invalid filesystem operation ID");
+        let directory = paths::store(project)?.join("operations").join(id);
+        ensure!(
+            ordinary(&directory)?.is_some_and(|m| m.is_dir()),
+            "Filesystem journal is missing"
+        );
+        let manifest = Manifest::load(&directory, id)?;
+        let journal = Self {
+            project: project.canonicalize()?,
+            directory,
+            manifest,
+            poisoned: false,
+            #[cfg(test)]
+            metadata_written: std::cell::Cell::new(0),
+        };
+        journal.check_contents()?;
+        Ok(journal)
+    }
+
+    fn record(&mut self, record: Record) -> Result<()> {
+        match self
+            .manifest
+            .append(&self.directory.join(manifest::NAME), record)
+        {
+            Ok(written) => {
+                #[cfg(test)]
+                self.metadata_written
+                    .set(self.metadata_written.get() + written);
+                #[cfg(not(test))]
+                let _ = written;
+                Ok(())
+            }
+            Err(error) => {
+                self.poisoned = true;
+                Err(error)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn metadata_written(&self) -> u64 {
+        self.metadata_written.get()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn manifest_path(&self) -> PathBuf {
+        self.directory.join(manifest::NAME)
+    }
+
+    fn writable(&self) -> Result<()> {
+        ensure!(
+            !self.poisoned,
+            "Journal metadata write failed; recover before continuing"
+        );
+        ensure!(
+            self.manifest.resolution.is_none(),
+            "Filesystem journal is already resolving"
+        );
+        Ok(())
+    }
+
+    fn reserve(&mut self) -> Result<String> {
+        self.writable()?;
+        let name = format!("artifact-{}", uuid::Uuid::new_v4());
+        self.record(Record::Artifact { name: name.clone() })?;
+        Ok(name)
+    }
+
+    fn apply(&mut self, action: Action) -> Result<()> {
+        self.writable()?;
+        self.record(Record::Action {
+            action: action.clone(),
+        })?;
+        action.apply(&self.project, &self.directory)
+    }
+
+    fn parent(&mut self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            self.mkdir(parent)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn write(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
+        self.replace_file(path, bytes, false)
+    }
+
+    pub(crate) fn create_file(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
+        self.replace_file(path, bytes, true)
+    }
+
+    fn replace_file(&mut self, path: &Path, bytes: &[u8], create_only: bool) -> Result<()> {
+        self.writable()?;
+        let relative_path = relative(path)?;
+        let absolute = checked(&self.project, &relative_path)?;
+        let before = state(&absolute)?;
+        ensure!(
+            !create_only || before.is_none(),
+            "Filesystem destination is occupied"
+        );
+        ensure!(
+            before.as_ref().is_none_or(|s| !s.directory()),
+            "Cannot replace a directory with a file"
+        );
+        self.parent(path)?;
+        let backup = if let Some(before) = &before {
+            let name = self.reserve()?;
+            let backup = self.directory.join(&name);
+            fs::copy(&absolute, &backup)?;
+            OpenOptions::new().write(true).open(&backup)?.sync_all()?;
+            ensure!(
+                state(&backup)?.as_ref() == Some(before),
+                "Source changed while making backup"
+            );
+            Some(name)
+        } else {
+            None
+        };
+        let staged = self.reserve()?;
+        let staged_path = self.directory.join(&staged);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged_path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        if before.is_some() {
+            fs::set_permissions(&staged_path, fs::metadata(&absolute)?.permissions())?;
+        }
+        let after = state(&staged_path)?.unwrap();
+        self.apply(Action::Replace {
+            path: relative_path,
+            before,
+            after,
+            backup,
+            staged,
+        })
+    }
+
+    pub(crate) fn move_path(&mut self, from: &Path, to: &Path) -> Result<()> {
+        let (from_name, to_name) = (relative(from)?, relative(to)?);
+        ensure!(
+            from != to && !to.starts_with(from) && !from.starts_with(to),
+            "Overlapping move paths"
+        );
+        let from_path = checked(&self.project, &from_name)?;
+        let to_path = checked(&self.project, &to_name)?;
+        let before = state(&from_path)?.ok_or_else(|| anyhow::anyhow!("Move source is missing"))?;
+        ensure!(
+            ordinary(&to_path)?.is_none(),
+            "Move destination is occupied"
+        );
+        self.parent(to)?;
+        self.apply(Action::Move {
+            from: from_name,
+            to: to_name,
+            before,
+        })
+    }
+
+    pub(crate) fn remove(&mut self, path: &Path) -> Result<()> {
+        let name = relative(path)?;
+        let before = state(&checked(&self.project, &name)?)?
+            .ok_or_else(|| anyhow::anyhow!("Removal source is missing"))?;
+        let backup = self.reserve()?;
+        self.apply(Action::Remove {
+            path: name,
+            before,
+            backup,
+        })
+    }
+
+    pub(crate) fn mkdir(&mut self, path: &Path) -> Result<()> {
+        self.writable()?;
+        let name = relative(path)?;
+        let mut current = PathBuf::new();
+        for component in name.split('/') {
+            current.push(component);
+            let name = relative(&current)?;
+            match ordinary(&checked(&self.project, &name)?)? {
+                Some(metadata) => {
+                    ensure!(metadata.is_dir(), "Directory path is occupied by a file")
+                }
+                None => self.apply(Action::CreateDirectory { path: name })?,
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn remove_empty_dir(&mut self, path: &Path) -> Result<()> {
+        let name = relative(path)?;
+        let absolute = checked(&self.project, &name)?;
+        ensure!(
+            ordinary(&absolute)?.is_some_and(|m| m.is_dir()),
+            "Expected an empty directory"
+        );
+        ensure!(
+            fs::read_dir(absolute)?.next().is_none(),
+            "Directory is not empty"
+        );
+        self.apply(Action::RemoveDirectory { path: name })
+    }
+
+    pub(crate) fn stage_directory(&mut self) -> Result<PathBuf> {
+        let name = self.reserve()?;
+        let path = self.directory.join(name);
+        paths::private_directory(&path)?;
+        Ok(path)
+    }
+
+    pub(crate) fn install_tree(&mut self, path: &Path, stage: &Path, replace: bool) -> Result<()> {
+        let staged = stage
+            .strip_prefix(&self.directory)?
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid staged tree"))?
+            .to_owned();
+        ensure!(
+            artifact_name(&staged) && self.manifest.owns(&staged),
+            "Staged tree is not journal-owned"
+        );
+        let name = relative(path)?;
+        let before = state(&checked(&self.project, &name)?)?;
+        ensure!(
+            replace || before.is_none(),
+            "Filesystem destination is occupied"
+        );
+        ensure!(
+            before.as_ref().is_none_or(State::directory),
+            "Cannot replace a file with a directory"
+        );
+        let after = state(stage)?
+            .filter(State::directory)
+            .ok_or_else(|| anyhow::anyhow!("Staged tree is missing"))?;
+        self.parent(path)?;
+        let backup = if before.is_some() {
+            Some(self.reserve()?)
+        } else {
+            None
+        };
+        self.apply(Action::Replace {
+            path: name,
+            before,
+            after,
+            backup,
+            staged,
+        })
+    }
+
+    fn check_contents(&self) -> Result<()> {
+        for entry in fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("Invalid journal entry name"))?;
+            ensure!(
+                name == manifest::NAME || name == cleanup::NAME || self.manifest.owns(&name),
+                "Unrecognized filesystem journal entry"
+            );
+            ordinary(&entry.path())?;
+        }
+        Ok(())
+    }
+
+    fn verify_committed(&self) -> Result<()> {
+        let mut expected = BTreeMap::<PathBuf, Expected>::new();
+        for action in &self.manifest.actions {
+            for (path, value) in action.expected() {
+                let path = PathBuf::from(path);
+                let replaced: Vec<_> = expected
+                    .range(path.clone()..)
+                    .take_while(|(key, _)| key.starts_with(&path))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in replaced {
+                    expected.remove(&key);
+                }
+                for ancestor in path.ancestors().skip(1) {
+                    if let Some(value @ Expected::Snapshot(Some(State::Directory { .. }))) =
+                        expected.get_mut(ancestor)
+                    {
+                        *value = Expected::Directory;
+                    }
+                }
+                expected.insert(path, value);
+            }
+        }
+        for (path, expected) in expected {
+            let path = checked(&self.project, &relative(&path)?)?;
+            match expected {
+                Expected::Snapshot(expected) => ensure!(
+                    state(&path)? == expected,
+                    "Committed filesystem state changed"
+                ),
+                Expected::Directory => ensure!(
+                    ordinary(&path)?.is_some_and(|m| m.is_dir()),
+                    "Committed directory is missing"
+                ),
+            }
+        }
+        Ok(())
+    }
+
+    fn prepare_cleanup(&mut self) -> Result<()> {
+        if self.manifest.cleanup.is_some() {
+            return Ok(());
+        }
+        let id = self.directory.file_name().and_then(|s| s.to_str()).unwrap();
+        let digest = cleanup::prepare(&self.directory, id, &self.manifest)?;
+        // The plan must describe the same verified artifacts as the operation.
+        for action in &self.manifest.actions {
+            action.verify_artifacts(&self.directory)?;
+        }
+        self.record(Record::Cleanup { digest })
+    }
+
+    pub(crate) fn resolve(&mut self, outcome: Outcome) -> Result<()> {
+        if self.poisoned {
+            let id = self
+                .directory
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap()
+                .to_owned();
+            self.manifest = Manifest::load(&self.directory, &id)?;
+            self.poisoned = false;
+        }
+        self.check_contents()?;
+        let resolution = match outcome {
+            Outcome::Committed => Resolution::Committed,
+            Outcome::Aborted => Resolution::Aborted,
+        };
+        ensure!(
+            self.manifest.resolution.is_none_or(|old| old == resolution),
+            "Contradictory filesystem resolution"
+        );
+        if self.manifest.cleanup.is_none() {
+            for action in &self.manifest.actions {
+                action.verify_artifacts(&self.directory)?;
+            }
+            if self.manifest.resolution.is_none() {
+                self.record(Record::Resolution {
+                    outcome: resolution,
+                })?;
+            }
+            if resolution == Resolution::Committed {
+                self.verify_committed()?;
+            } else {
+                while self.manifest.undone < self.manifest.actions.len() {
+                    let index = self.manifest.actions.len() - self.manifest.undone - 1;
+                    self.manifest.actions[index].undo(&self.project, &self.directory)?;
+                    self.record(Record::Undone {
+                        count: self.manifest.undone + 1,
+                    })?;
+                }
+            }
+            self.prepare_cleanup()?;
+        }
+        let id = self.directory.file_name().and_then(|s| s.to_str()).unwrap();
+        cleanup::finish(
+            &self.directory,
+            id,
+            self.manifest.cleanup.as_ref().unwrap(),
+            &self.manifest,
+        )
+    }
+}
+
+pub(crate) fn pending(project: &Path) -> Result<Vec<String>> {
+    let root = project.join(paths::STORE);
+    if ordinary(&root)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let root = paths::store(project)?.join("operations");
+    let mut ids = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let id = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("Invalid filesystem journal ID"))?;
+        ensure!(
+            paths::valid_id(&id) && ordinary(&entry.path())?.is_some_and(|m| m.is_dir()),
+            "Unrecognized pending filesystem journal"
+        );
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+#[cfg(test)]
+mod recovery_tests;

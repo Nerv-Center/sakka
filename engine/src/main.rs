@@ -22,6 +22,8 @@ mod http2_regression;
 mod layout_cascade;
 #[cfg(feature = "serve")]
 mod maintenance;
+#[cfg(all(test, feature = "serve"))]
+mod mutation_store;
 mod page_controls;
 mod publication;
 #[cfg(feature = "serve")]
