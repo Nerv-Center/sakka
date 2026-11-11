@@ -256,28 +256,53 @@ pub async fn find_active_for_user(pool: &Pool, token: &str) -> Result<Option<Act
 /// Delete a specific session by raw token (for logout).
 pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
     let hash = sha256_hex(token);
+    let mut tx = crate::begin_write(pool).await?;
+    let user: Option<i64> =
+        sqlx::query_scalar(crate::sq("SELECT user_id FROM sessions WHERE token=$1"))
+            .bind(&hash)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some(user) = user {
+        crate::grant_authority::lock_user(&mut tx, user).await?;
+    }
     sqlx::query(crate::sq("DELETE FROM sessions WHERE token = $1"))
         .bind(&hash)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
 /// Delete ALL sessions for a specific user (password change, account lockout).
 pub async fn delete_for_user(pool: &Pool, user_id: i64) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    crate::grant_authority::lock_user(&mut tx, user_id).await?;
     sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
         .bind(user_id)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
+    let mut tx = crate::begin_write(pool).await?;
+    // SQLite already owns the database writer. PostgreSQL must also wait for
+    // admitted authority holders, in the same user-id order as other grants.
+    #[cfg(feature = "postgres")]
+    sqlx::query(
+        "SELECT id FROM users WHERE id IN
+        (SELECT user_id FROM sessions WHERE expires_at <= $1) ORDER BY id FOR UPDATE",
+    )
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query(crate::sq("DELETE FROM sessions WHERE expires_at <= $1"))
         .bind(now)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 

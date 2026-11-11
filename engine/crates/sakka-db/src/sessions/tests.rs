@@ -4,6 +4,7 @@ use super::*;
 use crate::test_support::pool as test_database;
 
 mod passkey_admission;
+mod revocation_order;
 
 async fn make_user(pool: &Pool) -> i64 {
     crate::users::create(pool, "testuser", "$2b$hash", crate::users::Role::User)
