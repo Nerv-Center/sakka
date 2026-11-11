@@ -128,12 +128,15 @@ impl Action {
                     state(&staged)?.as_ref() == Some(after),
                     "Staged replacement changed"
                 );
-                if before.as_ref().is_some_and(State::directory) {
+                if before.is_some() {
                     let backup = artifacts.join(backup.as_ref().unwrap());
-                    ensure!(ordinary(&backup)?.is_none(), "Tree backup already occupied");
+                    ensure!(
+                        ordinary(&backup)?.is_none(),
+                        "Replacement backup already occupied"
+                    );
                     fs::rename(&path, backup)?;
                 }
-                if before.is_none() && !after.directory() {
+                if !after.directory() {
                     fs::hard_link(&staged, &path)?;
                     fs::remove_file(staged)?;
                 } else {
@@ -182,11 +185,12 @@ impl Action {
             } => {
                 let path = checked(project, path)?;
                 let current = state(&path)?;
-                if current == *before {
+                let saved = backup.as_ref().map(|name| artifacts.join(name));
+                if current == *before && saved.as_ref().is_none_or(|path| !path.exists()) {
                     return Ok(());
                 }
                 ensure!(
-                    current.as_ref() == Some(after) || (current.is_none() && after.directory()),
+                    current.as_ref() == Some(after) || current.is_none(),
                     "Unexpected source during replacement recovery"
                 );
                 if let Some(before) = before {

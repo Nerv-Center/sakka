@@ -10,9 +10,12 @@ pub(crate) async fn run<T: Send + 'static>(
     let operation = tokio::spawn(async move {
         let result = work.await;
         if let Err(error) = &result
-            && error.0.is_server_error()
+            && error.status().is_server_error()
         {
-            tracing::error!(status = error.0.as_u16(), "Filesystem mutation failed");
+            tracing::error!(
+                status = error.status().as_u16(),
+                "Filesystem mutation failed"
+            );
         }
         result
     });

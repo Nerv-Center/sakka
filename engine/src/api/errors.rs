@@ -6,8 +6,7 @@ use axum::{http::StatusCode, response::IntoResponse};
 pub struct ApiError(pub(super) StatusCode, pub(super) String);
 
 impl ApiError {
-    /// Status-code accessor — used only by tests to assert error responses.
-    #[cfg(test)]
+    /// Expose the response code without exposing its diagnostic context.
     pub fn status(&self) -> StatusCode {
         self.0
     }

@@ -3,9 +3,12 @@
 
 mod actions;
 mod cleanup;
+mod gate;
 mod journal;
 mod manifest;
+mod operation;
 mod paths;
+mod recovery;
 
 #[cfg(test)]
 mod tests;

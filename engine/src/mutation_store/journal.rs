@@ -148,16 +148,8 @@ impl Journal {
             "Cannot replace a directory with a file"
         );
         self.parent(path)?;
-        let backup = if let Some(before) = &before {
-            let name = self.reserve()?;
-            let backup = self.directory.join(&name);
-            fs::copy(&absolute, &backup)?;
-            OpenOptions::new().write(true).open(&backup)?.sync_all()?;
-            ensure!(
-                state(&backup)?.as_ref() == Some(before),
-                "Source changed while making backup"
-            );
-            Some(name)
+        let backup = if before.is_some() {
+            Some(self.reserve()?)
         } else {
             None
         };
@@ -413,11 +405,10 @@ impl Journal {
 }
 
 pub(crate) fn pending(project: &Path) -> Result<Vec<String>> {
-    let root = project.join(paths::STORE);
-    if ordinary(&root)?.is_none() {
+    let Some(root) = paths::existing_store(project)? else {
         return Ok(Vec::new());
-    }
-    let root = paths::store(project)?.join("operations");
+    };
+    let root = root.join("operations");
     let mut ids = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;

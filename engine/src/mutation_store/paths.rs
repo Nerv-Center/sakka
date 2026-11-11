@@ -139,6 +139,48 @@ pub(crate) fn store(project: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
+/// Inspect initialization without publishing metadata under a shared reader.
+/// No operation can exist before the complete format marker and operations dir.
+pub(crate) fn existing_store(project: &Path) -> Result<Option<PathBuf>> {
+    let root = project.join(STORE);
+    let Some(metadata) = ordinary(&root)? else {
+        return Ok(None);
+    };
+    ensure!(metadata.is_dir(), "Journal metadata is not a directory");
+    for entry in fs::read_dir(&root)? {
+        let entry = entry?;
+        ensure!(
+            matches!(
+                entry.file_name().to_str(),
+                Some("format" | "writer.lock" | "operations")
+            ),
+            "Unrecognized journal metadata entry"
+        );
+    }
+    let marker = root.join("format");
+    let bytes = if let Some(metadata) = ordinary(&marker)? {
+        ensure!(
+            metadata.is_file() && metadata.len() <= FORMAT.len() as u64,
+            "Invalid journal format marker"
+        );
+        let bytes = fs::read(marker)?;
+        ensure!(FORMAT.starts_with(&bytes), "Unrecognized journal format");
+        Some(bytes)
+    } else {
+        None
+    };
+    match ordinary(&root.join("operations"))? {
+        None => Ok(None),
+        Some(metadata) => {
+            ensure!(
+                metadata.is_dir() && bytes.as_deref() == Some(FORMAT),
+                "Uninitialized operations directory"
+            );
+            Ok(Some(root))
+        }
+    }
+}
+
 pub(crate) fn relative(path: &Path) -> Result<String> {
     let mut parts = Vec::new();
     for component in path.components() {

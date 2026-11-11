@@ -55,6 +55,27 @@ fn interrupted_tree_install_between_renames_restores_original() {
 }
 
 #[test]
+fn interrupted_file_install_between_renames_restores_original() {
+    let (tmp, id, mut journal) = fixture();
+    fs::write(tmp.path().join("source.typ"), b"before").unwrap();
+    journal.write(Path::new("source.typ"), b"after").unwrap();
+    let Action::Replace { staged, .. } = journal.manifest.actions.last().unwrap() else {
+        panic!("missing replacement")
+    };
+    fs::rename(
+        tmp.path().join("source.typ"),
+        journal.directory.join(staged),
+    )
+    .unwrap();
+    drop(journal);
+    Journal::open(tmp.path(), &id)
+        .unwrap()
+        .resolve(Outcome::Aborted)
+        .unwrap();
+    assert_eq!(fs::read(tmp.path().join("source.typ")).unwrap(), b"before");
+}
+
+#[test]
 fn interrupted_undo_before_progress_record_is_idempotent() {
     let (tmp, id, mut journal) = fixture();
     fs::write(tmp.path().join("before.typ"), b"original").unwrap();

@@ -109,3 +109,18 @@ async fn malformed_operation_ids_cannot_be_recorded_or_settled() {
         assert!(settle(&pool, id).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn resolved_receipt_cleanup_is_bounded_and_eventually_empty() {
+    let pool = crate::test_support::pool().await;
+    let mut tx = pool.begin().await.unwrap();
+    for _ in 0..260 {
+        record(&mut tx, &uuid::Uuid::new_v4().to_string())
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(prune_resolved(&pool).await.unwrap(), 256);
+    assert_eq!(prune_resolved(&pool).await.unwrap(), 4);
+    assert_eq!(prune_resolved(&pool).await.unwrap(), 0);
+}

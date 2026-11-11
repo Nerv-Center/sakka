@@ -45,6 +45,41 @@ fn replacement_keeps_new_bytes_after_committed_sql() {
     assert!(pending(tmp.path()).unwrap().is_empty());
 }
 
+#[cfg(any(windows, unix))]
+#[test]
+fn aborted_replacement_restores_the_original_file_identity_and_mtime() {
+    fn identity(path: &Path) -> (u64, u64) {
+        #[cfg(windows)]
+        {
+            let file = std::fs::File::open(path).unwrap();
+            let info = winapi_util::file::information(&file).unwrap();
+            (info.volume_serial_number(), info.file_index())
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let meta = std::fs::metadata(path).unwrap();
+            (meta.dev(), meta.ino())
+        }
+    }
+    let (tmp, _, mut journal) = fixture();
+    let path = tmp.path().join("source.typ");
+    std::fs::write(&path, b"before").unwrap();
+    let before_identity = identity(&path);
+    let before_mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+    journal.write(Path::new("source.typ"), b"after").unwrap();
+    journal.resolve(Outcome::Aborted).unwrap();
+    assert_eq!(
+        identity(&path),
+        before_identity,
+        "rollback replaced the original source identity"
+    );
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().modified().unwrap(),
+        before_mtime
+    );
+}
+
 #[test]
 fn new_file_and_only_its_new_parent_directories_are_removed_on_abort() {
     let (tmp, _, mut journal) = fixture();

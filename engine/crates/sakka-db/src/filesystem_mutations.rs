@@ -82,6 +82,18 @@ pub async fn forget(pool: &Pool, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Remove at most 256 orphan receipts. The caller must own the project gate,
+/// have finished prior recovery, and have verified that no journal remains.
+pub async fn prune_resolved(pool: &Pool) -> Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM filesystem_mutation_outcomes WHERE operation_id IN
+         (SELECT operation_id FROM filesystem_mutation_outcomes ORDER BY operation_id LIMIT 256)",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
 fn validate_id(id: &str) -> Result<()> {
     ensure!(
         uuid::Uuid::parse_str(id)?.to_string() == id,
