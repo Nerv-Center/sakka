@@ -60,80 +60,84 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateTheme>,
 ) -> Result<Json<ThemeInfo>, ApiError> {
-    let slug = slug::slugify(&payload.name);
-    validate_slug(&slug)?;
+    crate::api::mutation::run(async move {
+        let slug = slug::slugify(&payload.name);
+        validate_slug(&slug)?;
 
-    let themes_dir = state.project_dir.join("themes");
-    let target = themes_dir.join(&slug);
+        let themes_dir = state.project_dir.join("themes");
+        let target = themes_dir.join(&slug);
 
-    if target.exists() {
-        return Err(ApiError::conflict(format!(
-            "Theme '{}' already exists",
-            slug
-        )));
-    }
+        if target.exists() {
+            return Err(ApiError::conflict(format!(
+                "Theme '{}' already exists",
+                slug
+            )));
+        }
 
-    let base = payload
-        .from
-        .as_deref()
-        .unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
-    validate_slug(base)?;
-    let source = themes_dir.join(base);
-    if !source.exists() {
-        return Err(ApiError::not_found(format!(
-            "Base theme '{}' not found",
-            base
-        )));
-    }
+        let base = payload
+            .from
+            .as_deref()
+            .unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
+        validate_slug(base)?;
+        let source = themes_dir.join(base);
+        if !source.exists() {
+            return Err(ApiError::not_found(format!(
+                "Base theme '{}' not found",
+                base
+            )));
+        }
 
-    let theme_type = payload.theme_type.as_deref().unwrap_or("full");
-    let mut authority =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-    tokio::task::spawn_blocking({
-        let (target, theme_type) = (target.clone(), theme_type.to_owned());
-        move || copy_theme_filtered(&source, &target, &theme_type)
-    })
-    .await?
-    .map_err(ApiError::from)?;
-    if payload.copy_settings
-        && let Err(error) = authority.copy_theme_configs(base, &slug).await
-    {
-        // Don't leave a copy that looks like the base but lost its settings.
-        let _ = tokio::fs::remove_dir_all(&target).await;
-        return Err(error.into());
-    }
-    if let Err(error) = authority.commit().await {
-        let _ = tokio::fs::remove_dir_all(&target).await;
-        return Err(error.into());
-    }
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let slug_audit = slug.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::THEME_CREATE,
-            Some("theme"),
-            Some(&slug_audit),
-            None,
-            None,
+        let theme_type = payload.theme_type.as_deref().unwrap_or("full");
+        let mut authority = crate::api::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
         )
-        .await;
-    });
+        .await?;
+        tokio::task::spawn_blocking({
+            let (target, theme_type) = (target.clone(), theme_type.to_owned());
+            move || copy_theme_filtered(&source, &target, &theme_type)
+        })
+        .await?
+        .map_err(ApiError::from)?;
+        if payload.copy_settings
+            && let Err(error) = authority.copy_theme_configs(base, &slug).await
+        {
+            // Don't leave a copy that looks like the base but lost its settings.
+            let _ = tokio::fs::remove_dir_all(&target).await;
+            return Err(error.into());
+        }
+        if let Err(error) = authority.commit().await {
+            let _ = tokio::fs::remove_dir_all(&target).await;
+            return Err(error.into());
+        }
 
-    let build_id = start_site_rebuild(&state);
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let slug_audit = slug.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::THEME_CREATE,
+                Some("theme"),
+                Some(&slug_audit),
+                None,
+                None,
+            )
+            .await;
+        });
 
-    let templates = tokio::task::spawn_blocking(move || list_templates(&target)).await?;
-    let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
-    Ok(Json(ThemeInfo {
-        slug,
-        templates,
-        palette,
-        build_id,
-    }))
+        let build_id = start_site_rebuild(&state);
+
+        let templates = tokio::task::spawn_blocking(move || list_templates(&target)).await?;
+        let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
+        Ok(Json(ThemeInfo {
+            slug,
+            templates,
+            palette,
+            build_id,
+        }))
+    })
+    .await
 }
 
 /// The name of the first space whose `_space.toml` selects `theme`.
@@ -176,116 +180,120 @@ pub async fn delete(
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
-    validate_slug(&name)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
 
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("Cannot delete the built-in theme"));
-    }
-
-    let themes_dir = state.project_dir.join("themes");
-    let target = themes_dir.join(&name);
-
-    if !target.exists() {
-        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-    }
-
-    // Refuse while the site uses the theme: as its default or homepage theme
-    // (sakka.toml with the settings laid over it, as the build resolves them),
-    // or through an assignment (login, invitation, a space). Those surfaces
-    // would lose their theme and its stored settings.
-    let site = crate::site_themes::resolve(&state.pool, &state.project_dir).await?;
-    let mut places: Vec<String> = Vec::new();
-    if site.default == name {
-        places.push("the site default".to_string());
-    }
-    if site.homepage == name {
-        places.push("the homepage".to_string());
-    }
-    for scope in sakka_db::theme_assignments::list_for_theme(&state.pool, &name).await? {
-        places.push(match scope.as_str() {
-            "login" => "the login page".to_string(),
-            "invitation" => "the invitation page".to_string(),
-            other => format!("space '{}'", other.strip_prefix("space.").unwrap_or(other)),
-        });
-    }
-    if !places.is_empty() {
-        return Err(ApiError::conflict(format!(
-            "Theme '{}' is in use by {}. Assign another theme there, then delete it.",
-            name,
-            places.join(", ")
-        )));
-    }
-
-    // Check if any space uses this theme
-    let content_dir = state.project_dir.join("content");
-    let theme = name.clone();
-    if let Some(space) =
-        tokio::task::spawn_blocking(move || space_using_theme(&content_dir, &theme)).await??
-    {
-        return Err(ApiError::conflict(format!(
-            "Theme '{}' is in use by space '{}'. Assign another theme there, then delete it.",
-            name, space
-        )));
-    }
-
-    let mut authority =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-
-    // The stored settings go with the folder, so a later theme with this
-    // name doesn't inherit them. Move the folder aside first (a rename on the
-    // same volume), then delete the rows; if that fails, put the folder back.
-    // The slow recursive removal runs last, off the async workers and outside
-    // any database transaction.
-    let trash = state
-        .project_dir
-        .join(".theme-trash")
-        .join(format!("{name}-{}", uuid::Uuid::new_v4()));
-    if let Some(parent) = trash.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    tokio::fs::rename(&target, &trash).await?;
-    if let Err(error) = authority.delete_theme_configs(&name).await {
-        if let Err(restore) = tokio::fs::rename(&trash, &target).await {
-            tracing::error!(
-                "Theme '{name}' kept its settings but its folder is at {}: {restore}",
-                trash.display()
-            );
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("Cannot delete the built-in theme"));
         }
-        return Err(error.into());
-    }
-    if let Err(error) = authority.commit().await {
-        if let Err(restore) = tokio::fs::rename(&trash, &target).await {
-            tracing::error!(
-                "Theme '{name}' commit failed; its folder is at {}: {restore}",
-                trash.display()
-            );
-        }
-        return Err(error.into());
-    }
-    tokio::task::spawn_blocking(move || {
-        if let Err(error) = std::fs::remove_dir_all(&trash) {
-            tracing::warn!("Could not remove {}: {error}", trash.display());
-        }
-    });
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::THEME_DELETE,
-            Some("theme"),
-            Some(&name_audit),
-            None,
-            None,
+        let themes_dir = state.project_dir.join("themes");
+        let target = themes_dir.join(&name);
+
+        if !target.exists() {
+            return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
+        }
+
+        // Refuse while the site uses the theme: as its default or homepage theme
+        // (sakka.toml with the settings laid over it, as the build resolves them),
+        // or through an assignment (login, invitation, a space). Those surfaces
+        // would lose their theme and its stored settings.
+        let site = crate::site_themes::resolve(&state.pool, &state.project_dir).await?;
+        let mut places: Vec<String> = Vec::new();
+        if site.default == name {
+            places.push("the site default".to_string());
+        }
+        if site.homepage == name {
+            places.push("the homepage".to_string());
+        }
+        for scope in sakka_db::theme_assignments::list_for_theme(&state.pool, &name).await? {
+            places.push(match scope.as_str() {
+                "login" => "the login page".to_string(),
+                "invitation" => "the invitation page".to_string(),
+                other => format!("space '{}'", other.strip_prefix("space.").unwrap_or(other)),
+            });
+        }
+        if !places.is_empty() {
+            return Err(ApiError::conflict(format!(
+                "Theme '{}' is in use by {}. Assign another theme there, then delete it.",
+                name,
+                places.join(", ")
+            )));
+        }
+
+        // Check if any space uses this theme
+        let content_dir = state.project_dir.join("content");
+        let theme = name.clone();
+        if let Some(space) =
+            tokio::task::spawn_blocking(move || space_using_theme(&content_dir, &theme)).await??
+        {
+            return Err(ApiError::conflict(format!(
+                "Theme '{}' is in use by space '{}'. Assign another theme there, then delete it.",
+                name, space
+            )));
+        }
+
+        let mut authority = crate::api::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
         )
-        .await;
-    });
+        .await?;
 
-    Ok(Json(DeletedName { deleted: name }))
+        // The stored settings go with the folder, so a later theme with this
+        // name doesn't inherit them. Move the folder aside first (a rename on the
+        // same volume), then delete the rows; if that fails, put the folder back.
+        // The slow recursive removal runs last, off the async workers and outside
+        // any database transaction.
+        let trash = state
+            .project_dir
+            .join(".theme-trash")
+            .join(format!("{name}-{}", uuid::Uuid::new_v4()));
+        if let Some(parent) = trash.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::rename(&target, &trash).await?;
+        if let Err(error) = authority.delete_theme_configs(&name).await {
+            if let Err(restore) = tokio::fs::rename(&trash, &target).await {
+                tracing::error!(
+                    "Theme '{name}' kept its settings but its folder is at {}: {restore}",
+                    trash.display()
+                );
+            }
+            return Err(error.into());
+        }
+        if let Err(error) = authority.commit().await {
+            if let Err(restore) = tokio::fs::rename(&trash, &target).await {
+                tracing::error!(
+                    "Theme '{name}' commit failed; its folder is at {}: {restore}",
+                    trash.display()
+                );
+            }
+            return Err(error.into());
+        }
+        tokio::task::spawn_blocking(move || {
+            if let Err(error) = std::fs::remove_dir_all(&trash) {
+                tracing::warn!("Could not remove {}: {error}", trash.display());
+            }
+        });
+
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let name_audit = name.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::THEME_DELETE,
+                Some("theme"),
+                Some(&name_audit),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        Ok(Json(DeletedName { deleted: name }))
+    })
+    .await
 }
 
 fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {

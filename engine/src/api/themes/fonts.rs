@@ -232,71 +232,77 @@ pub async fn upload_font(
         return Err(ApiError::bad_request("No font files in upload"));
     }
 
-    let writer = super::super::settings_scoped::begin_current_admin_write(
-        &state, &auth_user, &headers, true,
-    )
-    .await?;
-    let fonts_dir = theme_dir.join("static").join("fonts");
-    let uploaded = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<String>> {
-        std::fs::create_dir_all(&fonts_dir)?;
-        let mut uploaded = Vec::with_capacity(pending.len());
-        for (safe_name, data) in pending {
-            std::fs::write(fonts_dir.join(&safe_name), &data)?;
-            uploaded.push(safe_name);
-        }
-        Ok(uploaded)
+    crate::api::mutation::run(async move {
+        let writer = super::super::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
+        )
+        .await?;
+        let fonts_dir = theme_dir.join("static").join("fonts");
+        let uploaded = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<String>> {
+            std::fs::create_dir_all(&fonts_dir)?;
+            let mut uploaded = Vec::with_capacity(pending.len());
+            for (safe_name, data) in pending {
+                std::fs::write(fonts_dir.join(&safe_name), &data)?;
+                uploaded.push(safe_name);
+            }
+            Ok(uploaded)
+        })
+        .await??;
+        writer.commit().await?;
+
+        let msg = if uploaded.len() == 1 {
+            format!("Add font {} to theme {}", uploaded[0], name)
+        } else {
+            format!("Add {} fonts to theme {}", uploaded.len(), name)
+        };
+        state.commit_queue.commit(msg).await;
+
+        Ok(Json(
+            tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await?,
+        ))
     })
-    .await??;
-    writer.commit().await?;
-
-    let msg = if uploaded.len() == 1 {
-        format!("Add font {} to theme {}", uploaded[0], name)
-    } else {
-        format!("Add {} fonts to theme {}", uploaded.len(), name)
-    };
-    state.commit_queue.commit(msg).await;
-
-    Ok(Json(
-        tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await?,
-    ))
+    .await
 }
 
 pub async fn delete_font(
     State(state): State<Arc<AppState>>,
     Path((name, filename)): Path<(String, String)>,
 ) -> Result<Json<DeletedName>, ApiError> {
-    validate_slug(&name)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
 
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("The built-in theme is read-only"));
-    }
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("The built-in theme is read-only"));
+        }
 
-    if filename.contains('/')
-        || filename.contains('\\')
-        || filename.contains("..")
-        || filename.contains('\0')
-    {
-        return Err(ApiError::bad_request("Invalid filename"));
-    }
+        if filename.contains('/')
+            || filename.contains('\\')
+            || filename.contains("..")
+            || filename.contains('\0')
+        {
+            return Err(ApiError::bad_request("Invalid filename"));
+        }
 
-    let theme_dir = state.project_dir.join("themes").join(&name);
-    let font_path = theme_dir.join("static").join("fonts").join(&filename);
+        let theme_dir = state.project_dir.join("themes").join(&name);
+        let font_path = theme_dir.join("static").join("fonts").join(&filename);
 
-    if !font_path.exists() {
-        return Err(ApiError::not_found(format!(
-            "Font '{}' not found",
-            filename
-        )));
-    }
+        if !font_path.exists() {
+            return Err(ApiError::not_found(format!(
+                "Font '{}' not found",
+                filename
+            )));
+        }
 
-    tokio::fs::remove_file(&font_path).await?;
+        tokio::fs::remove_file(&font_path).await?;
 
-    state
-        .commit_queue
-        .commit(format!("Remove font {} from theme {}", filename, name))
-        .await;
+        state
+            .commit_queue
+            .commit(format!("Remove font {} from theme {}", filename, name))
+            .await;
 
-    Ok(Json(DeletedName { deleted: filename }))
+        Ok(Json(DeletedName { deleted: filename }))
+    })
+    .await
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────

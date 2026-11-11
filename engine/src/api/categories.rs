@@ -171,102 +171,105 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
-    validate_slug(&space)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&space)?;
 
-    let slug = slug::slugify(&payload.name);
-    if slug.is_empty() {
-        return Err(ApiError::bad_request(
-            "Name resolves to empty slug after sanitization",
-        ));
-    }
-    validate_slug(&slug)?;
-
-    if !sakka_db::spaces::exists(&state.pool, &space).await? {
-        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
-    }
-    if sakka_db::categories::exists(&state.pool, &space, &slug).await? {
-        return Err(ApiError::conflict(format!(
-            "Category '{}' already exists",
-            slug
-        )));
-    }
-
-    if let Some(ref icon) = payload.icon
-        && !icon.is_empty()
-    {
-        validate_media_filename(icon)?;
-    }
-    if let Some(ref color) = payload.color {
-        validate_category_color(color)?;
-    }
-
-    let row = CategoryRow {
-        space: space.clone(),
-        slug: slug.clone(),
-        name: payload.name.clone(),
-        description: payload.description.clone(),
-        icon: payload.icon.clone(),
-        color: payload.color.clone(),
-        sort_order: 0,
-    };
-    let mut tx = super::begin_content_write(
-        &state.pool,
-        &headers,
-        state.is_https,
-        &auth_user,
-        &space,
-        None,
-    )
-    .await?;
-    sakka_db::categories::insert_in(&mut tx, &row).await?;
-
-    // The directory and row become one admitted content mutation. Remove only
-    // a newly created empty directory if the database commit fails.
-    let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
-    let existed = tokio::task::spawn_blocking({
-        let cat_dir = cat_dir.clone();
-        move || {
-            let existed = cat_dir.exists();
-            std::fs::create_dir_all(&cat_dir).map(|()| existed)
+        let slug = slug::slugify(&payload.name);
+        if slug.is_empty() {
+            return Err(ApiError::bad_request(
+                "Name resolves to empty slug after sanitization",
+            ));
         }
-    })
-    .await??;
-    if let Err(error) = tx.commit().await {
-        if !existed {
-            tokio::fs::remove_dir(&cat_dir).await.map_err(|undo| {
-                ApiError::internal_logged("Could not create the category. The changes may be incomplete. Check the server log for details.", format!(
-                    "Category commit failed: {error}; directory cleanup failed: {undo}"
-                ))
-            })?;
+        validate_slug(&slug)?;
+
+        if !sakka_db::spaces::exists(&state.pool, &space).await? {
+            return Err(ApiError::not_found(format!("Space '{}' not found", space)));
         }
-        return Err(error.into());
-    }
+        if sakka_db::categories::exists(&state.pool, &space, &slug).await? {
+            return Err(ApiError::conflict(format!(
+                "Category '{}' already exists",
+                slug
+            )));
+        }
 
-    super::commit_for_space(
-        &state,
-        &space,
-        vec![],
-        format!("Create category {}/{}", space, slug),
-    )
-    .await;
+        if let Some(ref icon) = payload.icon
+            && !icon.is_empty()
+        {
+            validate_media_filename(icon)?;
+        }
+        if let Some(ref color) = payload.color {
+            validate_category_color(color)?;
+        }
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let resource = format!("{}/{}", space, slug);
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::CATEGORY_CREATE,
-            Some("category"),
-            Some(&resource),
-            None,
+        let row = CategoryRow {
+            space: space.clone(),
+            slug: slug.clone(),
+            name: payload.name.clone(),
+            description: payload.description.clone(),
+            icon: payload.icon.clone(),
+            color: payload.color.clone(),
+            sort_order: 0,
+        };
+        let mut tx = super::begin_content_write(
+            &state.pool,
+            &headers,
+            state.is_https,
+            &auth_user,
+            &space,
             None,
         )
-        .await;
-    });
+        .await?;
+        sakka_db::categories::insert_in(&mut tx, &row).await?;
 
-    Ok(Json(info_from_row(&row, 0)))
+        // The directory and row become one admitted content mutation. Remove only
+        // a newly created empty directory if the database commit fails.
+        let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
+        let existed = tokio::task::spawn_blocking({
+            let cat_dir = cat_dir.clone();
+            move || {
+                let existed = cat_dir.exists();
+                std::fs::create_dir_all(&cat_dir).map(|()| existed)
+            }
+        })
+        .await??;
+        if let Err(error) = tx.commit().await {
+            if !existed {
+                tokio::fs::remove_dir(&cat_dir).await.map_err(|undo| {
+                    ApiError::internal_logged("Could not create the category. The changes may be incomplete. Check the server log for details.", format!(
+                        "Category commit failed: {error}; directory cleanup failed: {undo}"
+                    ))
+                })?;
+            }
+            return Err(error.into());
+        }
+
+        super::commit_for_space(
+            &state,
+            &space,
+            vec![],
+            format!("Create category {}/{}", space, slug),
+        )
+        .await;
+
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let resource = format!("{}/{}", space, slug);
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::CATEGORY_CREATE,
+                Some("category"),
+                Some(&resource),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        Ok(Json(info_from_row(&row, 0)))
+    })
+    .await
 }
 
 pub async fn update(
@@ -276,132 +279,135 @@ pub async fn update(
     headers: HeaderMap,
     Json(payload): Json<UpdateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
-    validate_slug(&space)?;
-    validate_slug(&slug)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&space)?;
+        validate_slug(&slug)?;
 
-    let mut tx = super::begin_content_write(
-        &state.pool,
-        &headers,
-        state.is_https,
-        &auth_user,
-        &space,
-        None,
-    )
-    .await?;
-    let mut row = sakka_db::categories::get_in(&mut tx, &space, &slug)
-        .await?
-        .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
-
-    // Apply updates
-    if let Some(ref name) = payload.name {
-        row.name = name.clone();
-    }
-    if let Some(ref desc) = payload.description {
-        row.description = if desc.is_empty() {
-            None
-        } else {
-            Some(desc.clone())
-        };
-    }
-    if let Some(ref icon) = payload.icon {
-        if !icon.is_empty() {
-            validate_media_filename(icon)?;
-        }
-        row.icon = if icon.is_empty() {
-            None
-        } else {
-            Some(icon.clone())
-        };
-    }
-    if let Some(ref color) = payload.color {
-        validate_category_color(color)?;
-        row.color = if color.is_empty() {
-            None
-        } else {
-            Some(color.clone())
-        };
-    }
-
-    let new_slug = if slug == "general" {
-        slug.clone()
-    } else {
-        slug::slugify(&row.name)
-    };
-    if new_slug.is_empty() {
-        return Err(ApiError::bad_request(
-            "Name resolves to empty slug after sanitization",
-        ));
-    }
-    validate_slug(&new_slug)?;
-    let space_dir = state.project_dir.join("content").join(&space);
-    let old_dir = space_dir.join(&slug);
-    let new_dir = space_dir.join(&new_slug);
-    let renamed = new_slug != slug;
-    if renamed {
-        if new_dir.exists() {
-            return Err(ApiError::conflict("A category already occupies that URL"));
-        }
-        sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug).await?;
-    }
-    row.slug = new_slug.clone();
-    sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
-    let moved = renamed && old_dir.exists();
-    if moved {
-        tokio::fs::rename(&old_dir, &new_dir).await?;
-    }
-    if let Err(error) = tx.commit().await {
-        if moved {
-            tokio::fs::rename(&new_dir, &old_dir)
-                .await
-                .map_err(|undo| {
-                    ApiError::internal_logged("Could not update the category. The changes may be incomplete. Check the server log for details.", format!(
-                        "Category commit failed: {error}; directory restoration failed: {undo}"
-                    ))
-                })?;
-        }
-        return Err(error.into());
-    }
-    let final_slug = new_slug;
-
-    super::commit_for_space(
-        &state,
-        &space,
-        vec![],
-        if final_slug != slug {
-            format!(
-                "Rename category {}/{} to {}/{}",
-                space, slug, space, final_slug
-            )
-        } else {
-            format!("Update category {}/{}", space, slug)
-        },
-    )
-    .await;
-
-    let cat_dir = state
-        .project_dir
-        .join("content")
-        .join(&space)
-        .join(&final_slug);
-    let post_count = tokio::task::spawn_blocking(move || count_posts(&cat_dir)).await?;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let resource = format!("{}/{}", space, final_slug);
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::CATEGORY_UPDATE,
-            Some("category"),
-            Some(&resource),
-            None,
+        let mut tx = super::begin_content_write(
+            &state.pool,
+            &headers,
+            state.is_https,
+            &auth_user,
+            &space,
             None,
         )
-        .await;
-    });
+        .await?;
+        let mut row = sakka_db::categories::get_in(&mut tx, &space, &slug)
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
 
-    Ok(Json(info_from_row(&row, post_count)))
+        // Apply updates
+        if let Some(ref name) = payload.name {
+            row.name = name.clone();
+        }
+        if let Some(ref desc) = payload.description {
+            row.description = if desc.is_empty() {
+                None
+            } else {
+                Some(desc.clone())
+            };
+        }
+        if let Some(ref icon) = payload.icon {
+            if !icon.is_empty() {
+                validate_media_filename(icon)?;
+            }
+            row.icon = if icon.is_empty() {
+                None
+            } else {
+                Some(icon.clone())
+            };
+        }
+        if let Some(ref color) = payload.color {
+            validate_category_color(color)?;
+            row.color = if color.is_empty() {
+                None
+            } else {
+                Some(color.clone())
+            };
+        }
+
+        let new_slug = if slug == "general" {
+            slug.clone()
+        } else {
+            slug::slugify(&row.name)
+        };
+        if new_slug.is_empty() {
+            return Err(ApiError::bad_request(
+                "Name resolves to empty slug after sanitization",
+            ));
+        }
+        validate_slug(&new_slug)?;
+        let space_dir = state.project_dir.join("content").join(&space);
+        let old_dir = space_dir.join(&slug);
+        let new_dir = space_dir.join(&new_slug);
+        let renamed = new_slug != slug;
+        if renamed {
+            if new_dir.exists() {
+                return Err(ApiError::conflict("A category already occupies that URL"));
+            }
+            sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug).await?;
+        }
+        row.slug = new_slug.clone();
+        sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
+        let moved = renamed && old_dir.exists();
+        if moved {
+            tokio::fs::rename(&old_dir, &new_dir).await?;
+        }
+        if let Err(error) = tx.commit().await {
+            if moved {
+                tokio::fs::rename(&new_dir, &old_dir)
+                    .await
+                    .map_err(|undo| {
+                        ApiError::internal_logged("Could not update the category. The changes may be incomplete. Check the server log for details.", format!(
+                            "Category commit failed: {error}; directory restoration failed: {undo}"
+                        ))
+                    })?;
+            }
+            return Err(error.into());
+        }
+        let final_slug = new_slug;
+
+        super::commit_for_space(
+            &state,
+            &space,
+            vec![],
+            if final_slug != slug {
+                format!(
+                    "Rename category {}/{} to {}/{}",
+                    space, slug, space, final_slug
+                )
+            } else {
+                format!("Update category {}/{}", space, slug)
+            },
+        )
+        .await;
+
+        let cat_dir = state
+            .project_dir
+            .join("content")
+            .join(&space)
+            .join(&final_slug);
+        let post_count = tokio::task::spawn_blocking(move || count_posts(&cat_dir)).await?;
+
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let resource = format!("{}/{}", space, final_slug);
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::CATEGORY_UPDATE,
+                Some("category"),
+                Some(&resource),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        Ok(Json(info_from_row(&row, post_count)))
+    })
+    .await
 }
 
 mod deletion;

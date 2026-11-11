@@ -163,68 +163,78 @@ pub async fn put_card(
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<CardWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
-    validate_slug(&name)?;
-    validate_style_key(&key)?;
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("The built-in theme is read-only"));
-    }
-    use sakka_content::render::card_blocks;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
+        validate_style_key(&key)?;
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("The built-in theme is read-only"));
+        }
+        use sakka_content::render::card_blocks;
 
-    if sakka_content::render::card_blocks::has_card_marker(&body.css) {
-        return Err(ApiError::bad_request(
-            "Remove the lines that start with sakka-card: from the CSS.",
-        ));
-    }
+        if sakka_content::render::card_blocks::has_card_marker(&body.css) {
+            return Err(ApiError::bad_request(
+                "Remove the lines that start with sakka-card: from the CSS.",
+            ));
+        }
 
-    let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
-        .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
+        let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
+            .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
 
-    let writer =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
+        let writer =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
 
-    let themes_dir = state.project_dir.join("themes");
+        let themes_dir = state.project_dir.join("themes");
 
-    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml_src = tokio::fs::read_to_string(&toml_path)
+        let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+        let toml_src = tokio::fs::read_to_string(&toml_path)
+            .await
+            .unwrap_or_default();
+
+        let toml_out = card_blocks::upsert_block(
+            &toml_src,
+            &format!("# >>> sakka-card:{key}"),
+            &format!("# <<< sakka-card:{key}"),
+            &toml_body,
+        );
+        // The block goes where the theme's stylesheet keeps it (style.css or a
+        // file it imports), so the edit replaces the rules that apply.
+        let edit = crate::blocking::themes(&state.project_dir, {
+            let (name, key) = (name.clone(), key.clone());
+            move |themes| {
+                sakka_content::render::theme_css::upsert_style_block(
+                    themes,
+                    &name,
+                    "sakka-card",
+                    &key,
+                    body.css.trim(),
+                )
+            }
+        })
         .await
-        .unwrap_or_default();
+        .map_err(style_write_error)?;
+        // Ensure static/ exists before resolving its child path (resolve_theme_file
+        // canonicalizes the parent directory and fails if it is absent).
+        tokio::fs::create_dir_all(themes_dir.join(&name).join("static")).await?;
+        let css_path =
+            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
+        let css_out = edit.css;
+        // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
+        // can't leave a half-written style.css — it carries EVERY card's rules, not
+        // just this one, so a torn write would corrupt them all. CSS first: if the
+        // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
+        // than a broken reference.
+        write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
+        writer.commit().await?;
 
-    let toml_out = card_blocks::upsert_block(
-        &toml_src,
-        &format!("# >>> sakka-card:{key}"),
-        &format!("# <<< sakka-card:{key}"),
-        &toml_body,
-    );
-    // The block goes where the theme's stylesheet keeps it (style.css or a
-    // file it imports), so the edit replaces the rules that apply.
-    let edit = sakka_content::render::theme_css::upsert_style_block(
-        &themes_dir,
-        &name,
-        "sakka-card",
-        &key,
-        body.css.trim(),
-    )
-    .map_err(style_write_error)?;
-    // Ensure static/ exists before resolving its child path (resolve_theme_file
-    // canonicalizes the parent directory and fails if it is absent).
-    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
-    let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
-    let css_out = edit.css;
-    // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
-    // can't leave a half-written style.css — it carries EVERY card's rules, not
-    // just this one, so a torn write would corrupt them all. CSS first: if the
-    // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
-    // than a broken reference.
-    write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
-    writer.commit().await?;
+        state
+            .commit_queue
+            .commit(format!("Update theme {name}: card style {key}"))
+            .await;
 
-    state
-        .commit_queue
-        .commit(format!("Update theme {name}: card style {key}"))
-        .await;
-
-    Ok(Json(OkKeyResponse { ok: true, key }))
+        Ok(Json(OkKeyResponse { ok: true, key }))
+    })
+    .await
 }
 
 /// A style write's error as a response: what the admin can fix is said in full.
@@ -284,54 +294,63 @@ pub async fn delete_card(
     headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    validate_slug(&name)?;
-    validate_style_key(&key)?;
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("The built-in theme is read-only"));
-    }
-    use sakka_content::render::card_blocks::remove_block;
-    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml = tokio::fs::read_to_string(&toml_path)
-        .await
-        .ok()
-        .map(|source| {
-            remove_block(
-                &source,
-                &format!("# >>> sakka-card:{key}"),
-                &format!("# <<< sakka-card:{key}"),
-            )
-        });
-    // From whichever of style.css and the files it imports holds the block.
-    let css = sakka_content::render::theme_css::remove_style_block(
-        &state.project_dir.join("themes"),
-        &name,
-        "sakka-card",
-        &key,
-    )?
-    .map(|edit| {
-        resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))
-            .map(|css_path| (css_path, edit.css))
-    })
-    .transpose()?;
-    let writer =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-    // Unreference from the catalog first; an orphan CSS block is inert.
-    let mut writes = Vec::new();
-    if let Some(toml) = toml {
-        writes.push((toml_path, toml));
-    }
-    if let Some((css_path, css)) = css {
-        writes.push((css_path, css));
-    }
-    write_atomically(writes).await?;
-    writer.commit().await?;
-    state
-        .commit_queue
-        .commit(format!("Update theme {name}: remove card style {key}"))
-        .await;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
+        validate_style_key(&key)?;
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("The built-in theme is read-only"));
+        }
+        use sakka_content::render::card_blocks::remove_block;
+        let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+        let toml = tokio::fs::read_to_string(&toml_path)
+            .await
+            .ok()
+            .map(|source| {
+                remove_block(
+                    &source,
+                    &format!("# >>> sakka-card:{key}"),
+                    &format!("# <<< sakka-card:{key}"),
+                )
+            });
+        // From whichever of style.css and the files it imports holds the block.
+        let css = crate::blocking::themes(&state.project_dir, {
+            let (name, key) = (name.clone(), key.clone());
+            move |themes| {
+                sakka_content::render::theme_css::remove_style_block(
+                    themes,
+                    &name,
+                    "sakka-card",
+                    &key,
+                )
+            }
+        })
+        .await?
+        .map(|edit| {
+            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))
+                .map(|css_path| (css_path, edit.css))
+        })
+        .transpose()?;
+        let writer =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
+        // Unreference from the catalog first; an orphan CSS block is inert.
+        let mut writes = Vec::new();
+        if let Some(toml) = toml {
+            writes.push((toml_path, toml));
+        }
+        if let Some((css_path, css)) = css {
+            writes.push((css_path, css));
+        }
+        write_atomically(writes).await?;
+        writer.commit().await?;
+        state
+            .commit_queue
+            .commit(format!("Update theme {name}: remove card style {key}"))
+            .await;
 
-    Ok(Json(OkResponse { ok: true }))
+        Ok(Json(OkResponse { ok: true }))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -557,64 +576,74 @@ pub async fn put_section(
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<SectionWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
-    validate_slug(&name)?;
-    validate_style_key(&key)?;
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("The built-in theme is read-only"));
-    }
-    use sakka_content::render::card_blocks;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
+        validate_style_key(&key)?;
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("The built-in theme is read-only"));
+        }
+        use sakka_content::render::card_blocks;
 
-    if card_blocks::has_card_marker(&body.css) || card_blocks::has_section_marker(&body.css) {
-        return Err(ApiError::bad_request(
-            "Remove the lines that start with sakka-card: or sakka-section: from the CSS.",
-        ));
-    }
+        if card_blocks::has_card_marker(&body.css) || card_blocks::has_section_marker(&body.css) {
+            return Err(ApiError::bad_request(
+                "Remove the lines that start with sakka-card: or sakka-section: from the CSS.",
+            ));
+        }
 
-    let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
-        .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
+        let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
+            .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
 
-    let writer =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
+        let writer =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
 
-    let themes_dir = state.project_dir.join("themes");
+        let themes_dir = state.project_dir.join("themes");
 
-    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml_src = tokio::fs::read_to_string(&toml_path)
+        let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+        let toml_src = tokio::fs::read_to_string(&toml_path)
+            .await
+            .unwrap_or_default();
+
+        let toml_out = card_blocks::upsert_block(
+            &toml_src,
+            &format!("# >>> sakka-section:{key}"),
+            &format!("# <<< sakka-section:{key}"),
+            &toml_body,
+        );
+        // The block goes where the theme's stylesheet keeps it (style.css or a
+        // file it imports), so the edit replaces the rules that apply.
+        let edit = crate::blocking::themes(&state.project_dir, {
+            let (name, key) = (name.clone(), key.clone());
+            move |themes| {
+                sakka_content::render::theme_css::upsert_style_block(
+                    themes,
+                    &name,
+                    "sakka-section",
+                    &key,
+                    body.css.trim(),
+                )
+            }
+        })
         .await
-        .unwrap_or_default();
+        .map_err(style_write_error)?;
+        // Ensure static/ exists before resolving its child path (resolve_theme_file
+        // canonicalizes the parent directory and fails if it is absent).
+        tokio::fs::create_dir_all(themes_dir.join(&name).join("static")).await?;
+        let css_path =
+            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
+        let css_out = edit.css;
+        // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
+        write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
+        writer.commit().await?;
 
-    let toml_out = card_blocks::upsert_block(
-        &toml_src,
-        &format!("# >>> sakka-section:{key}"),
-        &format!("# <<< sakka-section:{key}"),
-        &toml_body,
-    );
-    // The block goes where the theme's stylesheet keeps it (style.css or a
-    // file it imports), so the edit replaces the rules that apply.
-    let edit = sakka_content::render::theme_css::upsert_style_block(
-        &themes_dir,
-        &name,
-        "sakka-section",
-        &key,
-        body.css.trim(),
-    )
-    .map_err(style_write_error)?;
-    // Ensure static/ exists before resolving its child path (resolve_theme_file
-    // canonicalizes the parent directory and fails if it is absent).
-    std::fs::create_dir_all(themes_dir.join(&name).join("static"))?;
-    let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
-    let css_out = edit.css;
-    // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
-    write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
-    writer.commit().await?;
+        state
+            .commit_queue
+            .commit(format!("Update theme {name}: section style {key}"))
+            .await;
 
-    state
-        .commit_queue
-        .commit(format!("Update theme {name}: section style {key}"))
-        .await;
-
-    Ok(Json(OkKeyResponse { ok: true, key }))
+        Ok(Json(OkKeyResponse { ok: true, key }))
+    })
+    .await
 }
 
 /// `DELETE /api/themes/{name}/sections/{key}` — remove a CMS-managed section
@@ -625,54 +654,63 @@ pub async fn delete_section(
     headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    validate_slug(&name)?;
-    validate_style_key(&key)?;
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("The built-in theme is read-only"));
-    }
-    use sakka_content::render::card_blocks::remove_block;
-    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml = tokio::fs::read_to_string(&toml_path)
-        .await
-        .ok()
-        .map(|source| {
-            remove_block(
-                &source,
-                &format!("# >>> sakka-section:{key}"),
-                &format!("# <<< sakka-section:{key}"),
-            )
-        });
-    // From whichever of style.css and the files it imports holds the block.
-    let css = sakka_content::render::theme_css::remove_style_block(
-        &state.project_dir.join("themes"),
-        &name,
-        "sakka-section",
-        &key,
-    )?
-    .map(|edit| {
-        resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))
-            .map(|css_path| (css_path, edit.css))
-    })
-    .transpose()?;
-    let writer =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-    // Unreference from the catalog first; an orphan CSS block is inert.
-    let mut writes = Vec::new();
-    if let Some(toml) = toml {
-        writes.push((toml_path, toml));
-    }
-    if let Some((css_path, css)) = css {
-        writes.push((css_path, css));
-    }
-    write_atomically(writes).await?;
-    writer.commit().await?;
-    state
-        .commit_queue
-        .commit(format!("Update theme {name}: remove section style {key}"))
-        .await;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
+        validate_style_key(&key)?;
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("The built-in theme is read-only"));
+        }
+        use sakka_content::render::card_blocks::remove_block;
+        let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+        let toml = tokio::fs::read_to_string(&toml_path)
+            .await
+            .ok()
+            .map(|source| {
+                remove_block(
+                    &source,
+                    &format!("# >>> sakka-section:{key}"),
+                    &format!("# <<< sakka-section:{key}"),
+                )
+            });
+        // From whichever of style.css and the files it imports holds the block.
+        let css = crate::blocking::themes(&state.project_dir, {
+            let (name, key) = (name.clone(), key.clone());
+            move |themes| {
+                sakka_content::render::theme_css::remove_style_block(
+                    themes,
+                    &name,
+                    "sakka-section",
+                    &key,
+                )
+            }
+        })
+        .await?
+        .map(|edit| {
+            resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))
+                .map(|css_path| (css_path, edit.css))
+        })
+        .transpose()?;
+        let writer =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
+        // Unreference from the catalog first; an orphan CSS block is inert.
+        let mut writes = Vec::new();
+        if let Some(toml) = toml {
+            writes.push((toml_path, toml));
+        }
+        if let Some((css_path, css)) = css {
+            writes.push((css_path, css));
+        }
+        write_atomically(writes).await?;
+        writer.commit().await?;
+        state
+            .commit_queue
+            .commit(format!("Update theme {name}: remove section style {key}"))
+            .await;
 
-    Ok(Json(OkResponse { ok: true }))
+        Ok(Json(OkResponse { ok: true }))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -817,47 +855,50 @@ pub async fn update_file(
     Path((name, file_path)): Path<(String, String)>,
     Json(payload): Json<UpdateFilePayload>,
 ) -> Result<Json<SavedPath>, ApiError> {
-    validate_slug(&name)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
 
-    if name == sakka_db::theme_assignments::BUILTIN_THEME {
-        return Err(ApiError::forbidden("The built-in theme is read-only"));
-    }
+        if name == sakka_db::theme_assignments::BUILTIN_THEME {
+            return Err(ApiError::forbidden("The built-in theme is read-only"));
+        }
 
-    let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
-    let authority =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
+        let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
+        let authority =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
 
-    // Create parent dirs if needed (e.g. static/)
-    if let Some(parent) = resolved.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
+        // Create parent dirs if needed (e.g. static/)
+        if let Some(parent) = resolved.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
 
-    tokio::fs::write(&resolved, &payload.content).await?;
-    authority.commit().await?;
+        tokio::fs::write(&resolved, &payload.content).await?;
+        authority.commit().await?;
 
-    state
-        .commit_queue
-        .commit(format!("Update theme {}: {}", name, file_path))
-        .await;
+        state
+            .commit_queue
+            .commit(format!("Update theme {}: {}", name, file_path))
+            .await;
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let detail = format!("{}/{}", name, file_path);
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::THEME_UPDATE,
-            Some("theme"),
-            Some(&detail),
-            None,
-            None,
-        )
-        .await;
-    });
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let detail = format!("{}/{}", name, file_path);
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::THEME_UPDATE,
+                Some("theme"),
+                Some(&detail),
+                None,
+                None,
+            )
+            .await;
+        });
 
-    Ok(Json(SavedPath { saved: file_path }))
+        Ok(Json(SavedPath { saved: file_path }))
+    })
+    .await
 }
 
 #[cfg(test)]

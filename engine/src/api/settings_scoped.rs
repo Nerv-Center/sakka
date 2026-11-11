@@ -512,44 +512,48 @@ pub async fn patch_instance_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
-    let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
-    let requires_operator = entries
-        .iter()
-        .any(|entry| entry.def.has(SettingFlag::OperatorOnly));
-    let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
-    let rebuilds_site = entries
-        .iter()
-        .any(|e| e.def.has(SettingFlag::RebuildRequired));
-    let entries = prepare_instance(&state, entries).await?;
-    let mut writer =
-        begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
-    let effects = apply_instance_authorized(&state, entries, &mut writer).await?;
-    writer.commit().await?;
-    effects.apply(&state).await;
+    crate::api::mutation::run(async move {
+        let entries =
+            validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
+        let requires_operator = entries
+            .iter()
+            .any(|entry| entry.def.has(SettingFlag::OperatorOnly));
+        let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
+        let rebuilds_site = entries
+            .iter()
+            .any(|e| e.def.has(SettingFlag::RebuildRequired));
+        let entries = prepare_instance(&state, entries).await?;
+        let mut writer =
+            begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
+        let effects = apply_instance_authorized(&state, entries, &mut writer).await?;
+        writer.commit().await?;
+        effects.apply(&state).await;
 
-    if touches_reputation {
-        rebuild_ip_reputation(&state).await;
-    }
-    let build = if rebuilds_site {
-        state.build_queue.build_background_tracked()
-    } else {
-        None
-    };
+        if touches_reputation {
+            rebuild_ip_reputation(&state).await;
+        }
+        let build = if rebuilds_site {
+            state.build_queue.build_background_tracked()
+        } else {
+            None
+        };
 
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        None,
-        None,
-        None,
-        None,
-    )
-    .await;
+        let _ = sakka_db::audit::log(
+            &state.pool,
+            Some(auth_user.id).filter(|&id| id != 0),
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await;
 
-    let mut response = read_instance_with_restart(&state).await?;
-    response.build_id = build.map(|operation| operation.id);
-    Ok(Json(response))
+        let mut response = read_instance_with_restart(&state).await?;
+        response.build_id = build.map(|operation| operation.id);
+        Ok(Json(response))
+    })
+    .await
 }
 
 /// Request body for `PUT /api/settings/instance/secrets/{key}` — one raw

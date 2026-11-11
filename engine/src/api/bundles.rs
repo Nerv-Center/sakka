@@ -242,52 +242,55 @@ pub async fn freeze_bundle(
     Path(slug): Path<String>,
     Json(body): Json<FreezeRequest>,
 ) -> Result<Json<FrozenResponse>, ApiError> {
-    validate_slug(&slug)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&slug)?;
 
-    let writer =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
-            .await?;
+        let writer =
+            crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
+                .await?;
 
-    let file_path = state.project_dir.join("lib").join(format!("{}.typ", slug));
-    let content = tokio::task::spawn_blocking({
-        let file_path = file_path.clone();
-        move || {
-            file_path
-                .exists()
-                .then(|| std::fs::read_to_string(&file_path))
-        }
-    })
-    .await?
-    .ok_or_else(|| ApiError::not_found("Bundle is not installed"))?
-    .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
-
-    let already_frozen = is_frozen(&content);
-
-    let new_content = if body.frozen && !already_frozen {
-        format!("// @frozen\n{}", content)
-    } else if !body.frozen && already_frozen {
-        content
-            .lines()
-            .filter(|line| line.trim() != "// @frozen")
-            .collect::<Vec<_>>()
-            .join("\n")
-            + "\n"
-    } else {
-        // Already in the desired state
-        writer.commit().await?;
-        return Ok(Json(FrozenResponse {
-            frozen: body.frozen,
-        }));
-    };
-
-    tokio::task::spawn_blocking(move || std::fs::write(&file_path, new_content))
+        let file_path = state.project_dir.join("lib").join(format!("{}.typ", slug));
+        let content = tokio::task::spawn_blocking({
+            let file_path = file_path.clone();
+            move || {
+                file_path
+                    .exists()
+                    .then(|| std::fs::read_to_string(&file_path))
+            }
+        })
         .await?
-        .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
-    writer.commit().await?;
+        .ok_or_else(|| ApiError::not_found("Bundle is not installed"))?
+        .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
 
-    Ok(Json(FrozenResponse {
-        frozen: body.frozen,
-    }))
+        let already_frozen = is_frozen(&content);
+
+        let new_content = if body.frozen && !already_frozen {
+            format!("// @frozen\n{}", content)
+        } else if !body.frozen && already_frozen {
+            content
+                .lines()
+                .filter(|line| line.trim() != "// @frozen")
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n"
+        } else {
+            // Already in the desired state
+            writer.commit().await?;
+            return Ok(Json(FrozenResponse {
+                frozen: body.frozen,
+            }));
+        };
+
+        tokio::task::spawn_blocking(move || std::fs::write(&file_path, new_content))
+            .await?
+            .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
+        writer.commit().await?;
+
+        Ok(Json(FrozenResponse {
+            frozen: body.frozen,
+        }))
+    })
+    .await
 }
 
 #[cfg(test)]

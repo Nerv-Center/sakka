@@ -1,5 +1,31 @@
 use super::*;
 
+#[cfg(unix)]
+#[tokio::test]
+async fn deleting_a_card_reads_imported_stylesheets_off_the_runtime_thread() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let theme = tmp.path().join("themes/owned");
+    std::fs::create_dir_all(theme.join("static")).unwrap();
+    std::fs::write(theme.join("theme.toml"), "name = \"Owned\"\n").unwrap();
+    std::fs::write(theme.join("static/style.css"), "@import \"parts.css\";\n").unwrap();
+    let headers = operator_headers(&state).await;
+    let request = delete_card(
+        State(state),
+        Extension(admin_auth()),
+        headers,
+        Path(("owned".into(), "held".into())),
+    );
+    let removed = crate::test_fifo::assert_reads_off_runtime(
+        &theme.join("static/parts.css"),
+        b"/* >>> sakka-card:held */\n.space-card--held { color: red; }\n/* <<< sakka-card:held */\n",
+        request,
+    ).await.unwrap();
+    assert!(removed.0.ok);
+}
+
 mod child_styles;
 
 // ── resolve_theme_file: path traversal prevention ─────────────────

@@ -9,6 +9,7 @@ use std::sync::Arc;
 mod private_space_authority_tests;
 
 mod errors;
+mod mutation;
 mod network_boundary;
 mod request_auth;
 mod request_policy;

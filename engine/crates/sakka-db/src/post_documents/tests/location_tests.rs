@@ -157,14 +157,19 @@ async fn location_restore_cannot_reactivate_a_tombstone_at_a_stored_bad_name() {
 async fn location_stored_bad_name_stays_readable_and_can_move_out() {
     let (p, a) = fixture().await;
     let post = stored_at(&p, &a, "a:b").await;
-    let found = find_by_location(&p, &a.reader(), &at("a:b")).await.unwrap().unwrap();
+    let found = find_by_location(&p, &a.reader(), &at("a:b"))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(found.post_id, post);
     assert!(matches!(
         select_source(&p, &a.reader(), &at("a:b")).await.unwrap(),
         SourceSelection::Saved(_)
     ));
     assert_eq!(
-        retained_source_locations(&p, &a.reader(), &post).await.unwrap(),
+        retained_source_locations(&p, &a.reader(), &post)
+            .await
+            .unwrap(),
         vec![at("a:b")]
     );
     let moved = move_document(&p, a.grant(), &post, "1", at("fixed"))

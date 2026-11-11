@@ -316,10 +316,14 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            sakka_db::post_documents::list_external_proposals(&pool, &actor.reader(), &document.post_id)
-                .await
-                .unwrap()
-                .is_empty(),
+            sakka_db::post_documents::list_external_proposals(
+                &pool,
+                &actor.reader(),
+                &document.post_id
+            )
+            .await
+            .unwrap()
+            .is_empty(),
             "The dropped start cannot pair with a later end"
         );
         // A recent start still pairs with its end.
@@ -386,10 +390,13 @@ mod tests {
             )
             .await
             .unwrap();
-        let proposals =
-            sakka_db::post_documents::list_external_proposals(&pool, &actor.reader(), &document.post_id)
-                .await
-                .unwrap();
+        let proposals = sakka_db::post_documents::list_external_proposals(
+            &pool,
+            &actor.reader(),
+            &document.post_id,
+        )
+        .await
+        .unwrap();
         assert_eq!(proposals.len(), 1);
         assert_eq!(proposals[0].location.slug, "external");
         sakka_db::test_support::cleanup(pool).await;

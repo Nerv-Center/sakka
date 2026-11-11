@@ -390,56 +390,59 @@ pub async fn import_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
-    let prepared = match payload.version {
-        EXPORT_VERSION => {
-            prepare_import_v2(&state, payload.settings, payload.infra, payload.extra).await?
+    crate::api::mutation::run(async move {
+        let prepared = match payload.version {
+            EXPORT_VERSION => {
+                prepare_import_v2(&state, payload.settings, payload.infra, payload.extra).await?
+            }
+            1 => prepare_import_v1(&state, payload.settings).await?,
+            v => {
+                return Err(ApiError::bad_request(format!(
+                    "This file comes from an unsupported version ({v}). Export the settings again from this server."
+                )));
+            }
+        };
+        let mut writer =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
+        let result = write_import(&state, prepared, &mut writer).await?;
+        writer.commit().await?;
+
+        // An import can silently write any subset of the reputation/geoip keys
+        // (v1 batch-writes everything non-secret; v2's `settings` map does too,
+        // once it passes the stricter per-key validation) — the same stale-
+        // checker exposure `patch_instance_settings` closes, through the
+        // backup-restore door instead of the settings form. Unconditional is
+        // deliberate: figuring out which of the 11 keys an import actually
+        // touched isn't worth it when the rebuild itself is cheap.
+        rebuild_ip_reputation(&state).await;
+        // The same holds for the crawler policy and its custom rules, and for
+        // the crawler observation settings.
+        state.reload_crawler_cache().await;
+        if let Err(error) = crate::serve::crawler_observer::refresh_config(&state).await {
+            tracing::warn!(%error, "imported observation settings; retaining last known runtime configuration until refresh succeeds");
         }
-        1 => prepare_import_v1(&state, payload.settings).await?,
-        v => {
-            return Err(ApiError::bad_request(format!(
-                "This file comes from an unsupported version ({v}). Export the settings again from this server."
-            )));
-        }
-    };
-    let mut writer =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-    let result = write_import(&state, prepared, &mut writer).await?;
-    writer.commit().await?;
 
-    // An import can silently write any subset of the reputation/geoip keys
-    // (v1 batch-writes everything non-secret; v2's `settings` map does too,
-    // once it passes the stricter per-key validation) — the same stale-
-    // checker exposure `patch_instance_settings` closes, through the
-    // backup-restore door instead of the settings form. Unconditional is
-    // deliberate: figuring out which of the 11 keys an import actually
-    // touched isn't worth it when the rebuild itself is cheap.
-    rebuild_ip_reputation(&state).await;
-    // The same holds for the crawler policy and its custom rules, and for
-    // the crawler observation settings.
-    state.reload_crawler_cache().await;
-    if let Err(error) = crate::serve::crawler_observer::refresh_config(&state).await {
-        tracing::warn!(%error, "imported observation settings; retaining last known runtime configuration until refresh succeeds");
-    }
+        // An import can also change what the public pages show: manifest keys
+        // flagged `RebuildRequired`, and `extra` keys the manifest does not
+        // declare (layout, home sections, components). Rebuild the site.
+        state.build_queue.build_background();
 
-    // An import can also change what the public pages show: manifest keys
-    // flagged `RebuildRequired`, and `extra` keys the manifest does not
-    // declare (layout, home sections, components). Rebuild the site.
-    state.build_queue.build_background();
+        let detail = format!("imported {} settings", result.imported);
+        let _ = sakka_db::audit::log(
+            &state.pool,
+            Some(auth_user.id).filter(|&id| id != 0),
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            None,
+            None,
+            Some(&detail),
+            None,
+        )
+        .await;
 
-    let detail = format!("imported {} settings", result.imported);
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        None,
-        None,
-        Some(&detail),
-        None,
-    )
-    .await;
-
-    Ok(Json(result))
+        Ok(Json(result))
+    })
+    .await
 }
 
 /// Validated import payload that has not yet changed either store.

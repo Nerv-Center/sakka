@@ -558,32 +558,39 @@ pub async fn import(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<ThemeInfo>, ApiError> {
-    // Pull the first file field. We accept any field name but require a filename
-    // (that's what carries the slug).
+    // Consume the complete upload before admitting a mutation. Retain the
+    // first file field and drain other fields without buffering them.
     let mut zip_bytes: Option<Vec<u8>> = None;
     let mut upload_name: Option<String> = None;
 
-    while let Some(field) = multipart
+    while let Some(mut field) = multipart
         .next_field()
         .await
         .map_err(|e| ApiError::bad_request(format!("Multipart error: {e}")))?
     {
-        let Some(fname) = field.file_name().map(|s| s.to_string()) else {
-            continue;
-        };
-        let data = field
-            .bytes()
-            .await
-            .map_err(|e| ApiError::bad_request(format!("Failed to read upload: {e}")))?;
-        if data.len() > MAX_IMPORT_UPLOAD_BYTES {
-            return Err(ApiError::payload_too_large(format!(
-                "Upload too large (max {} MB)",
-                MAX_IMPORT_UPLOAD_BYTES / 1024 / 1024
-            )));
+        if zip_bytes.is_none()
+            && let Some(fname) = field.file_name().map(str::to_owned)
+        {
+            let data = field
+                .bytes()
+                .await
+                .map_err(|e| ApiError::bad_request(format!("Failed to read upload: {e}")))?;
+            if data.len() > MAX_IMPORT_UPLOAD_BYTES {
+                return Err(ApiError::payload_too_large(format!(
+                    "Upload too large (max {} MB)",
+                    MAX_IMPORT_UPLOAD_BYTES / 1024 / 1024
+                )));
+            }
+            zip_bytes = Some(data.to_vec());
+            upload_name = Some(fname);
+        } else {
+            while field
+                .chunk()
+                .await
+                .map_err(|e| ApiError::bad_request(format!("Failed to read upload: {e}")))?
+                .is_some()
+            {}
         }
-        zip_bytes = Some(data.to_vec());
-        upload_name = Some(fname);
-        break;
     }
 
     let zip_bytes = zip_bytes.ok_or_else(|| ApiError::bad_request("No file in upload"))?;
@@ -592,65 +599,72 @@ pub async fn import(
     let slug = slug_from_filename(&upload_name);
     validate_slug(&slug)?;
 
-    let mut authority =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-    let themes_dir = state.project_dir.join("themes");
-    let installed = tokio::task::spawn_blocking({
-        let (themes_dir, slug) = (themes_dir.clone(), slug.clone());
-        move || {
-            std::fs::create_dir_all(&themes_dir)
-                .map(|()| install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug))
+    crate::api::mutation::run(async move {
+        let mut authority = crate::api::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
+        )
+        .await?;
+        let themes_dir = state.project_dir.join("themes");
+        let installed = tokio::task::spawn_blocking({
+            let (themes_dir, slug) = (themes_dir.clone(), slug.clone());
+            move || {
+                std::fs::create_dir_all(&themes_dir)
+                    .map(|()| install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug))
+            }
+        })
+        .await??;
+        let installed = installed?;
+        // Replace rather than add: rows left under this slug by a deleted theme of
+        // the same name must not mix with the imported settings.
+        if let Err(error) = authority
+            .replace_theme_configs(&slug, &installed.settings)
+            .await
+        {
+            // Fail closed: no theme without the settings its archive carries.
+            let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
+            return Err(error.into());
         }
-    })
-    .await??;
-    let installed = installed?;
-    // Replace rather than add: rows left under this slug by a deleted theme of
-    // the same name must not mix with the imported settings.
-    if let Err(error) = authority
-        .replace_theme_configs(&slug, &installed.settings)
-        .await
-    {
-        // Fail closed: no theme without the settings its archive carries.
-        let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
-        return Err(error.into());
-    }
-    if let Err(error) = authority.commit().await {
-        let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
-        return Err(error.into());
-    }
+        if let Err(error) = authority.commit().await {
+            let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
+            return Err(error.into());
+        }
 
-    state
-        .commit_queue
-        .commit(format!("Import theme {slug}"))
-        .await;
-    let build_id = super::catalog::start_site_rebuild(&state);
+        state
+            .commit_queue
+            .commit(format!("Import theme {slug}"))
+            .await;
+        let build_id = super::catalog::start_site_rebuild(&state);
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let slug_audit = slug.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::THEME_IMPORT,
-            Some("theme"),
-            Some(&slug_audit),
-            None,
-            None,
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let slug_audit = slug.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::THEME_IMPORT,
+                Some("theme"),
+                Some(&slug_audit),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        let palette = crate::api::themes::palette::load_one(
+            state.project_dir.join("themes"),
+            &slug,
+            &state.pool,
         )
         .await;
-    });
-
-    let palette =
-        crate::api::themes::palette::load_one(state.project_dir.join("themes"), &slug, &state.pool)
-            .await;
-    Ok(Json(ThemeInfo {
-        slug,
-        templates: installed.templates,
-        palette,
-        build_id,
-    }))
+        Ok(Json(ThemeInfo {
+            slug,
+            templates: installed.templates,
+            palette,
+            build_id,
+        }))
+    })
+    .await
 }
 
 /// Derive a theme slug from an uploaded filename: drop a trailing `.zip`

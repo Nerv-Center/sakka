@@ -165,7 +165,8 @@ mod tests {
             db::users::create(&p, "owner", "fake", db::users::Role::User)
                 .await
                 .unwrap(),
-        ).await;
+        )
+        .await;
         db::permissions::set(&p, actor.user_id, "news", "author")
             .await
             .unwrap();

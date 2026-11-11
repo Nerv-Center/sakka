@@ -478,84 +478,87 @@ pub async fn update_config(
     headers: HeaderMap,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    let mut config = crate::site_config::load(&state.project_dir).await?;
+    crate::api::mutation::run(async move {
+        let mut config = crate::site_config::load(&state.project_dir).await?;
 
-    if let Some(enabled) = payload.enabled {
-        config.git.enabled = enabled;
-    }
-    if let Some(remote_url) = payload.remote_url {
-        config.git.remote_url = if remote_url.is_empty() {
-            None
-        } else {
-            validate_remote_url(&remote_url)?;
-            Some(remote_url)
-        };
-    }
-    if let Some(auth_method) = payload.auth_method {
-        config.git.auth_method = if auth_method.is_empty() {
-            None
-        } else {
-            Some(auth_method)
-        };
-    }
-    if let Some(username) = payload.username {
-        config.git.username = if username.is_empty() {
-            None
-        } else {
-            Some(username)
-        };
-    }
-    if let Some(token) = payload.token {
-        config.git.token = if token.is_empty() { None } else { Some(token) };
-    }
-    if let Some(ssh_key_path) = payload.ssh_key_path {
-        config.git.ssh_key_path = if ssh_key_path.is_empty() {
-            None
-        } else {
-            validate_ssh_key_path(&ssh_key_path)?;
-            Some(ssh_key_path)
-        };
-    }
-
-    let writer =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-
-    // If remote URL changed, update the git remote too, off the runtime.
-    if let Some(url) = config.git.remote_url.clone() {
-        let project_dir = state.project_dir.clone();
-        if let Err(e) =
-            crate::blocking::run(move || git::configure_remote(&project_dir, &url)).await
-        {
-            eprintln!("Warning: failed to configure git remote: {}", e);
+        if let Some(enabled) = payload.enabled {
+            config.git.enabled = enabled;
         }
-    }
+        if let Some(remote_url) = payload.remote_url {
+            config.git.remote_url = if remote_url.is_empty() {
+                None
+            } else {
+                validate_remote_url(&remote_url)?;
+                Some(remote_url)
+            };
+        }
+        if let Some(auth_method) = payload.auth_method {
+            config.git.auth_method = if auth_method.is_empty() {
+                None
+            } else {
+                Some(auth_method)
+            };
+        }
+        if let Some(username) = payload.username {
+            config.git.username = if username.is_empty() {
+                None
+            } else {
+                Some(username)
+            };
+        }
+        if let Some(token) = payload.token {
+            config.git.token = if token.is_empty() { None } else { Some(token) };
+        }
+        if let Some(ssh_key_path) = payload.ssh_key_path {
+            config.git.ssh_key_path = if ssh_key_path.is_empty() {
+                None
+            } else {
+                validate_ssh_key_path(&ssh_key_path)?;
+                Some(ssh_key_path)
+            };
+        }
 
-    crate::site_config::save(&config, &state.project_dir).await?;
-    writer.commit().await?;
+        let writer =
+            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+                .await?;
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::GIT_CONFIG,
-            Some("git"),
-            Some("config"),
-            None,
-            None,
-        )
-        .await;
-    });
+        // If remote URL changed, update the git remote too, off the runtime.
+        if let Some(url) = config.git.remote_url.clone() {
+            let project_dir = state.project_dir.clone();
+            if let Err(e) =
+                crate::blocking::run(move || git::configure_remote(&project_dir, &url)).await
+            {
+                eprintln!("Warning: failed to configure git remote: {}", e);
+            }
+        }
 
-    Ok(Json(GitConfigResponse {
-        enabled: config.git.enabled,
-        remote_url: config.git.remote_url,
-        auth_method: config.git.auth_method,
-        username: config.git.username,
-        has_token: config.git.token.is_some(),
-    }))
+        crate::site_config::save(&config, &state.project_dir).await?;
+        writer.commit().await?;
+
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::GIT_CONFIG,
+                Some("git"),
+                Some("config"),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        Ok(Json(GitConfigResponse {
+            enabled: config.git.enabled,
+            remote_url: config.git.remote_url,
+            auth_method: config.git.auth_method,
+            username: config.git.username,
+            has_token: config.git.token.is_some(),
+        }))
+    })
+    .await
 }
 
 // --- Helpers ---

@@ -312,7 +312,9 @@ async fn assert_sync_keeps_going(
             .is_empty()
     );
     assert_eq!(
-        &get_document(p, &a.reader(), &managed.post_id).await.unwrap(),
+        &get_document(p, &a.reader(), &managed.post_id)
+            .await
+            .unwrap(),
         managed
     );
 }

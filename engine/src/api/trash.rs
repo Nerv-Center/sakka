@@ -202,119 +202,122 @@ pub async fn restore(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<TrashedPost>, ApiError> {
-    validate_slug(&space)?;
-    validate_slug(&category)?;
-    validate_slug(&slug)?;
-    let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
+    crate::api::mutation::run(async move {
+        validate_slug(&space)?;
+        validate_slug(&category)?;
+        validate_slug(&slug)?;
+        let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
 
-    let trash_path = state
-        .project_dir
-        .join(".trash")
-        .join(&space)
-        .join(&category)
-        .join(format!("{}.typ", slug));
+        let trash_path = state
+            .project_dir
+            .join(".trash")
+            .join(&space)
+            .join(&category)
+            .join(format!("{}.typ", slug));
 
-    if !trash_path.exists() {
-        return Err(ApiError::not_found(format!(
-            "Trashed post not found: {}/{}/{}",
-            space, category, slug
-        )));
-    }
-
-    // Check target category directory exists
-    let target_cat_dir = state
-        .project_dir
-        .join("content")
-        .join(&space)
-        .join(&category);
-    if !target_cat_dir.exists() {
-        return Err(ApiError::conflict(format!(
-            "Target category no longer exists: {}/{}",
-            space, category
-        )));
-    }
-
-    let target_path = target_cat_dir.join(format!("{}.typ", slug));
-    if target_path.exists() {
-        return Err(ApiError::conflict(format!(
-            "A post already exists at {}/{}/{}",
-            space, category, slug
-        )));
-    }
-
-    // Read, strip deleted_at, write to content/
-    let raw = tokio::fs::read_to_string(&trash_path).await?;
-    let (mut fm, body) = parse_frontmatter(&raw)?;
-    fm.deleted_at = None;
-
-    let content = fm
-        .serialize_with_body(&body)
-        .map_err(|e| anyhow::anyhow!(e))?;
-    sakka_db::posts::restore_in(
-        &mut tx,
-        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
-    )
-    .await?;
-    // The restored source and the Trash removal stay one step, so a dropped
-    // request cannot leave the post in both places.
-    tokio::task::spawn_blocking({
-        let (trash_path, target_path) = (trash_path.clone(), target_path.clone());
-        move || {
-            crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
-            if let Err(error) = std::fs::remove_file(&trash_path) {
-                std::fs::remove_file(&target_path).map_err(|undo| {
-                    ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!("Restore failed: {error}; cleanup failed: {undo}"))
-                })?;
-                return Err(error.into());
-            }
-            Ok::<_, ApiError>(())
+        if !trash_path.exists() {
+            return Err(ApiError::not_found(format!(
+                "Trashed post not found: {}/{}/{}",
+                space, category, slug
+            )));
         }
-    })
-    .await??;
-    if let Err(error) = tx.commit().await {
-        let failure = error.to_string();
-        tokio::task::spawn_blocking(move || {
-            crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
-                ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
-                    "Restore commit failed: {failure}; trash restoration failed: {undo:?}"
-                ))
-            })?;
-            std::fs::remove_file(&target_path).map_err(|undo| {
-                ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
-                    "Restore commit failed: {failure}; cleanup failed: {undo}"
-                ))
-            })
+
+        // Check target category directory exists
+        let target_cat_dir = state
+            .project_dir
+            .join("content")
+            .join(&space)
+            .join(&category);
+        if !target_cat_dir.exists() {
+            return Err(ApiError::conflict(format!(
+                "Target category no longer exists: {}/{}",
+                space, category
+            )));
+        }
+
+        let target_path = target_cat_dir.join(format!("{}.typ", slug));
+        if target_path.exists() {
+            return Err(ApiError::conflict(format!(
+                "A post already exists at {}/{}/{}",
+                space, category, slug
+            )));
+        }
+
+        // Read, strip deleted_at, write to content/
+        let raw = tokio::fs::read_to_string(&trash_path).await?;
+        let (mut fm, body) = parse_frontmatter(&raw)?;
+        fm.deleted_at = None;
+
+        let content = fm
+            .serialize_with_body(&body)
+            .map_err(|e| anyhow::anyhow!(e))?;
+        sakka_db::posts::restore_in(
+            &mut tx,
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
+        )
+        .await?;
+        // The restored source and the Trash removal stay one step, so a dropped
+        // request cannot leave the post in both places.
+        tokio::task::spawn_blocking({
+            let (trash_path, target_path) = (trash_path.clone(), target_path.clone());
+            move || {
+                crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
+                if let Err(error) = std::fs::remove_file(&trash_path) {
+                    std::fs::remove_file(&target_path).map_err(|undo| {
+                        ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!("Restore failed: {error}; cleanup failed: {undo}"))
+                    })?;
+                    return Err(error.into());
+                }
+                Ok::<_, ApiError>(())
+            }
         })
         .await??;
-        return Err(error.into());
-    }
-    let trash_root = state.project_dir.join(".trash");
-    tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
+        if let Err(error) = tx.commit().await {
+            let failure = error.to_string();
+            tokio::task::spawn_blocking(move || {
+                crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
+                    ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
+                        "Restore commit failed: {failure}; trash restoration failed: {undo:?}"
+                    ))
+                })?;
+                std::fs::remove_file(&target_path).map_err(|undo| {
+                    ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
+                        "Restore commit failed: {failure}; cleanup failed: {undo}"
+                    ))
+                })
+            })
+            .await??;
+            return Err(error.into());
+        }
+        let trash_root = state.project_dir.join(".trash");
+        tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
 
-    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
-    super::commit_for_space(
-        &state,
-        &space,
-        vec![rel],
-        format!("Restore {}/{}/{}", space, category, slug),
-    )
-    .await;
+        let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+        super::commit_for_space(
+            &state,
+            &space,
+            vec![rel],
+            format!("Restore {}/{}/{}", space, category, slug),
+        )
+        .await;
 
-    state.build_queue.build_background();
+        state.build_queue.build_background();
 
-    Ok(Json(TrashedPost {
-        slug,
-        title: fm.title,
-        date: fm.date,
-        tags: fm.tags,
-        summary: fm.summary,
-        draft: fm.draft,
-        space,
-        category,
-        deleted_at: String::new(),
-        managed_post_id: None,
-        revision: None,
-    }))
+        Ok(Json(TrashedPost {
+            slug,
+            title: fm.title,
+            date: fm.date,
+            tags: fm.tags,
+            summary: fm.summary,
+            draft: fm.draft,
+            space,
+            category,
+            deleted_at: String::new(),
+            managed_post_id: None,
+            revision: None,
+        }))
+    })
+    .await
 }
 
 /// Permanently delete a trashed post.
@@ -442,53 +445,56 @@ pub async fn destroy(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
-    validate_slug(&space)?;
-    validate_slug(&category)?;
-    validate_slug(&slug)?;
-    let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
+    crate::api::mutation::run(async move {
+        validate_slug(&space)?;
+        validate_slug(&category)?;
+        validate_slug(&slug)?;
+        let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
 
-    let trash_path = state
-        .project_dir
-        .join(".trash")
-        .join(&space)
-        .join(&category)
-        .join(format!("{}.typ", slug));
+        let trash_path = state
+            .project_dir
+            .join(".trash")
+            .join(&space)
+            .join(&category)
+            .join(format!("{}.typ", slug));
 
-    if !trash_path.exists() {
-        return Err(ApiError::not_found(format!(
-            "Trashed post not found: {}/{}/{}",
-            space, category, slug
-        )));
-    }
+        if !trash_path.exists() {
+            return Err(ApiError::not_found(format!(
+                "Trashed post not found: {}/{}/{}",
+                space, category, slug
+            )));
+        }
 
-    let raw = tokio::fs::read(&trash_path).await?;
-    sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
-    tokio::fs::remove_file(&trash_path).await?;
-    if let Err(error) = tx.commit().await {
-        let failure = error.to_string();
-        tokio::task::spawn_blocking(move || {
-            crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
-                ApiError::internal_logged("Could not delete the post permanently. The changes may be incomplete. Check the server log for details.", format!(
-                    "Purge commit failed: {failure}; trash restoration failed: {undo:?}"
-                ))
+        let raw = tokio::fs::read(&trash_path).await?;
+        sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
+        tokio::fs::remove_file(&trash_path).await?;
+        if let Err(error) = tx.commit().await {
+            let failure = error.to_string();
+            tokio::task::spawn_blocking(move || {
+                crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
+                    ApiError::internal_logged("Could not delete the post permanently. The changes may be incomplete. Check the server log for details.", format!(
+                        "Purge commit failed: {failure}; trash restoration failed: {undo:?}"
+                    ))
+                })
             })
-        })
-        .await??;
-        return Err(error.into());
-    }
-    let trash_root = state.project_dir.join(".trash");
-    tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
+            .await??;
+            return Err(error.into());
+        }
+        let trash_root = state.project_dir.join(".trash");
+        tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
 
-    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
-    super::commit_for_space(
-        &state,
-        &space,
-        vec![rel],
-        format!("Permanently delete {}/{}/{}", space, category, slug),
-    )
-    .await;
+        let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+        super::commit_for_space(
+            &state,
+            &space,
+            vec![rel],
+            format!("Permanently delete {}/{}/{}", space, category, slug),
+        )
+        .await;
 
-    Ok(Json(DeletedName { deleted: slug }))
+        Ok(Json(DeletedName { deleted: slug }))
+    })
+    .await
 }
 
 /// Remove empty parent directories up to (but not including) the root.

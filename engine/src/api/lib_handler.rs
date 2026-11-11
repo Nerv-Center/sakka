@@ -111,53 +111,58 @@ pub async fn update(
     Path(name): Path<String>,
     Json(payload): Json<UpdateLibPayload>,
 ) -> Result<Json<LibModuleContent>, ApiError> {
-    validate_slug(&name)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
 
-    let writer =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-
-    let lib_dir = state.project_dir.join("lib");
-    let path = lib_dir.join(format!("{}.typ", name));
-    let content = payload.content.clone();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-        std::fs::create_dir_all(&lib_dir)
-            .map_err(|e| anyhow::anyhow!("Failed to create lib directory: {}", e))?;
-        std::fs::write(&path, content).map_err(|e| anyhow::anyhow!("Failed to write module: {}", e))
-    })
-    .await??;
-    writer.commit().await?;
-
-    state
-        .commit_queue
-        .commit(format!("Update lib module: {}", name))
-        .await;
-
-    // Fire-and-forget audit event
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::LIB_UPDATE,
-            Some("lib"),
-            Some(&name_audit),
-            None,
-            None,
+        let writer = crate::api::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
         )
-        .await;
-    });
+        .await?;
 
-    let exports = parse_exports(&payload.content);
+        let lib_dir = state.project_dir.join("lib");
+        let path = lib_dir.join(format!("{}.typ", name));
+        let content = payload.content.clone();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            std::fs::create_dir_all(&lib_dir)
+                .map_err(|e| anyhow::anyhow!("Failed to create lib directory: {}", e))?;
+            std::fs::write(&path, content)
+                .map_err(|e| anyhow::anyhow!("Failed to write module: {}", e))
+        })
+        .await??;
+        writer.commit().await?;
 
-    Ok(Json(LibModuleContent {
-        name: name.clone(),
-        filename: format!("{}.typ", name),
-        content: payload.content,
-        exports,
-    }))
+        state
+            .commit_queue
+            .commit(format!("Update lib module: {}", name))
+            .await;
+
+        // Fire-and-forget audit event
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let name_audit = name.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::LIB_UPDATE,
+                Some("lib"),
+                Some(&name_audit),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        let exports = parse_exports(&payload.content);
+
+        Ok(Json(LibModuleContent {
+            name: name.clone(),
+            filename: format!("{}.typ", name),
+            content: payload.content,
+            exports,
+        }))
+    })
+    .await
 }
 
 /// DELETE /api/lib/:name — delete a library module. Requires admin role.
@@ -167,42 +172,46 @@ pub async fn delete(
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
-    validate_slug(&name)?;
+    crate::api::mutation::run(async move {
+        validate_slug(&name)?;
 
-    let writer =
-        crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
-            .await?;
-
-    let path = state.project_dir.join("lib").join(format!("{}.typ", name));
-    tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::remove_file(&path)))
-        .await?
-        .ok_or_else(|| ApiError::not_found(format!("Module '{}' not found", name)))?
-        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
-    writer.commit().await?;
-
-    state
-        .commit_queue
-        .commit(format!("Delete lib module: {}", name))
-        .await;
-
-    // Fire-and-forget audit event
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::LIB_DELETE,
-            Some("lib"),
-            Some(&name_audit),
-            None,
-            None,
+        let writer = crate::api::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
         )
-        .await;
-    });
+        .await?;
 
-    Ok(Json(DeletedName { deleted: name }))
+        let path = state.project_dir.join("lib").join(format!("{}.typ", name));
+        tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::remove_file(&path)))
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("Module '{}' not found", name)))?
+            .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
+        writer.commit().await?;
+
+        state
+            .commit_queue
+            .commit(format!("Delete lib module: {}", name))
+            .await;
+
+        // Fire-and-forget audit event
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let name_audit = name.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::LIB_DELETE,
+                Some("lib"),
+                Some(&name_audit),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        Ok(Json(DeletedName { deleted: name }))
+    })
+    .await
 }
 
 #[cfg(test)]
