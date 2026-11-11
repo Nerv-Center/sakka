@@ -30,6 +30,45 @@ struct UploadBody {
     dropped: Arc<AtomicBool>,
 }
 
+#[tokio::test]
+async fn queued_font_deletion_rechecks_credentials_and_operator_authority() {
+    for revoke_operator in [false, true] {
+        let (tmp, state, id, session) = operator().await;
+        let path = tmp.path().join("themes/owned/static/fonts/retained.woff2");
+        std::fs::write(&path, b"existing font").unwrap();
+        let (started, resume) = crate::api::auth::credential_race_tests::install(
+            "font-delete-admission",
+            &state.project_dir.to_string_lossy(),
+        );
+        let request = Request::builder()
+            .method("DELETE")
+            .uri("/themes/owned/fonts/retained.woff2")
+            .header("cookie", format!("sakka_session={session}"))
+            .body(Body::empty())
+            .unwrap();
+        let caller = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
+        tokio::time::timeout(Duration::from_secs(5), started)
+            .await
+            .unwrap()
+            .unwrap();
+        if revoke_operator {
+            sakka_db::operators::revoke(&state.pool, id).await.unwrap();
+        } else {
+            sakka_db::sessions::delete_for_user(&state.pool, id)
+                .await
+                .unwrap();
+        }
+        resume.send(()).unwrap();
+        let response = caller.await.unwrap().unwrap();
+        assert!(
+            matches!(response.status().as_u16(), 401 | 403),
+            "queued deletion survived revocation (operator={revoke_operator}): {}",
+            response.status()
+        );
+        assert_eq!(std::fs::read(path).unwrap(), b"existing font");
+    }
+}
+
 impl tokio_stream::Stream for UploadBody {
     type Item = Result<Bytes, std::io::Error>;
 

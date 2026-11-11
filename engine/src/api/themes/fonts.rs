@@ -266,9 +266,17 @@ pub async fn upload_font(
 
 pub async fn delete_font(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((name, filename)): Path<(String, String)>,
+    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
     crate::api::mutation::run(async move {
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "font-delete-admission",
+            &state.project_dir.to_string_lossy(),
+        )
+        .await;
         validate_slug(&name)?;
 
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -293,7 +301,12 @@ pub async fn delete_font(
             )));
         }
 
+        let authority = super::super::settings_scoped::begin_current_admin_write(
+            &state, &auth_user, &headers, true,
+        )
+        .await?;
         tokio::fs::remove_file(&font_path).await?;
+        authority.commit().await?;
 
         state
             .commit_queue
