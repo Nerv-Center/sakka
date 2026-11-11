@@ -79,7 +79,7 @@ pub async fn delete(
         let mut moved_to_general = 0;
         let mut loses_public_readability = false;
         let config = source.join("_category.toml");
-        // Every source is read off the runtime worker before the first post row changes.
+        // Preflight paths before changing rows, then read each source on the blocking pool.
         let scan = tokio::task::spawn_blocking({
             let (source, config, general) = (source.clone(), config.clone(), general.clone());
             let selected: HashSet<String> = selected.iter().map(|slug| slug.to_string()).collect();
@@ -92,13 +92,17 @@ pub async fn delete(
         })
         .await??;
         let config_bytes = scan.config_bytes;
-        for post in scan.posts {
+        let mut posts = observe_posts(scan.posts);
+        loop {
+            let (post, remaining) = tokio::task::spawn_blocking(move || (posts.next(), posts)).await?;
+            posts = remaining;
+            let Some(post) = post else { break };
+            let (post, fm) = post?;
             let (destination_space, destination_category) = if post.chosen {
                 (target_space, target_category)
             } else {
                 (space.as_str(), "general")
             };
-            let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&post.raw)?;
             loses_public_readability |= post.chosen
                 && moves_to_private_space
                 && !fm.draft
@@ -210,7 +214,7 @@ pub async fn delete(
     .await
 }
 
-/// The category's legacy files, read before any of its rows change.
+/// The category's legacy paths, checked before any of its rows change.
 struct CategoryScan {
     config_bytes: Option<Vec<u8>>,
     posts: Vec<ScannedPost>,
@@ -221,10 +225,27 @@ struct ScannedPost {
     slug: String,
     chosen: bool,
     destination: PathBuf,
-    raw: String,
 }
 
-/// Read the category config and every post source, refusing non-post files
+fn observe_posts(
+    posts: Vec<ScannedPost>,
+) -> impl Iterator<
+    Item = Result<
+        (
+            ScannedPost,
+            sakka_content::content::frontmatter::Frontmatter,
+        ),
+        ApiError,
+    >,
+> {
+    posts.into_iter().map(|post| {
+        let raw = std::fs::read_to_string(&post.path)?;
+        let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+        Ok((post, fm))
+    })
+}
+
+/// Read the category config and enumerate source paths, refusing non-post files
 /// and occupied destinations. Selected posts go to `target`, the rest to `general`.
 fn scan_category(
     source: &FsPath,
@@ -267,13 +288,11 @@ fn scan_category(
                     "Post '{post_slug}' already exists in target category"
                 )));
             }
-            let raw = std::fs::read_to_string(&path)?;
             posts.push(ScannedPost {
                 path,
                 slug: post_slug,
                 chosen,
                 destination,
-                raw,
             });
         }
     }
@@ -370,3 +389,6 @@ fn rollback(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
