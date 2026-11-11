@@ -4,6 +4,8 @@ use super::*;
 use std::sync::{Arc, Barrier};
 use tempfile::TempDir;
 
+mod mutation_store;
+
 /// Set up a minimal git repo with themes directory and an initial template.
 /// Root repo tracks themes/* and lib/* (NOT content — that's in codename repos).
 fn setup_project(tmp: &Path) {

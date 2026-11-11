@@ -87,3 +87,5 @@ __pycache__/
 
 # hallmark design-skill cache (local)
 .hallmark/
+
+/.sakka-mutations/

@@ -21,6 +21,7 @@ fn repo_lock(repo_path: &Path) -> Arc<StdMutex<()>> {
 }
 
 mod history;
+mod staging;
 pub use history::{
     DiffLine, GitCommitMeta, VersionEntry, codename_file_at_version, codename_file_diff,
     codename_file_history, codename_file_history_current_incarnation, codename_file_history_since,
@@ -70,10 +71,11 @@ fn open_or_init(project_dir: &Path) -> Result<Repository> {
 
             // Stage .gitignore and create initial commit
             {
+                staging::protect(&repo)?;
                 let mut index = repo.index()?;
                 index.add_path(Path::new(".gitignore"))?;
-                index.write()?;
-                let tree_oid = index.write_tree()?;
+
+                let tree_oid = staging::write_tree(&mut index)?;
                 let tree = repo.find_tree(tree_oid)?;
                 let sig = signature()?;
 
@@ -100,14 +102,14 @@ pub fn commit_content(project_dir: &Path, message: &str) -> Result<Option<Oid>> 
 /// Internal: commit without acquiring the lock (caller must hold it).
 fn commit_content_impl(project_dir: &Path, message: &str) -> Result<Option<Oid>> {
     let repo = open_or_init(project_dir)?;
+    staging::protect(&repo)?;
     let mut index = repo.index()?;
 
     // Stage themes and lib only — content is tracked by per-codename repos
     index.add_all(["themes/*", "lib/*"], git2::IndexAddOption::DEFAULT, None)?;
     index.update_all(["themes/*", "lib/*"], None)?;
-    index.write()?;
 
-    let tree_oid = index.write_tree()?;
+    let tree_oid = staging::write_tree(&mut index)?;
     let tree = repo.find_tree(tree_oid)?;
 
     // Check if there are actual changes vs HEAD
@@ -182,12 +184,12 @@ pub fn squash_post_commits(
     repo.reset(reset_target.as_object(), git2::ResetType::Soft, None)?;
 
     // Re-stage and commit — themes and lib only (content in codename repos)
+    staging::protect(&repo)?;
     let mut index = repo.index()?;
     index.add_all(["themes/*", "lib/*"], git2::IndexAddOption::DEFAULT, None)?;
     index.update_all(["themes/*", "lib/*"], None)?;
-    index.write()?;
 
-    let tree_oid = index.write_tree()?;
+    let tree_oid = staging::write_tree(&mut index)?;
     let tree = repo.find_tree(tree_oid)?;
 
     // Check there are actual changes vs the reset target
@@ -430,11 +432,11 @@ pub fn commit_to_codename(
     let repo = open_or_init_codename(&repo_path)?;
 
     // Stage all changes
+    staging::protect(&repo)?;
     let mut index = repo.index()?;
     index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
     index.update_all(["*"], None)?;
-    let tree_oid = index.write_tree()?;
-    index.write()?;
+    let tree_oid = staging::write_tree(&mut index)?;
 
     let tree = repo.find_tree(tree_oid)?;
     let sig = signature()?;
@@ -507,11 +509,12 @@ pub fn squash_in_codename(
 
     if squashable.len() < 2 {
         // Nothing worth squashing — normal commit
+        staging::protect(&repo)?;
         let mut index = repo.index()?;
         index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
         index.update_all(["*"], None)?;
-        let tree_oid = index.write_tree()?;
-        index.write()?;
+        let tree_oid = staging::write_tree(&mut index)?;
+
         let tree = repo.find_tree(tree_oid)?;
         let sig = signature()?;
 
@@ -534,12 +537,12 @@ pub fn squash_in_codename(
 
     repo.reset(reset_target.as_object(), git2::ResetType::Soft, None)?;
 
+    staging::protect(&repo)?;
     let mut index = repo.index()?;
     index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
     index.update_all(["*"], None)?;
-    index.write()?;
 
-    let tree_oid = index.write_tree()?;
+    let tree_oid = staging::write_tree(&mut index)?;
     let tree = repo.find_tree(tree_oid)?;
 
     let target_tree = reset_target.tree()?;
@@ -674,6 +677,12 @@ pub fn codename_restore_file(
 /// One-time migration: remove content/ and .repos/ from root repo tracking.
 /// Idempotent — safe to call on every startup.
 pub fn migrate_root_repo_untrack_content(project_dir: &Path) -> Result<()> {
+    if let Ok(repo) = Repository::open(project_dir) {
+        staging::protect(&repo)?;
+        let mut index = repo.index()?;
+        staging::strip_private(&mut index)?;
+        index.write()?;
+    }
     let gitignore_path = project_dir.join(".gitignore");
 
     let existing = std::fs::read_to_string(&gitignore_path).unwrap_or_default();
@@ -701,6 +710,7 @@ pub fn migrate_root_repo_untrack_content(project_dir: &Path) -> Result<()> {
 
     // Remove content/ from git index (if tracked)
     if let Ok(repo) = Repository::open(project_dir) {
+        staging::protect(&repo)?;
         let mut index = repo.index()?;
         let _ = index.remove_all(["content/*"], None);
         index.write()?;
