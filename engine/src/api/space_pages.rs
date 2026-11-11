@@ -49,7 +49,7 @@ async fn load(state: &AppState, space: &str, key: &str) -> Result<SpacePageEdito
     let stored = sakka_db::space_pages::get(&state.pool, space, key)
         .await?
         .ok_or_else(|| ApiError::not_found("Page not found"))?;
-    let mut config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     Ok(SpacePageEditorState {
         key: stored.key,

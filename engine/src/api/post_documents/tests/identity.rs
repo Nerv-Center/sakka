@@ -201,3 +201,41 @@ async fn managed_adoption_checks_owner_before_inspecting_private_source_limits()
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
+
+/// Adoption reads the legacy source without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn adoption_reads_the_legacy_source_off_the_runtime_thread() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (owner, token) = create_test_user(
+        &state.pool,
+        "legacy-held-owner",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    grant_space_role(&state.pool, owner, "news", "author").await;
+    crate::api::rbac_http_test::seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "held",
+        owner,
+        false,
+        "public",
+    )
+    .await;
+    let source = tmp.path().join("content/news/general/held.typ");
+    let original = std::fs::read(&source).unwrap();
+    let request = crate::api::router(state).oneshot(post_request(
+        "/spaces/news/post-documents/resolve/general/held",
+        Some(&token),
+        serde_json::json!({}),
+    ));
+    let response = crate::test_fifo::assert_reads_off_runtime(&source, &original, request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}

@@ -238,10 +238,10 @@ mod rbac_http_test;
 #[cfg(test)]
 mod local_identity_tests;
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod crawler_http_tests;
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod crawler_observation_tests;
 
 #[cfg(test)]

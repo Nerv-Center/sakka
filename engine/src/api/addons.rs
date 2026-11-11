@@ -82,18 +82,21 @@ pub(crate) async fn resolve_addons_css(
 
     // The theme rendering this scope provides the slot → container mappings.
     let theme = crate::site_themes::scope_theme(pool, project_dir, scope).await?;
-    let manifest = ThemeManifest::load(&project_dir.join("themes").join(&theme))
-        .ok()
-        .flatten();
-    let addons_root = project_dir.join("addons");
-
-    Ok(scoped_css_for(
-        &addons_root,
-        manifest.as_ref(),
-        placements
-            .into_iter()
-            .map(|p| (p.slot_id, p.addon_id, p.params)),
-    ))
+    let project_dir = project_dir.to_path_buf();
+    // The theme manifest and the addons are read off the runtime.
+    Ok(crate::blocking::run(move || {
+        let manifest = ThemeManifest::load(&project_dir.join("themes").join(&theme))
+            .ok()
+            .flatten();
+        scoped_css_for(
+            &project_dir.join("addons"),
+            manifest.as_ref(),
+            placements
+                .into_iter()
+                .map(|p| (p.slot_id, p.addon_id, p.params)),
+        )
+    })
+    .await)
 }
 
 /// Concatenate the scoped CSS for a sequence of `(slot_id, addon_id, params)`
@@ -166,7 +169,10 @@ pub struct AddonType {
 pub async fn list_addon_types(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<AddonType>>, ApiError> {
-    let list = css_addon::list_installed(&state.project_dir.join("addons"))
+    let addons_root = state.project_dir.join("addons");
+    // The addons are listed and read off the runtime.
+    let list = crate::blocking::run(move || css_addon::list_installed(&addons_root))
+        .await
         .into_iter()
         .map(|a| {
             // A self-contained preview of the effect for the picker gallery: the
@@ -250,10 +256,22 @@ pub async fn list_placements(
     let theme = crate::site_themes::scope_theme(&state.pool, &state.project_dir, &q.scope)
         .await
         .unwrap_or_default();
-    let manifest = ThemeManifest::load(&state.project_dir.join("themes").join(&theme))
+    let project_dir = state.project_dir.clone();
+    // The theme manifest and the addons are read and scanned off the runtime.
+    let out = crate::blocking::run(move || scan_placements(&project_dir, &theme, placements));
+    Ok(Json(out.await))
+}
+
+/// Each stored placement with its addon's live scan result.
+fn scan_placements(
+    project_dir: &Path,
+    theme: &str,
+    placements: Vec<sakka_db::addon_placements::AddonPlacement>,
+) -> Vec<AddonPlacement> {
+    let manifest = ThemeManifest::load(&project_dir.join("themes").join(theme))
         .ok()
         .flatten();
-    let addons_root = state.project_dir.join("addons");
+    let addons_root = project_dir.join("addons");
 
     let mut out = Vec::new();
     for p in placements {
@@ -291,7 +309,7 @@ pub async fn list_placements(
             scan,
         });
     }
-    Ok(Json(out))
+    out
 }
 
 #[derive(Deserialize)]
@@ -327,10 +345,6 @@ pub async fn preview_addons(
     let theme = crate::site_themes::scope_theme(&state.pool, &state.project_dir, &body.scope)
         .await
         .unwrap_or_default();
-    let manifest = ThemeManifest::load(&state.project_dir.join("themes").join(&theme))
-        .ok()
-        .flatten();
-    let addons_root = state.project_dir.join("addons");
 
     // Mirror the serve path's inheritance: a non-default scope also renders the
     // site-wide `default` placements. Those are edited under the `default`
@@ -353,8 +367,15 @@ pub async fn preview_addons(
             .map(|p| (p.slot_id, p.addon_id, p.params)),
     );
 
-    let css = scoped_css_for(&addons_root, manifest.as_ref(), items);
-    Ok(Json(CssResponse { css }))
+    let project_dir = state.project_dir.clone();
+    // The theme manifest and the addons are read off the runtime.
+    let css = crate::blocking::run(move || {
+        let manifest = ThemeManifest::load(&project_dir.join("themes").join(&theme))
+            .ok()
+            .flatten();
+        scoped_css_for(&project_dir.join("addons"), manifest.as_ref(), items)
+    });
+    Ok(Json(CssResponse { css: css.await }))
 }
 
 #[derive(Deserialize)]
@@ -457,6 +478,60 @@ mod tests {
         let dir = root.join("addons").join(id);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("style.css"), css).unwrap();
+    }
+
+    /// The served sheet, the placement scan, the draft preview and the addon
+    /// list wait for an addon's stylesheet without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn addon_reads_leave_the_runtime_thread_free() {
+        use crate::test_fifo::assert_reads_off_runtime;
+        const CSS: &str = ".frame { opacity: 0.5; }";
+        let pool = sakka_db::test_support::pool().await;
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("sakka.toml"), "title = \"Test\"\n").unwrap();
+        seed_addon(tmp.path(), "scanlines", CSS);
+        let style = tmp.path().join("addons/scanlines/style.css");
+        let slot = "page-background";
+        sakka_db::addon_placements::place(&pool, "default", slot, "scanlines", &json!({}))
+            .await
+            .unwrap();
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
+
+        let request = {
+            let (pool, project) = (pool.clone(), tmp.path().to_path_buf());
+            async move { resolve_addons_css(&pool, &project, "default").await }
+        };
+        let css = assert_reads_off_runtime(&style, CSS.as_bytes(), request)
+            .await
+            .unwrap();
+        assert!(css.contains("opacity"), "{css}");
+        let scope = Query(AddonsCssQuery {
+            scope: "default".into(),
+        });
+        let request = list_placements(State(state.clone()), scope);
+        let placements = assert_reads_off_runtime(&style, CSS.as_bytes(), request)
+            .await
+            .unwrap();
+        assert!(!placements.0[0].scan.rejected);
+        let body = Json(PreviewRequest {
+            scope: "default".into(),
+            placements: vec![PreviewPlacement {
+                slot_id: slot.into(),
+                addon_id: "scanlines".into(),
+                params: json!({}),
+            }],
+        });
+        let request = preview_addons(State(state.clone()), body);
+        let preview = assert_reads_off_runtime(&style, CSS.as_bytes(), request)
+            .await
+            .unwrap();
+        assert!(preview.0.css.contains("opacity"), "{}", preview.0.css);
+        let request = list_addon_types(State(state));
+        let types = assert_reads_off_runtime(&style, CSS.as_bytes(), request)
+            .await
+            .unwrap();
+        assert_eq!(types.0[0].id, "scanlines");
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ use crate::api::rbac_http_test::{
 };
 use axum::{body::to_bytes, http::StatusCode};
 use sakka_content::content::source_envelope::SourceEnvelope;
-use sakka_db::post_documents::{self as store, CreateDocumentRequest, DocumentActor};
+use sakka_db::post_documents::{self as store, CreateDocumentRequest};
 use tempfile::TempDir;
 use tower::ServiceExt;
 #[tokio::test]
@@ -23,7 +23,9 @@ async fn export_tests_private_source_is_exact_protected_and_never_written_to_con
     let doc = SourceEnvelope::parse(raw.clone()).unwrap().draft();
     let created = store::create_document(
         &state.pool,
-        &DocumentActor::without_credential(uid),
+        sakka_db::test_support::writer(&state.pool, uid)
+            .await
+            .grant(),
         CreateDocumentRequest {
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -96,7 +98,7 @@ async fn export_tests_bundle_restores_chosen_history_as_new_private_identity() {
     for space in ["news", "copy"] {
         grant_space_role(&state.pool, uid, space, "author").await;
     }
-    let actor = DocumentActor::without_credential(uid);
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
     let raw = r#"---
 title = "A" # keep
 date = "2026-10-27"
@@ -107,7 +109,7 @@ Historical A
     .replace('\n', "\r\n");
     let first = store::create_document(
         &state.pool,
-        &actor,
+        actor.grant(),
         CreateDocumentRequest {
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -121,7 +123,7 @@ Historical A
     .unwrap();
     let mut newer = first.document.clone();
     newer.body = "Private B\n".into();
-    store::save_document(&state.pool, &actor, &first.post_id, "1", newer)
+    store::save_document(&state.pool, actor.grant(), &first.post_id, "1", newer)
         .await
         .unwrap();
     let router = crate::api::router(state.clone());
@@ -194,7 +196,7 @@ Historical A
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        store::get_document(&state.pool, &actor, &first.post_id)
+        store::get_document(&state.pool, &actor.reader(), &first.post_id)
             .await
             .unwrap()
             .document

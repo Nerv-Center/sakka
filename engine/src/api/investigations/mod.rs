@@ -79,7 +79,7 @@ pub async fn prepare(
     Json(body): Json<PrepareRequest>,
 ) -> Result<Response, ApiError> {
     current_admin(&state, &user).await?;
-    let config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     let parsed = reference::normalize(&body.url, &config.base_url)?;
     let now = chrono::Utc::now().timestamp();
     Ok(no_store_json(PreparedInvestigation {
@@ -107,7 +107,7 @@ pub async fn create(
             "The access deadline is invalid. Confirm access again.",
         ));
     }
-    let config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     let parsed = reference::normalize(&body.url, &config.base_url)?;
     if let store::ContentReference::Media { filename } = &parsed.reference {
         if sakka_db::media::find(&state.pool, filename)

@@ -4,12 +4,8 @@ use crate::test_support::pool as test_database;
 
 #[tokio::test]
 async fn mac_write_waits_for_open_registration_policy_lock() {
-    #[cfg(feature = "sqlite")]
     let project = tempfile::TempDir::new().unwrap();
-    #[cfg(feature = "sqlite")]
-    let pool = crate::init(project.path()).await.unwrap();
-    #[cfg(feature = "postgres")]
-    let pool = test_database().await;
+    let pool = crate::test_support::concurrent_pool(project.path()).await;
     crate::settings::set(&pool, crate::settings::REGISTRATION_OPEN, "true")
         .await
         .unwrap();

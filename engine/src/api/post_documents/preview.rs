@@ -15,11 +15,11 @@ pub(crate) async fn preview_new(
     headers: HeaderMap,
     Json(body): Json<DraftPreviewRequest>,
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
-    let actor = writer(&state, &user, &headers)?;
+    let credential = writer(&state, &user, &headers)?;
     render(
         state,
         user,
-        actor,
+        credential.actor(),
         space,
         SourceTarget::Draft {
             draft_session_id: body.draft_session_id,
@@ -37,12 +37,12 @@ pub(crate) async fn preview(
     headers: HeaderMap,
     Json(body): Json<PreviewRequest>,
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
-    let previewer = writer(&state, &user, &headers)?;
-    let saved = store::get_document(&state.pool, &actor(&user), &post).await?;
+    let credential = writer(&state, &user, &headers)?;
+    let saved = store::get_document(&state.pool, &reader(&user), &post).await?;
     render(
         state,
         user,
-        previewer,
+        credential.actor(),
         saved.location.space,
         SourceTarget::Post { post_id: post },
         body.document,
@@ -54,7 +54,7 @@ pub(crate) async fn preview(
 async fn render(
     state: Arc<AppState>,
     user: AuthUser,
-    actor: DocumentActor,
+    actor: GrantActor<'_>,
     space: String,
     target: SourceTarget,
     document: sakka_content::content::source_envelope::DocumentDraft,
@@ -68,7 +68,7 @@ async fn render(
     }
     candidates::validate_preview(
         &state.pool,
-        &actor,
+        actor,
         &space,
         &target,
         &document.table_sources,

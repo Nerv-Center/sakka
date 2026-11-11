@@ -14,6 +14,143 @@ fn session_headers(session: &str) -> HeaderMap {
     headers
 }
 
+/// Restore backs up the current source without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn restore_backs_up_the_source_off_the_runtime_thread() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "held-restore", "public").await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, actor, "held-restore", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-restore",
+        "general",
+        "held",
+        actor,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/held-restore/general/held.typ");
+    let current = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        current.replace("title = \"held\"", "title = \"Earlier\""),
+    )
+    .unwrap();
+    sqlx::query("UPDATE spaces SET git_remote='fixture' WHERE slug='held-restore'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let version = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/held-restore/general/held.typ"],
+        "Earlier version",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    let request = restore(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: actor,
+            username: "restorer".into(),
+            role: "admin".into(),
+        }),
+        session_headers(&session),
+        Json(RestoreRequest {
+            space: "held-restore".into(),
+            category: "general".into(),
+            slug: "held".into(),
+            version_id: version,
+        }),
+    );
+    let restored = crate::test_fifo::assert_reads_off_runtime(&path, current.as_bytes(), request)
+        .await
+        .unwrap();
+    assert!(restored.0.restored);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("title = \"Earlier\"")
+    );
+}
+
+/// Restore reads the earlier version from the space's mirror without holding
+/// the runtime thread. libgit2 opens the mirror's config when it opens it.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn restore_reads_the_version_off_the_runtime_thread() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "held-version", "public").await;
+    let (actor, session) =
+        create_test_user(&state.pool, "restorer", sakka_db::users::Role::Admin).await;
+    grant_space_role(&state.pool, actor, "held-version", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "held-version",
+        "general",
+        "held",
+        actor,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/held-version/general/held.typ");
+    let current = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        current.replace("title = \"held\"", "title = \"Earlier\""),
+    )
+    .unwrap();
+    sqlx::query("UPDATE spaces SET git_remote='fixture' WHERE slug='held-version'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let version = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/held-version/general/held.typ"],
+        "Earlier version",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    std::fs::write(&path, &current).unwrap();
+    let request = restore(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: actor,
+            username: "restorer".into(),
+            role: "admin".into(),
+        }),
+        session_headers(&session),
+        Json(RestoreRequest {
+            space: "held-version".into(),
+            category: "general".into(),
+            slug: "held".into(),
+            version_id: version,
+        }),
+    );
+    let config = tmp.path().join(".repos/fixture/.git/config");
+    let restored = crate::test_fifo::assert_opens_off_runtime(&config, request)
+        .await
+        .unwrap();
+    assert!(restored.0.restored);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("title = \"Earlier\"")
+    );
+}
+
 #[tokio::test]
 async fn restore_audit_failure_preserves_source_and_reports_failure() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -85,7 +222,7 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
     )
     .await
     .unwrap();
-    sqlx::query("CREATE TRIGGER reject_event BEFORE INSERT ON investigation_events BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END").execute(&state.pool).await.unwrap();
+    sakka_db::test_support::reject_write(&state.pool, "investigation_events", "INSERT").await;
     let auth = AuthUser {
         id: actor,
         username: "restorer".into(),
@@ -122,10 +259,7 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
             .ended_at
             .is_none()
     );
-    sqlx::query("DROP TRIGGER reject_event")
-        .execute(&state.pool)
-        .await
-        .unwrap();
+    sakka_db::test_support::allow_write(&state.pool, "investigation_events", "INSERT").await;
     let result = restore(
         State(state.clone()),
         Extension(auth),
@@ -263,7 +397,7 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
     .unwrap()
     .unwrap()
     .to_string();
-    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
     let location = sakka_db::post_documents::PostLocation {
         space: "news".into(),
         category: "general".into(),
@@ -271,7 +405,7 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
     };
     let doc = sakka_db::post_documents::adopt_legacy_post(
         &state.pool,
-        &actor,
+        actor.grant(),
         &location,
         &raw,
         chrono::Utc::now(),
@@ -306,7 +440,7 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
         raw
     );
     assert_eq!(
-        sakka_db::post_documents::get_document(&state.pool, &actor, &doc.post_id)
+        sakka_db::post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
             .await
             .unwrap(),
         doc

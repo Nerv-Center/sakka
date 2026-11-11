@@ -31,19 +31,20 @@ pub use mutations::{
 };
 pub use source_access::{SourceSelection, select_source};
 
+use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
-pub(crate) use storage::{hold_credential, no_grant};
+pub(crate) use storage::{HeadScope, lock_head};
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
 /// Adoption rechecks the same policy again in its write transaction.
 pub async fn check_legacy_access(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     location: &PostLocation,
 ) -> Result<(), DocumentError> {
     valid_location(location)?;
     let mut tx = pool.begin().await?;
-    authorize(&mut tx, actor, location, None).await?;
+    authorize(&mut tx, actor.user_id, location, None).await?;
     #[cfg(feature = "postgres")]
     let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 FOR SHARE";
     #[cfg(feature = "sqlite")]
@@ -54,20 +55,32 @@ pub async fn check_legacy_access(
         .bind(&location.slug)
         .fetch_optional(&mut *tx)
         .await?;
-    authorize(&mut tx, actor, location, Some(row.and_then(|r| r.0))).await?;
+    authorize(
+        &mut tx,
+        actor.user_id,
+        location,
+        Some(row.and_then(|r| r.0)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
 /// Read the current private draft after checking fresh space and owner policy.
 pub async fn get_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post, false).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let head = load_head(&mut tx, post).await?;
+    authorize(
+        &mut tx,
+        actor.user_id,
+        &head.location(),
+        Some(head.owner_id),
+    )
+    .await?;
     let state = state_at(&mut tx, &head, head.draft_revision).await?;
     tx.commit().await?;
     Ok(state)
@@ -75,13 +88,19 @@ pub async fn get_document(
 /// Read a retained private source after fresh authorization. Active document reads stay active-only.
 pub async fn get_retained_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let head = load_retained_head(&mut tx, post).await?;
+    authorize(
+        &mut tx,
+        actor.user_id,
+        &head.location(),
+        Some(head.owner_id),
+    )
+    .await?;
     let result = state_at(&mut tx, &head, head.draft_revision).await?;
     tx.commit().await?;
     Ok(result)
@@ -89,16 +108,16 @@ pub async fn get_retained_document(
 /// Find only the active durable identity at this current location.
 pub async fn find_by_location(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     location: &PostLocation,
 ) -> Result<Option<PostDocumentState>, DocumentError> {
     valid_stored_location(location)?;
     let mut tx = pool.begin().await?;
-    authorize(&mut tx, actor, location, None).await?;
+    authorize(&mut tx, actor.user_id, location, None).await?;
     let id = find_id(&mut tx, location).await?;
     let result = if let Some(id) = id {
-        let head = load_head(&mut tx, &id, false).await?;
-        authorize(&mut tx, actor, location, Some(head.owner_id)).await?;
+        let head = load_head(&mut tx, &id).await?;
+        authorize(&mut tx, actor.user_id, location, Some(head.owner_id)).await?;
         Some(state_at(&mut tx, &head, head.draft_revision).await?)
     } else {
         None
@@ -109,7 +128,7 @@ pub async fn find_by_location(
 /// Read the first ten immutable sources; use [`history_page`] to continue.
 pub async fn history(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
 ) -> Result<Vec<RevisionRecord>, DocumentError> {
     history_page(pool, actor, post, None, 10).await
@@ -118,7 +137,7 @@ pub async fn history(
 /// Bounding each page prevents retained multi-megabyte sources growing one read forever.
 pub async fn history_page(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
     after: Option<&str>,
     limit: u32,
@@ -129,8 +148,14 @@ pub async fn history_page(
     }
     let after = after.map(revision).transpose()?.unwrap_or(0);
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let head = load_retained_head(&mut tx, post).await?;
+    authorize(
+        &mut tx,
+        actor.user_id,
+        &head.location(),
+        Some(head.owner_id),
+    )
+    .await?;
     let rows = sqlx::query_as::<_, StoredRevision>(sq(
         "SELECT revision,space,category,slug,raw_post,source_hash,created_by,created_at
          FROM post_document_revisions WHERE post_id=$1 AND revision>$2

@@ -189,10 +189,13 @@ async fn failed_creation_preserves_preexisting_content_directory() {
     let original = tmp.path().join("content/occupied/general");
     std::fs::create_dir_all(&original).unwrap();
     std::fs::write(original.join("original.txt"), "keep me").unwrap();
-    sqlx::query("CREATE TRIGGER deny_occupied BEFORE INSERT ON categories WHEN NEW.space='occupied' BEGIN SELECT RAISE(FAIL, 'synthetic category failure'); END")
-        .execute(&state.pool)
-        .await
-        .unwrap();
+    sakka_db::test_support::reject_write_when(
+        &state.pool,
+        "categories",
+        "INSERT",
+        "NEW.space = 'occupied'",
+    )
+    .await;
     let request = Request::builder()
         .method("POST")
         .uri("/spaces")

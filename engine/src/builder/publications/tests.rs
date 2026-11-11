@@ -84,6 +84,41 @@ async fn restart_before_activation_preserves_published_snapshot_and_queued_work(
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn reconcile_reads_the_active_manifest_off_the_runtime_thread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let op = request(&pool).await;
+    let output = tmp.path().join("public");
+    let generation = BuildGeneration::begin(&output).unwrap();
+    publications::start(&pool, &op.id, generation.id())
+        .await
+        .unwrap();
+    std::fs::write(generation.path().join("index.html"), "Requested").unwrap();
+    generation.publish().unwrap();
+    let next = BuildGeneration::begin(&output).unwrap();
+    let manifest = std::fs::canonicalize(&output)
+        .unwrap()
+        .join(".sakka-public/current.json");
+    let contents = std::fs::read(&manifest).unwrap();
+    let request = {
+        let (pool, project) = (pool.clone(), tmp.path().to_path_buf());
+        async move { reconcile(&pool, &next, &project).await }
+    };
+    crate::test_fifo::assert_reads_off_runtime(&manifest, &contents, request)
+        .await
+        .unwrap();
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+}
+
 async fn portal_request(
     pool: &sakka_db::Pool,
     css: &str,

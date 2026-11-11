@@ -42,7 +42,7 @@ pub async fn list(
     let trash_dir = state.project_dir.join(".trash");
     let retained = sakka_db::post_documents::list_retained_documents(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
+        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
     )
     .await
     .map_err(|_| ApiError::service_unavailable("Retained Trash is unavailable"))?;
@@ -77,7 +77,23 @@ pub async fn list(
             .map(|p| p.space_slug)
             .collect();
 
-    for sp_entry in std::fs::read_dir(&trash_dir)? {
+    entries.extend(
+        tokio::task::spawn_blocking(move || legacy_trash(&trash_dir, &allowed_spaces)).await??,
+    );
+
+    // Sort by deleted_at descending (most recent first)
+    entries.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+
+    Ok(PrivateJson(entries))
+}
+
+/// Legacy filesystem Trash rows in spaces the caller may write.
+fn legacy_trash(
+    trash_dir: &std::path::Path,
+    allowed_spaces: &std::collections::HashSet<String>,
+) -> std::io::Result<Vec<TrashedPost>> {
+    let mut legacy = Vec::new();
+    for sp_entry in std::fs::read_dir(trash_dir)? {
         let sp_entry = sp_entry?;
         let sp_path = sp_entry.path();
         if !sp_path.is_dir() {
@@ -126,7 +142,7 @@ pub async fn list(
                     Err(_) => continue,
                 };
 
-                entries.push(TrashedPost {
+                legacy.push(TrashedPost {
                     slug,
                     title: fm.title,
                     date: fm.date,
@@ -143,10 +159,7 @@ pub async fn list(
         }
     }
 
-    // Sort by deleted_at descending (most recent first)
-    entries.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
-
-    Ok(PrivateJson(entries))
+    Ok(legacy)
 }
 
 /// Hold current instance administrator authority through a Trash mutation.
@@ -230,7 +243,7 @@ pub async fn restore(
     }
 
     // Read, strip deleted_at, write to content/
-    let raw = std::fs::read_to_string(&trash_path)?;
+    let raw = tokio::fs::read_to_string(&trash_path).await?;
     let (mut fm, body) = parse_frontmatter(&raw)?;
     fm.deleted_at = None;
 
@@ -242,29 +255,41 @@ pub async fn restore(
         &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
     )
     .await?;
-    crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
-    if let Err(error) = std::fs::remove_file(&trash_path) {
-        std::fs::remove_file(&target_path).map_err(|undo| {
-            ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!("Restore failed: {error}; cleanup failed: {undo}"))
-        })?;
-        return Err(error.into());
-    }
+    // The restored source and the Trash removal stay one step, so a dropped
+    // request cannot leave the post in both places.
+    tokio::task::spawn_blocking({
+        let (trash_path, target_path) = (trash_path.clone(), target_path.clone());
+        move || {
+            crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
+            if let Err(error) = std::fs::remove_file(&trash_path) {
+                std::fs::remove_file(&target_path).map_err(|undo| {
+                    ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!("Restore failed: {error}; cleanup failed: {undo}"))
+                })?;
+                return Err(error.into());
+            }
+            Ok::<_, ApiError>(())
+        }
+    })
+    .await??;
     if let Err(error) = tx.commit().await {
-        crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
-            ApiError::internal_logged(
-                "Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
-                "Restore commit failed: {error}; trash restoration failed: {undo:?}"
-            ))
-        })?;
-        std::fs::remove_file(&target_path).map_err(|undo| {
-            ApiError::internal_logged(
-                "Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
-                "Restore commit failed: {error}; cleanup failed: {undo}"
-            ))
-        })?;
+        let failure = error.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
+                ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
+                    "Restore commit failed: {failure}; trash restoration failed: {undo:?}"
+                ))
+            })?;
+            std::fs::remove_file(&target_path).map_err(|undo| {
+                ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
+                    "Restore commit failed: {failure}; cleanup failed: {undo}"
+                ))
+            })
+        })
+        .await??;
         return Err(error.into());
     }
-    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
+    let trash_root = state.project_dir.join(".trash");
+    tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
     super::commit_for_space(
@@ -333,8 +358,8 @@ pub async fn destroy_route(
     }
     let presented = super::presented_credential_hash(&headers, state.is_https)
         .ok_or_else(|| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-    let actor = sakka_db::post_documents::DocumentActor::with_credential(auth_user.id, presented);
-    let current = sakka_db::post_documents::get_retained_document(&state.pool, &actor, &post)
+    let reader = sakka_db::post_documents::DocumentReader::new(auth_user.id);
+    let current = sakka_db::post_documents::get_retained_document(&state.pool, &reader, &post)
         .await
         .map_err(managed_trash_error)?;
     if current.location.space != space
@@ -345,39 +370,54 @@ pub async fn destroy_route(
             "Trash row no longer matches this document",
         ));
     }
-    let locations = sakka_db::post_documents::retained_source_locations(&state.pool, &actor, &post)
-        .await
-        .map_err(managed_trash_error)?;
-    for location in locations {
+    let locations =
+        sakka_db::post_documents::retained_source_locations(&state.pool, &reader, &post)
+            .await
+            .map_err(managed_trash_error)?;
+    for location in &locations {
         validate_slug(&location.space)?;
         validate_slug(&location.category)?;
         validate_slug(&location.slug)?;
-        for root in ["content", ".trash"] {
-            let path = state
-                .project_dir
-                .join(root)
-                .join(&location.space)
-                .join(&location.category)
-                .join(format!("{}.typ", location.slug));
-            match std::fs::symlink_metadata(&path) {
-                Ok(_) => {
-                    return Err(ApiError::conflict(format!(
-                        "External source still exists at {}/{}/{}",
-                        location.space, location.category, location.slug
-                    )));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => {
-                    return Err(ApiError::service_unavailable(
-                        "Cannot verify source absence",
-                    ));
+    }
+    let project_dir = state.project_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        for location in locations {
+            for root in ["content", ".trash"] {
+                let path = project_dir
+                    .join(root)
+                    .join(&location.space)
+                    .join(&location.category)
+                    .join(format!("{}.typ", location.slug));
+                match std::fs::symlink_metadata(&path) {
+                    Ok(_) => {
+                        return Err(ApiError::conflict(format!(
+                            "External source still exists at {}/{}/{}",
+                            location.space, location.category, location.slug
+                        )));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => {
+                        return Err(ApiError::service_unavailable(
+                            "Cannot verify source absence",
+                        ));
+                    }
                 }
             }
         }
-    }
-    sakka_db::post_documents::purge_retained_document(&state.pool, &actor, &post, &revision)
-        .await
-        .map_err(managed_trash_error)?;
+        Ok(())
+    })
+    .await??;
+    sakka_db::post_documents::purge_retained_document(
+        &state.pool,
+        sakka_db::grant_authority::GrantActor::Personal {
+            user_id: auth_user.id,
+            presenting_hash: &presented,
+        },
+        &post,
+        &revision,
+    )
+    .await
+    .map_err(managed_trash_error)?;
     Ok(Json(DeletedName { deleted: slug }))
 }
 
@@ -421,19 +461,23 @@ pub async fn destroy(
         )));
     }
 
-    let raw = std::fs::read(&trash_path)?;
+    let raw = tokio::fs::read(&trash_path).await?;
     sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
-    std::fs::remove_file(&trash_path)?;
+    tokio::fs::remove_file(&trash_path).await?;
     if let Err(error) = tx.commit().await {
-        crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
-            ApiError::internal_logged(
-                "Could not delete the post permanently. The changes may be incomplete. Check the server log for details.", format!(
-                "Purge commit failed: {error}; trash restoration failed: {undo:?}"
-            ))
-        })?;
+        let failure = error.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
+                ApiError::internal_logged("Could not delete the post permanently. The changes may be incomplete. Check the server log for details.", format!(
+                    "Purge commit failed: {failure}; trash restoration failed: {undo:?}"
+                ))
+            })
+        })
+        .await??;
         return Err(error.into());
     }
-    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
+    let trash_root = state.project_dir.join(".trash");
+    tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
     super::commit_for_space(

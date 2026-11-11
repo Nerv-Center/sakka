@@ -90,16 +90,21 @@ pub async fn create(
     let mut authority =
         crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
-    copy_theme_filtered(&source, &target, theme_type).map_err(ApiError::from)?;
+    tokio::task::spawn_blocking({
+        let (target, theme_type) = (target.clone(), theme_type.to_owned());
+        move || copy_theme_filtered(&source, &target, &theme_type)
+    })
+    .await?
+    .map_err(ApiError::from)?;
     if payload.copy_settings
         && let Err(error) = authority.copy_theme_configs(base, &slug).await
     {
         // Don't leave a copy that looks like the base but lost its settings.
-        let _ = std::fs::remove_dir_all(&target);
+        let _ = tokio::fs::remove_dir_all(&target).await;
         return Err(error.into());
     }
     if let Err(error) = authority.commit().await {
-        let _ = std::fs::remove_dir_all(&target);
+        let _ = tokio::fs::remove_dir_all(&target).await;
         return Err(error.into());
     }
 
@@ -121,7 +126,7 @@ pub async fn create(
 
     let build_id = start_site_rebuild(&state);
 
-    let templates = list_templates(&target);
+    let templates = tokio::task::spawn_blocking(move || list_templates(&target)).await?;
     let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
     Ok(Json(ThemeInfo {
         slug,
@@ -129,6 +134,28 @@ pub async fn create(
         palette,
         build_id,
     }))
+}
+
+/// The name of the first space whose `_space.toml` selects `theme`.
+fn space_using_theme(
+    content_dir: &std::path::Path,
+    theme: &str,
+) -> Result<Option<String>, ApiError> {
+    if !content_dir.exists() {
+        return Ok(None);
+    }
+    for entry in std::fs::read_dir(content_dir)? {
+        let config_path = entry?.path().join("_space.toml");
+        if config_path.exists() {
+            let content = std::fs::read_to_string(&config_path)?;
+            let space_config: sakka_content::content::space::SpaceConfig =
+                toml::from_str(&content)?;
+            if space_config.theme.as_deref() == Some(theme) {
+                return Ok(Some(space_config.name));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Start a site rebuild without waiting for it and return its tracking id.
@@ -191,22 +218,14 @@ pub async fn delete(
 
     // Check if any space uses this theme
     let content_dir = state.project_dir.join("content");
-    if content_dir.exists() {
-        for entry in std::fs::read_dir(&content_dir)? {
-            let entry = entry?;
-            let config_path = entry.path().join("_space.toml");
-            if config_path.exists() {
-                let content = std::fs::read_to_string(&config_path)?;
-                let space_config: sakka_content::content::space::SpaceConfig =
-                    toml::from_str(&content)?;
-                if space_config.theme.as_deref() == Some(&name) {
-                    return Err(ApiError::conflict(format!(
-                        "Theme '{}' is in use by space '{}'. Assign another theme there, then delete it.",
-                        name, space_config.name
-                    )));
-                }
-            }
-        }
+    let theme = name.clone();
+    if let Some(space) =
+        tokio::task::spawn_blocking(move || space_using_theme(&content_dir, &theme)).await??
+    {
+        return Err(ApiError::conflict(format!(
+            "Theme '{}' is in use by space '{}'. Assign another theme there, then delete it.",
+            name, space
+        )));
     }
 
     let mut authority =

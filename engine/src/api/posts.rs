@@ -12,7 +12,6 @@ use crate::api::access::{
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
 use sakka_content::content::frontmatter::{Frontmatter, parse_frontmatter};
 use sakka_content::content::graph::{ContentGraph, ContentId};
@@ -35,6 +34,7 @@ mod mutations;
 pub(crate) use mutations::write_new_source;
 pub use mutations::{create, update};
 mod lifecycle;
+mod mirror_head;
 #[cfg(test)]
 use lifecycle::MovePost;
 pub use lifecycle::{delete, move_post};
@@ -123,7 +123,7 @@ pub async fn list_in_space(
 
     let rows = sakka_db::post_documents::list_management_posts(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
+        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
         Some(&space_slug),
         limit,
         offset,
@@ -158,7 +158,7 @@ pub async fn list_readable(
 
     let rows = sakka_db::post_documents::list_management_posts(
         &state.pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(auth_user.id),
+        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
         None,
         limit,
         offset,
@@ -199,8 +199,25 @@ pub async fn list(
             }
         }
     }
+    posts.extend(
+        tokio::task::spawn_blocking(move || listed_legacy_posts(&cat_dir, &suppressed_slugs))
+            .await??,
+    );
+
+    posts.sort_by_cached_key(|post| {
+        std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.date))
+    });
+    Ok(Json(posts))
+}
+
+/// Publicly listed posts stored as files in `cat_dir`, minus suppressed slugs.
+fn listed_legacy_posts(
+    cat_dir: &std::path::Path,
+    suppressed_slugs: &std::collections::HashSet<String>,
+) -> std::io::Result<Vec<PostInfo>> {
+    let mut posts = Vec::new();
     let entries = if cat_dir.exists() {
-        Some(std::fs::read_dir(&cat_dir)?)
+        Some(std::fs::read_dir(cat_dir)?)
     } else {
         None
     };
@@ -231,11 +248,7 @@ pub async fn list(
             posts.push(post_info(slug, &fm));
         }
     }
-
-    posts.sort_by_cached_key(|post| {
-        std::cmp::Reverse(sakka_content::publication_date::sort_key(&post.date))
-    });
-    Ok(Json(posts))
+    Ok(posts)
 }
 
 /// Populate `info.last_editor` from `post_contributors`, filtering opted-out
@@ -303,7 +316,7 @@ pub async fn get_one(
     let raw = match managed::public_source(&frozen, &space, &category, &slug) {
         Some(Some(raw)) => raw,
         Some(None) => return Err(ApiError::not_found("Post not found")),
-        None => std::fs::read_to_string(&path).map_err(|e| {
+        None => tokio::fs::read_to_string(&path).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 ApiError::not_found("Post not found")
             } else {
@@ -544,7 +557,8 @@ pub async fn list_backlinks(
     validate_slug(&post_slug)?;
 
     let content_dir = state.project_dir.join("content");
-    let config = SiteConfig::load(&state.project_dir)
+    let config = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
 
     // Build the graph on a blocking thread (filesystem I/O), then wire
@@ -738,7 +752,8 @@ pub async fn list_lightweight(
         .min(LIST_LIGHT_MAX);
 
     let content_dir = state.project_dir.join("content");
-    let config = SiteConfig::load(&state.project_dir)
+    let config = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
 
     // Build the graph on a blocking thread (filesystem I/O).
@@ -787,29 +802,34 @@ pub async fn list_lightweight(
         discoverable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
 
     let project_dir = state.project_dir.clone();
-    let mut posts: Vec<PostLight> = Vec::new();
-    for (cat_slug, content_data) in all_content {
-        if !readable.contains(&(cat_slug.clone(), content_data.slug.clone())) {
-            continue;
-        }
+    // File times come from one stat per post, made off the runtime worker.
+    let mut posts = tokio::task::spawn_blocking(move || {
+        let mut posts: Vec<PostLight> = Vec::new();
+        for (cat_slug, content_data) in all_content {
+            if !readable.contains(&(cat_slug.clone(), content_data.slug.clone())) {
+                continue;
+            }
 
-        let updated_at = file_mtime_or_date_fallback(
-            &project_dir,
-            &space_slug,
-            &cat_slug,
-            &content_data.slug,
-            &content_data.frontmatter.date,
-        );
-        posts.push(PostLight {
-            slug: content_data.slug.clone(),
-            title: content_data.frontmatter.title.clone(),
-            category_slug: cat_slug,
-            updated_at,
-            tags: content_data.frontmatter.tags.clone(),
-            parent_category: content_data.frontmatter.parent_category.clone(),
-            parent_slug: content_data.frontmatter.parent_slug.clone(),
-        });
-    }
+            let updated_at = file_mtime_or_date_fallback(
+                &project_dir,
+                &space_slug,
+                &cat_slug,
+                &content_data.slug,
+                &content_data.frontmatter.date,
+            );
+            posts.push(PostLight {
+                slug: content_data.slug.clone(),
+                title: content_data.frontmatter.title.clone(),
+                category_slug: cat_slug,
+                updated_at,
+                tags: content_data.frontmatter.tags.clone(),
+                parent_category: content_data.frontmatter.parent_category.clone(),
+                parent_slug: content_data.frontmatter.parent_slug.clone(),
+            });
+        }
+        posts
+    })
+    .await?;
 
     // Sort by updated_at DESC (most-recently-edited first).
     posts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -897,6 +917,8 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod byline_tests;
+#[cfg(all(test, unix))]
+mod held_read_tests;
 #[cfg(test)]
 mod modified_tests;
 #[cfg(test)]

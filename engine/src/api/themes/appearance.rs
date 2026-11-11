@@ -332,15 +332,23 @@ async fn load_scope_value(
     sakka_db::theme_configs::get(pool, theme, scope, key).await
 }
 
-fn manifest_default(themes_dir: &Path, theme: &str, key: &str) -> Option<Value> {
-    let m = ThemeManifest::load(&themes_dir.join(theme))
-        .ok()
-        .flatten()?;
-    match key {
+/// The theme manifest's default for `key`, read off the runtime. A missing
+/// or unreadable manifest has no default.
+async fn manifest_default(
+    themes_dir: &Path,
+    theme: &str,
+    key: &str,
+) -> anyhow::Result<Option<Value>> {
+    let theme_dir = themes_dir.join(theme);
+    let manifest = tokio::task::spawn_blocking(move || ThemeManifest::load(&theme_dir)).await?;
+    let Some(m) = manifest.ok().flatten() else {
+        return Ok(None);
+    };
+    Ok(match key {
         BACKGROUND_KEY => m.background,
         DECORATION_KEY => m.decoration,
         _ => None,
-    }
+    })
 }
 
 /// Resolve effective appearance for `(theme, scope, key)`: nearest of
@@ -360,7 +368,9 @@ pub(crate) async fn resolve_appearance(
     if let Some(v) = load_scope_value(pool, theme, "default", key).await? {
         return Ok(v);
     }
-    Ok(manifest_default(themes_dir, theme, key).unwrap_or(Value::Null))
+    Ok(manifest_default(themes_dir, theme, key)
+        .await?
+        .unwrap_or(Value::Null))
 }
 
 async fn get_appearance(
@@ -585,13 +595,17 @@ pub(crate) async fn resolve_scope_map(
         } else {
             None
         };
-        let v = this_scope
-            .or_else(|| {
-                overrides
-                    .get(&(theme.clone(), "default".to_string()))
-                    .cloned()
-            })
-            .unwrap_or_else(|| manifest_default(themes_dir, &theme, key).unwrap_or(Value::Null));
+        let stored = this_scope.or_else(|| {
+            overrides
+                .get(&(theme.clone(), "default".to_string()))
+                .cloned()
+        });
+        let v = match stored {
+            Some(v) => v,
+            None => manifest_default(themes_dir, &theme, key)
+                .await?
+                .unwrap_or(Value::Null),
+        };
 
         // Defence in depth: leave out every unsafe string (e.g. one written
         // through the generic theme-configs endpoint, or saved under older

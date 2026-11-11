@@ -40,13 +40,19 @@ pub async fn list(
 ) -> Result<Json<Vec<LibModule>>, ApiError> {
     crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
     let lib_dir = state.project_dir.join("lib");
+    let modules = tokio::task::spawn_blocking(move || read_modules(&lib_dir)).await??;
+    Ok(Json(modules))
+}
+
+/// The library modules in `lib_dir`, sorted by name; none without the directory.
+fn read_modules(lib_dir: &std::path::Path) -> anyhow::Result<Vec<LibModule>> {
     if !lib_dir.is_dir() {
-        return Ok(Json(vec![]));
+        return Ok(vec![]);
     }
 
     let mut modules = Vec::new();
-    let entries = std::fs::read_dir(&lib_dir)
-        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to read lib directory: {}", e)))?;
+    let entries = std::fs::read_dir(lib_dir)
+        .map_err(|e| anyhow::anyhow!("Failed to read lib directory: {}", e))?;
 
     for entry in entries.flatten() {
         let path = entry.path();
@@ -71,7 +77,7 @@ pub async fn list(
     }
 
     modules.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Json(modules))
+    Ok(modules)
 }
 
 /// GET /api/lib/:name — get a single module's source and exports.
@@ -82,12 +88,11 @@ pub async fn get_one(
     validate_slug(&name)?;
 
     let path = state.project_dir.join("lib").join(format!("{}.typ", name));
-    if !path.exists() {
-        return Err(ApiError::not_found(format!("Module '{}' not found", name)));
-    }
-
-    let content = std::fs::read_to_string(&path)
-        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to read module: {}", e)))?;
+    let content =
+        tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::read_to_string(&path)))
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("Module '{}' not found", name)))?
+            .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to read module: {}", e)))?;
     let exports = parse_exports(&content);
 
     Ok(Json(LibModuleContent {
@@ -113,12 +118,14 @@ pub async fn update(
             .await?;
 
     let lib_dir = state.project_dir.join("lib");
-    std::fs::create_dir_all(&lib_dir)
-        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to create lib directory: {}", e)))?;
-
     let path = lib_dir.join(format!("{}.typ", name));
-    std::fs::write(&path, &payload.content)
-        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to write module: {}", e)))?;
+    let content = payload.content.clone();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        std::fs::create_dir_all(&lib_dir)
+            .map_err(|e| anyhow::anyhow!("Failed to create lib directory: {}", e))?;
+        std::fs::write(&path, content).map_err(|e| anyhow::anyhow!("Failed to write module: {}", e))
+    })
+    .await??;
     writer.commit().await?;
 
     state
@@ -167,11 +174,9 @@ pub async fn delete(
             .await?;
 
     let path = state.project_dir.join("lib").join(format!("{}.typ", name));
-    if !path.exists() {
-        return Err(ApiError::not_found(format!("Module '{}' not found", name)));
-    }
-
-    std::fs::remove_file(&path)
+    tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::remove_file(&path)))
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("Module '{}' not found", name)))?
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
     writer.commit().await?;
 

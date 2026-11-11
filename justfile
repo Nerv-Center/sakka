@@ -42,7 +42,8 @@ static port=port:
 kill target="all":
     {{python}} scripts/_processes.py kill {{target}}
 
-# `just test` (all), `just test engine` (Rust), `just test web` (Vitest).
+# `just test` (all), `just test engine` (Rust), `just test web` (Vitest),
+# `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL).
 
 # Run test suites.
 test scope="all":

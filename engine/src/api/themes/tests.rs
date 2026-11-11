@@ -264,7 +264,6 @@ async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings()
 }
 
 /// When the rows can't be deleted, the moved folder is put back.
-#[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
     use crate::api::settings::tests_support::admin_auth;
@@ -272,13 +271,7 @@ async fn a_delete_whose_settings_cannot_be_removed_puts_the_folder_back() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
     theme_with_a_setting(&state).await;
-    sqlx::query(
-        "CREATE TRIGGER refuse_delete BEFORE DELETE ON theme_configs \
-         BEGIN SELECT RAISE(ABORT, 'refused'); END",
-    )
-    .execute(&state.pool)
-    .await
-    .unwrap();
+    sakka_db::test_support::reject_write(&state.pool, "theme_configs", "DELETE").await;
 
     let result = delete(
         State(state.clone()),
@@ -536,4 +529,234 @@ async fn a_vanilla_copy_section_edit_replaces_the_built_in_rules() {
         !built_harbour_css(&state).await.contains(RULE),
         "the deleted section still applies"
     );
+}
+
+/// Theme file and style reads wait for the file without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_file_reads_leave_the_runtime_thread_free() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    std::fs::create_dir_all(tmp.path().join("themes/held")).unwrap();
+    let manifest = tmp.path().join("themes/held/theme.toml");
+    let source = b"name = \"Held\"\n";
+
+    let path = Path(("held".to_string(), "theme.toml".to_string()));
+    let file = assert_reads_off_runtime(&manifest, source, get_file(State(state.clone()), path))
+        .await
+        .unwrap();
+    assert_eq!(file.content.as_bytes(), source);
+
+    let headers = operator_headers(&state).await;
+    let write = Json(CardWrite {
+        spec: Default::default(),
+        css: String::new(),
+    });
+    let path = Path(("held".to_string(), "held-card".to_string()));
+    let request = put_card(State(state), Extension(admin_auth()), headers, path, write);
+    let written = assert_reads_off_runtime(&manifest, source, request)
+        .await
+        .unwrap();
+    assert_eq!(written.key, "held-card");
+    let manifest = std::fs::read_to_string(&manifest).unwrap();
+    assert!(manifest.contains("sakka-card:held-card"));
+}
+
+/// Card, section and hero catalog reads and previews wait for the theme
+/// manifest without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_catalog_reads_leave_the_runtime_thread_free() {
+    use crate::api::themes::catalog::tests::project_state;
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let manifest = tmp.path().join("themes/vanilla-base/theme.toml");
+    let source = std::fs::read(&manifest).unwrap();
+    let name = || Path("vanilla-base".to_string());
+    let pair = |key: &str| Path(("vanilla-base".to_string(), key.to_string()));
+    let ok = |response: Response| assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let request = get_card_styles(State(state.clone()), name());
+    let styles = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(styles.0.iter().any(|style| style.key == "glass"));
+    let request = card_style_preview(State(state.clone()), pair("glass"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = get_card(State(state.clone()), pair("glass"));
+    let card = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(!card.0.spec.slots.is_empty());
+    let body = Json(CardPreviewRequest {
+        key: "glass".into(),
+        spec: card.0.spec,
+        css: String::new(),
+    });
+    let request = card_preview(State(state.clone()), name(), body);
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = home_spaces_preview(State(state.clone()), name());
+    let spaces = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(spaces.0.html.contains("home-spaces"));
+
+    let request = get_section_styles(State(state.clone()), name());
+    let sections = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(sections.0.iter().any(|style| style == "grid"));
+    let request = section_style_preview(State(state.clone()), pair("grid"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = get_section(State(state.clone()), pair("grid"));
+    let section = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    let body = Json(SectionPreviewRequest {
+        key: "grid".into(),
+        spec: section.0.spec,
+        css: String::new(),
+    });
+    let request = section_preview(State(state.clone()), name(), body);
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+
+    let request = get_hero_styles(State(state.clone()), name());
+    let heroes = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(heroes.0.iter().any(|(key, _)| key == "focus"));
+    let request = get_hero_decorators(State(state.clone()), name());
+    let decorators = assert_reads_off_runtime(&manifest, &source, request).await;
+    assert!(decorators.0.iter().any(|(key, _)| key == "rune"));
+    let request = hero_style_preview(State(state.clone()), pair("focus"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let request = hero_decorator_preview(State(state.clone()), pair("rune"));
+    ok(assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap());
+    let body = Json(HeroPreviewBody {
+        props: serde_json::json!({ "hero_style": "focus" }),
+    });
+    let request = hero_preview(State(state), name(), body);
+    let hero = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(!hero.0.html.is_empty());
+}
+
+/// The manifest and token reads behind the token editor wait for the theme
+/// manifest without holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_token_reads_leave_the_runtime_thread_free() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    use crate::api::themes::tokens::{self, ScopeQuery};
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let themes = tmp.path().join("themes");
+    let manifest = themes.join("vanilla-base/theme.toml");
+    let source = std::fs::read(&manifest).unwrap();
+    let name = || Path("vanilla-base".to_string());
+    let scope = || {
+        axum::extract::Query(ScopeQuery {
+            scope: "default".into(),
+        })
+    };
+
+    let request = tokens::get_manifest(State(state.clone()), name());
+    let read = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(read.0.editable.contains_key("color.paper"));
+    let request = tokens::get_tokens(State(state.clone()), name(), scope());
+    let read = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(read.0.values.contains_key("color.paper"));
+    let headers = operator_headers(&state).await;
+    let body = Json(serde_json::from_value(serde_json::json!({ "light": {} })).unwrap());
+    let request = tokens::put_tokens(
+        State(state.clone()),
+        Extension(admin_auth()),
+        headers,
+        name(),
+        scope(),
+        body,
+    );
+    let saved = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert_eq!(saved.0.saved, 0);
+
+    let request = {
+        let (pool, themes) = (state.pool.clone(), themes.clone());
+        async move { tokens::resolve_scope_css(&pool, &themes, "vanilla-base", "default").await }
+    };
+    let css = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(css.is_empty());
+    let request = {
+        let (pool, themes) = (state.pool.clone(), themes.clone());
+        let site = crate::site_themes::SiteThemes {
+            default: "vanilla-base".into(),
+            homepage: "vanilla-base".into(),
+        };
+        async move { tokens::collect_theme_overrides(&pool, &themes, &site, "vanilla-base").await }
+    };
+    assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+}
+
+/// The structure editor's manifest reads wait for the file without holding
+/// the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn theme_structure_reads_leave_the_runtime_thread_free() {
+    use crate::api::settings::tests_support::admin_auth;
+    use crate::api::themes::catalog::tests::{operator_headers, project_state};
+    use crate::api::themes::structure;
+    use crate::api::themes::tokens::ScopeQuery;
+    use crate::test_fifo::assert_reads_off_runtime;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = project_state(tmp.path()).await;
+    let manifest = tmp.path().join("themes/vanilla-base/theme.toml");
+    let source = std::fs::read(&manifest).unwrap();
+    let name = || Path("vanilla-base".to_string());
+    let scope = || {
+        axum::extract::Query(ScopeQuery {
+            scope: "default".into(),
+        })
+    };
+
+    let request = structure::get_structure(State(state.clone()), name(), scope());
+    let read = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert!(read.0.overrides.is_empty());
+    let headers = operator_headers(&state).await;
+    let body = Json(std::collections::BTreeMap::new());
+    let request = structure::put_structure(
+        State(state.clone()),
+        Extension(admin_auth()),
+        headers,
+        name(),
+        scope(),
+        body,
+    );
+    let saved = assert_reads_off_runtime(&manifest, &source, request)
+        .await
+        .unwrap();
+    assert_eq!(saved.0.saved, 0);
 }

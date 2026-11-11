@@ -1,18 +1,20 @@
 use super::*;
-use crate::post_documents::{self, CreateDocumentRequest, DocumentActor};
+use crate::post_documents::{self, CreateDocumentRequest};
 use crate::test_support::{cleanup, pool};
 use sakka_content::content::source_envelope::SourceEnvelope;
-async fn fixture() -> (Pool, DocumentActor, String) {
+async fn fixture() -> (Pool, crate::test_support::TestWriter, String) {
     let p = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(&p)
         .await
         .unwrap();
-    let a = DocumentActor::without_credential(
+    let a = crate::test_support::writer(
+        &p,
         crate::users::create(&p, "author", "test", crate::users::Role::User)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     crate::permissions::set(&p, a.user_id, "news", "author")
         .await
         .unwrap();
@@ -21,7 +23,7 @@ async fn fixture() -> (Pool, DocumentActor, String) {
         .draft();
     let first = post_documents::create_document(
         &p,
-        &a,
+        a.grant(),
         CreateDocumentRequest {
             space: "news".into(),
             category: "articles".into(),
@@ -52,7 +54,7 @@ async fn post_exports_receipts_are_exact_idempotent_and_retain_unfinished_work()
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -80,7 +82,7 @@ async fn post_exports_old_finish_replay_cannot_roll_active_generation_back() {
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -168,7 +170,7 @@ async fn post_exports_legacy_receipt_remains_exact_and_replayable() {
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -205,7 +207,7 @@ async fn post_exports_row_corruption_and_different_replay_fail_closed() {
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -250,7 +252,7 @@ async fn post_exports_missing_or_extra_rows_fail_closed() {
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -291,7 +293,7 @@ async fn post_exports_recognize_exact_active_and_pending_source_only() {
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -340,7 +342,7 @@ async fn post_exports_oversized_row_is_rejected_before_json_decode() {
     let (p, a, post) = fixture().await;
     let op = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &post,
         "1",
         &uuid::Uuid::new_v4().to_string(),

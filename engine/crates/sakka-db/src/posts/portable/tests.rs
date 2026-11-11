@@ -62,7 +62,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     crate::permissions::set(&pool, user, "news", "author")
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(user);
+    let actor = crate::test_support::writer(&pool, user).await;
     let document = sakka_content::content::source_envelope::SourceEnvelope::parse(
         "---\ntitle = \"A\"\ndate = \"2026-01-01\"\n---\nA".into(),
     )
@@ -76,7 +76,9 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         draft_session_id: uuid::Uuid::new_v4().to_string(),
         document: document.clone(),
     };
-    let first = create_document(&pool, &actor, request()).await.unwrap();
+    let first = create_document(&pool, actor.grant(), request())
+        .await
+        .unwrap();
     let mut tx = begin_write(&pool).await.unwrap();
     crate::sidebars::lock_queue(&mut tx).await.unwrap();
     crate::publications::posts::reserve_route(&mut tx, &first.post_id, &first.location)
@@ -88,7 +90,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     alias.category = "räkor".into();
     alias.slug = "ångström".into();
     assert!(matches!(
-        create_document(&pool, &actor, alias).await,
+        create_document(&pool, actor.grant(), alias).await,
         Err(DocumentError::Conflict)
     ));
     let mut conn = pool.acquire().await.unwrap();
@@ -102,7 +104,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     drop(conn);
     move_document(
         &pool,
-        &actor,
+        actor.grant(),
         &first.post_id,
         "1",
         PostLocation {

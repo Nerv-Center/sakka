@@ -40,7 +40,7 @@ pub async fn removal_input(
 /// Admit a captured removal and cancel private authoring schedules in the same transaction.
 pub async fn enqueue_post_removal(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
     request: &str,
@@ -50,32 +50,9 @@ pub async fn enqueue_post_removal(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
-    crate::post_documents::hold_credential(&mut tx, actor).await?;
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT space,category,slug,owner_id,draft_revision FROM post_document_heads WHERE post_id=$1 FOR UPDATE";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT space,category,slug,owner_id,draft_revision FROM post_document_heads WHERE post_id=$1";
-    let row: Option<(String, String, String, Option<i64>, i64)> = sqlx::query_as(sq(sql))
-        .bind(post)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let (space, category, slug, owner, head) = row.ok_or(DocumentError::Missing)?;
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
-    let auth: Option<(String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor.user_id)
-        .bind(&space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some((global, role, kind)) = auth else {
-        return Err(crate::post_documents::no_grant(&mut tx, &space).await?);
-    };
-    if !crate::permissions::is_write_role(&role)
-        || kind != "blog"
-        || (owner != Some(actor.user_id) && global != "admin")
-    {
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let (head, grant) = lock_head(&mut tx, &actor, post, HeadScope::Retained).await?;
+    if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
@@ -102,7 +79,7 @@ pub async fn enqueue_post_removal(
         let captured = serde_json::from_str::<PostRemovalInput>(&op.snapshot_json).ok();
         if op.resource_kind != "post"
             || op.resource_id != resource
-            || creator != Some(actor.user_id)
+            || creator != Some(actor.user_id())
             || captured.as_ref() != Some(&input)
         {
             return Err(DocumentError::Conflict);
@@ -110,7 +87,7 @@ pub async fn enqueue_post_removal(
         tx.commit().await?;
         return Ok(op);
     }
-    if head != expected {
+    if head.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
     let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
@@ -145,7 +122,7 @@ pub async fn enqueue_post_removal(
         details: None,
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
-    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id).bind(space).bind(category).bind(slug).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&head.space).bind(&head.category).bind(&head.slug).execute(&mut **tx).await?;
     sqlx::query(sq(
         "UPDATE post_document_heads SET deleted_at=$1 WHERE post_id=$2 AND draft_revision=$3",
     ))
@@ -246,7 +223,7 @@ pub(super) async fn promote_removal(
 /// Tombstoned identities remain queryable so removal results can be reconciled.
 pub async fn operation_for_actor(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &crate::post_documents::DocumentReader,
     post: &str,
     operation: &str,
 ) -> Result<Operation, DocumentError> {

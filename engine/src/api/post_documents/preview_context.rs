@@ -60,7 +60,7 @@ pub(crate) async fn preview_context(
     Extension(user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<PrivateJson<DocumentPreviewContext>, AuthoringError> {
-    store::list_documents(&state.pool, &actor(&user), &space, None, 1).await?;
+    store::list_documents(&state.pool, &reader(&user), &space, None, 1).await?;
     Ok(PrivateJson(DocumentPreviewContext {
         dependency_fingerprint: inputs(&state, 0).await?.fingerprint,
     }))
@@ -70,7 +70,7 @@ pub(crate) async fn revision_document(
     Extension(user): Extension<AuthUser>,
     Path((post, revision)): Path<(String, String)>,
 ) -> Result<PrivateJson<sakka_content::content::source_envelope::DocumentDraft>, AuthoringError> {
-    let record = store::get_revision(&state.pool, &actor(&user), &post, &revision).await?;
+    let record = store::get_revision(&state.pool, &reader(&user), &post, &revision).await?;
     let document = tokio::task::spawn_blocking(move || {
         sakka_content::content::source_envelope::SourceEnvelope::parse(record.raw_post)
             .map(|source| source.draft())

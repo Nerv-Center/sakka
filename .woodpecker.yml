@@ -55,6 +55,17 @@ variables:
           - '.woodpecker.yml'
         ignore_message: '[ALL]'
 
+# Disposable database for test-engine-postgres. Each test fixture migrates
+# its own schema and most leave it behind, so the container must not outlive
+# the run.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sakka
+      POSTGRES_PASSWORD: sakka
+      POSTGRES_DB: sakka_test
+
 steps:
   # ── Parser assets (push + tag) ─────────────────────────────────────────
   # The frontend build, the web tests and the browser tests read
@@ -123,6 +134,20 @@ steps:
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+
+  # The PostgreSQL backend: sakka-db and the engine against the postgres
+  # service, with the same isolation passes as test-engine.
+  test-engine-postgres:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment:
+      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
+      - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
+      - python3 scripts/_tests.py postgres
+    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+
 
   test-web:
     image: node:22
@@ -254,7 +279,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, test-engine, test-web, build-amd64, build-arm64, test-browser]
+    depends_on: [audit-deps, test-engine, test-engine-postgres, test-web, build-amd64, build-arm64, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

@@ -2,20 +2,28 @@ use super::*;
 use sakka_content::content::{
     published_inputs::PublishedInputOverlay, source_envelope::SourceEnvelope,
 };
-use sakka_db::post_documents::{self, CreateDocumentRequest, DocumentActor, PostDocumentState};
+use sakka_db::post_documents::{self, CreateDocumentRequest, PostDocumentState};
 use std::collections::BTreeSet;
-async fn fixture(project: &std::path::Path) -> (sakka_db::Pool, DocumentActor, PostDocumentState) {
+async fn fixture(
+    project: &std::path::Path,
+) -> (
+    sakka_db::Pool,
+    sakka_db::test_support::TestWriter,
+    PostDocumentState,
+) {
     std::fs::create_dir_all(project.join("content/news/articles")).unwrap();
     let pool = sakka_db::test_support::pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(&pool)
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(
+    let actor = sakka_db::test_support::writer(
+        &pool,
         sakka_db::users::create(&pool, "writer", "test", sakka_db::users::Role::User)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     sakka_db::permissions::set(&pool, actor.user_id, "news", "author")
         .await
         .unwrap();
@@ -44,7 +52,7 @@ async fn fixture(project: &std::path::Path) -> (sakka_db::Pool, DocumentActor, P
     }];
     let state = post_documents::create_document(
         &pool,
-        &actor,
+        actor.grant(),
         CreateDocumentRequest {
             space: "news".into(),
             category: "articles".into(),
@@ -60,12 +68,12 @@ async fn fixture(project: &std::path::Path) -> (sakka_db::Pool, DocumentActor, P
 }
 async fn captured(
     pool: &sakka_db::Pool,
-    actor: &DocumentActor,
+    actor: &sakka_db::test_support::TestWriter,
     state: &PostDocumentState,
 ) -> (Operation, PublishedInputOverlay) {
     let op = publications::posts::enqueue_post(
         pool,
-        actor,
+        actor.grant(),
         &state.post_id,
         &state.draft_revision,
         &uuid::Uuid::new_v4().to_string(),
@@ -105,7 +113,7 @@ async fn activated_post_capture_recovers_without_reading_new_private_head() {
     draft.metadata.title = "SECRET B".into();
     draft.metadata.visibility = "private".into();
     draft.body = "SECRET BODY B".into();
-    post_documents::save_document(&pool, &actor, &first.post_id, "1", draft)
+    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
         .await
         .unwrap();
     let mirror = tmp.path().join("content/news/articles/entry.typ");
@@ -127,7 +135,7 @@ async fn activated_post_capture_recovers_without_reading_new_private_head() {
         std::fs::read_to_string(&mirror).unwrap(),
         overlay.posts[0].envelope.raw()
     );
-    let state = post_documents::get_document(&pool, &actor, &first.post_id)
+    let state = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
         .await
         .unwrap();
     assert_eq!(state.document.metadata.title, "SECRET B");
@@ -163,7 +171,7 @@ async fn interrupted_post_before_activation_abandons_receipt_and_does_not_export
     );
     assert!(!tmp.path().join("content/news/articles/entry.typ").exists());
     assert!(
-        post_documents::get_document(&pool, &actor, &first.post_id)
+        post_documents::get_document(&pool, &actor.reader(), &first.post_id)
             .await
             .unwrap()
             .published_revision
@@ -224,7 +232,7 @@ async fn managed_post_unrelated_build_renders_captured_source_metadata_and_csv_o
     draft.table_sources[0].snapshot.csv_utf8 = csv.csv_utf8;
     draft.table_sources[0].snapshot.sha256 = csv.sha256;
     draft.table_sources[0].snapshot.id = uuid::Uuid::new_v4().to_string();
-    post_documents::save_document(&pool, &actor, &first.post_id, "1", draft)
+    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
         .await
         .unwrap();
     let output = tmp.path().join("public");
@@ -278,7 +286,7 @@ async fn managed_post_unrelated_build_renders_captured_source_metadata_and_csv_o
         );
     }
     assert_eq!(
-        post_documents::get_document(&pool, &actor, &first.post_id)
+        post_documents::get_document(&pool, &actor.reader(), &first.post_id)
             .await
             .unwrap()
             .document
@@ -369,9 +377,10 @@ async fn private_post_or_space_removes_only_previous_public_mirror_after_activat
             draft.metadata.visibility = "private".into();
             draft.metadata.title = "PRIVATE TITLE".into();
             draft.body = "PRIVATE BODY".into();
-            let second = post_documents::save_document(&pool, &actor, &first.post_id, "1", draft)
-                .await
-                .unwrap();
+            let second =
+                post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
+                    .await
+                    .unwrap();
             captured(&pool, &actor, &second).await;
         }
         assert!(
@@ -420,19 +429,30 @@ async fn managed_removal_closes_public_a_on_admission_and_never_publishes_privat
     draft.metadata.title = "PRIVATE B".into();
     draft.metadata.visibility = "private".into();
     draft.body = "PRIVATE BODY B".into();
-    post_documents::save_document(&pool, &actor, &first.post_id, "1", draft)
+    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
         .await
         .unwrap();
     let request = uuid::Uuid::new_v4().to_string();
-    let op =
-        publications::posts::enqueue_post_removal(&pool, &actor, &first.post_id, "2", &request)
-            .await
-            .unwrap();
+    let op = publications::posts::enqueue_post_removal(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        "2",
+        &request,
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        publications::posts::enqueue_post_removal(&pool, &actor, &first.post_id, "2", &request)
-            .await
-            .unwrap()
-            .id,
+        publications::posts::enqueue_post_removal(
+            &pool,
+            actor.grant(),
+            &first.post_id,
+            "2",
+            &request
+        )
+        .await
+        .unwrap()
+        .id,
         op.id
     );
     let old = crate::publication::Snapshot::open(&output).unwrap();
@@ -519,7 +539,7 @@ async fn managed_removal_recovers_activated_export_cleanup_after_restart() {
     .unwrap();
     let op = publications::posts::enqueue_post_removal(
         &pool,
-        &actor,
+        actor.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),

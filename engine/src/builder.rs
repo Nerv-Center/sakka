@@ -81,7 +81,7 @@ pub(crate) async fn build_preview_theme_assets(
     })
     .await??;
     enrichment::append_component_vars(output_dir, &themes_dir, pool, &default_theme).await?;
-    let config = sakka_content::config::SiteConfig::load(project_dir)?;
+    let config = crate::site_config::load(project_dir).await?;
     let (css, _) =
         enrichment::resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
     if !css.is_empty() {

@@ -4,13 +4,19 @@ use super::*;
 
 pub async fn retained_source_locations(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     post: &str,
 ) -> Result<Vec<PostLocation>, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post, false).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let head = load_retained_head(&mut tx, post).await?;
+    authorize(
+        &mut tx,
+        actor.user_id,
+        &head.location(),
+        Some(head.owner_id),
+    )
+    .await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(sq(
         "SELECT DISTINCT space,category,slug FROM post_document_revisions WHERE post_id=$1 \
          UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2",
@@ -38,7 +44,7 @@ pub async fn retained_source_locations(
 /// the queue lock so another publication cannot start during this transaction.
 pub async fn purge_retained_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
 ) -> Result<(), DocumentError> {
@@ -46,11 +52,10 @@ pub async fn purge_retained_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    hold_credential(&mut tx, actor).await?;
-    let head = load_retained_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let head = lock_writable_head(&mut tx, &actor, post, HeadScope::Retained).await?;
     let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
-        .bind(actor.user_id)
+        .bind(actor.user_id())
         .fetch_optional(&mut **tx)
         .await?;
     if role.as_deref() != Some("admin") {

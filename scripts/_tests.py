@@ -6,11 +6,16 @@ Usage:
     python scripts/_tests.py all
     python scripts/_tests.py engine     # cargo test --workspace
     python scripts/_tests.py web        # pnpm test (Vitest)
+    python scripts/_tests.py postgres   # database and engine tests on PostgreSQL
+
+The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
+database; `all` does not include it.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -33,8 +38,23 @@ ISOLATED_FILTERS = (
 )
 
 
-def run_rust_tests(threads: int) -> int:
-    command = ["cargo", "test", "--workspace", "--locked", "--"]
+# The two crates that open a database, built for PostgreSQL in place of SQLite.
+POSTGRES_DATABASE = ("-p", "sakka-db", "--no-default-features", "--features", "postgres,test-support")
+POSTGRES_ENGINE = ("-p", "sakka", "--no-default-features", "--features", "serve,postgres")
+
+
+def select_workers() -> int:
+    try:
+        threads, reason = select_test_workers()
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        sys.exit(2)
+    print(f"Test worker selection: {threads} ({reason})", flush=True)
+    return threads
+
+
+def run_rust_tests(threads: int, selection: tuple[str, ...] = ("--workspace",)) -> int:
+    command = ["cargo", "test", *selection, "--locked", "--"]
     skipped = [argument for name in ISOLATED_FILTERS for argument in ("--skip", name)]
     print(f"Running independent Rust tests ({threads} workers)...", flush=True)
     result = subprocess.run([*command, f"--test-threads={threads}", *skipped], cwd=REPO_ROOT)
@@ -46,21 +66,41 @@ def run_rust_tests(threads: int) -> int:
     return result.returncode
 
 
+def run_postgres_tests(threads: int) -> int:
+    print("Running database tests on PostgreSQL...", flush=True)
+    result = subprocess.run(
+        ["cargo", "test", *POSTGRES_DATABASE, "--locked", "--", f"--test-threads={threads}"], cwd=REPO_ROOT,
+    )
+    if result.returncode != 0:
+        return result.returncode
+    print("Preparing native compiler isolation tests...")
+    result = subprocess.run(
+        ["cargo", "build", *POSTGRES_ENGINE, "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
+    )
+    if result.returncode != 0:
+        return result.returncode
+    return run_rust_tests(threads, POSTGRES_ENGINE)
+
+
 def main() -> None:
     scope = sys.argv[1] if len(sys.argv) > 1 else "all"
-    if scope not in ("all", "engine", "web"):
-        print("usage: _tests.py [all|engine|web]", file=sys.stderr)
+    if scope not in ("all", "engine", "web", "postgres"):
+        print("usage: _tests.py [all|engine|web|postgres]", file=sys.stderr)
         sys.exit(2)
 
     failed: list[str] = []
 
-    if scope in ("all", "engine"):
-        try:
-            threads, reason = select_test_workers()
-        except ValueError as error:
-            print(error, file=sys.stderr)
+    if scope == "postgres":
+        if not os.environ.get("SAKKA_TEST_DATABASE_URL"):
+            print("SAKKA_TEST_DATABASE_URL must name a disposable PostgreSQL database", file=sys.stderr)
             sys.exit(2)
-        print(f"Test worker selection: {threads} ({reason})", flush=True)
+        if run_postgres_tests(select_workers()) != 0:
+            failed.append("postgres")
+        else:
+            print("PostgreSQL tests passed.")
+
+    if scope in ("all", "engine"):
+        threads = select_workers()
         print("Preparing native compiler isolation tests...")
         result = subprocess.run(
             ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,

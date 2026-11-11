@@ -12,7 +12,6 @@ use axum::{
     routing::{get, post},
 };
 use sakka_content::{
-    config::SiteConfig,
     content::space::SpaceConfig,
     publication_operation::PublicationOperation,
     space_portal::{SpacePortalDraft, SpacePortalEditorState, legacy_portal_document},
@@ -94,7 +93,7 @@ async fn load(
             None,
         )
     };
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
     config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
     Ok(SpacePortalEditorState {
         space: row.slug.clone(),
@@ -138,7 +137,8 @@ pub(crate) async fn validate(
 ) -> Result<(), ApiError> {
     draft.validate(space).map_err(ApiError::bad_request)?;
     let allowed = access::is_system_admin(user)
-        && SiteConfig::load(&state.project_dir)?
+        && crate::site_config::load(&state.project_dir)
+            .await?
             .security
             .allow_custom_js;
     let scripts = |draft: &SpacePortalDraft| -> Result<Vec<(String, String, bool)>, ApiError> {

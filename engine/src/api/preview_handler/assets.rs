@@ -56,7 +56,8 @@ pub(super) async fn build_theme_assets(
     if !directory.path().join("static/themes").join(theme).is_dir() {
         return Err(ApiError::not_found("Theme preview assets are unavailable"));
     }
-    let base_url = sakka_content::config::SiteConfig::load(&state.project_dir)
+    let base_url = crate::site_config::load(&state.project_dir)
+        .await
         .map_err(|error| {
             ApiError::internal(format!("Theme preview configuration failed: {error}"))
         })?

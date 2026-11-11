@@ -12,6 +12,7 @@ use sakka_auth::{
     classify_ip,
     mac::{MacDecision, MfaRequirement},
 };
+#[cfg(test)]
 use sakka_content::config::SiteConfig;
 
 use super::{ApiError, ClientIp};
@@ -432,7 +433,7 @@ pub async fn bootstrap_status(
         return Json(BootstrapStatus { needs_setup: false });
     }
 
-    let config = match SiteConfig::load(&state.project_dir) {
+    let config = match crate::site_config::load(&state.project_dir).await {
         Ok(config) => config,
         Err(_) => return Json(BootstrapStatus { needs_setup: false }),
     };
@@ -496,11 +497,17 @@ async fn auth_theme(
         .await
         .unwrap_or_else(|_| sakka_db::theme_assignments::BUILTIN_THEME.to_string());
     let themes_dir = project_dir.join("themes");
+    let tokens = tokio::task::spawn_blocking({
+        let (themes_dir, theme) = (themes_dir.clone(), theme.clone());
+        move || theme_token_css(&themes_dir, &theme)
+    })
+    .await
+    .unwrap_or_default();
 
     AuthTheme {
         effect: resolve_bg_effect(pool, &themes_dir, &theme).await,
         card_style: auth_card_style(pool, &theme).await,
-        tokens: theme_token_css(&themes_dir, &theme),
+        tokens,
         theme,
     }
 }
@@ -680,3 +687,6 @@ pub async fn me(
 mod mac_failure_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod theme_tests;

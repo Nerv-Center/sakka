@@ -17,7 +17,7 @@ pub enum ManagementPost {
 /// Merge current private metadata for authorized writers with legacy discovery rows.
 pub async fn list_management_posts(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     space: Option<&str>,
     limit: i64,
     offset: i64,

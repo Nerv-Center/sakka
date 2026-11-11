@@ -64,7 +64,8 @@ pub async fn get_structure(
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
 
-    let manifest = ThemeManifest::load(&theme_dir)
+    let manifest = crate::blocking::run(move || ThemeManifest::load(&theme_dir))
+        .await
         .map_err(|e| {
             ApiError::bad_request(format!(
                 "The theme file theme.toml is invalid: {e:#}. Fix it and reload the theme."
@@ -113,7 +114,8 @@ pub async fn put_structure(
     if !theme_dir.exists() {
         return Err(ApiError::not_found(format!("Theme '{name}' not found")));
     }
-    let manifest = ThemeManifest::load(&theme_dir)
+    let manifest = crate::blocking::run(move || ThemeManifest::load(&theme_dir))
+        .await
         .map_err(|e| {
             ApiError::bad_request(format!(
                 "The theme file theme.toml is invalid: {e:#}. Fix it and reload the theme."

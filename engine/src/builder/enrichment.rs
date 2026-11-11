@@ -38,7 +38,7 @@ impl std::error::Error for ActivatedBuildError {}
 /// image_style`, DB override wins over the theme's own manifest).
 ///
 /// Extracted out of `build_async`'s preload loop so both halves of what a
-/// dangling assignment breaks are independently testable. The `is_dir()`
+/// dangling assignment breaks are independently testable. The directory
 /// check is what stops the space's theme from being a bare dangling slug at
 /// all — `TemplateEngine::load_lenient` would also catch it one layer later
 /// via its own exclusion mechanism, so a regression here doesn't fail the
@@ -60,8 +60,9 @@ pub(super) async fn resolve_space_theme(
     let assigned = sakka_db::theme_assignments::get(pool, scope)
         .await?
         .unwrap_or_else(|| default_theme.to_string());
+    let assigned_exists = crate::site_themes::theme_exists(themes_dir, &assigned).await;
     let (space_theme, notice) = match assigned {
-        slug if themes_dir.join(&slug).is_dir() => (Some(slug), None),
+        slug if assigned_exists => (Some(slug), None),
         slug => {
             let reason = format!(
                 "theme assignment for scope '{scope}' points to missing theme '{slug}'; falling back to default theme '{default_theme}'"
@@ -84,17 +85,21 @@ pub(super) async fn resolve_space_theme(
     let theme_card_default = match card_default_by_theme.get(&eff_theme) {
         Some(v) => v.clone(),
         None => {
-            let v = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
+            let stored = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
                 .await?
                 .and_then(|cfg| {
                     cfg.get("image_style")
                         .and_then(|s| s.as_str())
                         .map(String::from)
-                })
-                .or_else(|| {
-                    sakka_content::render::manifest::ThemeManifest::load(
-                        &themes_dir.join(&eff_theme),
-                    )
+                });
+            let v = match stored {
+                Some(style) => Some(style),
+                None => {
+                    let theme_dir = themes_dir.join(&eff_theme);
+                    tokio::task::spawn_blocking(move || {
+                        sakka_content::render::manifest::ThemeManifest::load(&theme_dir)
+                    })
+                    .await?
                     .ok()
                     .flatten()
                     .and_then(|m| {
@@ -103,7 +108,8 @@ pub(super) async fn resolve_space_theme(
                             .and_then(|c| c.get("image_style"))
                             .cloned()
                     })
-                });
+                }
+            };
             card_default_by_theme.insert(eff_theme, v.clone());
             v
         }
@@ -193,7 +199,7 @@ pub(super) async fn build_in_generation(
     }
     let snippets: Vec<sakka_content::page_document::ManagedSnippet> =
         serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
-    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    let config = crate::site_config::load(&project_dir).await?;
     let shared_sidebars = std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(
         sidebar_snapshots,
         snippets.clone(),
@@ -427,7 +433,7 @@ pub(super) async fn build_in_generation(
     append_component_vars(&output_dir, &themes_dir, &pool, &default_theme).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
-    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    let config = crate::site_config::load(&project_dir).await?;
     let (css_block, js_block) =
         resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
     if !css_block.is_empty() {
@@ -443,9 +449,14 @@ pub(super) async fn build_in_generation(
     inject_bg_effect(&output_dir, &pool, &themes_dir, &site).await?;
     inject_deco_layers(&output_dir, &pool, &themes_dir, &site).await?;
 
-    // Inject analytics script into all HTML pages (only if feature enabled)
+    // Inject analytics script into all HTML pages (only if feature enabled).
+    // It reads sakka.toml and rewrites every page, so it runs off the runtime.
     #[cfg(feature = "analytics")]
-    inject_analytics(&project_dir, &output_dir)?;
+    tokio::task::spawn_blocking({
+        let (project_dir, output_dir) = (project_dir.clone(), output_dir.clone());
+        move || inject_analytics(&project_dir, &output_dir)
+    })
+    .await??;
 
     let export_project = project_dir.clone();
     let check_exports = owned_exports.clone();
@@ -617,7 +628,15 @@ pub(super) async fn inject_script_into_all_html(
         let mut entries = tokio::fs::read_dir(&current).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.is_dir() {
+            // The listing usually carries the entry type. A link, or an entry
+            // without one, is followed with a stat off the runtime.
+            let is_dir = match entry.file_type().await {
+                Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                _ => tokio::fs::metadata(&path)
+                    .await
+                    .is_ok_and(|meta| meta.is_dir()),
+            };
+            if is_dir {
                 // Skip dotfiles and static directory
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if !name.starts_with('.') && name != "static" {
@@ -729,23 +748,25 @@ pub(super) async fn resolve_structure_by_theme(
     use sakka_content::render::manifest::ThemeManifest;
 
     let themes_dir = project_dir.join("themes");
-    let mut theme_names = Vec::new();
-    for entry in std::fs::read_dir(&themes_dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir()
-            && let Ok(name) = entry.file_name().into_string()
-        {
-            theme_names.push(name);
+    // The theme folders and their manifests are read off the runtime. A
+    // missing / malformed manifest → no editable surface → no structure.
+    let manifests = tokio::task::spawn_blocking(move || -> Result<Vec<(String, ThemeManifest)>> {
+        let mut manifests = Vec::new();
+        for entry in std::fs::read_dir(&themes_dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && let Ok(name) = entry.file_name().into_string()
+                && let Ok(Some(manifest)) = ThemeManifest::load(&themes_dir.join(&name))
+            {
+                manifests.push((name, manifest));
+            }
         }
-    }
+        Ok(manifests)
+    })
+    .await??;
 
     let mut out = HashMap::new();
-    for theme in theme_names {
-        // A missing / malformed manifest → no editable surface → no structure.
-        let manifest = match ThemeManifest::load(&themes_dir.join(&theme)) {
-            Ok(Some(m)) => m,
-            _ => continue,
-        };
+    for (theme, manifest) in manifests {
         let mut values = manifest.structure_defaults();
 
         // Overlay the site-wide ("default" scope) override; absent / malformed
@@ -807,24 +828,32 @@ pub(super) async fn append_to_file(path: &Path, text: &str) -> Result<()> {
 /// Append user-supplied custom CSS to all output style.css files.
 /// It sits outside every layer, so it beats all the layered sheets of a page.
 pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
+    use std::io::Write;
     let block = format!("\n/* custom css */\n{}\n", custom_css);
-
-    let style_path = output_dir.join("static").join("style.css");
-    if style_path.exists() {
-        append_to_file(&style_path, &block).await?;
-    }
-
-    let themes_static = output_dir.join("static").join("themes");
-    if themes_static.try_exists()? {
-        for entry in std::fs::read_dir(&themes_static)? {
-            let entry = entry?;
-            let theme_style = entry.path().join("style.css");
-            if theme_style.exists() {
-                append_to_file(&theme_style, &block).await?;
+    let static_dir = output_dir.join("static");
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let append = |path: &Path| {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(path)?
+                .write_all(block.as_bytes())
+        };
+        let style_path = static_dir.join("style.css");
+        if style_path.exists() {
+            append(&style_path)?;
+        }
+        let themes_static = static_dir.join("themes");
+        if themes_static.try_exists()? {
+            for entry in std::fs::read_dir(&themes_static)? {
+                let theme_style = entry?.path().join("style.css");
+                if theme_style.exists() {
+                    append(&theme_style)?;
+                }
             }
         }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await?
 }
 
 /// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.

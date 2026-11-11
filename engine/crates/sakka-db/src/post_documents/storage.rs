@@ -1,9 +1,10 @@
 //! Transaction-local identity, authorization and immutable source helpers.
 use super::*;
+use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
 pub(super) type Tx = sqlx::Transaction<'static, Db>;
 #[derive(sqlx::FromRow)]
-pub(super) struct Head {
+pub(crate) struct Head {
     pub post_id: String,
     pub space: String,
     pub category: String,
@@ -106,73 +107,92 @@ pub(super) fn write_error(e: sqlx::Error) -> DocumentError {
         DocumentError::from(e)
     }
 }
-pub(crate) async fn hold_credential(
-    tx: &mut sqlx::Transaction<'_, Db>,
-    actor: &DocumentActor,
-) -> Result<(), DocumentError> {
-    if actor
-        .holds_credential(tx)
-        .await
-        .map_err(DocumentError::Storage)?
-    {
-        Ok(())
-    } else {
-        Err(DocumentError::CredentialRevoked)
-    }
-}
-/// The answer for a caller with no grant row in `space`.
-pub(crate) async fn no_grant(
-    tx: &mut sqlx::Transaction<'_, Db>,
-    space: &str,
-) -> Result<DocumentError, DocumentError> {
-    Ok(
-        if crate::grant_authority::hidden_without_grant(tx, space).await? {
-            DocumentError::Missing
-        } else {
-            DocumentError::Denied
-        },
-    )
-}
 pub(super) async fn authorize(
     tx: &mut Tx,
-    actor: &DocumentActor,
+    user_id: i64,
     location: &PostLocation,
     owner: Option<Option<i64>>,
 ) -> Result<(), DocumentError> {
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2 FOR SHARE OF u,p,s";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT u.role,p.role,s.space_type FROM users u JOIN space_permissions p ON p.user_id=u.id JOIN spaces s ON s.slug=p.space_slug WHERE u.id=$1 AND p.space_slug=$2";
-    let row: Option<(String, String, String)> = sqlx::query_as(sq(sql))
-        .bind(actor.user_id)
-        .bind(&location.space)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some((global, role, kind)) = row else {
-        return Err(no_grant(tx, &location.space).await?);
-    };
-    if !crate::permissions::is_write_role(&role)
-        || owner.is_some_and(|id| id != Some(actor.user_id) && global != "admin")
-    {
+    let grant = crate::grant_authority::space_grant(tx, user_id, &location.space).await?;
+    check_grant(&grant, user_id, owner)
+}
+fn check_grant(
+    grant: &SpaceGrant,
+    user_id: i64,
+    owner: Option<Option<i64>>,
+) -> Result<(), DocumentError> {
+    if !grant.can_write() || owner.is_some_and(|id| !grant.owns_or_admin(user_id, id)) {
         return Err(DocumentError::Denied);
     }
-    if kind != "blog" {
+    if !grant.is_blog() {
         return Err(DocumentError::Invalid(
             "Managed documents require a blog space".into(),
         ));
     }
     Ok(())
 }
-pub(super) async fn load_head(tx: &mut Tx, post: &str, lock: bool) -> Result<Head, DocumentError> {
-    let head = load_retained_head(tx, post, lock).await?;
-    if head.deleted_at.is_some() {
-        return Err(DocumentError::Missing);
+/// Which heads a write may lock.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum HeadScope {
+    /// A tombstoned head answers as missing, before any grant check.
+    Active,
+    /// A tombstoned head answers like a live one.
+    Retained,
+}
+impl HeadScope {
+    fn check(self, head: &Head) -> Result<(), DocumentError> {
+        if self == Self::Active && head.deleted_at.is_some() {
+            return Err(DocumentError::Missing);
+        }
+        Ok(())
     }
+}
+/// Take the writer's grant in the post's space, then lock the post's head until the
+/// transaction ends. Lock order is publication queue, user, space, post, so the
+/// caller has already taken the first two.
+///
+/// Only the head names the space, so the first read of it takes no lock, and every
+/// decision uses the locked read. A head whose space changed between the two reads
+/// answers a conflict: this transaction holds the old space's grant, and taking the
+/// new space's after the head would break the order.
+pub(crate) async fn lock_head(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    actor: &WriteActor,
+    post: &str,
+    scope: HeadScope,
+) -> Result<(Head, SpaceGrant), DocumentError> {
+    let unlocked = read_head(tx, post, false).await?;
+    scope.check(&unlocked)?;
+    let grant = crate::grant_authority::space_grant(tx, actor.user_id(), &unlocked.space).await?;
+    let head = read_head(tx, post, true).await?;
+    if head.space != unlocked.space {
+        return Err(DocumentError::Conflict);
+    }
+    scope.check(&head)?;
+    Ok((head, grant))
+}
+/// [`lock_head`] with the document store's answers for the grant it took.
+pub(super) async fn lock_writable_head(
+    tx: &mut Tx,
+    actor: &WriteActor,
+    post: &str,
+    scope: HeadScope,
+) -> Result<Head, DocumentError> {
+    let (head, grant) = lock_head(tx, actor, post, scope).await?;
+    check_grant(&grant, actor.user_id(), Some(head.owner_id))?;
+    Ok(head)
+}
+pub(super) async fn load_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+    let head = load_retained_head(tx, post).await?;
+    HeadScope::Active.check(&head)?;
     Ok(head)
 }
 /// Retained source reads still authorize against the current owner and space.
-pub(super) async fn load_retained_head(
-    tx: &mut Tx,
+pub(super) async fn load_retained_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+    read_head(tx, post, false).await
+}
+async fn read_head(
+    tx: &mut sqlx::Transaction<'_, Db>,
     post: &str,
     lock: bool,
 ) -> Result<Head, DocumentError> {
@@ -250,12 +270,12 @@ pub(super) async fn insert_revision(
     h: &Head,
     rev: i64,
     envelope: &SourceEnvelope,
-    actor: &DocumentActor,
+    actor: &WriteActor,
     now: i64,
 ) -> Result<(), DocumentError> {
     valid_location(&h.location())?;
     let source_hash = hash(envelope.raw().as_bytes());
-    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id).bind(now).execute(&mut **tx).await.map_err(write_error)?;
+    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id()).bind(now).execute(&mut **tx).await.map_err(write_error)?;
     catalog::capture_in(
         tx,
         &h.post_id,

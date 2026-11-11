@@ -324,17 +324,17 @@ pub(super) fn refresh_precompressed_variants(path: &Path, data: &[u8]) -> Result
 #[cfg(feature = "serve")]
 pub(super) async fn refresh_appended_static_variants(output_dir: &Path) -> Result<()> {
     let static_dir = output_dir.join("static");
-    let mut targets = vec![static_dir.join("style.css"), static_dir.join("custom.js")];
-    if static_dir.join("themes").try_exists()? {
-        for entry in std::fs::read_dir(static_dir.join("themes"))? {
-            let entry = entry?;
-            let theme_style = entry.path().join("style.css");
-            if theme_style.is_file() {
-                targets.push(theme_style);
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut targets = vec![static_dir.join("style.css"), static_dir.join("custom.js")];
+        if static_dir.join("themes").try_exists()? {
+            for entry in std::fs::read_dir(static_dir.join("themes"))? {
+                let entry = entry?;
+                let theme_style = entry.path().join("style.css");
+                if theme_style.is_file() {
+                    targets.push(theme_style);
+                }
             }
         }
-    }
-    tokio::task::spawn_blocking(move || -> Result<()> {
         for path in &targets {
             if path.try_exists()? {
                 let data = std::fs::read(path)?;

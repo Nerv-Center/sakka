@@ -42,7 +42,7 @@ async fn check_alias(
         .join(category)
         .join(format!("{slug}.typ"));
     let raw = std::fs::read_to_string(&path).unwrap();
-    let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
     let location = sakka_db::post_documents::PostLocation {
         space: "news".into(),
         category: category.into(),
@@ -50,7 +50,7 @@ async fn check_alias(
     };
     sakka_db::post_documents::adopt_legacy_post(
         &state.pool,
-        &actor,
+        actor.grant(),
         &location,
         &raw,
         chrono::Utc::now(),

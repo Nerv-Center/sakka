@@ -8,7 +8,7 @@ use sakka_content::{
     source_error::SourceError,
 };
 use sakka_db::{
-    post_documents::DocumentActor,
+    grant_authority::GrantActor,
     table_sources::candidates::{self, CandidateError, SnapshotCandidate, SnapshotRequest},
 };
 #[derive(Clone)]
@@ -58,7 +58,7 @@ impl From<FetchError> for SourceFetchError {
 pub(crate) async fn fetch_snapshot(
     context: &SourceFetchContext,
     pool: &sakka_db::Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     space: &str,
     connection: &str,
     request: SnapshotRequest,

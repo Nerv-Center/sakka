@@ -233,7 +233,13 @@ async fn content_fails_closed_when_its_view_event_cannot_be_saved() {
     let f = Fixture::new().await;
     let grant = f.grant("/blogs/vault/general/secret/").await;
     let id = grant["id"].as_str().unwrap();
-    sqlx::query("CREATE TRIGGER reject_view BEFORE INSERT ON investigation_events WHEN NEW.action='viewed' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END").execute(&f.state.pool).await.unwrap();
+    sakka_db::test_support::reject_write_when(
+        &f.state.pool,
+        "investigation_events",
+        "INSERT",
+        "NEW.action = 'viewed'",
+    )
+    .await;
     let (status, _, body) = f
         .send(
             Some(&f.token),
@@ -376,7 +382,13 @@ async fn failed_request_audit_creates_no_grant_and_global_tokens_are_not_people(
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    sqlx::query("CREATE TRIGGER reject_request BEFORE INSERT ON investigation_events WHEN NEW.action='requested' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END").execute(&f.state.pool).await.unwrap();
+    sakka_db::test_support::reject_write_when(
+        &f.state.pool,
+        "investigation_events",
+        "INSERT",
+        "NEW.action = 'requested'",
+    )
+    .await;
     let (status, _, bytes) = f.send(Some(&f.token), "POST", "/admin/investigations", serde_json::json!({
         "url":"/blogs/vault/general/secret/", "reason":"Report 817: exact private item review", "expires_at":chrono::Utc::now().timestamp()+3600
     })).await;

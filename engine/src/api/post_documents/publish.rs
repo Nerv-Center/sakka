@@ -26,12 +26,12 @@ pub(crate) async fn publish_post(
     headers: HeaderMap,
     Json(request): Json<PublishPostRequest>,
 ) -> Result<(StatusCode, PrivateJson<PublicationOperation>), AuthoringError> {
-    let actor = writer(&state, &user, &headers)?;
+    let credential = writer(&state, &user, &headers)?;
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
         let operation = sakka_db::publications::posts::enqueue_post(
             &state.pool,
-            &actor,
+            credential.actor(),
             &post,
             &request.expected_revision,
             &request.request_id,

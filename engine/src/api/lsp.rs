@@ -13,7 +13,6 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 mod framing;
 #[cfg(test)]
 mod isolation_tests;
@@ -100,7 +99,7 @@ pub async fn lsp_ws_handler(
         }
     };
 
-    let config = match SiteConfig::load(&state.project_dir) {
+    let config = match crate::site_config::load(&state.project_dir).await {
         Ok(c) => c,
         Err(_) => {
             return (
@@ -277,7 +276,8 @@ pub(crate) fn resolve_tinymist() -> Option<(PathBuf, LspBinarySource)> {
 /// `SAKKA_TINYMIST_PATH`, `"path"` if discovered via the PATH lookup, or
 /// `null` if not detected.
 pub async fn lsp_status(State(state): State<Arc<AppState>>) -> axum::Json<LspStatus> {
-    let enabled = SiteConfig::load(&state.project_dir)
+    let enabled = crate::site_config::load(&state.project_dir)
+        .await
         .map(|c| c.editor.tinymist_lsp)
         .unwrap_or(true);
     let (path, source) = match resolve_tinymist() {

@@ -40,17 +40,21 @@ async fn snapshot_service_normalizes_scoped_candidate_and_denies_before_network(
         .execute(&pool)
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(
+    let actor = sakka_db::test_support::writer(
+        &pool,
         sakka_db::users::create(&pool, "fetch-owner", "fake", sakka_db::users::Role::User)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     sakka_db::permissions::set(&pool, actor.user_id, "news", "space-admin")
         .await
         .unwrap();
     let connection = sakka_db::table_sources::create(
         &pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(actor.user_id),
+        sakka_db::test_support::writer(&pool, actor.user_id)
+            .await
+            .grant(),
         "news",
         &uuid::Uuid::new_v4().to_string(),
         "Sample",
@@ -82,7 +86,7 @@ async fn snapshot_service_normalizes_scoped_candidate_and_denies_before_network(
     let candidate = fetch_snapshot(
         &context,
         &pool,
-        &actor,
+        actor.grant(),
         "news",
         &connection.connection.id,
         request.clone(),
@@ -100,7 +104,7 @@ async fn snapshot_service_normalizes_scoped_candidate_and_denies_before_network(
         fetch_snapshot(
             &context,
             &pool,
-            &actor,
+            actor.grant(),
             "news",
             &connection.connection.id,
             request
@@ -162,7 +166,7 @@ async fn revoked_access_while_http_waits_never_issues_a_candidate() {
         .unwrap();
     let connection = sakka_db::table_sources::create(
         &pool,
-        &sakka_db::post_documents::DocumentActor::without_credential(user_id),
+        sakka_db::test_support::writer(&pool, user_id).await.grant(),
         "news",
         &uuid::Uuid::new_v4().to_string(),
         "Sample",
@@ -192,7 +196,9 @@ async fn revoked_access_while_http_waits_never_issues_a_candidate() {
         fetch_snapshot(
             &context,
             &worker_pool,
-            &DocumentActor::without_credential(user_id),
+            sakka_db::test_support::writer(&worker_pool, user_id)
+                .await
+                .grant(),
             "news",
             &connection.connection.id,
             SnapshotRequest {

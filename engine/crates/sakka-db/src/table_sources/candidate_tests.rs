@@ -4,8 +4,8 @@ use sakka_content::content::{source_envelope::SourceEnvelope, table_sources::*};
 // Creating a document checks snapshot expiry against the real clock, so issue
 // snapshots from the same clock instead of a fixed date.
 static NOW: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| chrono::Utc::now().timestamp());
-fn acting(id: i64) -> crate::post_documents::DocumentActor {
-    crate::post_documents::DocumentActor::without_credential(id)
+async fn acting(pool: &crate::Pool, id: i64) -> crate::test_support::TestWriter {
+    crate::test_support::writer(pool, id).await
 }
 const CONN: &str = "22222222-2222-4222-8222-222222222222";
 const BIND: &str = "11111111-1111-4111-8111-111111111111";
@@ -23,7 +23,7 @@ async fn fixture() -> (crate::Pool, i64) {
         .unwrap();
     super::create(
         &p,
-        &acting(a),
+        acting(&p, a).await.grant(),
         "news",
         CONN,
         "Source",
@@ -51,10 +51,10 @@ fn table() -> CanonicalTable {
     canonicalize_rows(&[vec!["001".into(), "value".into()]]).unwrap()
 }
 async fn fetch(p: &crate::Pool, a: i64, r: SnapshotRequest) -> SnapshotCandidate {
-    let prep = prepare_snapshot(p, &acting(a), "news", CONN, r, *NOW)
+    let prep = prepare_snapshot(p, acting(p, a).await.grant(), "news", CONN, r, *NOW)
         .await
         .unwrap();
-    issue_snapshot(p, &acting(a), "news", prep, &table(), *NOW)
+    issue_snapshot(p, acting(p, a).await.grant(), "news", prep, &table(), *NOW)
         .await
         .unwrap()
 }
@@ -91,9 +91,16 @@ async fn candidates_fetch_claims_session_without_post_and_exact_preview_proof() 
     let (p, a) = fixture().await;
     let c = fetch(&p, a, request()).await;
     assert_eq!(c.connection_revision, "1");
-    validate_preview(&p, &acting(a), "news", &c.target, &[binding(&c)], *NOW)
-        .await
-        .unwrap();
+    validate_preview(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        &c.target,
+        &[binding(&c)],
+        *NOW,
+    )
+    .await
+    .unwrap();
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads")
         .fetch_one(&p)
         .await
@@ -106,12 +113,12 @@ async fn candidates_create_adopts_session_and_receipt_atomically() {
     let (p, a) = fixture().await;
     let c = fetch(&p, a, request()).await;
     let r = create(&c);
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
-    let first = crate::post_documents::create_document(&p, &actor, r.clone())
+    let actor = crate::test_support::writer(&p, a).await;
+    let first = crate::post_documents::create_document(&p, actor.grant(), r.clone())
         .await
         .unwrap();
     assert_eq!(
-        crate::post_documents::create_document(&p, &actor, r)
+        crate::post_documents::create_document(&p, actor.grant(), r)
             .await
             .unwrap(),
         first
@@ -123,9 +130,16 @@ async fn candidates_create_adopts_session_and_receipt_atomically() {
             .unwrap();
     assert_eq!(adopted, Some(first.post_id.clone()));
     assert!(
-        validate_preview(&p, &acting(a), "news", &c.target, &[binding(&c)], *NOW)
-            .await
-            .is_err()
+        validate_preview(
+            &p,
+            acting(&p, a).await.grant(),
+            "news",
+            &c.target,
+            &[binding(&c)],
+            *NOW
+        )
+        .await
+        .is_err()
     );
     cleanup(p).await;
 }
@@ -133,7 +147,8 @@ async fn candidates_create_adopts_session_and_receipt_atomically() {
 async fn candidates_issue_rechecks_config_and_access_after_fetch() {
     for mode in 0..4 {
         let (p, a) = fixture().await;
-        let prep = prepare_snapshot(&p, &acting(a), "news", CONN, request(), *NOW)
+        let actor = acting(&p, a).await;
+        let prep = prepare_snapshot(&p, actor.grant(), "news", CONN, request(), *NOW)
             .await
             .unwrap();
         match mode {
@@ -141,7 +156,7 @@ async fn candidates_issue_rechecks_config_and_access_after_fetch() {
                 crate::permissions::delete(&p, a, "news").await.unwrap();
             }
             1 => {
-                super::disable(&p, &acting(a), "news", CONN, 1)
+                super::disable(&p, actor.grant(), "news", CONN, 1)
                     .await
                     .unwrap();
             }
@@ -155,7 +170,7 @@ async fn candidates_issue_rechecks_config_and_access_after_fetch() {
             _ => {
                 super::update(
                     &p,
-                    &acting(a),
+                    actor.grant(),
                     "news",
                     CONN,
                     1,
@@ -170,13 +185,59 @@ async fn candidates_issue_rechecks_config_and_access_after_fetch() {
                 .unwrap();
             }
         }
-        assert!(
-            issue_snapshot(&p, &acting(a), "news", prep, &table(), *NOW)
-                .await
-                .is_err()
-        );
+        let result = issue_snapshot(&p, actor.grant(), "news", prep, &table(), *NOW).await;
+        if mode == 3 {
+            assert!(matches!(result, Err(CandidateError::CredentialRevoked)));
+        } else {
+            assert!(result.is_err());
+        }
         cleanup(p).await;
     }
+}
+#[tokio::test]
+async fn candidates_issue_refuses_a_preparation_from_another_user() {
+    let (p, a) = fixture().await;
+    // A site administrator passes the target check on another user's post, so only
+    // the comparison with the preparing user can refuse this.
+    let admin = crate::users::create(&p, "site-admin", "test", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    crate::permissions::set(&p, admin, "news", "space-admin")
+        .await
+        .unwrap();
+    let admin = acting(&p, admin).await;
+    let owner = acting(&p, a).await;
+    let c = fetch(&p, a, request()).await;
+    let first = crate::post_documents::create_document(&p, owner.grant(), create(&c))
+        .await
+        .unwrap();
+    let r = SnapshotRequest {
+        target: SourceTarget::Post {
+            post_id: first.post_id,
+        },
+        binding_id: BIND.into(),
+        expected_connection_revision: "1".into(),
+        starting_snapshot: Some(StartingSnapshot {
+            id: c.snapshot.id.clone(),
+            sha256: c.snapshot.sha256.clone(),
+        }),
+    };
+    let theirs = prepare_snapshot(&p, owner.grant(), "news", CONN, r.clone(), *NOW)
+        .await
+        .unwrap();
+    let own = prepare_snapshot(&p, admin.grant(), "news", CONN, r, *NOW)
+        .await
+        .unwrap();
+    assert!(matches!(
+        issue_snapshot(&p, admin.grant(), "news", theirs, &table(), *NOW).await,
+        Err(CandidateError::Denied)
+    ));
+    assert!(
+        issue_snapshot(&p, admin.grant(), "news", own, &table(), *NOW)
+            .await
+            .is_ok()
+    );
+    cleanup(p).await;
 }
 #[tokio::test]
 async fn candidates_complete_proof_rejects_every_relabel_and_expiry() {
@@ -194,16 +255,23 @@ async fn candidates_complete_proof_rejects_every_relabel_and_expiry() {
             _ => b.snapshot.sha256 = "0".repeat(64),
         }
         assert!(
-            validate_preview(&p, &acting(a), "news", &c.target, &[b], *NOW)
-                .await
-                .is_err(),
+            validate_preview(
+                &p,
+                acting(&p, a).await.grant(),
+                "news",
+                &c.target,
+                &[b],
+                *NOW
+            )
+            .await
+            .is_err(),
             "dimension {n}"
         );
     }
     assert!(matches!(
         validate_preview(
             &p,
-            &acting(a),
+            acting(&p, a).await.grant(),
             "news",
             &c.target,
             &[binding(&c)],
@@ -221,25 +289,53 @@ async fn candidates_quota_is_atomic_and_expiration_prunes_staging() {
     for _ in 0..15 {
         fetch(&p, a, r.clone()).await;
     }
-    let x = prepare_snapshot(&p, &acting(a), "news", CONN, request(), *NOW)
-        .await
-        .unwrap();
-    let y = prepare_snapshot(&p, &acting(a), "news", CONN, request(), *NOW)
-        .await
-        .unwrap();
+    let x = prepare_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        CONN,
+        request(),
+        *NOW,
+    )
+    .await
+    .unwrap();
+    let y = prepare_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        CONN,
+        request(),
+        *NOW,
+    )
+    .await
+    .unwrap();
     let t = table();
-    let actor = acting(a);
+    let actor = acting(&p, a).await;
     let (x, y) = tokio::join!(
-        issue_snapshot(&p, &actor, "news", x, &t, *NOW),
-        issue_snapshot(&p, &actor, "news", y, &t, *NOW)
+        issue_snapshot(&p, actor.grant(), "news", x, &t, *NOW),
+        issue_snapshot(&p, actor.grant(), "news", y, &t, *NOW)
     );
     assert_ne!(x.is_ok(), y.is_ok());
-    let prep = prepare_snapshot(&p, &acting(a), "news", CONN, r, *NOW + 86401)
-        .await
-        .unwrap();
-    issue_snapshot(&p, &acting(a), "news", prep, &t, *NOW + 86401)
-        .await
-        .unwrap();
+    let prep = prepare_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        CONN,
+        r,
+        *NOW + 86401,
+    )
+    .await
+    .unwrap();
+    issue_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        prep,
+        &t,
+        *NOW + 86401,
+    )
+    .await
+    .unwrap();
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM table_source_candidates")
         .fetch_one(&p)
         .await
@@ -252,9 +348,9 @@ async fn candidates_failed_create_rolls_back_adoption() {
     let (p, a) = fixture().await;
     let c = fetch(&p, a, request()).await;
     reject_write(&p, "post_document_revisions", "INSERT").await;
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
+    let actor = crate::test_support::writer(&p, a).await;
     assert!(
-        crate::post_documents::create_document(&p, &actor, create(&c))
+        crate::post_documents::create_document(&p, actor.grant(), create(&c))
             .await
             .is_err()
     );
@@ -264,9 +360,16 @@ async fn candidates_failed_create_rolls_back_adoption() {
             .await
             .unwrap();
     assert!(adopted.is_none());
-    validate_preview(&p, &acting(a), "news", &c.target, &[binding(&c)], *NOW)
-        .await
-        .unwrap();
+    validate_preview(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        &c.target,
+        &[binding(&c)],
+        *NOW,
+    )
+    .await
+    .unwrap();
     cleanup(p).await;
 }
 
@@ -281,27 +384,49 @@ async fn candidates_actor_space_target_scope_and_preview_claim_are_enforced() {
         .await
         .unwrap();
     assert!(matches!(
-        validate_preview(&p, &acting(other), "news", &c.target, &[binding(&c)], *NOW).await,
+        validate_preview(
+            &p,
+            acting(&p, other).await.grant(),
+            "news",
+            &c.target,
+            &[binding(&c)],
+            *NOW
+        )
+        .await,
         Err(CandidateError::Denied)
     ));
     crate::permissions::set(&p, a, "other", "author")
         .await
         .unwrap();
     assert!(
-        validate_preview(&p, &acting(a), "other", &c.target, &[binding(&c)], *NOW)
-            .await
-            .is_err()
+        validate_preview(
+            &p,
+            acting(&p, a).await.grant(),
+            "other",
+            &c.target,
+            &[binding(&c)],
+            *NOW
+        )
+        .await
+        .is_err()
     );
     let changed = SourceTarget::Draft {
         draft_session_id: uuid::Uuid::new_v4().to_string(),
     };
     assert!(
-        validate_preview(&p, &acting(a), "news", &changed, &[binding(&c)], *NOW)
-            .await
-            .is_err()
+        validate_preview(
+            &p,
+            acting(&p, a).await.grant(),
+            "news",
+            &changed,
+            &[binding(&c)],
+            *NOW
+        )
+        .await
+        .is_err()
     );
     let fresh = request().target;
-    validate_preview(&p, &acting(a), "news", &fresh, &[], *NOW)
+    validate_preview(&p, acting(&p, a).await.grant(), "news", &fresh, &[], *NOW)
         .await
         .unwrap();
     let heads: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads")
@@ -315,16 +440,16 @@ async fn candidates_actor_space_target_scope_and_preview_claim_are_enforced() {
 async fn candidates_current_config_required_until_saved_then_history_survives_disable() {
     let (p, a) = fixture().await;
     let c = fetch(&p, a, request()).await;
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
-    let first = crate::post_documents::create_document(&p, &actor, create(&c))
+    let actor = crate::test_support::writer(&p, a).await;
+    let first = crate::post_documents::create_document(&p, actor.grant(), create(&c))
         .await
         .unwrap();
-    super::disable(&p, &acting(a), "news", CONN, 1)
+    super::disable(&p, acting(&p, a).await.grant(), "news", CONN, 1)
         .await
         .unwrap();
     let mut d = first.document.clone();
     d.body = "After disable".into();
-    let second = crate::post_documents::save_document(&p, &actor, &first.post_id, "1", d)
+    let second = crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d)
         .await
         .unwrap();
     assert_eq!(second.document.table_sources, first.document.table_sources);
@@ -337,7 +462,7 @@ async fn candidates_current_config_required_until_saved_then_history_survives_di
     .unwrap();
     let mut d = second.document;
     d.body = "After deletion".into();
-    crate::post_documents::save_document(&p, &actor, &first.post_id, "2", d)
+    crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "2", d)
         .await
         .unwrap();
     cleanup(p).await;
@@ -346,8 +471,8 @@ async fn candidates_current_config_required_until_saved_then_history_survives_di
 async fn candidates_post_starting_snapshot_matches_saved_binding_and_prepared_is_opaque() {
     let (p, a) = fixture().await;
     let c = fetch(&p, a, request()).await;
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
-    let first = crate::post_documents::create_document(&p, &actor, create(&c))
+    let actor = crate::test_support::writer(&p, a).await;
+    let first = crate::post_documents::create_document(&p, actor.grant(), create(&c))
         .await
         .unwrap();
     let r = SnapshotRequest {
@@ -361,14 +486,21 @@ async fn candidates_post_starting_snapshot_matches_saved_binding_and_prepared_is
             sha256: c.snapshot.sha256.clone(),
         }),
     };
-    let prep = prepare_snapshot(&p, &acting(a), "news", CONN, r.clone(), *NOW)
-        .await
-        .unwrap();
+    let prep = prepare_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        CONN,
+        r.clone(),
+        *NOW,
+    )
+    .await
+    .unwrap();
     assert_eq!(prep.config().revision, 1);
     assert_eq!(prep.request(), &r);
     let next = issue_snapshot(
         &p,
-        &acting(a),
+        acting(&p, a).await.grant(),
         "news",
         prep,
         &canonicalize_rows(&[vec!["Next".into()]]).unwrap(),
@@ -378,18 +510,26 @@ async fn candidates_post_starting_snapshot_matches_saved_binding_and_prepared_is
     .unwrap();
     let mut d = first.document.clone();
     d.table_sources = vec![binding(&next)];
-    let second = crate::post_documents::save_document(&p, &actor, &first.post_id, "1", d)
+    let second = crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d)
         .await
         .unwrap();
     assert_eq!(second.document.table_sources[0].snapshot, next.snapshot);
     assert!(matches!(
-        prepare_snapshot(&p, &acting(a), "news", CONN, r.clone(), *NOW).await,
+        prepare_snapshot(
+            &p,
+            acting(&p, a).await.grant(),
+            "news",
+            CONN,
+            r.clone(),
+            *NOW
+        )
+        .await,
         Err(CandidateError::Conflict)
     ));
     let mut null = r;
     null.starting_snapshot = None;
     assert!(matches!(
-        prepare_snapshot(&p, &acting(a), "news", CONN, null, *NOW).await,
+        prepare_snapshot(&p, acting(&p, a).await.grant(), "news", CONN, null, *NOW).await,
         Err(CandidateError::Conflict)
     ));
     cleanup(p).await;
@@ -401,14 +541,14 @@ async fn candidates_revised_disabled_or_revoked_proof_cannot_enter_first_save() 
         let c = fetch(&p, a, request()).await;
         match mode {
             0 => {
-                super::disable(&p, &acting(a), "news", CONN, 1)
+                super::disable(&p, acting(&p, a).await.grant(), "news", CONN, 1)
                     .await
                     .unwrap();
             }
             1 => {
                 super::update(
                     &p,
-                    &acting(a),
+                    acting(&p, a).await.grant(),
                     "news",
                     CONN,
                     1,
@@ -424,9 +564,9 @@ async fn candidates_revised_disabled_or_revoked_proof_cannot_enter_first_save() 
             }
             _ => crate::permissions::delete(&p, a, "news").await.unwrap(),
         };
-        let actor = crate::post_documents::DocumentActor::without_credential(a);
+        let actor = crate::test_support::writer(&p, a).await;
         assert!(
-            crate::post_documents::create_document(&p, &actor, create(&c))
+            crate::post_documents::create_document(&p, actor.grant(), create(&c))
                 .await
                 .is_err()
         );
@@ -443,8 +583,8 @@ async fn candidates_revised_disabled_or_revoked_proof_cannot_enter_first_save() 
 async fn candidates_cross_post_copy_and_changed_retained_bytes_are_denied() {
     let (p, a) = fixture().await;
     let c = fetch(&p, a, request()).await;
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
-    let first = crate::post_documents::create_document(&p, &actor, create(&c))
+    let actor = crate::test_support::writer(&p, a).await;
+    let first = crate::post_documents::create_document(&p, actor.grant(), create(&c))
         .await
         .unwrap();
     let mut r = create(&c);
@@ -452,13 +592,13 @@ async fn candidates_cross_post_copy_and_changed_retained_bytes_are_denied() {
     r.request_id = uuid::Uuid::new_v4().to_string();
     r.draft_session_id = uuid::Uuid::new_v4().to_string();
     r.document.table_sources.clear();
-    let other = crate::post_documents::create_document(&p, &actor, r)
+    let other = crate::post_documents::create_document(&p, actor.grant(), r)
         .await
         .unwrap();
     assert!(matches!(
         validate_preview(
             &p,
-            &acting(a),
+            acting(&p, a).await.grant(),
             "news",
             &SourceTarget::Post {
                 post_id: other.post_id
@@ -474,7 +614,7 @@ async fn candidates_cross_post_copy_and_changed_retained_bytes_are_denied() {
     assert!(
         validate_preview(
             &p,
-            &acting(a),
+            acting(&p, a).await.grant(),
             "news",
             &SourceTarget::Post {
                 post_id: first.post_id
@@ -494,14 +634,14 @@ async fn candidates_canonical_ids_revisions_and_schema_target_constraints() {
         let mut r = request();
         r.expected_connection_revision = value.into();
         assert!(matches!(
-            prepare_snapshot(&p, &acting(a), "news", CONN, r, *NOW).await,
+            prepare_snapshot(&p, acting(&p, a).await.grant(), "news", CONN, r, *NOW).await,
             Err(CandidateError::Invalid(_))
         ));
     }
     let mut r = request();
     r.binding_id = "11111111111141118111111111111111".into();
     assert!(matches!(
-        prepare_snapshot(&p, &acting(a), "news", CONN, r, *NOW).await,
+        prepare_snapshot(&p, acting(&p, a).await.grant(), "news", CONN, r, *NOW).await,
         Err(CandidateError::Invalid(_))
     ));
     let c = fetch(&p, a, request()).await;
@@ -534,18 +674,40 @@ async fn candidates_quota_counts_utf8_bytes_and_protected_preparation_scope() {
     let rows = vec![vec![format!("{}a", "é".repeat(8191))]; 64];
     let t = canonicalize_rows(&rows).unwrap();
     assert_eq!(t.csv_utf8.len(), 1024 * 1024);
-    let prep = prepare_snapshot(&p, &acting(a), "news", CONN, request(), *NOW)
-        .await
-        .unwrap();
-    let c = issue_snapshot(&p, &acting(a), "news", prep, &t, *NOW)
+    let prep = prepare_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        CONN,
+        request(),
+        *NOW,
+    )
+    .await
+    .unwrap();
+    let c = issue_snapshot(&p, acting(&p, a).await.grant(), "news", prep, &t, *NOW)
         .await
         .unwrap();
     assert_eq!(c.snapshot.csv_utf8.len(), 1024 * 1024);
-    let prep = prepare_snapshot(&p, &acting(a), "news", CONN, request(), *NOW)
-        .await
-        .unwrap();
+    let prep = prepare_snapshot(
+        &p,
+        acting(&p, a).await.grant(),
+        "news",
+        CONN,
+        request(),
+        *NOW,
+    )
+    .await
+    .unwrap();
     assert!(matches!(
-        issue_snapshot(&p, &acting(a), "other", prep, &table(), *NOW).await,
+        issue_snapshot(
+            &p,
+            acting(&p, a).await.grant(),
+            "other",
+            prep,
+            &table(),
+            *NOW
+        )
+        .await,
         Err(CandidateError::Denied)
     ));
     cleanup(p).await;
@@ -559,36 +721,36 @@ async fn candidates_expired_create_fails_but_receipt_replay_keeps_captured_respo
         .execute(&p)
         .await
         .unwrap();
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
+    let actor = crate::test_support::writer(&p, a).await;
     assert!(matches!(
-        crate::post_documents::create_document(&p, &actor, create(&c)).await,
+        crate::post_documents::create_document(&p, actor.grant(), create(&c)).await,
         Err(crate::post_documents::DocumentError::Expired)
     ));
     let c = fetch(&p, a, request()).await;
     let r = create(&c);
-    let first = crate::post_documents::create_document(&p, &actor, r.clone())
+    let first = crate::post_documents::create_document(&p, actor.grant(), r.clone())
         .await
         .unwrap();
     let mut d = first.document.clone();
     d.body = "Later edit".into();
-    crate::post_documents::save_document(&p, &actor, &first.post_id, "1", d)
+    crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d)
         .await
         .unwrap();
     sqlx::query("UPDATE table_source_candidates SET expires_at=0")
         .execute(&p)
         .await
         .unwrap();
-    super::disable(&p, &acting(a), "news", CONN, 1)
+    super::disable(&p, acting(&p, a).await.grant(), "news", CONN, 1)
         .await
         .unwrap();
     assert_eq!(
-        crate::post_documents::create_document(&p, &actor, r)
+        crate::post_documents::create_document(&p, actor.grant(), r)
             .await
             .unwrap(),
         first
     );
     assert_eq!(
-        crate::post_documents::get_document(&p, &actor, &first.post_id)
+        crate::post_documents::get_document(&p, &actor.reader(), &first.post_id)
             .await
             .unwrap()
             .draft_revision,
@@ -605,10 +767,10 @@ async fn candidates_retained_bindings_load_each_immutable_revision_once() {
     let mut second_request = r;
     second_request.binding_id = uuid::Uuid::new_v4().to_string();
     let second = fetch(&p, a, second_request).await;
-    let actor = crate::post_documents::DocumentActor::without_credential(a);
+    let actor = crate::test_support::writer(&p, a).await;
     let mut create_request = create(&first);
     create_request.document.table_sources.push(binding(&second));
-    let saved = crate::post_documents::create_document(&p, &actor, create_request)
+    let saved = crate::post_documents::create_document(&p, actor.grant(), create_request)
         .await
         .unwrap();
     let target = SourceTarget::Post {
@@ -638,12 +800,12 @@ async fn candidates_retained_bindings_load_each_immutable_revision_once() {
             sha256: second.snapshot.sha256.clone(),
         }),
     };
-    let prep = prepare_snapshot(&p, &acting(a), "news", CONN, refresh, *NOW)
+    let prep = prepare_snapshot(&p, acting(&p, a).await.grant(), "news", CONN, refresh, *NOW)
         .await
         .unwrap();
     let newer = issue_snapshot(
         &p,
-        &acting(a),
+        acting(&p, a).await.grant(),
         "news",
         prep,
         &canonicalize_rows(&[vec!["New snapshot".into()]]).unwrap(),
@@ -653,7 +815,7 @@ async fn candidates_retained_bindings_load_each_immutable_revision_once() {
     .unwrap();
     let mut d = saved.document;
     d.table_sources[1] = binding(&newer);
-    let updated = crate::post_documents::save_document(&p, &actor, &saved.post_id, "1", d)
+    let updated = crate::post_documents::save_document(&p, actor.grant(), &saved.post_id, "1", d)
         .await
         .unwrap();
     assert_eq!(
@@ -690,5 +852,22 @@ async fn candidates_retained_bindings_load_each_immutable_revision_once() {
             .await
             .is_err()
     );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn non_blog_space_answers_denied_from_candidates() {
+    let (p, a) = fixture().await;
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(&p)
+        .await
+        .unwrap();
+    let target = SourceTarget::Draft {
+        draft_session_id: uuid::Uuid::new_v4().to_string(),
+    };
+    assert!(matches!(
+        validate_preview(&p, acting(&p, a).await.grant(), "news", &target, &[], *NOW).await,
+        Err(CandidateError::Denied)
+    ));
     cleanup(p).await;
 }

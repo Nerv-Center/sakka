@@ -27,7 +27,7 @@ pub(crate) async fn resolve(
         slug,
     };
     Ok(PrivateJson(
-        store::find_by_location(&state.pool, &actor(&user), &location).await?,
+        store::find_by_location(&state.pool, &reader(&user), &location).await?,
     ))
 }
 /// Only an explicit authenticated action freezes a legacy source and its ownership.
@@ -43,11 +43,33 @@ pub(crate) async fn adopt(
         slug,
     };
     location.validate().map_err(DocumentError::from)?;
-    if let Some(found) = store::find_by_location(&state.pool, &actor(&user), &location).await? {
+    if let Some(found) = store::find_by_location(&state.pool, &reader(&user), &location).await? {
         return Ok(PrivateJson(found));
     }
-    store::check_legacy_access(&state.pool, &actor(&user), &location).await?;
-    let mut path = state.project_dir.join("content");
+    store::check_legacy_access(&state.pool, &reader(&user), &location).await?;
+    let content = state.project_dir.join("content");
+    let raw = tokio::task::spawn_blocking({
+        let location = location.clone();
+        move || read_legacy_source(content, &location)
+    })
+    .await
+    .map_err(|e| DocumentError::Storage(e.into()))??;
+    Ok(PrivateJson(
+        store::adopt_legacy_post(
+            &state.pool,
+            writer(&state, &user, &headers)?.actor(),
+            &location,
+            &raw,
+            chrono::Utc::now(),
+        )
+        .await?,
+    ))
+}
+/// The legacy source at `location`, refusing linked paths and oversized files.
+fn read_legacy_source(
+    mut path: std::path::PathBuf,
+    location: &PostLocation,
+) -> Result<String, DocumentError> {
     for segment in [&location.space, &location.category] {
         path.push(segment);
         if std::fs::symlink_metadata(&path)
@@ -55,9 +77,9 @@ pub(crate) async fn adopt(
             .file_type()
             .is_symlink()
         {
-            return Err(
-                DocumentError::Invalid("Linked source paths cannot be adopted".into()).into(),
-            );
+            return Err(DocumentError::Invalid(
+                "Linked source paths cannot be adopted".into(),
+            ));
         }
     }
     path.push(format!("{}.typ", location.slug));
@@ -66,7 +88,9 @@ pub(crate) async fn adopt(
         .file_type()
         .is_symlink()
     {
-        return Err(DocumentError::Invalid("Linked source paths cannot be adopted".into()).into());
+        return Err(DocumentError::Invalid(
+            "Linked source paths cannot be adopted".into(),
+        ));
     }
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -76,20 +100,11 @@ pub(crate) async fn adopt(
         .read_to_end(&mut bytes)
         .map_err(|e| DocumentError::Storage(e.into()))?;
     if bytes.len() > 8 * 1024 * 1024 {
-        return Err(DocumentError::Limit.into());
+        return Err(DocumentError::Limit);
     }
-    let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
-    Ok(PrivateJson(
-        store::adopt_legacy_post(
-            &state.pool,
-            &writer(&state, &user, &headers)?,
-            &location,
-            &raw,
-            chrono::Utc::now(),
-        )
-        .await?,
-    ))
+    String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)
 }
+
 pub(crate) async fn move_document(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
@@ -97,7 +112,7 @@ pub(crate) async fn move_document(
     headers: HeaderMap,
     Json(body): Json<MoveDocumentRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    let current = store::get_document(&state.pool, &actor(&user), &post).await?;
+    let current = store::get_document(&state.pool, &reader(&user), &post).await?;
     let location = PostLocation {
         space: current.location.space,
         category: body.category,
@@ -106,7 +121,7 @@ pub(crate) async fn move_document(
     Ok(PrivateJson(
         store::move_document(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &post,
             &body.expected_revision,
             location,
@@ -127,11 +142,11 @@ pub(crate) async fn tombstone(
     ),
     AuthoringError,
 > {
-    let actor = writer(&state, &user, &headers)?;
+    let credential = writer(&state, &user, &headers)?;
     tokio::spawn(async move {
         let operation = sakka_db::publications::posts::enqueue_post_removal(
             &state.pool,
-            &actor,
+            credential.actor(),
             &post,
             &body.expected_revision,
             &body.request_id,

@@ -915,3 +915,34 @@ async fn cards_fixture_escapes_stored_values() {
     assert!(!html.contains("<b>"), "{html}");
     assert!(html.contains("&lt;b&gt;d&lt;/b&gt;"), "{html}");
 }
+
+/// Component config reads and writes wait for the theme manifest without
+/// holding the runtime thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn config_reads_the_theme_manifest_off_the_runtime_thread() {
+    use crate::test_fifo::assert_reads_off_runtime;
+    const MANIFEST: &[u8] = b"name = \"Flat\"\n\n[components.cards]\ndepth = \"flat\"\n";
+    let tmp = TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("themes/flat")).unwrap();
+    let manifest = tmp.path().join("themes/flat/theme.toml");
+    let state = make_state(tmp.path()).await;
+    let theme = || {
+        axum::extract::Query(ThemeQuery {
+            theme: Some("flat".into()),
+        })
+    };
+
+    let request = get_config(State(state.clone()), Path("cards".into()), theme());
+    let Json(config) = assert_reads_off_runtime(&manifest, MANIFEST, request)
+        .await
+        .unwrap();
+    assert_eq!(config.values["depth"], "flat");
+    let body = set_patch(HashMap::from([("borders".to_string(), "none".to_string())]));
+    let request = update_config(State(state), Path("cards".into()), theme(), body);
+    let Json(config) = assert_reads_off_runtime(&manifest, MANIFEST, request)
+        .await
+        .unwrap();
+    assert_eq!(config.values["depth"], "flat");
+    assert_eq!(config.values["borders"], "none");
+}

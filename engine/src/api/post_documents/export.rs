@@ -34,7 +34,7 @@ pub(crate) async fn export_revision(
     Path(post): Path<String>,
     Query(query): Query<ExportQuery>,
 ) -> Result<Response, AuthoringError> {
-    let author = actor(&user);
+    let author = reader(&user);
     let selected = store::get_revision(&state.pool, &author, &post, &query.revision).await?;
     let (bytes, extension, content_type) = match query.format {
         ExportFormat::Source => (
@@ -117,7 +117,7 @@ pub(crate) async fn restore_bundle(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    store::list_documents(&state.pool, &actor(&user), &space, None, 1).await?;
+    store::list_documents(&state.pool, &reader(&user), &space, None, 1).await?;
     if bytes.len() > MAX_BUNDLE_BYTES {
         return Err(store::DocumentError::Limit.into());
     }
@@ -130,7 +130,7 @@ pub(crate) async fn restore_bundle(
     Ok(PrivateJson(
         store::create_document(
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             store::CreateDocumentRequest {
                 space,
                 request_id: query.request_id,

@@ -51,6 +51,17 @@ impl From<sqlx::Error> for ConnectionError {
         Self::Storage(error.into())
     }
 }
+impl From<crate::grant_authority::GrantError> for ConnectionError {
+    fn from(error: crate::grant_authority::GrantError) -> Self {
+        use crate::grant_authority::GrantError;
+        match error {
+            GrantError::CredentialRevoked => Self::CredentialRevoked,
+            GrantError::Hidden => Self::Missing,
+            GrantError::Denied => Self::Denied,
+            GrantError::Storage(error) => Self::Storage(error),
+        }
+    }
+}
 /// Connection metadata safe to map explicitly into a scoped API response.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct ConnectionSummary {

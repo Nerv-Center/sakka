@@ -16,7 +16,7 @@ async fn lock_key(tx: &mut Tx, key: &str) -> Result<(), DocumentError> {
 /// First explicit save; new linked bindings require scoped candidate integration.
 pub async fn create_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     request: CreateDocumentRequest,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(&request.request_id)?;
@@ -31,23 +31,25 @@ pub async fn create_document(
         hash(&serde_json::to_vec(&request).map_err(|e| DocumentError::Storage(e.into()))?);
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    hold_credential(&mut tx, actor).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
     lock_key(
         &mut tx,
         &format!(
             "document-request:{}:{}:{}",
-            actor.user_id, request.space, request.request_id
+            actor.user_id(),
+            request.space,
+            request.request_id
         ),
     )
     .await?;
-    authorize(&mut tx, actor, &location, None).await?;
-    let receipt:Option<(String,i64,String)>=sqlx::query_as(sq("SELECT post_id,revision,request_hash FROM post_document_creation_receipts WHERE actor_id=$1 AND space=$2 AND request_id=$3")).bind(actor.user_id).bind(&request.space).bind(&request.request_id).fetch_optional(&mut **tx).await?;
+    authorize(&mut tx, actor.user_id(), &location, None).await?;
+    let receipt:Option<(String,i64,String)>=sqlx::query_as(sq("SELECT post_id,revision,request_hash FROM post_document_creation_receipts WHERE actor_id=$1 AND space=$2 AND request_id=$3")).bind(actor.user_id()).bind(&request.space).bind(&request.request_id).fetch_optional(&mut **tx).await?;
     if let Some((post, rev, old_hash)) = receipt {
         if old_hash != request_hash {
             return Err(DocumentError::Conflict);
         }
-        let mut h = load_head(&mut tx, &post, false).await?;
-        authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
+        let mut h = load_head(&mut tx, &post).await?;
+        authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
         let (space,category,slug):(String,String,String)=sqlx::query_as(sq("SELECT space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2")).bind(&post).bind(rev).fetch_one(&mut **tx).await?;
         h.space = space;
         h.category = category;
@@ -86,7 +88,7 @@ pub async fn create_document(
         space: location.space.clone(),
         category: location.category.clone(),
         slug: location.slug.clone(),
-        owner_id: Some(actor.user_id),
+        owner_id: Some(actor.user_id()),
         draft_revision: 1,
         published_revision: None,
         deleted_at: None,
@@ -94,15 +96,15 @@ pub async fn create_document(
     insert_head(&mut tx, &h, now, None).await?;
     validate_bindings(
         &mut tx,
-        actor,
+        &actor,
         &location.space,
         &h.post_id,
         Some(&request.draft_session_id),
         &envelope.draft(),
     )
     .await?;
-    insert_revision(&mut tx, &h, 1, &envelope, actor, now).await?;
-    sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,1)")).bind(actor.user_id).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&h.post_id).execute(&mut **tx).await.map_err(write_error)?;
+    insert_revision(&mut tx, &h, 1, &envelope, &actor, now).await?;
+    sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,1)")).bind(actor.user_id()).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&h.post_id).execute(&mut **tx).await.map_err(write_error)?;
     let result = state_at(&mut tx, &h, 1).await?;
     tx.commit().await?;
     Ok(result)
@@ -119,7 +121,7 @@ async fn insert_head(
 /// CAS applies body, metadata and snapshots as one immutable source revision.
 pub async fn save_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
     document: DocumentDraft,
@@ -127,17 +129,16 @@ pub async fn save_document(
     valid_id(post)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
-    hold_credential(&mut tx, actor).await?;
-    let mut head = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
-    let result = save_authorized_in(&mut tx, actor, &mut head, expected, document).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let mut head = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
+    let result = save_authorized_in(&mut tx, &actor, &mut head, expected, document).await?;
     tx.commit().await?;
     Ok(result)
 }
 /// Apply a save with an already locked and freshly authorized head in the caller's transaction.
 pub(super) async fn save_authorized_in(
     tx: &mut Tx,
-    actor: &DocumentActor,
+    actor: &WriteActor,
     head: &mut Head,
     expected: i64,
     document: DocumentDraft,
@@ -162,7 +163,7 @@ pub(super) async fn advance(
     h: &mut Head,
     expected: i64,
     envelope: &SourceEnvelope,
-    actor: &DocumentActor,
+    actor: &WriteActor,
 ) -> Result<(), DocumentError> {
     let next = expected.checked_add(1).ok_or(DocumentError::Limit)?;
     insert_revision(tx, h, next, envelope, actor, chrono::Utc::now().timestamp()).await?;
@@ -177,7 +178,7 @@ pub(super) async fn advance(
 /// The injected clock controls public eligibility; no file is reopened here.
 pub async fn adopt_legacy_post(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     location: &PostLocation,
     raw_post: &str,
     now: chrono::DateTime<chrono::Utc>,
@@ -185,7 +186,7 @@ pub async fn adopt_legacy_post(
     valid_location(location)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    hold_credential(&mut tx, actor).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
     lock_key(
         &mut tx,
         &format!(
@@ -194,10 +195,10 @@ pub async fn adopt_legacy_post(
         ),
     )
     .await?;
-    authorize(&mut tx, actor, location, None).await?;
+    authorize(&mut tx, actor.user_id(), location, None).await?;
     if let Some(id) = find_id(&mut tx, location).await? {
-        let h = load_head(&mut tx, &id, false).await?;
-        authorize(&mut tx, actor, location, Some(h.owner_id)).await?;
+        let h = load_head(&mut tx, &id).await?;
+        authorize(&mut tx, actor.user_id(), location, Some(h.owner_id)).await?;
         let result = state_at(&mut tx, &h, h.draft_revision).await?;
         tx.commit().await?;
         return Ok(result);
@@ -213,7 +214,7 @@ pub async fn adopt_legacy_post(
         .fetch_optional(&mut **tx)
         .await?;
     let owner = row.and_then(|row| row.0);
-    authorize(&mut tx, actor, location, Some(owner)).await?;
+    authorize(&mut tx, actor.user_id(), location, Some(owner)).await?;
     crate::publications::posts::assert_route_available(&mut tx, location, None).await?;
     let envelope =
         SourceEnvelope::parse(raw_post.into()).map_err(|_| DocumentError::InvalidLegacy)?;
@@ -242,14 +243,14 @@ pub async fn adopt_legacy_post(
     insert_head(&mut tx, &h, now.timestamp(), baseline.as_deref()).await?;
     // Captured source does not mint connection authority from unproved linked IDs.
     validate_legacy_bindings(&d)?;
-    insert_revision(&mut tx, &h, 1, &envelope, actor, now.timestamp()).await?;
+    insert_revision(&mut tx, &h, 1, &envelope, &actor, now.timestamp()).await?;
     if baseline.is_some() {
         crate::publications::posts::reserve_route(&mut tx, &h.post_id, location).await?;
     }
     if !d.metadata.draft
         && let Some(due) = future
     {
-        sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,1,$2,$3,$4,$5,'waiting')")).bind(&h.post_id).bind(crate::post_schedules::canonical_due_at(&due.to_rfc3339())?).bind(actor.user_id).bind(now.timestamp()).bind(uuid::Uuid::new_v4().to_string()).execute(&mut **tx).await?;
+        sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,1,$2,$3,$4,$5,'waiting')")).bind(&h.post_id).bind(crate::post_schedules::canonical_due_at(&due.to_rfc3339())?).bind(actor.user_id()).bind(now.timestamp()).bind(uuid::Uuid::new_v4().to_string()).execute(&mut **tx).await?;
     }
     let result = state_at(&mut tx, &h, 1).await?;
     tx.commit().await?;
@@ -258,7 +259,7 @@ pub async fn adopt_legacy_post(
 /// Restore this article's saved full envelope with its own historical snapshots.
 pub async fn restore_revision(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
     saved: &str,
@@ -268,10 +269,9 @@ pub async fn restore_revision(
     let saved = revision(saved)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    hold_credential(&mut tx, actor).await?;
-    let mut h = load_retained_head(&mut tx, post, true).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Retained).await?;
     let location = h.location();
-    authorize(&mut tx, actor, &location, Some(h.owner_id)).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
@@ -302,7 +302,7 @@ pub async fn restore_revision(
     }
     validate_bindings(
         &mut tx,
-        actor,
+        &actor,
         &location.space,
         post,
         None,
@@ -320,7 +320,7 @@ pub async fn restore_revision(
             &h,
             next,
             &private,
-            actor,
+            &actor,
             chrono::Utc::now().timestamp(),
         )
         .await?;
@@ -336,7 +336,7 @@ pub async fn restore_revision(
         return Ok(result);
     }
     if current.raw() != restored.raw() {
-        advance(&mut tx, &mut h, expected, &restored, actor).await?;
+        advance(&mut tx, &mut h, expected, &restored, &actor).await?;
     }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
@@ -346,7 +346,7 @@ pub async fn restore_revision(
 /// Engine publication integration must guard routes reserved by active operations.
 pub async fn move_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
     location: PostLocation,
@@ -356,9 +356,8 @@ pub async fn move_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    hold_credential(&mut tx, actor).await?;
-    let mut h = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.space != location.space {
         return Err(DocumentError::Invalid(
             "Cross-space moves require protected copy".into(),
@@ -394,7 +393,7 @@ pub async fn move_document(
         let current = envelope_at(&mut tx, post, expected).await?;
         h.category = location.category;
         h.slug = location.slug;
-        advance(&mut tx, &mut h, expected, &current, actor).await?;
+        advance(&mut tx, &mut h, expected, &current, &actor).await?;
     }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
@@ -403,7 +402,7 @@ pub async fn move_document(
 /// Retain deleted identity/history and cancel waiting schedules; no public route mutation.
 pub async fn tombstone_document(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: GrantActor<'_>,
     post: &str,
     expected: &str,
 ) -> Result<(), DocumentError> {
@@ -411,9 +410,8 @@ pub async fn tombstone_document(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    hold_credential(&mut tx, actor).await?;
-    let h = load_head(&mut tx, post, true).await?;
-    authorize(&mut tx, actor, &h.location(), Some(h.owner_id)).await?;
+    let actor = WriteActor::hold(&mut tx, actor).await?;
+    let h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }

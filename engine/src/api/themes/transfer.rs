@@ -515,8 +515,11 @@ pub async fn export(
     } else {
         Some(settings::to_file(&settings).map_err(ApiError::conflict)?)
     };
-    let bytes =
-        export_theme_to_zip_bytes(&theme_dir, settings_file.as_deref()).map_err(ApiError::from)?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        export_theme_to_zip_bytes(&theme_dir, settings_file.as_deref())
+    })
+    .await?
+    .map_err(ApiError::from)?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -593,9 +596,15 @@ pub async fn import(
         crate::api::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
     let themes_dir = state.project_dir.join("themes");
-    std::fs::create_dir_all(&themes_dir)?;
-
-    let installed = install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug)?;
+    let installed = tokio::task::spawn_blocking({
+        let (themes_dir, slug) = (themes_dir.clone(), slug.clone());
+        move || {
+            std::fs::create_dir_all(&themes_dir)
+                .map(|()| install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug))
+        }
+    })
+    .await??;
+    let installed = installed?;
     // Replace rather than add: rows left under this slug by a deleted theme of
     // the same name must not mix with the imported settings.
     if let Err(error) = authority
@@ -603,11 +612,11 @@ pub async fn import(
         .await
     {
         // Fail closed: no theme without the settings its archive carries.
-        let _ = std::fs::remove_dir_all(themes_dir.join(&slug));
+        let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
         return Err(error.into());
     }
     if let Err(error) = authority.commit().await {
-        let _ = std::fs::remove_dir_all(themes_dir.join(&slug));
+        let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
         return Err(error.into());
     }
 

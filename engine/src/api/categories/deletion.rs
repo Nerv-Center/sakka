@@ -78,107 +78,98 @@ pub async fn delete(
     let mut moved_to_general = 0;
     let mut loses_public_readability = false;
     let config = source.join("_category.toml");
-    let config_bytes = if config.is_file() {
-        Some(std::fs::read(&config)?)
-    } else {
-        None
-    };
-    if source.exists() {
-        for entry in std::fs::read_dir(&source)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path == config {
-                continue;
-            }
-            if !entry.file_type()?.is_file()
-                || path.extension().and_then(|e| e.to_str()) != Some("typ")
-            {
-                return Err(ApiError::conflict(
-                    "Move non-post files out of the category before deleting it",
-                ));
-            }
-            let post_slug = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .ok_or_else(|| ApiError::bad_request("Invalid post filename"))?;
-            validate_slug(post_slug)?;
-            let chosen = selected.contains(post_slug);
-            let (destination_space, destination_category, directory) = if chosen {
-                (
-                    target_space,
-                    target_category,
-                    state
-                        .project_dir
-                        .join("content")
-                        .join(target_space)
-                        .join(target_category),
-                )
-            } else {
-                (space.as_str(), "general", general.clone())
-            };
-            let destination = directory.join(format!("{post_slug}.typ"));
-            if destination.exists() {
-                return Err(ApiError::conflict(format!(
-                    "Post '{post_slug}' already exists in target category"
-                )));
-            }
-            let raw = std::fs::read_to_string(&path)?;
-            let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
-            loses_public_readability |= chosen
-                && moves_to_private_space
-                && !fm.draft
-                && fm.visibility.is_readable_without_grant()
-                && !sakka_content::content::graph::is_future_publish_at(&fm);
-            let old = sakka_db::posts::row_from_fm(&space, &slug, post_slug, &fm, &path, None);
-            sakka_db::posts::upsert_in(&mut tx, &old).await?;
-            let new = sakka_db::posts::PostRow {
-                space: destination_space.into(),
-                category: destination_category.into(),
-                ..old
-            };
-            sakka_db::posts::relocate_in(&mut tx, &space, &slug, post_slug, &new).await?;
-            moves.push((path, destination));
-            if chosen {
-                moved_to_target += 1;
-            } else {
-                moved_to_general += 1;
-            }
+    // Every source is read off the runtime worker before the first post row changes.
+    let scan = tokio::task::spawn_blocking({
+        let (source, config, general) = (source.clone(), config.clone(), general.clone());
+        let selected: HashSet<String> = selected.iter().map(|slug| slug.to_string()).collect();
+        let target = state
+            .project_dir
+            .join("content")
+            .join(target_space)
+            .join(target_category);
+        move || scan_category(&source, &config, &selected, &target, &general)
+    })
+    .await??;
+    let config_bytes = scan.config_bytes;
+    for post in scan.posts {
+        let (destination_space, destination_category) = if post.chosen {
+            (target_space, target_category)
+        } else {
+            (space.as_str(), "general")
+        };
+        let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&post.raw)?;
+        loses_public_readability |= post.chosen
+            && moves_to_private_space
+            && !fm.draft
+            && fm.visibility.is_readable_without_grant()
+            && !sakka_content::content::graph::is_future_publish_at(&fm);
+        let old = sakka_db::posts::row_from_fm(&space, &slug, &post.slug, &fm, &post.path, None);
+        sakka_db::posts::upsert_in(&mut tx, &old).await?;
+        let new = sakka_db::posts::PostRow {
+            space: destination_space.into(),
+            category: destination_category.into(),
+            ..old
+        };
+        sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post.slug, &new).await?;
+        moves.push((post.path, post.destination));
+        if post.chosen {
+            moved_to_target += 1;
+        } else {
+            moved_to_general += 1;
         }
     }
     sakka_db::categories::delete_in(&mut tx, &space, &slug).await?;
     if loses_public_readability {
         sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
     }
-    let mut applied = 0;
-    let file_result = (|| -> std::io::Result<()> {
-        for (old, new) in &moves {
-            std::fs::rename(old, new)?;
-            applied += 1;
+    // The moves and removals run as one step with their own rollback, so a
+    // dropped request cannot leave the category half moved.
+    tokio::task::spawn_blocking({
+        let (source, config, moves, config_bytes) = (
+            source.clone(),
+            config.clone(),
+            moves.clone(),
+            config_bytes.clone(),
+        );
+        move || {
+            let mut applied = 0;
+            let file_result = (|| -> std::io::Result<()> {
+                for (old, new) in &moves {
+                    std::fs::rename(old, new)?;
+                    applied += 1;
+                }
+                if config_bytes.is_some() {
+                    std::fs::remove_file(&config)?;
+                }
+                if source.exists() {
+                    std::fs::remove_dir(&source)?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = file_result {
+                rollback(&source, &config, config_bytes.as_deref(), &moves[..applied]).map_err(
+                    |undo| {
+                        ApiError::internal_logged("Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
+                            "Category deletion failed: {error}; restoration failed: {undo}"
+                        ))
+                    },
+                )?;
+                return Err(error.into());
+            }
+            Ok::<_, ApiError>(())
         }
-        if config_bytes.is_some() {
-            std::fs::remove_file(&config)?;
-        }
-        if source.exists() {
-            std::fs::remove_dir(&source)?;
-        }
-        Ok(())
-    })();
-    if let Err(error) = file_result {
-        rollback(&source, &config, config_bytes.as_deref(), &moves[..applied]).map_err(|undo| {
-            ApiError::internal_logged(
-                "Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
-                "Category deletion failed: {error}; restoration failed: {undo}"
-            ))
-        })?;
-        return Err(error.into());
-    }
+    })
+    .await??;
     if let Err(error) = tx.commit().await {
-        rollback(&source, &config, config_bytes.as_deref(), &moves).map_err(|undo| {
-            ApiError::internal_logged(
-                "Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
-                "Category commit failed: {error}; restoration failed: {undo}"
-            ))
-        })?;
+        let failure = error.to_string();
+        tokio::task::spawn_blocking(move || {
+            rollback(&source, &config, config_bytes.as_deref(), &moves).map_err(|undo| {
+                ApiError::internal_logged("Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
+                    "Category commit failed: {failure}; restoration failed: {undo}"
+                ))
+            })
+        })
+        .await??;
         return Err(error.into());
     }
     created_general.disarm();
@@ -214,6 +205,79 @@ pub async fn delete(
         moved_to_target,
         moved_to_general,
     }))
+}
+
+/// The category's legacy files, read before any of its rows change.
+struct CategoryScan {
+    config_bytes: Option<Vec<u8>>,
+    posts: Vec<ScannedPost>,
+}
+
+struct ScannedPost {
+    path: PathBuf,
+    slug: String,
+    chosen: bool,
+    destination: PathBuf,
+    raw: String,
+}
+
+/// Read the category config and every post source, refusing non-post files
+/// and occupied destinations. Selected posts go to `target`, the rest to `general`.
+fn scan_category(
+    source: &FsPath,
+    config: &FsPath,
+    selected: &HashSet<String>,
+    target: &FsPath,
+    general: &FsPath,
+) -> Result<CategoryScan, ApiError> {
+    let config_bytes = if config.is_file() {
+        Some(std::fs::read(config)?)
+    } else {
+        None
+    };
+    let mut posts = Vec::new();
+    if source.exists() {
+        for entry in std::fs::read_dir(source)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path == config {
+                continue;
+            }
+            if !entry.file_type()?.is_file()
+                || path.extension().and_then(|e| e.to_str()) != Some("typ")
+            {
+                return Err(ApiError::conflict(
+                    "Move non-post files out of the category before deleting it",
+                ));
+            }
+            let post_slug = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| ApiError::bad_request("Invalid post filename"))?
+                .to_owned();
+            validate_slug(&post_slug)?;
+            let chosen = selected.contains(&post_slug);
+            let directory = if chosen { target } else { general };
+            let destination = directory.join(format!("{post_slug}.typ"));
+            if destination.exists() {
+                return Err(ApiError::conflict(format!(
+                    "Post '{post_slug}' already exists in target category"
+                )));
+            }
+            let raw = std::fs::read_to_string(&path)?;
+            posts.push(ScannedPost {
+                path,
+                slug: post_slug,
+                chosen,
+                destination,
+                raw,
+            });
+        }
+    }
+    Ok(CategoryScan {
+        config_bytes,
+        posts,
+    })
 }
 
 struct CreatedGeneralDir {
@@ -261,15 +325,28 @@ async fn ensure_general_in(
     }
     let space_dir = project_dir.join("content").join(space);
     let general = space_dir.join("general");
-    let mut created = CreatedGeneralDir { paths: Vec::new() };
-    if !space_dir.exists() {
-        std::fs::create_dir_all(&space_dir)?;
-        created.paths.push(space_dir);
-    }
-    if !general.exists() {
-        std::fs::create_dir(&general)?;
-        created.paths.push(general.clone());
-    }
+    // The guard learns every directory made, including before a later failure.
+    let (paths, made) = tokio::task::spawn_blocking({
+        let general = general.clone();
+        move || {
+            let mut paths = Vec::new();
+            let made = (|| -> std::io::Result<()> {
+                if !space_dir.exists() {
+                    std::fs::create_dir_all(&space_dir)?;
+                    paths.push(space_dir);
+                }
+                if !general.exists() {
+                    std::fs::create_dir(&general)?;
+                    paths.push(general);
+                }
+                Ok(())
+            })();
+            (paths, made)
+        }
+    })
+    .await?;
+    let created = CreatedGeneralDir { paths };
+    made?;
     Ok((general, created))
 }
 

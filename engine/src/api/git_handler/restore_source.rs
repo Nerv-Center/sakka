@@ -33,25 +33,31 @@ pub(super) async fn restore_snapshot(
         )
         .await?;
         let inner = relative.strip_prefix("content/").unwrap_or(&relative);
-        let raw = match &codename {
-            Some(name) => sakka_git::codename_file_at_version(
-                &state.project_dir,
-                name,
-                &request.version_id,
-                inner,
-            )?,
-            None => sakka_git::file_at_version(&state.project_dir, &request.version_id, &relative)?,
-        }
+        // The earlier version is read from Git off the runtime.
+        let (project_dir, version) = (state.project_dir.clone(), request.version_id.clone());
+        let (name, inner_path, rel) = (codename.clone(), inner.to_owned(), relative.clone());
+        let raw = crate::blocking::run(move || match name {
+            Some(name) => {
+                sakka_git::codename_file_at_version(&project_dir, &name, &version, &inner_path)
+            }
+            None => sakka_git::file_at_version(&project_dir, &version, &rel),
+        })
+        .await?
         .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
         let (fm, _) = parse_frontmatter(&raw)
             .map_err(|error| ApiError::bad_request(format!("Failed to parse version: {error}")))?;
         let path = state.project_dir.join(&relative);
-        let mut sources = vec![backup(path.clone())?];
+        let mut targets = vec![path.clone()];
         if let Some(name) = &codename {
-            sources.push(backup(
-                state.project_dir.join(".repos").join(name).join(inner),
-            )?);
+            targets.push(state.project_dir.join(".repos").join(name).join(inner));
         }
+        let sources = tokio::task::spawn_blocking(move || {
+            targets
+                .into_iter()
+                .map(backup)
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .await??;
         let was_publicly_readable = sources[0]
             .1
             .as_deref()
@@ -83,18 +89,26 @@ pub(super) async fn restore_snapshot(
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
         let saved = async {
-            for (path, _) in &sources {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
+            let mtime = tokio::task::spawn_blocking({
+                let targets: Vec<PathBuf> = sources.iter().map(|(path, _)| path.clone()).collect();
+                let (raw, path) = (raw.clone(), path.clone());
+                move || {
+                    for target in &targets {
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                        std::fs::write(target, &raw)?;
+                    }
+                    Ok::<_, ApiError>(sakka_db::posts::file_mtime_ms(&path))
                 }
-                std::fs::write(path, &raw)?;
-            }
+            })
+            .await??;
             sakka_db::posts::update_file_mtime_in(
                 &mut tx,
                 &request.space,
                 &request.category,
                 &request.slug,
-                sakka_db::posts::file_mtime_ms(&path)?,
+                mtime?,
             )
             .await?;
             tx.commit().await?;
@@ -102,7 +116,8 @@ pub(super) async fn restore_snapshot(
         }
         .await;
         if let Err(error) = saved {
-            rollback_sources(&sources).map_err(|undo| {
+            let undone = tokio::task::spawn_blocking(move || rollback_sources(&sources)).await?;
+            undone.map_err(|undo| {
                 ApiError::internal(format!(
                     "Restore failed: {error:?}; source restoration failed: {undo}"
                 ))

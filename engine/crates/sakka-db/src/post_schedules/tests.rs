@@ -19,12 +19,20 @@ fn req(due: &str) -> ScheduleRequest {
         request_id: uuid::Uuid::new_v4().to_string(),
     }
 }
-async fn seed(p: &Pool, name: &str) -> (DocumentActor, post_documents::PostDocumentState) {
-    let a = DocumentActor::without_credential(
+async fn seed(
+    p: &Pool,
+    name: &str,
+) -> (
+    crate::test_support::TestWriter,
+    post_documents::PostDocumentState,
+) {
+    let a = crate::test_support::writer(
+        p,
         crate::users::create(p, name, "test", crate::users::Role::User)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     crate::permissions::set(p, a.user_id, "news", "author")
         .await
         .unwrap();
@@ -35,7 +43,7 @@ async fn seed(p: &Pool, name: &str) -> (DocumentActor, post_documents::PostDocum
     .draft();
     let s = post_documents::create_document(
         p,
-        &a,
+        a.grant(),
         CreateDocumentRequest {
             space: "news".into(),
             category: "articles".into(),
@@ -50,18 +58,24 @@ async fn seed(p: &Pool, name: &str) -> (DocumentActor, post_documents::PostDocum
     (a, s)
 }
 // Seed the schema as it existed at 0107, independently of current save APIs.
-async fn seed_legacy_schedule_document(p: &Pool, name: &str, raw: &str) -> (DocumentActor, String) {
+async fn seed_legacy_schedule_document(
+    p: &Pool,
+    name: &str,
+    raw: &str,
+) -> (crate::test_support::TestWriter, String) {
     use sha2::{Digest, Sha256};
 
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(p)
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(
+    let actor = crate::test_support::writer(
+        p,
         crate::users::create(p, name, "test", crate::users::Role::User)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     crate::permissions::set(p, actor.user_id, "news", "author")
         .await
         .unwrap();
@@ -81,7 +95,11 @@ async fn seed_legacy_schedule_document(p: &Pool, name: &str, raw: &str) -> (Docu
     tx.commit().await.unwrap();
     (actor, post_id)
 }
-async fn fixture() -> (Pool, DocumentActor, post_documents::PostDocumentState) {
+async fn fixture() -> (
+    Pool,
+    crate::test_support::TestWriter,
+    post_documents::PostDocumentState,
+) {
     let p = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
         .execute(&p)
@@ -99,7 +117,7 @@ async fn operations(p: &Pool) -> i64 {
 #[tokio::test]
 async fn post_schedules_capture_a_without_admission_until_exact_due() {
     let (p, a, s) = fixture().await;
-    let saved = schedule_post(&p, &a, &s.post_id, req("2026-10-27T14:00:00+02:00"))
+    let saved = schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T14:00:00+02:00"))
         .await
         .unwrap();
     assert_eq!(saved.state, PostScheduleState::Waiting);
@@ -108,7 +126,7 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
     let mut d = s.document;
     d.body = "SECRET B".into();
     d.metadata.title = "SECRET B".into();
-    post_documents::save_document(&p, &a, &s.post_id, "1", d)
+    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d)
         .await
         .unwrap();
     assert_eq!(
@@ -139,9 +157,14 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
 #[tokio::test]
 async fn post_schedules_fractional_deadline_never_admits_early() {
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00.500000001Z"))
-        .await
-        .unwrap();
+    schedule_post(
+        &p,
+        a.grant(),
+        &s.post_id,
+        req("2026-10-27T12:00:00.500000001Z"),
+    )
+    .await
+    .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
     assert_eq!(
         dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(500000000))
@@ -161,45 +184,60 @@ async fn post_schedules_fractional_deadline_never_admits_early() {
 async fn post_schedules_replay_cas_cancel_and_reschedule_are_explicit() {
     let (p, a, s) = fixture().await;
     let r = req("2026-10-28T00:00:00Z");
-    let first = schedule_post(&p, &a, &s.post_id, r.clone()).await.unwrap();
+    let first = schedule_post(&p, a.grant(), &s.post_id, r.clone())
+        .await
+        .unwrap();
     assert_eq!(
-        schedule_post(&p, &a, &s.post_id, r.clone()).await.unwrap(),
+        schedule_post(&p, a.grant(), &s.post_id, r.clone())
+            .await
+            .unwrap(),
         first
     );
     let mut bad = r.clone();
     bad.due_at = "2026-10-29T00:00:00Z".into();
     assert!(matches!(
-        schedule_post(&p, &a, &s.post_id, bad).await,
+        schedule_post(&p, a.grant(), &s.post_id, bad).await,
         Err(DocumentError::Conflict)
     ));
-    let cancelled = cancel_schedule(&p, &a, &s.post_id, "1").await.unwrap();
+    let cancelled = cancel_schedule(&p, a.grant(), &s.post_id, "1")
+        .await
+        .unwrap();
     assert_eq!(cancelled.version, "2");
     assert_eq!(cancelled.state, PostScheduleState::Cancelled);
     assert_eq!(
-        cancel_schedule(&p, &a, &s.post_id, "1").await.unwrap(),
+        cancel_schedule(&p, a.grant(), &s.post_id, "1")
+            .await
+            .unwrap(),
         cancelled
     );
-    assert_eq!(schedule_post(&p, &a, &s.post_id, r).await.unwrap(), first);
+    assert_eq!(
+        schedule_post(&p, a.grant(), &s.post_id, r).await.unwrap(),
+        first
+    );
     let mut next = req("2026-10-30T00:00:00Z");
     next.expected_schedule_version = Some("2".into());
     assert_eq!(
-        schedule_post(&p, &a, &s.post_id, next)
+        schedule_post(&p, a.grant(), &s.post_id, next)
             .await
             .unwrap()
             .version,
         "3"
     );
-    assert!(cancel_schedule(&p, &a, &s.post_id, "1").await.is_err());
+    assert!(
+        cancel_schedule(&p, a.grant(), &s.post_id, "1")
+            .await
+            .is_err()
+    );
     cleanup(p).await;
 }
 #[tokio::test]
 async fn post_schedules_revoked_actor_is_blocked_without_starving_other_due_rows() {
     let (p, a, s) = fixture().await;
     let (b, t) = seed(&p, "second").await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T11:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T11:00:00Z"))
         .await
         .unwrap();
-    schedule_post(&p, &b, &t.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, b.grant(), &t.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     crate::permissions::delete(&p, a.user_id, "news")
@@ -220,14 +258,14 @@ async fn post_schedules_revoked_actor_is_blocked_without_starving_other_due_rows
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
     let mut r = req("2026-10-27T12:00:00Z");
     r.expected_schedule_version = Some("1".into());
-    schedule_post(&p, &a, &s.post_id, r).await.unwrap();
+    schedule_post(&p, a.grant(), &s.post_id, r).await.unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     cleanup(p).await;
 }
 #[tokio::test]
 async fn post_schedules_concurrent_ticks_and_admitted_operation_protect_replacement() {
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     let (x, y) = tokio::join!(dispatch_due_posts(&p, now()), dispatch_due_posts(&p, now()));
@@ -235,8 +273,16 @@ async fn post_schedules_concurrent_ticks_and_admitted_operation_protect_replacem
     assert_eq!(operations(&p).await, 1);
     let mut r = req("2026-10-28T00:00:00Z");
     r.expected_schedule_version = Some("1".into());
-    assert!(schedule_post(&p, &a, &s.post_id, r.clone()).await.is_err());
-    assert!(cancel_schedule(&p, &a, &s.post_id, "1").await.is_err());
+    assert!(
+        schedule_post(&p, a.grant(), &s.post_id, r.clone())
+            .await
+            .is_err()
+    );
+    assert!(
+        cancel_schedule(&p, a.grant(), &s.post_id, "1")
+            .await
+            .is_err()
+    );
     let id: String =
         sqlx::query_scalar("SELECT id FROM publication_operations WHERE resource_kind='post'")
             .fetch_one(&p)
@@ -246,7 +292,10 @@ async fn post_schedules_concurrent_ticks_and_admitted_operation_protect_replacem
         .await
         .unwrap();
     assert_eq!(
-        schedule_post(&p, &a, &s.post_id, r).await.unwrap().state,
+        schedule_post(&p, a.grant(), &s.post_id, r)
+            .await
+            .unwrap()
+            .state,
         PostScheduleState::Waiting
     );
     cleanup(p).await;
@@ -254,12 +303,12 @@ async fn post_schedules_concurrent_ticks_and_admitted_operation_protect_replacem
 #[tokio::test]
 async fn post_schedules_move_keeps_capture_and_tombstone_cancels_waiting() {
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     let moved = post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &s.post_id,
         "1",
         post_documents::PostLocation {
@@ -280,10 +329,10 @@ async fn post_schedules_move_keeps_capture_and_tombstone_cancels_waiting() {
     let input: PublishedPostInput = serde_json::from_str(&json).unwrap();
     assert_eq!(input.location, s.location);
     let (b, t) = seed(&p, "deleted").await;
-    schedule_post(&p, &b, &t.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, b.grant(), &t.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
-    post_documents::tombstone_document(&p, &b, &t.post_id, "1")
+    post_documents::tombstone_document(&p, b.grant(), &t.post_id, "1")
         .await
         .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
@@ -319,7 +368,10 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
         1
     );
     assert_eq!(
-        post_documents::history(&p, &a, &post_id).await.unwrap()[1].raw_post,
+        post_documents::history(&p, &a.reader(), &post_id)
+            .await
+            .unwrap()[1]
+            .raw_post,
         raw
     );
     cleanup(p).await;
@@ -331,7 +383,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
     let raw = "---\r\ntitle = \"Legacy\" # retain\r\ndate = \"2026-10-27\"\r\npublish_at = \"2030-01-01T03:00:00.123456789+03:00\"\r\ncustom = 7\r\n---\r\nBody";
     let adopted = post_documents::adopt_legacy_post(
         &p,
-        &a,
+        a.grant(),
         &post_documents::PostLocation {
             slug: "legacy".into(),
             ..s.location
@@ -346,7 +398,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
         "2030-01-01T00:00:00.123456789Z"
     );
     assert_eq!(
-        post_documents::history(&p, &a, &adopted.post_id)
+        post_documents::history(&p, &a.reader(), &adopted.post_id)
             .await
             .unwrap()[0]
             .raw_post,
@@ -357,7 +409,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
 #[tokio::test]
 async fn post_schedules_queue_full_stays_waiting_and_enqueue_failure_rolls_back() {
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     for n in 0..64i64 {
@@ -376,7 +428,7 @@ async fn post_schedules_queue_full_stays_waiting_and_enqueue_failure_rolls_back(
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     cleanup(p).await;
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     crate::test_support::reject_write(&p, "publication_operations", "INSERT").await;
@@ -405,7 +457,7 @@ async fn post_schedules_versions_ids_and_utc_year_are_bounded() {
         "0000-01-01T00:00:00+01:00",
     ] {
         assert!(matches!(
-            schedule_post(&p, &a, &s.post_id, req(time)).await,
+            schedule_post(&p, a.grant(), &s.post_id, req(time)).await,
             Err(DocumentError::Invalid(_))
         ));
     }
@@ -413,11 +465,11 @@ async fn post_schedules_versions_ids_and_utc_year_are_bounded() {
         let mut r = req("2026-10-27T12:00:00Z");
         r.expected_revision = rev.into();
         assert!(matches!(
-            schedule_post(&p, &a, &s.post_id, r).await,
+            schedule_post(&p, a.grant(), &s.post_id, r).await,
             Err(DocumentError::Invalid(_))
         ));
     }
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     sqlx::query(crate::sq("UPDATE post_document_schedules SET version=$1"))
@@ -426,7 +478,7 @@ async fn post_schedules_versions_ids_and_utc_year_are_bounded() {
         .await
         .unwrap();
     assert!(matches!(
-        cancel_schedule(&p, &a, &s.post_id, &i64::MAX.to_string()).await,
+        cancel_schedule(&p, a.grant(), &s.post_id, &i64::MAX.to_string()).await,
         Err(DocumentError::Limit)
     ));
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
@@ -435,13 +487,15 @@ async fn post_schedules_versions_ids_and_utc_year_are_bounded() {
 #[tokio::test]
 async fn post_schedules_current_owner_and_membership_guard_every_action() {
     let (p, a, s) = fixture().await;
-    let other = DocumentActor::without_credential(
+    let other = crate::test_support::writer(
+        &p,
         crate::users::create(&p, "other", "test", crate::users::Role::Admin)
             .await
             .unwrap(),
-    );
+    )
+    .await;
     assert!(matches!(
-        schedule_post(&p, &other, &s.post_id, req("2026-10-27T12:00:00Z")).await,
+        schedule_post(&p, other.grant(), &s.post_id, req("2026-10-27T12:00:00Z")).await,
         Err(DocumentError::Denied)
     ));
     crate::permissions::set(&p, other.user_id, "news", "author")
@@ -450,17 +504,17 @@ async fn post_schedules_current_owner_and_membership_guard_every_action() {
     let mut request = req("2026-10-27T12:00:00Z");
     request.expected_revision = "999".into();
     assert!(matches!(
-        schedule_post(&p, &other, &s.post_id, request).await,
+        schedule_post(&p, other.grant(), &s.post_id, request).await,
         Err(DocumentError::Missing)
     ));
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     crate::permissions::delete(&p, a.user_id, "news")
         .await
         .unwrap();
     assert!(matches!(
-        cancel_schedule(&p, &a, &s.post_id, "1").await,
+        cancel_schedule(&p, a.grant(), &s.post_id, "1").await,
         Err(DocumentError::Denied)
     ));
     cleanup(p).await;
@@ -469,18 +523,20 @@ async fn post_schedules_current_owner_and_membership_guard_every_action() {
 #[tokio::test]
 async fn post_schedules_explicit_reschedule_selects_b_and_existing_admission_is_not_duplicated() {
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-28T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-28T12:00:00Z"))
         .await
         .unwrap();
     let mut d = s.document;
     d.body = "Explicit B".into();
-    post_documents::save_document(&p, &a, &s.post_id, "1", d)
+    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d)
         .await
         .unwrap();
     let mut next = req("2026-10-27T12:00:00Z");
     next.expected_revision = "2".into();
     next.expected_schedule_version = Some("1".into());
-    let schedule = schedule_post(&p, &a, &s.post_id, next).await.unwrap();
+    let schedule = schedule_post(&p, a.grant(), &s.post_id, next)
+        .await
+        .unwrap();
     assert_eq!(schedule.saved_revision, "2");
     assert_eq!(schedule.version, "2");
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
@@ -495,12 +551,12 @@ async fn post_schedules_explicit_reschedule_selects_b_and_existing_admission_is_
     assert_eq!(input.envelope.body(), "Explicit B");
     cleanup(p).await;
     let (p, a, s) = fixture().await;
-    schedule_post(&p, &a, &s.post_id, req("2026-10-27T12:00:00Z"))
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
     let existing = crate::publications::posts::enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &s.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -528,7 +584,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     draft.metadata.publish_at = Some("2030-01-01T00:00:00Z".into());
     let created = post_documents::create_document(
         &p,
-        &a,
+        a.grant(),
         CreateDocumentRequest {
             space: "news".into(),
             category: "articles".into(),
@@ -544,7 +600,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     let mut draft = created.document;
     draft.body = "Still private".into();
     assert!(
-        post_documents::save_document(&p, &a, &created.post_id, "1", draft)
+        post_documents::save_document(&p, a.grant(), &created.post_id, "1", draft)
             .await
             .unwrap()
             .schedule
@@ -553,7 +609,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     let raw = "---\ntitle = \"Private draft\"\ndate = \"2026-10-27\"\ndraft = true\npublish_at = \"2030-01-01T00:00:00Z\"\n---\nPrivate body";
     let adopted = post_documents::adopt_legacy_post(
         &p,
-        &a,
+        a.grant(),
         &post_documents::PostLocation {
             slug: "legacy-private".into(),
             ..s.location
@@ -577,7 +633,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     );
     assert_eq!(operations(&p).await, 0);
     assert_eq!(
-        post_documents::history(&p, &a, &adopted.post_id)
+        post_documents::history(&p, &a.reader(), &adopted.post_id)
             .await
             .unwrap()[0]
             .raw_post,
@@ -595,7 +651,7 @@ async fn post_schedules_upgrade_does_not_revive_implicit_legacy_draft_intent() {
     sqlx::query(crate::sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,2,'2030-01-01T00:00:00Z',$2,0,$3,'waiting')")).bind(&post_id).bind(a.user_id).bind(uuid::Uuid::new_v4().to_string()).execute(&p).await.unwrap();
     crate::test_support::finish_migrations(&p).await;
     normalize_legacy_due_times(&p).await.unwrap();
-    let current = post_documents::get_document(&p, &a, &post_id)
+    let current = post_documents::get_document(&p, &a.reader(), &post_id)
         .await
         .unwrap();
     assert_eq!(
@@ -619,7 +675,10 @@ async fn post_schedules_upgrade_does_not_revive_implicit_legacy_draft_intent() {
 }
 /// A public adopted post whose address other published content links to. A private revision
 /// of it fails in `enqueue_in` after the operation and claim rows are written.
-async fn linked_public_post(p: &Pool, a: &DocumentActor) -> post_documents::PostDocumentState {
+async fn linked_public_post(
+    p: &Pool,
+    a: &crate::test_support::TestWriter,
+) -> post_documents::PostDocumentState {
     let raw = "---\ntitle = \"Linked\"\ndate = \"2026-10-27\"\n---\nBody";
     let location = PostLocation {
         space: "news".into(),
@@ -642,7 +701,7 @@ async fn linked_public_post(p: &Pool, a: &DocumentActor) -> post_documents::Post
     )
     .await
     .unwrap();
-    let adopted = post_documents::adopt_legacy_post(p, a, &location, raw, now())
+    let adopted = post_documents::adopt_legacy_post(p, a.grant(), &location, raw, now())
         .await
         .unwrap();
     let reference = crate::content_references::owned(
@@ -660,7 +719,7 @@ async fn linked_public_post(p: &Pool, a: &DocumentActor) -> post_documents::Post
         .bind(&reference.key).bind(&reference.key).execute(p).await.unwrap();
     let mut private = adopted.document.clone();
     private.metadata.visibility = "private".into();
-    post_documents::save_document(p, a, &adopted.post_id, "1", private)
+    post_documents::save_document(p, a.grant(), &adopted.post_id, "1", private)
         .await
         .unwrap()
 }
@@ -687,13 +746,15 @@ async fn post_schedules_one_refused_schedule_blocks_only_itself() {
     let linked = linked_public_post(&p, &a).await;
     let mut request = req("2026-10-27T10:00:00Z");
     request.expected_revision = linked.draft_revision.clone();
-    schedule_post(&p, &a, &linked.post_id, request).await.unwrap();
-    schedule_post(&p, &a, &second.post_id, req("2026-10-27T11:00:00Z"))
+    schedule_post(&p, a.grant(), &linked.post_id, request)
+        .await
+        .unwrap();
+    schedule_post(&p, a.grant(), &second.post_id, req("2026-10-27T11:00:00Z"))
         .await
         .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     let state = |post: String| {
-        let (p, a) = (p.clone(), DocumentActor::without_credential(a.user_id));
+        let (p, a) = (p.clone(), a.reader());
         async move {
             post_documents::get_document(&p, &a, &post)
                 .await
@@ -723,5 +784,20 @@ async fn post_schedules_one_refused_schedule_blocks_only_itself() {
             .unwrap(),
         0
     );
+}
+
+#[tokio::test]
+async fn dispatch_admits_after_requester_session_is_gone() {
+    let (p, a, s) = fixture().await;
+    schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
+        .await
+        .unwrap();
+    sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id=$1"))
+        .bind(a.user_id)
+        .execute(&p)
+        .await
+        .unwrap();
+    assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
+    assert_eq!(operations(&p).await, 1);
     cleanup(p).await;
 }

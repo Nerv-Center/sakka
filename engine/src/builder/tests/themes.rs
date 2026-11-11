@@ -671,3 +671,100 @@ fn base_theme_does_not_link_a_well_known_protocol_path() {
     let template = include_str!("../../../scaffold/themes/vanilla-base/base.html");
     assert!(!template.contains("/.well-known/traffic-advice"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn resolve_space_theme_reads_the_card_default_off_the_runtime_thread() {
+    const MANIFEST: &str = "name = \"Editorial\"\n\n[components.cards]\nimage_style = \"banner\"\n";
+    let tmp = TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("editorial")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::theme_assignments::set(&pool, "space.kernel", "editorial")
+        .await
+        .unwrap();
+    let request = {
+        let (pool, themes_dir) = (pool.clone(), themes_dir.clone());
+        async move {
+            let mut cache = std::collections::HashMap::new();
+            resolve_space_theme(&pool, &themes_dir, "space.kernel", "editorial", &mut cache).await
+        }
+    };
+    let manifest = themes_dir.join("editorial/theme.toml");
+    let (theme, card_default, notice) =
+        crate::test_fifo::assert_reads_off_runtime(&manifest, MANIFEST.as_bytes(), request)
+            .await
+            .unwrap();
+    assert_eq!(theme.as_deref(), Some("editorial"));
+    assert_eq!(card_default.as_deref(), Some("banner"));
+    assert!(notice.is_none());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn structure_resolution_reads_manifests_off_the_runtime_thread() {
+    let tmp = TempDir::new().unwrap();
+    let project_dir = tmp.path().to_path_buf();
+    write_theme_with_structure(&project_dir.join("themes"), "termo");
+    let manifest = project_dir.join("themes/termo/theme.toml");
+    let contents = fs::read(&manifest).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = {
+        let pool = pool.clone();
+        async move { resolve_structure_by_theme(&project_dir, &pool).await }
+    };
+    let resolved = crate::test_fifo::assert_reads_off_runtime(&manifest, &contents, request)
+        .await
+        .unwrap();
+    let termo = resolved.get("termo").expect("structured theme present");
+    assert_eq!(termo.get("chrome").map(String::as_str), Some("on"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn component_vars_read_manifests_off_the_runtime_thread() {
+    const MANIFEST: &str = "name = \"Flat\"\n\n[components.cards]\ndepth = \"flat\"\n";
+    let tmp = TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("flat")).unwrap();
+    let output = tmp.path().join("out");
+    let style = output.join("static/themes/flat/style.css");
+    fs::create_dir_all(style.parent().unwrap()).unwrap();
+    fs::write(&style, "body {}\n").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = {
+        let (pool, themes_dir) = (pool.clone(), themes_dir.clone());
+        async move {
+            crate::builder::enrichment::append_component_vars(&output, &themes_dir, &pool, "flat")
+                .await
+        }
+    };
+    let manifest = themes_dir.join("flat/theme.toml");
+    crate::test_fifo::assert_reads_off_runtime(&manifest, MANIFEST.as_bytes(), request)
+        .await
+        .unwrap();
+    let css = fs::read_to_string(&style).unwrap();
+    assert!(css.starts_with("body {}\n"), "{css}");
+    assert!(css.contains("--shadow: none;"), "{css}");
+}
+
+/// The component styles step returns only once its appends have reached the
+/// stylesheets, so the steps after it read and append to finished files.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn component_vars_finish_their_appends_before_returning() {
+    let tmp = TempDir::new().unwrap();
+    let themes_dir = tmp.path().join("themes");
+    fs::create_dir_all(themes_dir.join("flat")).unwrap();
+    let output = tmp.path().join("out");
+    let style = output.join("static/themes/flat/style.css");
+    fs::create_dir_all(style.parent().unwrap()).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = async move {
+        crate::builder::enrichment::append_component_vars(&output, &themes_dir, &pool, "flat").await
+    };
+    let (appended, written) = crate::test_fifo::assert_write_finishes(&style, request).await;
+    appended.unwrap();
+    let written = String::from_utf8(written).unwrap();
+    assert!(written.contains("/* component vars"), "{written}");
+}

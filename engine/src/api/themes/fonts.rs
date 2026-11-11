@@ -146,7 +146,9 @@ pub async fn list_fonts(
         return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
     }
 
-    Ok(Json(scan_theme_fonts(&theme_dir)))
+    Ok(Json(
+        tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await?,
+    ))
 }
 
 pub async fn upload_font(
@@ -235,12 +237,16 @@ pub async fn upload_font(
     )
     .await?;
     let fonts_dir = theme_dir.join("static").join("fonts");
-    std::fs::create_dir_all(&fonts_dir)?;
-    let mut uploaded = Vec::with_capacity(pending.len());
-    for (safe_name, data) in pending {
-        std::fs::write(fonts_dir.join(&safe_name), &data)?;
-        uploaded.push(safe_name);
-    }
+    let uploaded = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<String>> {
+        std::fs::create_dir_all(&fonts_dir)?;
+        let mut uploaded = Vec::with_capacity(pending.len());
+        for (safe_name, data) in pending {
+            std::fs::write(fonts_dir.join(&safe_name), &data)?;
+            uploaded.push(safe_name);
+        }
+        Ok(uploaded)
+    })
+    .await??;
     writer.commit().await?;
 
     let msg = if uploaded.len() == 1 {
@@ -250,7 +256,9 @@ pub async fn upload_font(
     };
     state.commit_queue.commit(msg).await;
 
-    Ok(Json(scan_theme_fonts(&theme_dir)))
+    Ok(Json(
+        tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await?,
+    ))
 }
 
 pub async fn delete_font(
@@ -281,7 +289,7 @@ pub async fn delete_font(
         )));
     }
 
-    std::fs::remove_file(&font_path)?;
+    tokio::fs::remove_file(&font_path).await?;
 
     state
         .commit_queue

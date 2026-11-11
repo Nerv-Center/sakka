@@ -4,6 +4,8 @@
 #[cfg(feature = "serve")]
 pub(crate) const CRAWLER_TRAP_PATH: &str = "/_sakka/crawler-trap";
 
+#[cfg(feature = "serve")]
+mod blocking;
 mod builder;
 mod cache;
 mod cli;
@@ -23,9 +25,13 @@ mod maintenance;
 mod page_controls;
 mod publication;
 #[cfg(feature = "serve")]
+mod site_config;
+#[cfg(feature = "serve")]
 mod site_themes;
 #[cfg(feature = "serve")]
 mod table_sources;
+#[cfg(all(test, unix))]
+mod test_fifo;
 
 #[cfg(feature = "serve")]
 mod api;

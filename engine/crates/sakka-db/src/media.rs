@@ -315,33 +315,15 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
         return Ok(());
     }
 
-    // Nothing to import if the manifest doesn't exist yet.
-    if !manifest_path.exists() {
+    // The manifest and the sizes of the files it lists are read off the
+    // runtime. Nothing to import without a well-formed manifest.
+    let manifest = manifest_path.to_path_buf();
+    let Some(files) = tokio::task::spawn_blocking(move || read_manifest(&manifest)).await?? else {
         return Ok(());
-    }
-
-    let contents = std::fs::read_to_string(manifest_path)?;
-
-    #[derive(serde::Deserialize)]
-    struct Manifest {
-        files: HashMap<String, String>,
-    }
-
-    let manifest: Manifest = match serde_json::from_str(&contents) {
-        Ok(m) => m,
-        Err(_) => return Ok(()), // malformed manifest — skip silently
     };
-
-    let media_dir = manifest_path.parent().unwrap_or(Path::new("."));
     let now = chrono::Utc::now().timestamp();
 
-    for (filename, sha256) in &manifest.files {
-        let file_path = media_dir.join(filename);
-        let size = match std::fs::metadata(&file_path) {
-            Ok(m) => m.len() as i64,
-            Err(_) => continue, // file listed in manifest but missing — skip
-        };
-
+    for (filename, sha256, size) in &files {
         let content_type = mime_guess::from_path(filename)
             .first_or_octet_stream()
             .to_string();
@@ -349,7 +331,7 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
         let row = MediaRow {
             filename: filename.clone(),
             content_type,
-            size,
+            size: *size,
             sha256: sha256.clone(),
             uploaded_at: now,
             uploaded_by: None,
@@ -362,6 +344,37 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
     }
 
     Ok(())
+}
+
+/// The legacy manifest's `(filename, sha256, size)` entries whose files
+/// exist, or `None` when the manifest is missing or malformed.
+fn read_manifest(manifest_path: &Path) -> Result<Option<Vec<(String, String, i64)>>> {
+    if !manifest_path.exists() {
+        return Ok(None);
+    }
+    let contents = std::fs::read_to_string(manifest_path)?;
+
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        files: HashMap<String, String>,
+    }
+
+    let manifest: Manifest = match serde_json::from_str(&contents) {
+        Ok(m) => m,
+        Err(_) => return Ok(None), // malformed manifest — skip silently
+    };
+
+    let media_dir = manifest_path.parent().unwrap_or(Path::new("."));
+    let files = manifest
+        .files
+        .into_iter()
+        // A file listed in the manifest but missing is skipped.
+        .filter_map(|(filename, sha256)| {
+            let size = std::fs::metadata(media_dir.join(&filename)).ok()?.len() as i64;
+            Some((filename, sha256, size))
+        })
+        .collect();
+    Ok(Some(files))
 }
 
 #[cfg(test)]

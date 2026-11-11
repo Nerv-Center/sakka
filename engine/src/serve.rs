@@ -96,6 +96,8 @@ pub use state::{
     AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, PasskeyAuthState,
     PasskeyRegState, SessionCache,
 };
+#[cfg(all(test, unix))]
+mod held_bootstrap_tests;
 #[cfg(test)]
 mod serve_media_gate_tests;
 #[cfg(test)]

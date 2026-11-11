@@ -84,7 +84,7 @@ fn build_response(config: &SiteConfig) -> MediaConfigResponse {
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     Ok(Json(build_response(&config)))
 }
 
@@ -118,7 +118,7 @@ pub async fn update_config(
     let writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
             .await?;
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
 
     // Migrate from flat config to backends map if needed
     ensure_backends_map(&mut config);
@@ -162,7 +162,7 @@ pub async fn update_config(
         bc.path_style = v;
     }
 
-    config.save(&state.project_dir)?;
+    crate::site_config::save(&config, &state.project_dir).await?;
     writer.commit().await?;
     Ok(Json(build_response(&config)))
 }
@@ -177,7 +177,7 @@ pub async fn delete_backend(
     let writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
             .await?;
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
 
     ensure_backends_map(&mut config);
 
@@ -195,7 +195,7 @@ pub async fn delete_backend(
     }
 
     config.media.backends.remove(&payload.name);
-    config.save(&state.project_dir)?;
+    crate::site_config::save(&config, &state.project_dir).await?;
     writer.commit().await?;
     Ok(Json(build_response(&config)))
 }
@@ -215,6 +215,22 @@ mod inflight_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The handler loads sakka.toml without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn media_config_loads_off_the_runtime_thread() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        let response = crate::test_fifo::assert_reads_off_runtime(
+            &tmp.path().join("sakka.toml"),
+            b"title = \"Held\"\nbase_url = \"https://example.com\"\n",
+            get_config(State(state)),
+        )
+        .await;
+        assert!(response.is_ok());
+    }
 
     /// Security regression: the API response must expose has_access_key /
     /// has_secret_key booleans, NEVER the raw credentials.

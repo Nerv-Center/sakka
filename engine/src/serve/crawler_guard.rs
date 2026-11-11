@@ -188,7 +188,7 @@ pub(crate) async fn reader_middleware(
     super::crawler_observer::wrap(&state, observation, response)
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use axum::{Router, body::Body, http::Request as HttpRequest};

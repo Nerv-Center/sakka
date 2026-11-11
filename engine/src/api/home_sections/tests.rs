@@ -50,6 +50,11 @@ async fn operator_actor(state: &AppState) -> (Extension<AuthUser>, HeaderMap) {
 async fn invalid_nav_links_cannot_partially_update_sections() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    // A fresh PostgreSQL database stores the default sections and a fresh
+    // SQLite database stores none, so the test starts from its own value.
+    sakka_db::settings::set(&state.pool, sakka_db::settings::HOME_SECTIONS, "[]")
+        .await
+        .unwrap();
     let error = update_portal_config(
         State(state.clone()),
         admin_actor(),
@@ -65,11 +70,12 @@ async fn invalid_nav_links_cannot_partially_update_sections() {
     .await
     .unwrap_err();
     assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
-    assert!(
+    assert_eq!(
         sakka_db::settings::get(&state.pool, sakka_db::settings::HOME_SECTIONS)
             .await
             .unwrap()
-            .is_none()
+            .as_deref(),
+        Some("[]")
     );
 }
 

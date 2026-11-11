@@ -9,7 +9,7 @@ pub(crate) async fn publication_status(
     Ok(PrivateJson(
         sakka_db::publications::posts::operation_for_actor(
             &state.pool,
-            &actor(&user),
+            &reader(&user),
             &post,
             &operation,
         )

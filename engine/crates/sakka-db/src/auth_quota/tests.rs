@@ -3,20 +3,11 @@ use super::*;
 const NOW: i64 = 1_800_000_000_000;
 const PERIOD: std::time::Duration = std::time::Duration::from_secs(90);
 
-async fn pools() -> (Option<tempfile::TempDir>, crate::Pool, crate::Pool) {
-    #[cfg(feature = "sqlite")]
-    {
-        let dir = tempfile::tempdir().unwrap();
-        let first = crate::init(dir.path()).await.unwrap();
-        let second = crate::init(dir.path()).await.unwrap();
-        (Some(dir), first, second)
-    }
-    #[cfg(feature = "postgres")]
-    {
-        let first = crate::test_support::pool().await;
-        let second = first.clone();
-        (None, first, second)
-    }
+async fn pools() -> (tempfile::TempDir, crate::Pool, crate::Pool) {
+    let dir = tempfile::tempdir().unwrap();
+    let first = crate::test_support::concurrent_pool(dir.path()).await;
+    let second = crate::test_support::reopen(&first, dir.path()).await;
+    (dir, first, second)
 }
 
 fn ip(last: u8) -> std::net::IpAddr {

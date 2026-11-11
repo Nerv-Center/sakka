@@ -62,7 +62,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-web', 'test-browser',
+        for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
                       'build-amd64', 'build-arm64'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
@@ -71,12 +71,12 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
         self.assertEqual([{'build-editor-syntax'}, {'build-web'},
-                          {'audit-deps', 'test-engine', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64'},
+                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64'},
                           {'test-browser'}, {'sign'}, {'release'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-web'}],
+        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'}],
                          stages(self.config, 'push'))
 
     def test_frontend_steps_wait_for_the_parser_assets(self):
@@ -145,6 +145,24 @@ class PipelineTests(unittest.TestCase):
 
     def test_secrets_in_validation_steps_are_refused(self):
         self.config['steps']['test-web']['environment'] = {'TOKEN': {'from_secret': 'token'}}
+        with self.assertRaises(ValueError):
+            local_pipeline(self.config)
+
+    def test_postgres_step_tests_against_the_postgres_service(self):
+        service = self.config['services']['postgres']
+        step = self.config['steps']['test-engine-postgres']
+        url = step['environment']['SAKKA_TEST_DATABASE_URL']
+        environment = service['environment']
+        self.assertEqual(
+            f"postgres://{environment['POSTGRES_USER']}:{environment['POSTGRES_PASSWORD']}"
+            f"@postgres:5432/{environment['POSTGRES_DB']}", url)
+        self.assertIn('python3 scripts/_tests.py postgres', step['commands'])
+        self.assertEqual(self.config['steps']['test-engine']['when'], step['when'])
+
+    def test_services_reach_local_checks_without_secrets(self):
+        generated = local_pipeline(self.config)
+        self.assertEqual(self.config['services'], generated['services'])
+        self.config['services']['postgres']['environment']['POSTGRES_PASSWORD'] = {'from_secret': 'pg'}
         with self.assertRaises(ValueError):
             local_pipeline(self.config)
 

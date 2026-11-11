@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::{cleanup, pool, reject_write};
 use sakka_content::content::source_envelope::SourceEnvelope;
 const RAW: &str = "---\r\ntitle = \"Original\" # keep\r\ndate = \"2026-10-27\"\r\ncustom = 17\n[extra]\nvalue = \"untouched\"\r\n---\r\n\nHello\r\n";
-async fn fixture() -> (crate::Pool, DocumentActor) {
+async fn fixture() -> (crate::Pool, crate::test_support::TestWriter) {
     let p = pool().await;
     sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News'),('other','Other')")
         .execute(&p)
@@ -14,7 +14,8 @@ async fn fixture() -> (crate::Pool, DocumentActor) {
     crate::permissions::set(&p, id, "news", "author")
         .await
         .unwrap();
-    (p, DocumentActor::without_credential(id))
+    let actor = crate::test_support::writer(&p, id).await;
+    (p, actor)
 }
 fn request() -> CreateDocumentRequest {
     CreateDocumentRequest {
@@ -35,27 +36,29 @@ async fn count(p: &crate::Pool) -> i64 {
 #[tokio::test]
 async fn post_documents_noop_header_cas_and_private_indexes() {
     let (p, a) = fixture().await;
-    let first = create_document(&p, &a, request()).await.unwrap();
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
     assert_eq!(first.draft_revision, "1");
     assert_eq!(count(&p).await, 1);
-    let same = save_document(&p, &a, &first.post_id, "1", first.document.clone())
+    let same = save_document(&p, a.grant(), &first.post_id, "1", first.document.clone())
         .await
         .unwrap();
     assert_eq!(first, same);
     assert_eq!(count(&p).await, 1);
     let mut d = first.document.clone();
     d.body.push_str("B");
-    let saved = save_document(&p, &a, &first.post_id, "1", d).await.unwrap();
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", d)
+        .await
+        .unwrap();
     assert_eq!(saved.draft_revision, "2");
     assert_eq!(saved.document.frontmatter, first.document.frontmatter);
     assert!(matches!(
-        save_document(&p, &a, &first.post_id, "1", first.document.clone()).await,
+        save_document(&p, a.grant(), &first.post_id, "1", first.document.clone()).await,
         Err(DocumentError::Conflict)
     ));
     let mut bad = saved.document.clone();
     bad.frontmatter.raw = bad.frontmatter.raw.replace("custom = 17", "custom = 99");
     assert!(matches!(
-        save_document(&p, &a, &first.post_id, "2", bad).await,
+        save_document(&p, a.grant(), &first.post_id, "2", bad).await,
         Err(DocumentError::Conflict)
     ));
     let public: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
@@ -64,7 +67,7 @@ async fn post_documents_noop_header_cas_and_private_indexes() {
         .unwrap();
     assert_eq!(public, 0);
     assert_eq!(
-        history(&p, &a, &first.post_id).await.unwrap()[0].raw_post,
+        history(&p, &a.reader(), &first.post_id).await.unwrap()[0].raw_post,
         RAW
     );
     cleanup(p).await;
@@ -73,15 +76,20 @@ async fn post_documents_noop_header_cas_and_private_indexes() {
 async fn post_documents_create_retry_returns_captured_revision_after_later_save() {
     let (p, a) = fixture().await;
     let r = request();
-    let first = create_document(&p, &a, r.clone()).await.unwrap();
+    let first = create_document(&p, a.grant(), r.clone()).await.unwrap();
     let mut d = first.document.clone();
     d.body = "Later".into();
-    save_document(&p, &a, &first.post_id, "1", d).await.unwrap();
-    assert_eq!(create_document(&p, &a, r.clone()).await.unwrap(), first);
+    save_document(&p, a.grant(), &first.post_id, "1", d)
+        .await
+        .unwrap();
+    assert_eq!(
+        create_document(&p, a.grant(), r.clone()).await.unwrap(),
+        first
+    );
     let mut changed = r;
     changed.document.body = "Changed request".into();
     assert!(matches!(
-        create_document(&p, &a, changed).await,
+        create_document(&p, a.grant(), changed).await,
         Err(DocumentError::Conflict)
     ));
     assert_eq!(count(&p).await, 2);
@@ -94,12 +102,19 @@ async fn post_documents_snapshot_and_head_failures_roll_back() {
         ("post_document_heads", "UPDATE"),
     ] {
         let (p, a) = fixture().await;
-        let first = create_document(&p, &a, request()).await.unwrap();
+        let first = create_document(&p, a.grant(), request()).await.unwrap();
         reject_write(&p, table, event).await;
         let mut d = first.document.clone();
         d.body = "Rejected".into();
-        assert!(save_document(&p, &a, &first.post_id, "1", d).await.is_err());
-        assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), first);
+        assert!(
+            save_document(&p, a.grant(), &first.post_id, "1", d)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
+            first
+        );
         assert_eq!(count(&p).await, 1);
         cleanup(p).await;
     }
@@ -107,7 +122,7 @@ async fn post_documents_snapshot_and_head_failures_roll_back() {
 #[tokio::test]
 async fn post_documents_fresh_permission_owner_and_admin_policy() {
     let (p, a) = fixture().await;
-    let first = create_document(&p, &a, request()).await.unwrap();
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
     let other = crate::users::create(&p, "other", "test", crate::users::Role::User)
         .await
         .unwrap();
@@ -115,33 +130,32 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
         .await
         .unwrap();
     assert!(matches!(
-        get_document(
-            &p,
-            &DocumentActor::without_credential(other),
-            &first.post_id
-        )
-        .await,
+        get_document(&p, &DocumentReader::new(other), &first.post_id).await,
         Err(DocumentError::Denied)
     ));
     crate::permissions::delete(&p, a.user_id, "news")
         .await
         .unwrap();
     assert!(matches!(
-        save_document(&p, &a, &first.post_id, "1", first.document.clone()).await,
+        save_document(&p, a.grant(), &first.post_id, "1", first.document.clone()).await,
         Err(DocumentError::Denied)
     ));
     let admin = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
         .await
         .unwrap();
-    let actor = DocumentActor::without_credential(admin);
+    let actor = crate::test_support::writer(&p, admin).await;
     assert!(matches!(
-        get_document(&p, &actor, &first.post_id).await,
+        get_document(&p, &actor.reader(), &first.post_id).await,
         Err(DocumentError::Denied)
     ));
     crate::permissions::set(&p, admin, "news", "author")
         .await
         .unwrap();
-    assert!(get_document(&p, &actor, &first.post_id).await.is_ok());
+    assert!(
+        get_document(&p, &actor.reader(), &first.post_id)
+            .await
+            .is_ok()
+    );
     cleanup(p).await;
 }
 #[tokio::test]
@@ -153,7 +167,7 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
         slug: "legacy".into(),
     };
     assert!(matches!(
-        adopt_legacy_post(&p, &a, &loc, RAW, chrono::Utc::now()).await,
+        adopt_legacy_post(&p, a.grant(), &loc, RAW, chrono::Utc::now()).await,
         Err(DocumentError::Denied)
     ));
     let id = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
@@ -162,8 +176,8 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
     crate::permissions::set(&p, id, "news", "author")
         .await
         .unwrap();
-    let admin = DocumentActor::without_credential(id);
-    let first = adopt_legacy_post(&p, &admin, &loc, RAW, chrono::Utc::now())
+    let admin = crate::test_support::writer(&p, id).await;
+    let first = adopt_legacy_post(&p, admin.grant(), &loc, RAW, chrono::Utc::now())
         .await
         .unwrap();
     let row: (Option<i64>, Option<i64>, Option<String>) = sqlx::query_as(
@@ -178,17 +192,23 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
     let mut d = first.document.clone();
     d.metadata.draft = true;
     d.body = "Private".into();
-    save_document(&p, &admin, &first.post_id, "1", d)
+    save_document(&p, admin.grant(), &first.post_id, "1", d)
         .await
         .unwrap();
     assert_eq!(
-        adopt_legacy_post(&p, &admin, &loc, "invalid changed file", chrono::Utc::now())
-            .await
-            .unwrap()
-            .draft_revision,
+        adopt_legacy_post(
+            &p,
+            admin.grant(),
+            &loc,
+            "invalid changed file",
+            chrono::Utc::now()
+        )
+        .await
+        .unwrap()
+        .draft_revision,
         "2"
     );
-    let h = history(&p, &admin, &first.post_id).await.unwrap();
+    let h = history(&p, &admin.reader(), &first.post_id).await.unwrap();
     assert_eq!(h[0].raw_post, RAW);
     cleanup(p).await;
 }
@@ -210,7 +230,7 @@ async fn post_documents_scheduled_adoption_keeps_original_source_and_due_time() 
     };
     let first = adopt_legacy_post(
         &p,
-        &a,
+        a.grant(),
         &loc,
         &raw,
         chrono::DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
@@ -233,21 +253,23 @@ async fn post_documents_scheduled_adoption_keeps_original_source_and_due_time() 
     let mut d = first.document.clone();
     d.metadata.publish_at = None;
     d.body = "B".into();
-    let next = save_document(&p, &a, &first.post_id, "1", d).await.unwrap();
+    let next = save_document(&p, a.grant(), &first.post_id, "1", d)
+        .await
+        .unwrap();
     assert_eq!(next.schedule, first.schedule);
     cleanup(p).await;
 }
 #[tokio::test]
 async fn post_documents_two_cas_writers_only_one_commits() {
     let (p, a) = fixture().await;
-    let first = create_document(&p, &a, request()).await.unwrap();
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
     let mut b = first.document.clone();
     b.body = "B".into();
     let mut c = first.document.clone();
     c.body = "C".into();
     let (x, y) = tokio::join!(
-        save_document(&p, &a, &first.post_id, "1", b),
-        save_document(&p, &a, &first.post_id, "1", c)
+        save_document(&p, a.grant(), &first.post_id, "1", b),
+        save_document(&p, a.grant(), &first.post_id, "1", c)
     );
     assert_ne!(x.is_ok(), y.is_ok());
     assert_eq!(count(&p).await, 2);
@@ -281,7 +303,7 @@ async fn post_documents_saved_body_metadata_unknown_toml_and_csv_are_one_revisio
     let (p, a) = fixture().await;
     let mut r = request();
     r.document.table_sources = vec![binding(BindingResolution::Unresolved)];
-    let first = create_document(&p, &a, r).await.unwrap();
+    let first = create_document(&p, a.grant(), r).await.unwrap();
     let mut d = first.document.clone();
     d.metadata.title = "Edited".into();
     d.body = "Changed\r\nbody".into();
@@ -290,12 +312,12 @@ async fn post_documents_saved_body_metadata_unknown_toml_and_csv_are_one_revisio
     d.table_sources[0].snapshot.id = uuid::Uuid::new_v4().to_string();
     d.table_sources[0].snapshot.csv_utf8 = canonical.csv_utf8.clone();
     d.table_sources[0].snapshot.sha256 = canonical.sha256;
-    let second = save_document(&p, &a, &first.post_id, "1", d.clone())
+    let second = save_document(&p, a.grant(), &first.post_id, "1", d.clone())
         .await
         .unwrap();
     assert_eq!(second.document.body, d.body);
     assert_eq!(second.document.metadata.title, "Edited");
-    let h = history(&p, &a, &first.post_id).await.unwrap();
+    let h = history(&p, &a.reader(), &first.post_id).await.unwrap();
     let old = SourceEnvelope::parse(h[0].raw_post.clone()).unwrap();
     let new = SourceEnvelope::parse(h[1].raw_post.clone()).unwrap();
     assert_eq!(old.draft().body, first.document.body);
@@ -311,7 +333,7 @@ async fn post_documents_saved_body_metadata_unknown_toml_and_csv_are_one_revisio
         compile_inputs(&old).unwrap().data[0].bytes,
         input.data[0].bytes
     );
-    let restored = restore_revision(&p, &a, &first.post_id, "2", "1")
+    let restored = restore_revision(&p, a.grant(), &first.post_id, "2", "1")
         .await
         .unwrap();
     assert_eq!(restored.document, first.document);
@@ -325,7 +347,7 @@ async fn post_documents_forged_linked_snapshot_rejects_and_leaves_no_identity() 
     let mut r = request();
     r.document.table_sources = vec![binding(BindingResolution::Linked)];
     assert!(matches!(
-        create_document(&p, &a, r).await,
+        create_document(&p, a.grant(), r).await,
         Err(DocumentError::Denied)
     ));
     assert_eq!(count(&p).await, 0);
@@ -356,26 +378,33 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
     // Simulate the trusted candidate service admitting captured source and proof together.
     let mut tx = crate::begin_write(&p).await.unwrap();
     sqlx::query(crate::sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at) VALUES($1,'news','articles','trusted',$2,1,0)")).bind(&h.post_id).bind(a.user_id).execute(&mut **tx).await.unwrap();
-    super::insert_revision(&mut tx, &h, 1, &envelope, &a, 0)
-        .await
-        .unwrap();
+    super::insert_revision(
+        &mut tx,
+        &h,
+        1,
+        &envelope,
+        &WriteActor::stored_requester(a.user_id),
+        0,
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
-    let first = get_document(&p, &a, &h.post_id).await.unwrap();
+    let first = get_document(&p, &a.reader(), &h.post_id).await.unwrap();
     let mut removed = first.document.clone();
     removed.table_sources.clear();
-    let second = save_document(&p, &a, &h.post_id, "1", removed)
+    let second = save_document(&p, a.grant(), &h.post_id, "1", removed)
         .await
         .unwrap();
     let mut restored = second.document;
     restored.table_sources = first.document.table_sources.clone();
-    let third = save_document(&p, &a, &h.post_id, "2", restored)
+    let third = save_document(&p, a.grant(), &h.post_id, "2", restored)
         .await
         .unwrap();
     assert_eq!(third.document.table_sources, first.document.table_sources);
     let mut changed = third.document.clone();
     changed.table_sources[0].snapshot.fetched_at = "2026-10-27T12:00:01Z".into();
     assert!(matches!(
-        save_document(&p, &a, &h.post_id, "3", changed).await,
+        save_document(&p, a.grant(), &h.post_id, "3", changed).await,
         Err(DocumentError::Denied)
     ));
     assert_eq!(count(&p).await, 3);
@@ -383,7 +412,7 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
     copied.slug = "copy".into();
     copied.document.table_sources = first.document.table_sources;
     assert!(matches!(
-        create_document(&p, &a, copied).await,
+        create_document(&p, a.grant(), copied).await,
         Err(DocumentError::Denied)
     ));
     assert_eq!(count(&p).await, 3);
@@ -398,11 +427,14 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
         category: "articles".into(),
         slug: "legacy".into(),
     };
-    let first = adopt_legacy_post(&p, &a, &loc, RAW, chrono::Utc::now())
+    let first = adopt_legacy_post(&p, a.grant(), &loc, RAW, chrono::Utc::now())
         .await
         .unwrap();
     sqlx::query("DELETE FROM posts").execute(&p).await.unwrap();
-    assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), first);
+    assert_eq!(
+        get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
+        first
+    );
     let other = crate::users::create(&p, "other", "test", crate::users::Role::User)
         .await
         .unwrap();
@@ -412,7 +444,7 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
     assert!(matches!(
         adopt_legacy_post(
             &p,
-            &DocumentActor::without_credential(other),
+            crate::test_support::writer(&p, other).await.grant(),
             &loc,
             RAW,
             chrono::Utc::now()
@@ -423,7 +455,7 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
     let mut cross = request();
     cross.space = "other".into();
     assert!(matches!(
-        create_document(&p, &a, cross).await,
+        create_document(&p, a.grant(), cross).await,
         Err(DocumentError::Denied)
     ));
     cleanup(p).await;
@@ -432,10 +464,10 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
 async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
     let (p, a) = fixture().await;
     let r = request();
-    let first = create_document(&p, &a, r.clone()).await.unwrap();
+    let first = create_document(&p, a.grant(), r.clone()).await.unwrap();
     let moved = move_document(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         PostLocation {
@@ -448,26 +480,26 @@ async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
     assert_eq!(first.post_id, moved.post_id);
     assert_eq!(moved.draft_revision, "2");
     assert_eq!(
-        history(&p, &a, &first.post_id).await.unwrap()[0].location,
+        history(&p, &a.reader(), &first.post_id).await.unwrap()[0].location,
         first.location
     );
-    assert_eq!(create_document(&p, &a, r).await.unwrap(), first);
+    assert_eq!(create_document(&p, a.grant(), r).await.unwrap(), first);
     assert!(
-        find_by_location(&p, &a, &first.location)
+        find_by_location(&p, &a.reader(), &first.location)
             .await
             .unwrap()
             .is_none()
     );
-    tombstone_document(&p, &a, &first.post_id, "2")
+    tombstone_document(&p, a.grant(), &first.post_id, "2")
         .await
         .unwrap();
     assert!(matches!(
-        get_document(&p, &a, &first.post_id).await,
+        get_document(&p, &a.reader(), &first.post_id).await,
         Err(DocumentError::Missing)
     ));
     let mut r = request();
     r.slug = "renamed".into();
-    let recreated = create_document(&p, &a, r).await.unwrap();
+    let recreated = create_document(&p, a.grant(), r).await.unwrap();
     assert_ne!(recreated.post_id, first.post_id);
     assert_eq!(count(&p).await, 3);
     cleanup(p).await;
@@ -475,7 +507,7 @@ async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
 #[tokio::test]
 async fn post_documents_schema_enforces_immutable_revisions_and_owned_pointers() {
     let (p, a) = fixture().await;
-    let first = create_document(&p, &a, request()).await.unwrap();
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
     assert!(
         sqlx::query("UPDATE post_document_revisions SET raw_post='overwritten'")
             .execute(&p)
@@ -484,7 +516,7 @@ async fn post_documents_schema_enforces_immutable_revisions_and_owned_pointers()
     );
     let mut r = request();
     r.slug = "second".into();
-    let second = create_document(&p, &a, r).await.unwrap();
+    let second = create_document(&p, a.grant(), r).await.unwrap();
     // A source hash from another article cannot satisfy a frozen baseline FK.
     let rawhash: String = sqlx::query_scalar(crate::sq(
         "SELECT source_hash FROM post_document_revisions WHERE post_id=$1",
@@ -496,7 +528,10 @@ async fn post_documents_schema_enforces_immutable_revisions_and_owned_pointers()
     let mut tx = p.begin().await.unwrap();
     sqlx::query(crate::sq("UPDATE post_document_heads SET legacy_baseline_revision=2,legacy_baseline_hash=$1 WHERE post_id=$2")).bind(rawhash).bind(&first.post_id).execute(&mut *tx).await.unwrap();
     assert!(tx.commit().await.is_err());
-    assert_eq!(get_document(&p, &a, &first.post_id).await.unwrap(), first);
+    assert_eq!(
+        get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
+        first
+    );
     cleanup(p).await;
 }
 #[tokio::test]
@@ -505,13 +540,13 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
     let mut r = request();
     r.document.frontmatter.raw.clear();
     r.document.frontmatter.body_separator.clear();
-    let created = create_document(&p, &a, r).await.unwrap();
+    let created = create_document(&p, a.grant(), r).await.unwrap();
     assert_eq!(created.document.metadata.title, "Original");
     assert!(!created.document.frontmatter.raw.is_empty());
     let mut d = created.document.clone();
     d.frontmatter.raw.clear();
     assert!(matches!(
-        save_document(&p, &a, &created.post_id, "1", d).await,
+        save_document(&p, a.grant(), &created.post_id, "1", d).await,
         Err(DocumentError::Conflict)
     ));
     sqlx::query("UPDATE users SET role='admin'")
@@ -525,7 +560,7 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
     assert!(matches!(
         adopt_legacy_post(
             &p,
-            &a,
+            a.grant(),
             &loc,
             "---\ntitle = [\n---\nbody",
             chrono::Utc::now()
@@ -536,7 +571,14 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
     assert_eq!(count(&p).await, 1);
     for rev in ["0", "01", "-1", "9223372036854775808"] {
         assert!(matches!(
-            save_document(&p, &a, &created.post_id, rev, created.document.clone()).await,
+            save_document(
+                &p,
+                a.grant(),
+                &created.post_id,
+                rev,
+                created.document.clone()
+            )
+            .await,
             Err(DocumentError::Invalid(_))
         ));
     }
@@ -564,7 +606,7 @@ async fn post_documents_upgrade_does_not_depend_on_public_index_identity() {
 async fn post_documents_creation_receipt_failure_rolls_back_source_and_identity() {
     let (p, a) = fixture().await;
     reject_write(&p, "post_document_creation_receipts", "INSERT").await;
-    assert!(create_document(&p, &a, request()).await.is_err());
+    assert!(create_document(&p, a.grant(), request()).await.is_err());
     assert_eq!(count(&p).await, 0);
     let heads: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads")
         .fetch_one(&p)
@@ -585,7 +627,7 @@ async fn post_documents_null_owner_does_not_grant_adopter_ownership() {
         category: "articles".into(),
         slug: "legacy".into(),
     };
-    let first = adopt_legacy_post(&p, &a, &loc, RAW, chrono::Utc::now())
+    let first = adopt_legacy_post(&p, a.grant(), &loc, RAW, chrono::Utc::now())
         .await
         .unwrap();
     sqlx::query("UPDATE users SET role='user'")
@@ -593,7 +635,7 @@ async fn post_documents_null_owner_does_not_grant_adopter_ownership() {
         .await
         .unwrap();
     assert!(matches!(
-        get_document(&p, &a, &first.post_id).await,
+        get_document(&p, &a.reader(), &first.post_id).await,
         Err(DocumentError::Denied)
     ));
     cleanup(p).await;
@@ -601,17 +643,22 @@ async fn post_documents_null_owner_does_not_grant_adopter_ownership() {
 #[tokio::test]
 async fn post_documents_counter_overflow_and_noop_at_limit() {
     let (p, a) = fixture().await;
-    let first = create_document(&p, &a, request()).await.unwrap();
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let h = super::load_head(&mut tx, &first.post_id, true)
-        .await
-        .unwrap();
+    let h = super::load_head(&mut tx, &first.post_id).await.unwrap();
     let e = super::envelope_at(&mut tx, &first.post_id, 1)
         .await
         .unwrap();
-    super::insert_revision(&mut tx, &h, i64::MAX, &e, &a, 0)
-        .await
-        .unwrap();
+    super::insert_revision(
+        &mut tx,
+        &h,
+        i64::MAX,
+        &e,
+        &WriteActor::stored_requester(a.user_id),
+        0,
+    )
+    .await
+    .unwrap();
     sqlx::query(crate::sq(
         "UPDATE post_document_heads SET draft_revision=$1 WHERE post_id=$2",
     ))
@@ -622,14 +669,14 @@ async fn post_documents_counter_overflow_and_noop_at_limit() {
     .unwrap();
     tx.commit().await.unwrap();
     let max = i64::MAX.to_string();
-    let noop = save_document(&p, &a, &first.post_id, &max, first.document.clone())
+    let noop = save_document(&p, a.grant(), &first.post_id, &max, first.document.clone())
         .await
         .unwrap();
     assert_eq!(noop.draft_revision, max);
     let mut d = noop.document;
     d.body = "Overflow".into();
     assert!(matches!(
-        save_document(&p, &a, &first.post_id, &max, d).await,
+        save_document(&p, a.grant(), &first.post_id, &max, d).await,
         Err(DocumentError::Limit)
     ));
     assert_eq!(count(&p).await, 2);
@@ -656,7 +703,9 @@ async fn post_documents_legacy_eligibility_at_due_time_and_private_draft_exclusi
             category: "articles".into(),
             slug: format!("legacy-{index}"),
         };
-        let state = adopt_legacy_post(&p, &a, &loc, &raw, now).await.unwrap();
+        let state = adopt_legacy_post(&p, a.grant(), &loc, &raw, now)
+            .await
+            .unwrap();
         let baseline: Option<i64> = sqlx::query_scalar(crate::sq(
             "SELECT legacy_baseline_revision FROM post_document_heads WHERE post_id=$1",
         ))
@@ -673,23 +722,29 @@ async fn post_documents_legacy_eligibility_at_due_time_and_private_draft_exclusi
 #[tokio::test]
 async fn post_documents_history_loads_a_bounded_page() {
     let (p, a) = fixture().await;
-    let mut state = create_document(&p, &a, request()).await.unwrap();
+    let mut state = create_document(&p, a.grant(), request()).await.unwrap();
     for n in 0..11 {
         let mut d = state.document;
         d.body = format!("Revision {n}");
-        state = save_document(&p, &a, &state.post_id, &state.draft_revision, d)
+        state = save_document(&p, a.grant(), &state.post_id, &state.draft_revision, d)
             .await
             .unwrap();
     }
-    assert_eq!(history(&p, &a, &state.post_id).await.unwrap().len(), 10);
-    let rest = history_page(&p, &a, &state.post_id, Some("10"), 10)
+    assert_eq!(
+        history(&p, &a.reader(), &state.post_id)
+            .await
+            .unwrap()
+            .len(),
+        10
+    );
+    let rest = history_page(&p, &a.reader(), &state.post_id, Some("10"), 10)
         .await
         .unwrap();
     assert_eq!(rest.len(), 2);
     assert_eq!(rest[0].revision, "11");
     assert_eq!(rest[1].revision, "12");
     assert!(matches!(
-        history_page(&p, &a, &state.post_id, None, 11).await,
+        history_page(&p, &a.reader(), &state.post_id, None, 11).await,
         Err(DocumentError::Invalid(_))
     ));
     cleanup(p).await;
@@ -698,5 +753,63 @@ async fn post_documents_history_loads_a_bounded_page() {
 mod identity_tests;
 
 mod location_tests;
+#[cfg(feature = "postgres")]
+mod lock_order_tests;
 
 mod retained_tests;
+
+mod write_answers_tests;
+
+mod write_paths;
+
+#[tokio::test]
+async fn non_blog_space_answers_invalid_from_document_store() {
+    let (p, a) = fixture().await;
+    sqlx::query("UPDATE spaces SET space_type='wiki' WHERE slug='news'")
+        .execute(&p)
+        .await
+        .unwrap();
+    let location = PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "original".into(),
+    };
+    assert!(matches!(
+        find_by_location(&p, &a.reader(), &location).await,
+        Err(DocumentError::Invalid(_))
+    ));
+    crate::permissions::set(&p, a.user_id, "news", "reader")
+        .await
+        .unwrap();
+    assert!(matches!(
+        find_by_location(&p, &a.reader(), &location).await,
+        Err(DocumentError::Denied)
+    ));
+    cleanup(p).await;
+}
+#[tokio::test]
+async fn global_token_write_gets_no_grant_answer() {
+    let (p, _) = fixture().await;
+    sqlx::query("UPDATE spaces SET visibility='public' WHERE slug='news'")
+        .execute(&p)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE spaces SET visibility='private' WHERE slug='other'")
+        .execute(&p)
+        .await
+        .unwrap();
+    assert!(matches!(
+        create_document(&p, GrantActor::GlobalToken, request()).await,
+        Err(DocumentError::Denied)
+    ));
+    let private = CreateDocumentRequest {
+        space: "other".into(),
+        ..request()
+    };
+    assert!(matches!(
+        create_document(&p, GrantActor::GlobalToken, private).await,
+        Err(DocumentError::Missing)
+    ));
+    assert_eq!(count(&p).await, 0);
+    cleanup(p).await;
+}

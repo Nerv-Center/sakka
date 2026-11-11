@@ -754,7 +754,7 @@ async fn held_post_trash_serializes_password_change_until_source_move_commits() 
     use std::io::Write;
 
     let tmp = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::init(tmp.path()).await.unwrap();
+    let pool = sakka_db::test_support::concurrent_pool(tmp.path()).await;
     let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "held-content", "public").await;
     let (user_id, session) = crate::api::rbac_http_test::create_test_user(

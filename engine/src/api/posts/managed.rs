@@ -45,7 +45,7 @@ pub(super) async fn require_legacy_write(
     if let Some(id) = id {
         sakka_db::post_documents::get_document(
             &state.pool,
-            &sakka_db::post_documents::DocumentActor::without_credential(user.id),
+            &sakka_db::post_documents::DocumentReader::new(user.id),
             &id,
         )
         .await

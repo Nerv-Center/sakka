@@ -1,7 +1,7 @@
 //! Managed addresses must not be rewritten by disposable legacy indexing.
 use super::*;
 use tempfile::TempDir;
-async fn legacy(p: &crate::Pool, a: &DocumentActor) -> PostDocumentState {
+async fn legacy(p: &crate::Pool, a: &crate::test_support::TestWriter) -> PostDocumentState {
     let fm = sakka_content::content::frontmatter::parse_frontmatter(RAW)
         .unwrap()
         .0;
@@ -18,10 +18,10 @@ async fn legacy(p: &crate::Pool, a: &DocumentActor) -> PostDocumentState {
     )
     .await
     .unwrap();
-    check_legacy_access(p, a, &request_location())
+    check_legacy_access(p, &a.reader(), &request_location())
         .await
         .unwrap();
-    adopt_legacy_post(p, a, &request_location(), RAW, chrono::Utc::now())
+    adopt_legacy_post(p, a.grant(), &request_location(), RAW, chrono::Utc::now())
         .await
         .unwrap()
 }
@@ -58,7 +58,9 @@ async fn identity_legacy_mutations_cannot_overwrite_or_delete_managed_post() {
         "legacy delete admitted managed address"
     );
     assert_eq!(
-        get_document(&p, &a, &managed.post_id).await.unwrap(),
+        get_document(&p, &a.reader(), &managed.post_id)
+            .await
+            .unwrap(),
         managed
     );
     cleanup(p).await;
@@ -93,7 +95,9 @@ async fn identity_reindex_keeps_frozen_metadata_and_missing_file_row() {
         Some("Original")
     );
     assert_eq!(
-        get_document(&p, &a, &managed.post_id).await.unwrap(),
+        get_document(&p, &a.reader(), &managed.post_id)
+            .await
+            .unwrap(),
         managed
     );
     cleanup(p).await;
@@ -117,7 +121,9 @@ async fn identity_external_edits_are_private_deduplicated_proposals() {
             .unwrap();
     assert_eq!(rows, vec![(managed.post_id.clone(), external)]);
     assert_eq!(
-        get_document(&p, &a, &managed.post_id).await.unwrap(),
+        get_document(&p, &a.reader(), &managed.post_id)
+            .await
+            .unwrap(),
         managed
     );
     cleanup(p).await;
@@ -126,14 +132,16 @@ async fn identity_external_edits_are_private_deduplicated_proposals() {
 #[tokio::test]
 async fn identity_category_delete_cannot_orphan_managed_draft_without_file() {
     let (p, a) = fixture().await;
-    let managed = create_document(&p, &a, request()).await.unwrap();
+    let managed = create_document(&p, a.grant(), request()).await.unwrap();
     assert!(
         crate::categories::delete(&p, "news", "articles")
             .await
             .is_err()
     );
     assert_eq!(
-        get_document(&p, &a, &managed.post_id).await.unwrap(),
+        get_document(&p, &a.reader(), &managed.post_id)
+            .await
+            .unwrap(),
         managed
     );
     cleanup(p).await;
@@ -154,13 +162,13 @@ async fn identity_proposal_accept_requires_current_owner_and_head_then_saves_pri
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let proposals = list_external_proposals(&p, &a, &managed.post_id)
+    let proposals = list_external_proposals(&p, &a.reader(), &managed.post_id)
         .await
         .unwrap();
     assert_eq!(proposals.len(), 1);
     let hash = &proposals[0].source_hash;
     assert_eq!(
-        get_external_proposal(&p, &a, &managed.post_id, hash)
+        get_external_proposal(&p, &a.reader(), &managed.post_id, hash)
             .await
             .unwrap()
             .raw_post,
@@ -173,19 +181,14 @@ async fn identity_proposal_accept_requires_current_owner_and_head_then_saves_pri
         .await
         .unwrap();
     assert!(matches!(
-        list_external_proposals(
-            &p,
-            &DocumentActor::without_credential(other),
-            &managed.post_id
-        )
-        .await,
+        list_external_proposals(&p, &DocumentReader::new(other), &managed.post_id).await,
         Err(DocumentError::Denied)
     ));
     assert!(matches!(
-        accept_external_proposal(&p, &a, &managed.post_id, hash, "2").await,
+        accept_external_proposal(&p, a.grant(), &managed.post_id, hash, "2").await,
         Err(DocumentError::Conflict)
     ));
-    let accepted = accept_external_proposal(&p, &a, &managed.post_id, hash, "1")
+    let accepted = accept_external_proposal(&p, a.grant(), &managed.post_id, hash, "1")
         .await
         .unwrap();
     assert_eq!(accepted.draft_revision, "2");
@@ -211,7 +214,7 @@ async fn identity_proposal_accept_requires_current_owner_and_head_then_saves_pri
         .await
         .unwrap();
     assert!(matches!(
-        get_external_proposal(&p, &a, &managed.post_id, hash).await,
+        get_external_proposal(&p, &a.reader(), &managed.post_id, hash).await,
         Err(DocumentError::Denied)
     ));
     cleanup(p).await;
@@ -241,14 +244,16 @@ async fn identity_external_proposal_cap_preserves_exact_file_and_all_saved_heads
         Some("Sibling")
     );
     assert_eq!(
-        list_external_proposals(&p, &a, &managed.post_id)
+        list_external_proposals(&p, &a.reader(), &managed.post_id)
             .await
             .unwrap()
             .len(),
         8
     );
     assert_eq!(
-        get_document(&p, &a, &managed.post_id).await.unwrap(),
+        get_document(&p, &a.reader(), &managed.post_id)
+            .await
+            .unwrap(),
         managed
     );
     cleanup(p).await;
@@ -283,7 +288,7 @@ async fn sync_keeps_going_past(bytes: &[u8]) {
 }
 async fn assert_sync_keeps_going(
     p: &crate::Pool,
-    a: &DocumentActor,
+    a: &crate::test_support::TestWriter,
     managed: &PostDocumentState,
     content: &std::path::Path,
 ) {
@@ -301,12 +306,15 @@ async fn assert_sync_keeps_going(
         Some("Sibling")
     );
     assert!(
-        list_external_proposals(p, a, &managed.post_id)
+        list_external_proposals(p, &a.reader(), &managed.post_id)
             .await
             .unwrap()
             .is_empty()
     );
-    assert_eq!(&get_document(p, a, &managed.post_id).await.unwrap(), managed);
+    assert_eq!(
+        &get_document(p, &a.reader(), &managed.post_id).await.unwrap(),
+        managed
+    );
 }
 #[tokio::test]
 async fn identity_sync_skips_a_managed_file_over_the_size_limit() {

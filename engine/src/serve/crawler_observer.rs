@@ -296,7 +296,7 @@ pub(crate) fn spawn_workers(state: &Arc<AppState>) {
     });
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use axum::response::IntoResponse;

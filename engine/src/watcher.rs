@@ -6,6 +6,9 @@ use crate::builder;
 use sakka_db as db;
 mod managed_events;
 
+#[cfg(all(test, target_os = "linux"))]
+mod held_sync_tests;
+
 pub fn watch_and_rebuild(
     project_dir: &Path,
     queue: std::sync::Arc<builder::BuildQueue>,

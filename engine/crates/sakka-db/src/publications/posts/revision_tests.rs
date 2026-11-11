@@ -16,9 +16,13 @@ async fn accepts(pool: &Pool, revision: i64) {
 async fn post_public_revision_changes_on_promotion_and_retirement_but_not_private_work() {
     let (p, a, first) = fixture().await;
     let initial = counter(&p).await;
-    post_documents::create_document(&p, &a, request(first.document.clone(), "another-private"))
-        .await
-        .unwrap();
+    post_documents::create_document(
+        &p,
+        a.grant(),
+        request(first.document.clone(), "another-private"),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         counter(&p).await,
         initial,
@@ -32,7 +36,7 @@ async fn post_public_revision_changes_on_promotion_and_retirement_but_not_privat
     );
     let op = enqueue_post(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         "1",
         &uuid::Uuid::new_v4().to_string(),
@@ -64,7 +68,7 @@ async fn post_public_revision_changes_on_promotion_and_retirement_but_not_privat
     let mut third = second.document.clone();
     third.body = "Private C".into();
     let third =
-        post_documents::save_document(&p, &a, &first.post_id, &second.draft_revision, third)
+        post_documents::save_document(&p, a.grant(), &first.post_id, &second.draft_revision, third)
             .await
             .unwrap();
     assert_eq!(
@@ -74,7 +78,7 @@ async fn post_public_revision_changes_on_promotion_and_retirement_but_not_privat
     );
     post_documents::move_document(
         &p,
-        &a,
+        a.grant(),
         &first.post_id,
         &third.draft_revision,
         PostLocation {
@@ -168,7 +172,7 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
         slug: "private-legacy".into(),
         ..first.location.clone()
     };
-    post_documents::adopt_legacy_post(&p, &a, &private_location, RAW, chrono::Utc::now())
+    post_documents::adopt_legacy_post(&p, a.grant(), &private_location, RAW, chrono::Utc::now())
         .await
         .unwrap();
     assert_eq!(
@@ -183,10 +187,15 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted =
-        post_documents::adopt_legacy_post(&p, &a, &public_location, &raw, chrono::Utc::now())
-            .await
-            .unwrap();
+    let adopted = post_documents::adopt_legacy_post(
+        &p,
+        a.grant(),
+        &public_location,
+        &raw,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
     let captured = counter(&p).await;
     assert!(
         captured > initial,
@@ -195,9 +204,15 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
     assert!(crate::build_revision::guard(&p, initial).await.is_err());
     let mut draft = adopted.document.clone();
     draft.body = "Unpublished legacy edit".into();
-    post_documents::save_document(&p, &a, &adopted.post_id, &adopted.draft_revision, draft)
-        .await
-        .unwrap();
+    post_documents::save_document(
+        &p,
+        a.grant(),
+        &adopted.post_id,
+        &adopted.draft_revision,
+        draft,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         counter(&p).await,
         captured,

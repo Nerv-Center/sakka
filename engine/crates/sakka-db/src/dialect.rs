@@ -59,15 +59,18 @@ pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
 /// with "database is locked". Callers of this function therefore wait in a
 /// first-come, first-served queue before they open the transaction and keep
 /// their place until it commits or is dropped. There is one queue per
-/// process, since the engine opens one content database.
+/// database file (see [`write_queue`]); the engine opens one content
+/// database.
 ///
 /// PostgreSQL has no such upgrade or single writer and starts an ordinary
 /// transaction without the queue.
 pub async fn begin_write(pool: &crate::Pool) -> Result<WriteTransaction, sqlx::Error> {
     #[cfg(feature = "sqlite")]
     {
-        static WRITE_QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        let turn = WRITE_QUEUE.lock().await;
+        let turn = match write_queue(pool) {
+            Some(queue) => Some(queue.lock_owned().await),
+            None => None,
+        };
         let tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         Ok(WriteTransaction { tx, _turn: turn })
     }
@@ -79,14 +82,42 @@ pub async fn begin_write(pool: &crate::Pool) -> Result<WriteTransaction, sqlx::E
     }
 }
 
+/// The write queue of the database file `pool` opens, shared by every pool
+/// on that file, so writers to one database never wait for another's. Each
+/// connection to `:memory:` opens its own database, which no other
+/// connection can lock, so such a pool has no queue.
+#[cfg(feature = "sqlite")]
+fn write_queue(pool: &crate::Pool) -> Option<std::sync::Arc<tokio::sync::Mutex<()>>> {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
+    type Queues = Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>;
+    static QUEUES: LazyLock<Queues> = LazyLock::new(Queues::default);
+
+    let options = pool.connect_options();
+    let file = options.get_filename();
+    if file == Path::new(":memory:") {
+        return None;
+    }
+    let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(queue) = queues.get(file).and_then(Weak::upgrade) {
+        return Some(queue);
+    }
+    // A queue lives while a writer holds or awaits it; forget finished ones.
+    queues.retain(|_, queue| queue.strong_count() > 0);
+    let queue = Arc::new(tokio::sync::Mutex::new(()));
+    queues.insert(file.to_path_buf(), Arc::downgrade(&queue));
+    Some(queue)
+}
+
 /// Transaction opened by [`begin_write`]. On SQLite it holds the caller's
-/// place in the write queue until it is committed or dropped.
+/// place in its database's write queue until it is committed or dropped.
 pub struct WriteTransaction {
     // Declared before the queue place so a dropped transaction starts its
     // rollback before the next writer is let in.
     tx: sqlx::Transaction<'static, crate::Db>,
     #[cfg(feature = "sqlite")]
-    _turn: tokio::sync::MutexGuard<'static, ()>,
+    _turn: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl WriteTransaction {
@@ -157,5 +188,32 @@ mod tests {
         #[cfg(feature = "postgres")]
         let expected = sql;
         assert_eq!(q(sql), expected);
+    }
+
+    /// A writer held open on one database leaves another database's writers
+    /// free. Tests open many databases in one process at once.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn writers_to_different_databases_do_not_queue_together() {
+        let wait = std::time::Duration::from_secs(2);
+        let (first, second) = (
+            crate::test_support::pool().await,
+            crate::test_support::pool().await,
+        );
+        let held = begin_write(&first).await.unwrap();
+        let other = tokio::time::timeout(wait, begin_write(&second)).await;
+        assert!(
+            other.is_ok(),
+            "an in-memory writer waited for another database"
+        );
+        drop((held, other));
+
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let first = crate::test_support::concurrent_pool(one.path()).await;
+        let second = crate::test_support::concurrent_pool(two.path()).await;
+        let held = begin_write(&first).await.unwrap();
+        let other = tokio::time::timeout(wait, begin_write(&second)).await;
+        assert!(other.is_ok(), "a file writer waited for another database");
+        drop((held, other));
     }
 }

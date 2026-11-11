@@ -36,11 +36,10 @@ async fn publication_sort_keys_are_written_with_posts() {
     assert_eq!(key, (expected.0, expected.1 as i32));
 }
 
-#[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn publication_sort_keys_backfill_existing_rows_on_initialization() {
     let project = tempfile::TempDir::new().unwrap();
-    let pool = crate::init(project.path()).await.unwrap();
+    let pool = crate::test_support::concurrent_pool(project.path()).await;
     // Direct inserts model pre-migration rows: no derived sort keys exist yet.
     for (slug, date) in [
         ("invalid", "zzzzzzzzzz"),
@@ -55,7 +54,7 @@ async fn publication_sort_keys_backfill_existing_rows_on_initialization() {
             .bind(format!("batch-{index:03}")).execute(&pool).await.unwrap();
     }
     pool.close().await;
-    let pool = crate::init(project.path()).await.unwrap();
+    let pool = crate::test_support::reopen(&pool, project.path()).await;
     let rows: Vec<(String, String, i64, i32)> = sqlx::query_as(
         "SELECT slug,date,date_sort_seconds,date_sort_nanos FROM posts ORDER BY slug",
     )

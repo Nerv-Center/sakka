@@ -156,11 +156,11 @@ mod tests {
         )
         .await
         .unwrap();
-        let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+        let actor = sakka_db::test_support::writer(&pool, uid).await;
         let old = location(tmp.path(), &from).unwrap();
         let document = sakka_db::post_documents::adopt_legacy_post(
             &pool,
-            &actor,
+            actor.grant(),
             &old,
             &raw,
             chrono::Utc::now(),
@@ -222,15 +222,18 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            sakka_db::post_documents::get_document(&pool, &actor, &document.post_id)
+            sakka_db::post_documents::get_document(&pool, &actor.reader(), &document.post_id)
                 .await
                 .unwrap(),
             document
         );
-        let proposals =
-            sakka_db::post_documents::list_external_proposals(&pool, &actor, &document.post_id)
-                .await
-                .unwrap();
+        let proposals = sakka_db::post_documents::list_external_proposals(
+            &pool,
+            &actor.reader(),
+            &document.post_id,
+        )
+        .await
+        .unwrap();
         assert_eq!(proposals.len(), 1);
         assert_eq!(proposals[0].location, target);
         assert_eq!(std::fs::read_to_string(to).unwrap(), private);
@@ -251,7 +254,7 @@ mod tests {
         tmp: &Path,
     ) -> (
         sakka_db::Pool,
-        sakka_db::post_documents::DocumentActor,
+        sakka_db::test_support::TestWriter,
         sakka_db::post_documents::PostDocumentState,
         PathBuf,
     ) {
@@ -281,10 +284,10 @@ mod tests {
         )
         .await
         .unwrap();
-        let actor = sakka_db::post_documents::DocumentActor::without_credential(uid);
+        let actor = sakka_db::test_support::writer(&pool, uid).await;
         let document = sakka_db::post_documents::adopt_legacy_post(
             &pool,
-            &actor,
+            actor.grant(),
             &location(tmp, &from).unwrap(),
             raw,
             chrono::Utc::now(),
@@ -313,7 +316,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            sakka_db::post_documents::list_external_proposals(&pool, &actor, &document.post_id)
+            sakka_db::post_documents::list_external_proposals(&pool, &actor.reader(), &document.post_id)
                 .await
                 .unwrap()
                 .is_empty(),
@@ -384,7 +387,7 @@ mod tests {
             .await
             .unwrap();
         let proposals =
-            sakka_db::post_documents::list_external_proposals(&pool, &actor, &document.post_id)
+            sakka_db::post_documents::list_external_proposals(&pool, &actor.reader(), &document.post_id)
                 .await
                 .unwrap();
         assert_eq!(proposals.len(), 1);

@@ -286,20 +286,25 @@ mod tests {
 
     async fn make_post(pool: &Pool, space: &str, category: &str, slug: &str, user_id: i64) {
         // Insert the space and category so FK constraints pass.
-        let _ = sqlx::query(
-            "INSERT OR IGNORE INTO spaces (slug, name, visibility) VALUES (?, ?, 'public')",
-        )
+        sqlx::query(crate::sq(
+            "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $2, 'public')
+             ON CONFLICT DO NOTHING",
+        ))
         .bind(space)
         .bind(space)
         .execute(pool)
-        .await;
-        let _ =
-            sqlx::query("INSERT OR IGNORE INTO categories (space, slug, name) VALUES (?, ?, ?)")
-                .bind(space)
-                .bind(category)
-                .bind(category)
-                .execute(pool)
-                .await;
+        .await
+        .unwrap();
+        sqlx::query(crate::sq(
+            "INSERT INTO categories (space, slug, name) VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING",
+        ))
+        .bind(space)
+        .bind(category)
+        .bind(category)
+        .execute(pool)
+        .await
+        .unwrap();
         crate::posts::upsert(
             pool,
             &crate::posts::PostRow {

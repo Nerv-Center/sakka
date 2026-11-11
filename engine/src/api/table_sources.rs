@@ -116,7 +116,7 @@ pub(crate) async fn create(
     approved_endpoint(&body.endpoint)?;
     let config = store::create(
         &state.pool,
-        &writer(&state, &user, &headers)?,
+        writer(&state, &user, &headers)?.actor(),
         &space,
         &uuid::Uuid::new_v4().to_string(),
         &body.label,
@@ -137,7 +137,7 @@ pub(crate) async fn update(
     approved_endpoint(&body.endpoint)?;
     let config = store::update(
         &state.pool,
-        &writer(&state, &user, &headers)?,
+        writer(&state, &user, &headers)?.actor(),
         &space,
         &id,
         revision(&body.expected_revision)?,
@@ -158,7 +158,7 @@ pub(crate) async fn disable(
     let body = request(body)?;
     let config = store::disable(
         &state.pool,
-        &writer(&state, &user, &headers)?,
+        writer(&state, &user, &headers)?.actor(),
         &space,
         &id,
         revision(&body.expected_revision)?,
@@ -182,7 +182,7 @@ pub(crate) async fn snapshot(
         service::fetch_snapshot(
             &context,
             &state.pool,
-            &writer(&state, &user, &headers)?,
+            writer(&state, &user, &headers)?.actor(),
             &space,
             &id,
             body,

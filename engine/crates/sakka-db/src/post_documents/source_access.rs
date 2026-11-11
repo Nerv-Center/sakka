@@ -24,18 +24,24 @@ impl LegacySourceGuard {
 /// or externally observed proposal.
 pub async fn select_source(
     pool: &Pool,
-    actor: &DocumentActor,
+    actor: &DocumentReader,
     location: &PostLocation,
 ) -> Result<SourceSelection, DocumentError> {
     valid_stored_location(location)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    authorize(&mut tx, actor, location, None).await?;
+    authorize(&mut tx, actor.user_id, location, None).await?;
 
     // An active managed head owns the address even if a legacy mirror remains.
     if let Some(post) = find_id(&mut tx, location).await? {
-        let head = load_head(&mut tx, &post, false).await?;
-        authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+        let head = load_head(&mut tx, &post).await?;
+        authorize(
+            &mut tx,
+            actor.user_id,
+            &head.location(),
+            Some(head.owner_id),
+        )
+        .await?;
         let bytes = saved_bytes(&mut tx, &head).await?;
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));
@@ -52,8 +58,14 @@ pub async fn select_source(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(post) = alias {
-        let head = load_retained_head(&mut tx, &post, false).await?;
-        authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
+        authorize(
+            &mut tx,
+            actor.user_id,
+            &head.location(),
+            Some(head.owner_id),
+        )
+        .await?;
         let bytes = saved_bytes(&mut tx, &head).await?;
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));
@@ -81,8 +93,14 @@ pub async fn select_source(
         sakka_content::navigation::routes::portable_key(category) == category_key
             && sakka_content::navigation::routes::portable_key(slug) == slug_key
     }) {
-        let head = load_retained_head(&mut tx, &post, false).await?;
-        authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
+        authorize(
+            &mut tx,
+            actor.user_id,
+            &head.location(),
+            Some(head.owner_id),
+        )
+        .await?;
         let bytes = saved_bytes(&mut tx, &head).await?;
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));
@@ -95,20 +113,26 @@ pub async fn select_source(
     )
     .await?
     {
-        let head = load_retained_head(&mut tx, &post, false).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
         // A deleted identity's exact old address can be reused by a new
         // indexed legacy post; that row's current owner wins.
         let exact_reuse =
             head.deleted_at.is_some() && head.location() == *location && row.is_some();
         if !exact_reuse {
-            authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+            authorize(
+                &mut tx,
+                actor.user_id,
+                &head.location(),
+                Some(head.owner_id),
+            )
+            .await?;
             let bytes = saved_bytes(&mut tx, &head).await?;
             tx.commit().await?;
             return Ok(SourceSelection::Saved(bytes));
         }
     }
     if let Some((owner,)) = row {
-        authorize(&mut tx, actor, location, Some(owner)).await?;
+        authorize(&mut tx, actor.user_id, location, Some(owner)).await?;
         return Ok(SourceSelection::Legacy(LegacySourceGuard { tx }));
     }
 
@@ -123,8 +147,14 @@ pub async fn select_source(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(post) = retained {
-        let head = load_retained_head(&mut tx, &post, false).await?;
-        authorize(&mut tx, actor, &head.location(), Some(head.owner_id)).await?;
+        let head = load_retained_head(&mut tx, &post).await?;
+        authorize(
+            &mut tx,
+            actor.user_id,
+            &head.location(),
+            Some(head.owner_id),
+        )
+        .await?;
         let bytes = saved_bytes(&mut tx, &head).await?;
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));
@@ -132,7 +162,7 @@ pub async fn select_source(
 
     // An unindexed source has no trustworthy owner. Only a global admin with
     // explicit write membership in this blog space may inspect its filesystem.
-    authorize(&mut tx, actor, location, Some(None)).await?;
+    authorize(&mut tx, actor.user_id, location, Some(None)).await?;
     Ok(SourceSelection::Legacy(LegacySourceGuard { tx }))
 }
 

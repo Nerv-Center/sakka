@@ -794,3 +794,43 @@ async fn the_homepage_background_comes_from_the_homepage_theme() {
     assert_eq!(map["homepage"]["effect"], "starfield");
     assert!(!map.contains_key("default"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn scope_map_reads_manifest_defaults_off_the_runtime_thread() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    write_theme(&themes);
+    let manifest = themes.join("cosmos/theme.toml");
+    let contents = std::fs::read(&manifest).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = {
+        let (pool, themes) = (pool.clone(), themes.clone());
+        async move { resolve_scope_map(&pool, &themes, &site("cosmos", "cosmos"), BACKGROUND_KEY).await }
+    };
+    let map = crate::test_fifo::assert_reads_off_runtime(&manifest, &contents, request)
+        .await
+        .unwrap();
+    assert_eq!(map["default"]["effect"], "starfield");
+    assert_eq!(map["homepage"]["effect"], "starfield");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn appearance_reads_the_manifest_default_off_the_runtime_thread() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    write_theme(&themes);
+    let manifest = themes.join("cosmos/theme.toml");
+    let contents = std::fs::read(&manifest).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let request = {
+        let (pool, themes) = (pool.clone(), themes.clone());
+        async move { resolve_appearance(&pool, &themes, "cosmos", "space.kernel", BACKGROUND_KEY).await }
+    };
+    let v = crate::test_fifo::assert_reads_off_runtime(&manifest, &contents, request)
+        .await
+        .unwrap();
+    assert_eq!(v["effect"], "starfield");
+    assert_eq!(v["stars"], 600);
+}

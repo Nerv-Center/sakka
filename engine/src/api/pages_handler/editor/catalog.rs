@@ -6,8 +6,8 @@ use crate::api::{
 };
 use crate::serve::AppState;
 use axum::{Json, extract::State};
+use sakka_content::page_document::ManagedSnippet;
 use sakka_content::render::manifest::ThemeManifest;
-use sakka_content::{config::SiteConfig, page_document::ManagedSnippet};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -225,23 +225,10 @@ pub(crate) fn section_types() -> Vec<SectionTypeDef> {
 pub async fn catalog(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<PageEditorCatalog>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
-    let mut themes = Vec::new();
-    let mut styles = BTreeMap::new();
-    for entry in std::fs::read_dir(state.project_dir.join("themes"))?.flatten() {
-        let slug = entry.file_name().to_string_lossy().to_string();
-        if entry.file_type()?.is_dir() && sakka_content::page_document::valid_identifier(&slug) {
-            styles.insert(
-                slug.clone(),
-                section_styles(&state.project_dir.join("themes"), &slug)?,
-            );
-            themes.push(CatalogChoice {
-                name: slug.clone(),
-                slug,
-            });
-        }
-    }
-    themes.sort_by(|a, b| a.slug.cmp(&b.slug));
+    let config = crate::site_config::load(&state.project_dir).await?;
+    let themes_dir = state.project_dir.join("themes");
+    let (themes, styles) =
+        tokio::task::spawn_blocking(move || theme_choices(&themes_dir)).await??;
     let spaces = sakka_db::spaces::list(&state.pool)
         .await?
         .into_iter()
@@ -288,6 +275,32 @@ pub async fn catalog(
     }))
 }
 
+/// Installed themes, sorted by slug, with each theme's section styles.
+fn theme_choices(
+    themes_dir: &std::path::Path,
+) -> Result<
+    (
+        Vec<CatalogChoice>,
+        BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    ),
+    ApiError,
+> {
+    let mut themes = Vec::new();
+    let mut styles = BTreeMap::new();
+    for entry in std::fs::read_dir(themes_dir)?.flatten() {
+        let slug = entry.file_name().to_string_lossy().to_string();
+        if entry.file_type()?.is_dir() && sakka_content::page_document::valid_identifier(&slug) {
+            styles.insert(slug.clone(), section_styles(themes_dir, &slug)?);
+            themes.push(CatalogChoice {
+                name: slug.clone(),
+                slug,
+            });
+        }
+    }
+    themes.sort_by(|a, b| a.slug.cmp(&b.slug));
+    Ok((themes, styles))
+}
+
 // Use the existing named structure variants. A theme may declare
 // [structure.section-carousel], for example, with options consumed by its
 // data-section-style selectors. Post arrangements are a different catalog.
@@ -330,6 +343,32 @@ pub(crate) async fn load_snippets(pool: &sakka_db::Pool) -> Result<Vec<ManagedSn
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The catalog reads theme manifests without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn catalog_reads_theme_manifests_off_the_runtime_thread() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        crate::commands::restore_default_theme(tmp.path()).unwrap();
+        std::fs::create_dir(tmp.path().join("themes/held")).unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        // The catalog's own theme scan opens the manifest first; the preview
+        // preload reads it again later.
+        let catalog = crate::test_fifo::assert_reads_off_runtime(
+            &tmp.path().join("themes/held/theme.toml"),
+            b"[structure.section-carousel]\ncontrol='select'\noptions=['cards']\n",
+            catalog(State(state)),
+        )
+        .await
+        .unwrap();
+        assert!(catalog.themes.iter().any(|theme| theme.slug == "held"));
+    }
 
     #[test]
     fn section_variants_inherit_and_filter_invalid_style_keys() {

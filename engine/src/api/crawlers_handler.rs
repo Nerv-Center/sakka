@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::serve::AppState;
 use mamori::crawlers::{self, CrawlerPolicy};
 
-use sakka_content::config::SiteConfig;
-
 use super::ApiError;
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -47,7 +45,8 @@ pub async fn robots_preview(
         crawlers::CrawlerFlags::from_policy(policy)
     };
 
-    let base_url = SiteConfig::load(&state.project_dir)
+    let base_url = crate::site_config::load(&state.project_dir)
+        .await
         .map(|c| c.base_url)
         .unwrap_or_default();
     let base_url = base_url.trim_end_matches('/');

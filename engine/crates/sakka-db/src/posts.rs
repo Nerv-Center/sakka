@@ -563,7 +563,11 @@ async fn reconcile_contributors_from_git(
 ) {
     let repo_path = project_dir.join(".repos").join(codename);
     let rel = format!("{}/{}/{}.typ", space, category, slug);
-    let commits = match sakka_git::log_for_path(&repo_path, &rel) {
+    // The mirror's history is walked off the runtime.
+    let log = tokio::task::spawn_blocking(move || sakka_git::log_for_path(&repo_path, &rel))
+        .await
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic.into_panic()));
+    let commits = match log {
         Ok(c) => c,
         Err(e) => {
             eprintln!(

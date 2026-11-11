@@ -11,6 +11,9 @@ mod restore_authority_tests;
 #[cfg(test)]
 mod config_revocation_tests;
 
+#[cfg(all(test, target_os = "linux"))]
+mod held_git_tests;
+
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -20,7 +23,6 @@ use serde::{Deserialize, Serialize};
 use crate::api::access::{require_post_read, require_space_read};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use sakka_content::config::SiteConfig;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use sakka_git as git;
 use sakka_git::AuthMethod;
@@ -118,7 +120,8 @@ async fn require_history_read(
     Ok(sakka_db::posts::history_start_oid(&state.pool, space, category, slug).await?)
 }
 
-fn history_entries(
+/// The post's readable revisions, read from Git off the runtime.
+async fn history_entries(
     state: &AppState,
     user: &AuthUser,
     codename: Option<&str>,
@@ -126,28 +129,27 @@ fn history_entries(
     history_start_oid: Option<&str>,
     limit: usize,
 ) -> Vec<git::VersionEntry> {
-    let result = match (codename, user.role == "admin") {
-        (Some(codename), true) => {
-            git::codename_file_history(&state.project_dir, codename, repo_rel, limit)
-        }
-        (Some(codename), false) => history_start_oid.map_or_else(
-            || Ok(Vec::new()),
-            |start| {
-                git::codename_file_history_since(
-                    &state.project_dir,
-                    codename,
-                    repo_rel,
-                    start,
-                    limit,
-                )
-            },
-        ),
-        (None, true) => {
-            git::file_history(&state.project_dir, &format!("content/{repo_rel}"), limit)
-        }
-        (None, false) => Ok(Vec::new()),
-    };
-    result.unwrap_or_default()
+    let (project_dir, admin) = (state.project_dir.clone(), user.role == "admin");
+    let (codename, repo_rel) = (codename.map(str::to_owned), repo_rel.to_owned());
+    let history_start_oid = history_start_oid.map(str::to_owned);
+    crate::blocking::run(move || {
+        let (project_dir, repo_rel) = (project_dir.as_path(), repo_rel.as_str());
+        let result = match (codename.as_deref(), admin) {
+            (Some(codename), true) => {
+                git::codename_file_history(project_dir, codename, repo_rel, limit)
+            }
+            (Some(codename), false) => history_start_oid.as_deref().map_or_else(
+                || Ok(Vec::new()),
+                |start| {
+                    git::codename_file_history_since(project_dir, codename, repo_rel, start, limit)
+                },
+            ),
+            (None, true) => git::file_history(project_dir, &format!("content/{repo_rel}"), limit),
+            (None, false) => Ok(Vec::new()),
+        };
+        result.unwrap_or_default()
+    })
+    .await
 }
 
 fn require_history_version(
@@ -175,10 +177,12 @@ pub async fn get_status(
     // Repository state and version counts are operational metadata. A user
     // without any editorial grant has no reason to inspect them.
     crate::api::require_any_space_writer(&state.pool, &auth_user).await?;
-    let config = SiteConfig::load(&state.project_dir).ok();
+    let config = crate::site_config::load(&state.project_dir).await.ok();
     let enabled = config.as_ref().is_some_and(|c| c.git.enabled);
 
-    let status = git::repo_status(&state.project_dir).unwrap_or(git::RepoStatus {
+    let project_dir = state.project_dir.clone();
+    let status = crate::blocking::run(move || git::repo_status(&project_dir));
+    let status = status.await.unwrap_or(git::RepoStatus {
         initialized: false,
         has_remote: false,
         remote_url: None,
@@ -238,7 +242,8 @@ pub async fn get_history(
         &repo_rel,
         history_start_oid.as_deref(),
         limit,
-    );
+    )
+    .await;
 
     Ok(Json(entries))
 }
@@ -267,19 +272,17 @@ pub async fn get_version(
         &repo_rel,
         history_start_oid.as_deref(),
         HISTORY_MAX_LIMIT,
-    );
+    )
+    .await;
     require_history_version(&auth_user, &entries, &commit_id)?;
 
-    let raw = if let Some(ref cn) = codename {
-        let r = git::codename_file_at_version(&state.project_dir, cn, &commit_id, &repo_rel)?
-            .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        r
-    } else {
-        let rel_path = format!("content/{repo_rel}");
-        let r = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
-            .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
-        r
-    };
+    let (project_dir, commit) = (state.project_dir.clone(), commit_id.clone());
+    let raw = crate::blocking::run(move || match codename {
+        Some(cn) => git::codename_file_at_version(&project_dir, &cn, &commit, &repo_rel),
+        None => git::file_at_version(&project_dir, &commit, &format!("content/{repo_rel}")),
+    })
+    .await?
+    .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
 
     let (fm, body) = parse_frontmatter(&raw)
         .map_err(|e| ApiError::bad_request(format!("Failed to parse version: {}", e)))?;
@@ -323,16 +326,17 @@ pub async fn get_diff(
             &repo_rel,
             history_start_oid.as_deref(),
             HISTORY_MAX_LIMIT,
-        );
+        )
+        .await;
         require_history_version(&auth_user, &entries, &commit_id)?;
     }
 
-    let lines = if let Some(ref cn) = codename {
-        git::codename_file_diff(&state.project_dir, cn, &commit_id, &repo_rel)?
-    } else {
-        let rel_path = format!("content/{repo_rel}");
-        git::file_diff(&state.project_dir, &commit_id, &rel_path)?
-    };
+    let project_dir = state.project_dir.clone();
+    let lines = crate::blocking::run(move || match codename {
+        Some(cn) => git::codename_file_diff(&project_dir, &cn, &commit_id, &repo_rel),
+        None => git::file_diff(&project_dir, &commit_id, &format!("content/{repo_rel}")),
+    })
+    .await?;
 
     Ok(Json(lines))
 }
@@ -390,7 +394,8 @@ pub async fn restore(
             &repo_rel,
             history_start_oid.as_deref(),
             HISTORY_MAX_LIMIT,
-        );
+        )
+        .await;
         require_history_version(&auth_user, &entries, &payload.version_id)?;
     }
 
@@ -414,7 +419,7 @@ pub async fn trigger_sync(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<SyncResponse>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
     let git_config = &config.git;
 
     let remote_url = git_config
@@ -423,12 +428,14 @@ pub async fn trigger_sync(
         .filter(|u| !u.is_empty())
         .ok_or_else(|| ApiError::bad_request("No remote URL configured"))?;
 
-    // Ensure remote is configured
-    git::configure_remote(&state.project_dir, remote_url)?;
-
     let auth = build_auth_method(git_config);
-
-    git::push_to_remote(&state.project_dir, &auth)?;
+    let (project_dir, remote_url) = (state.project_dir.clone(), remote_url.to_owned());
+    // Configure the remote and push in one task off the runtime.
+    crate::blocking::run(move || {
+        git::configure_remote(&project_dir, &remote_url)?;
+        git::push_to_remote(&project_dir, &auth)
+    })
+    .await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -454,7 +461,7 @@ pub async fn trigger_sync(
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    let config = SiteConfig::load(&state.project_dir)?;
+    let config = crate::site_config::load(&state.project_dir).await?;
 
     Ok(Json(GitConfigResponse {
         enabled: config.git.enabled,
@@ -471,7 +478,7 @@ pub async fn update_config(
     headers: HeaderMap,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    let mut config = SiteConfig::load(&state.project_dir)?;
+    let mut config = crate::site_config::load(&state.project_dir).await?;
 
     if let Some(enabled) = payload.enabled {
         config.git.enabled = enabled;
@@ -514,14 +521,17 @@ pub async fn update_config(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
 
-    // If remote URL changed, update the git remote too
-    if let Some(ref url) = config.git.remote_url
-        && let Err(e) = git::configure_remote(&state.project_dir, url)
-    {
-        eprintln!("Warning: failed to configure git remote: {}", e);
+    // If remote URL changed, update the git remote too, off the runtime.
+    if let Some(url) = config.git.remote_url.clone() {
+        let project_dir = state.project_dir.clone();
+        if let Err(e) =
+            crate::blocking::run(move || git::configure_remote(&project_dir, &url)).await
+        {
+            eprintln!("Warning: failed to configure git remote: {}", e);
+        }
     }
 
-    config.save(&state.project_dir)?;
+    crate::site_config::save(&config, &state.project_dir).await?;
     writer.commit().await?;
 
     let pool = state.pool.clone();
@@ -653,6 +663,22 @@ fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The handler loads sakka.toml without holding the runtime thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn git_config_loads_off_the_runtime_thread() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+        let response = crate::test_fifo::assert_reads_off_runtime(
+            &tmp.path().join("sakka.toml"),
+            b"title = \"Held\"\nbase_url = \"https://example.com\"\n",
+            get_config(State(state)),
+        )
+        .await;
+        assert!(response.is_ok());
+    }
 
     #[tokio::test]
     async fn user_without_editorial_grant_cannot_read_git_version_metadata() {

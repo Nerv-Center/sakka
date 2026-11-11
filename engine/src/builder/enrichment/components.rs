@@ -282,10 +282,13 @@ pub(in crate::builder) async fn append_component_vars(
     for theme in &themes {
         // The theme's manifest provides both its layout posture and its
         // component-chrome defaults (the middle leg of each cascade).
-        let manifest =
-            sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
-                .ok()
-                .flatten();
+        let theme_dir = themes_dir.join(theme);
+        let manifest = tokio::task::spawn_blocking(move || {
+            sakka_content::render::manifest::ThemeManifest::load(&theme_dir)
+        })
+        .await?
+        .ok()
+        .flatten();
         let mc = manifest
             .as_ref()
             .map(|m| m.components.clone())

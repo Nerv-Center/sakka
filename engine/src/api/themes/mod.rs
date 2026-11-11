@@ -65,11 +65,13 @@ pub async fn get_card_styles(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<CardStyleInfo>> {
-    let themes_dir = state.project_dir.join("themes");
-    let styles = sakka_content::render::pages::theme_card_styles(&themes_dir, &name)
-        .into_iter()
-        .map(|(key, has_body)| CardStyleInfo { key, has_body })
-        .collect();
+    let styles = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_card_styles(themes, &name)
+    })
+    .await
+    .into_iter()
+    .map(|(key, has_body)| CardStyleInfo { key, has_body })
+    .collect();
     Json(styles)
 }
 
@@ -82,10 +84,11 @@ pub async fn card_style_preview(
     Path((name, style)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_card_style_preview(&themes_dir, &name, &style)
-        .map_err(preview_unavailable)?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_card_style_preview(themes, &name, &style)
+            .map_err(preview_unavailable)
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 #[derive(Serialize)]
@@ -105,10 +108,11 @@ pub async fn home_spaces_preview(
     Path(name): Path<String>,
 ) -> Result<Json<HomeSpacesPreview>, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_home_spaces_preview(&themes_dir, &name)
-        .map_err(preview_unavailable)?;
-    Ok(Json(HomeSpacesPreview { html }))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_home_spaces_preview(themes, &name)
+            .map_err(preview_unavailable)
+    });
+    Ok(Json(HomeSpacesPreview { html: html.await? }))
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -127,11 +131,13 @@ pub async fn get_card(
 ) -> Result<Json<CardPayload>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let spec = sakka_content::render::pages::theme_card_spec(&themes_dir, &name, &key)
-        .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
-    let css = sakka_content::render::pages::read_card_css(&themes_dir, &name, &key);
-    Ok(Json(CardPayload { spec, css }))
+    let card = crate::blocking::themes(&state.project_dir, move |themes| {
+        let spec = sakka_content::render::pages::theme_card_spec(themes, &name, &key)
+            .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
+        let css = sakka_content::render::pages::read_card_css(themes, &name, &key);
+        Ok::<_, ApiError>(CardPayload { spec, css })
+    });
+    Ok(Json(card.await?))
 }
 
 #[derive(Deserialize)]
@@ -180,7 +186,9 @@ pub async fn put_card(
     let themes_dir = state.project_dir.join("themes");
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let toml_src = tokio::fs::read_to_string(&toml_path)
+        .await
+        .unwrap_or_default();
 
     let toml_out = card_blocks::upsert_block(
         &toml_src,
@@ -208,8 +216,7 @@ pub async fn put_card(
     // just this one, so a torn write would corrupt them all. CSS first: if the
     // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
     // than a broken reference.
-    atomic_write(&css_path, &css_out)?;
-    atomic_write(&toml_path, &toml_out)?;
+    write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
     writer.commit().await?;
 
     state
@@ -235,6 +242,7 @@ fn style_write_error(error: sakka_content::render::theme_css::StyleWriteError) -
 /// the old or the new content. The temp name carries the pid + a per-call
 /// counter so concurrent writers (two cards, or admin-races-admin) can't collide.
 fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    // Blocks on file I/O; handlers go through write_atomically.
     use std::io::Write;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -255,6 +263,19 @@ fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
     }
 }
 
+/// Run [`atomic_write`] for each file in order as one step off the runtime
+/// worker, so a dropped request cannot stop between the files.
+async fn write_atomically(files: Vec<(std::path::PathBuf, String)>) -> std::io::Result<()> {
+    let write = move || {
+        files
+            .iter()
+            .try_for_each(|(path, text)| atomic_write(path, text))
+    };
+    tokio::task::spawn_blocking(write)
+        .await
+        .map_err(std::io::Error::other)?
+}
+
 /// `DELETE /api/themes/{name}/cards/{key}` — remove a CMS-managed card style's
 /// blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_card(
@@ -270,13 +291,16 @@ pub async fn delete_card(
     }
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
-        remove_block(
-            &source,
-            &format!("# >>> sakka-card:{key}"),
-            &format!("# <<< sakka-card:{key}"),
-        )
-    });
+    let toml = tokio::fs::read_to_string(&toml_path)
+        .await
+        .ok()
+        .map(|source| {
+            remove_block(
+                &source,
+                &format!("# >>> sakka-card:{key}"),
+                &format!("# <<< sakka-card:{key}"),
+            )
+        });
     // From whichever of style.css and the files it imports holds the block.
     let css = sakka_content::render::theme_css::remove_style_block(
         &state.project_dir.join("themes"),
@@ -293,12 +317,14 @@ pub async fn delete_card(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
     // Unreference from the catalog first; an orphan CSS block is inert.
+    let mut writes = Vec::new();
     if let Some(toml) = toml {
-        atomic_write(&toml_path, &toml)?;
+        writes.push((toml_path, toml));
     }
     if let Some((css_path, css)) = css {
-        atomic_write(&css_path, &css)?;
+        writes.push((css_path, css));
     }
+    write_atomically(writes).await?;
     writer.commit().await?;
     state
         .commit_queue
@@ -336,14 +362,11 @@ pub async fn card_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_card_preview_adhoc(
-        &themes_dir,
-        &name,
-        &body.key,
-        &body.spec,
-        &body.css,
-    )
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let (key, spec, css) = (&body.key, &body.spec, &body.css);
+        sakka_content::render::pages::render_card_preview_adhoc(themes, &name, key, spec, css)
+    })
+    .await
     .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, false))
 }
@@ -359,11 +382,10 @@ pub async fn get_section_styles(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<String>> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_section_styles(
-        &themes_dir,
-        &name,
-    ))
+    let listed = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_section_styles(themes, &name)
+    });
+    Json(listed.await)
 }
 
 /// `GET /api/themes/{name}/section-styles/{style}/preview` — a self-contained HTML
@@ -376,11 +398,11 @@ pub async fn section_style_preview(
     Path((name, style)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html =
-        sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
-            .map_err(preview_unavailable)?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_section_style_preview(themes, &name, &style)
+            .map_err(preview_unavailable)
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 // ── Hero catalog API (the section-catalog analogue for hero sections) ──────────
@@ -391,11 +413,10 @@ pub async fn get_hero_styles(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<(String, String)>> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_hero_styles(
-        &themes_dir,
-        &name,
-    ))
+    let listed = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_hero_styles(themes, &name)
+    });
+    Json(listed.await)
 }
 
 /// `GET /api/themes/{name}/hero-decorators` — `(key, accepts_image)` pairs
@@ -404,11 +425,10 @@ pub async fn get_hero_decorators(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Json<Vec<(String, bool)>> {
-    let themes_dir = state.project_dir.join("themes");
-    Json(sakka_content::render::pages::theme_hero_decorators(
-        &themes_dir,
-        &name,
-    ))
+    let listed = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::theme_hero_decorators(themes, &name)
+    });
+    Json(listed.await)
 }
 
 /// `GET /api/themes/{name}/hero-styles/{style}/preview` — a self-contained HTML
@@ -419,10 +439,11 @@ pub async fn hero_style_preview(
     Path((name, style)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_hero_style_preview(&themes_dir, &name, &style)
-        .map_err(preview_unavailable)?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_hero_style_preview(themes, &name, &style)
+            .map_err(preview_unavailable)
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 /// `GET /api/themes/{name}/hero-decorators/{key}/preview` — a self-contained HTML
@@ -432,11 +453,11 @@ pub async fn hero_decorator_preview(
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html =
-        sakka_content::render::pages::render_hero_decorator_preview(&themes_dir, &name, &key)
-            .map_err(preview_unavailable)?;
-    Ok(inert_preview_response(html, true))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_hero_decorator_preview(themes, &name, &key)
+            .map_err(preview_unavailable)
+    });
+    Ok(inert_preview_response(html.await?, true))
 }
 
 #[derive(serde::Deserialize)]
@@ -461,10 +482,11 @@ pub async fn hero_preview(
     Json(body): Json<HeroPreviewBody>,
 ) -> Result<Json<HtmlFragment>, ApiError> {
     validate_slug(&name)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_hero_fragment(&themes_dir, &name, &body.props)
-        .map_err(preview_unavailable)?;
-    Ok(Json(HtmlFragment { html }))
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        sakka_content::render::pages::render_hero_fragment(themes, &name, &body.props)
+            .map_err(preview_unavailable)
+    });
+    Ok(Json(HtmlFragment { html: html.await? }))
 }
 
 /// Shared response builder for the self-contained preview pages the admin app
@@ -511,11 +533,13 @@ pub async fn get_section(
 ) -> Result<Json<SectionPayload>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let spec = sakka_content::render::pages::theme_section_spec(&themes_dir, &name, &key)
-        .ok_or_else(|| ApiError::not_found(format!("no section style '{key}'")))?;
-    let css = sakka_content::render::pages::read_section_css(&themes_dir, &name, &key);
-    Ok(Json(SectionPayload { spec, css }))
+    let section = crate::blocking::themes(&state.project_dir, move |themes| {
+        let spec = sakka_content::render::pages::theme_section_spec(themes, &name, &key)
+            .ok_or_else(|| ApiError::not_found(format!("no section style '{key}'")))?;
+        let css = sakka_content::render::pages::read_section_css(themes, &name, &key);
+        Ok::<_, ApiError>(SectionPayload { spec, css })
+    });
+    Ok(Json(section.await?))
 }
 
 #[derive(Deserialize)]
@@ -556,7 +580,9 @@ pub async fn put_section(
     let themes_dir = state.project_dir.join("themes");
 
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let toml_src = tokio::fs::read_to_string(&toml_path)
+        .await
+        .unwrap_or_default();
 
     let toml_out = card_blocks::upsert_block(
         &toml_src,
@@ -580,8 +606,7 @@ pub async fn put_section(
     let css_path = resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
     let css_out = edit.css;
     // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
-    atomic_write(&css_path, &css_out)?;
-    atomic_write(&toml_path, &toml_out)?;
+    write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
     writer.commit().await?;
 
     state
@@ -607,13 +632,16 @@ pub async fn delete_section(
     }
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
-    let toml = std::fs::read_to_string(&toml_path).ok().map(|source| {
-        remove_block(
-            &source,
-            &format!("# >>> sakka-section:{key}"),
-            &format!("# <<< sakka-section:{key}"),
-        )
-    });
+    let toml = tokio::fs::read_to_string(&toml_path)
+        .await
+        .ok()
+        .map(|source| {
+            remove_block(
+                &source,
+                &format!("# >>> sakka-section:{key}"),
+                &format!("# <<< sakka-section:{key}"),
+            )
+        });
     // From whichever of style.css and the files it imports holds the block.
     let css = sakka_content::render::theme_css::remove_style_block(
         &state.project_dir.join("themes"),
@@ -630,12 +658,14 @@ pub async fn delete_section(
         super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
             .await?;
     // Unreference from the catalog first; an orphan CSS block is inert.
+    let mut writes = Vec::new();
     if let Some(toml) = toml {
-        atomic_write(&toml_path, &toml)?;
+        writes.push((toml_path, toml));
     }
     if let Some((css_path, css)) = css {
-        atomic_write(&css_path, &css)?;
+        writes.push((css_path, css));
     }
+    write_atomically(writes).await?;
     writer.commit().await?;
     state
         .commit_queue
@@ -668,14 +698,11 @@ pub async fn section_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
-    let themes_dir = state.project_dir.join("themes");
-    let html = sakka_content::render::pages::render_section_preview_adhoc(
-        &themes_dir,
-        &name,
-        &body.key,
-        &body.spec,
-        &body.css,
-    )
+    let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let (key, spec, css) = (&body.key, &body.spec, &body.css);
+        sakka_content::render::pages::render_section_preview_adhoc(themes, &name, key, spec, css)
+    })
+    .await
     .map_err(preview_unavailable)?;
     Ok(inert_preview_response(html, false))
 }
@@ -756,9 +783,13 @@ pub async fn list_files(
         return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
     }
 
-    let mut files = Vec::new();
-    collect_files_recursive(&theme_dir, &theme_dir, &mut files);
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let files = tokio::task::spawn_blocking(move || {
+        let mut files = Vec::new();
+        collect_files_recursive(&theme_dir, &theme_dir, &mut files);
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        files
+    })
+    .await?;
     Ok(Json(files))
 }
 
@@ -769,7 +800,8 @@ pub async fn get_file(
     validate_slug(&name)?;
     let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
 
-    let content = std::fs::read_to_string(&resolved)
+    let content = tokio::fs::read_to_string(&resolved)
+        .await
         .map_err(|_| ApiError::not_found(format!("File not found: {}", file_path)))?;
 
     Ok(Json(ThemeFileContent {
@@ -798,10 +830,10 @@ pub async fn update_file(
 
     // Create parent dirs if needed (e.g. static/)
     if let Some(parent) = resolved.parent() {
-        std::fs::create_dir_all(parent)?;
+        tokio::fs::create_dir_all(parent).await?;
     }
 
-    std::fs::write(&resolved, &payload.content)?;
+    tokio::fs::write(&resolved, &payload.content).await?;
     authority.commit().await?;
 
     state

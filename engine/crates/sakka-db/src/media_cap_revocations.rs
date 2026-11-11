@@ -8,13 +8,14 @@ use anyhow::Result;
 use crate::{Db, Pool};
 
 pub async fn contains(pool: &Pool, token_hash: &str) -> Result<bool> {
-    let found = sqlx::query_scalar::<_, i64>(crate::sq(
-        "SELECT 1 FROM media_cap_revocations WHERE token_hash=$1",
+    // EXISTS is Boolean on both databases. A bare `SELECT 1` is INT4 on
+    // PostgreSQL, so decoding it as i64 failed for every revoked hash.
+    Ok(sqlx::query_scalar(crate::sq(
+        "SELECT EXISTS (SELECT 1 FROM media_cap_revocations WHERE token_hash=$1)",
     ))
     .bind(token_hash)
-    .fetch_optional(pool)
-    .await?;
-    Ok(found.is_some())
+    .fetch_one(pool)
+    .await?)
 }
 
 pub async fn insert_many(pool: &Pool, hashes: &[String], expires_at: i64) -> Result<()> {
