@@ -29,6 +29,14 @@ pub async fn begin<'a>(pool: &'a Pool, actor: GrantActor<'_>) -> Result<BeginSpa
 }
 
 impl SpaceCreate<'_> {
+    /// Enlist the new directories in the transaction creating their space.
+    pub async fn record_filesystem_mutation(
+        &mut self,
+        id: &str,
+    ) -> Result<crate::filesystem_mutations::Receipt> {
+        crate::filesystem_mutations::record(&mut self.tx, id).await
+    }
+
     /// Returns false if this slug already exists, before changing any record.
     pub async fn insert(
         &mut self,

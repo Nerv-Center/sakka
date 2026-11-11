@@ -65,6 +65,7 @@ pub mod content_dependencies;
 pub mod content_references;
 pub mod destinations;
 pub mod firewall;
+pub mod filesystem_mutations;
 pub mod git_remotes;
 pub mod grant_authority;
 pub mod honeypot;

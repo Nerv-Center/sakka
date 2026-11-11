@@ -41,6 +41,14 @@ pub async fn begin(
 }
 
 impl AdminWrite {
+    /// Enlist journaled files in this same authorized settings transaction.
+    pub async fn record_filesystem_mutation(
+        &mut self,
+        id: &str,
+    ) -> Result<crate::filesystem_mutations::Receipt> {
+        crate::filesystem_mutations::record(&mut self.tx, id).await
+    }
+
     /// Check a target space under the same transaction as the settings write.
     /// The site-admin role was checked by `begin`; private spaces also need an
     /// explicit space-admin membership. The space lock serializes privacy and
