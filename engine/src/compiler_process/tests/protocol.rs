@@ -344,3 +344,114 @@ fn csv_payload_is_bounded_utf8_and_counts_toward_the_entire_frame() {
     ));
     assert!(wire.is_empty());
 }
+
+fn raw_svg(claimed: u64, data: &[u8]) -> Vec<u8> {
+    let mut wire = b"SAKKAS01".to_vec();
+    wire.extend(claimed.to_be_bytes());
+    wire.extend_from_slice(data);
+    wire
+}
+
+#[test]
+fn an_svg_frame_round_trips() {
+    for data in [&b"<svg/>"[..], &[0, 255, b'<'][..], &[][..]] {
+        let mut wire = Vec::new();
+        write_svg_request(&mut wire, data).unwrap();
+        assert_eq!(wire, raw_svg(data.len() as u64, data));
+        match read_worker_request(&mut Cursor::new(wire)).unwrap() {
+            WorkerRequest::Svg(read) => assert_eq!(read, data),
+            WorkerRequest::Compile(_) => panic!("An SVG frame read as a compile request"),
+        }
+    }
+}
+
+#[test]
+fn an_svg_frame_over_the_limit_is_refused_before_allocating() {
+    for claimed in [MAX_SVG_BYTES as u64 + 1, u64::MAX] {
+        assert!(matches!(
+            read_worker_request(&mut Cursor::new(raw_svg(claimed, &[]))),
+            Err(CompileError::InputLimit)
+        ));
+    }
+}
+
+#[test]
+fn an_svg_frame_with_trailing_data_is_refused() {
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(raw_svg(1, b"xy"))),
+        Err(CompileError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(raw_svg(2, b"x"))),
+        Err(CompileError::Protocol(_))
+    ));
+}
+
+#[test]
+fn a_compile_frame_still_reads_as_compile() {
+    let expected = request();
+    let mut wire = Vec::new();
+    write_request(&mut wire, &expected).unwrap();
+    match read_worker_request(&mut Cursor::new(wire)).unwrap() {
+        WorkerRequest::Compile(read) => assert_eq!(read, expected),
+        WorkerRequest::Svg(_) => panic!("A compile frame read as an SVG request"),
+    }
+}
+
+#[test]
+fn a_compile_reader_refuses_an_svg_frame() {
+    assert!(matches!(
+        read_request(&mut Cursor::new(raw_svg(1, b"x"))),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn an_unknown_magic_is_refused() {
+    let mut wire = b"SAKKAX01".to_vec();
+    wire.extend(0u64.to_be_bytes());
+    assert!(matches!(
+        read_worker_request(&mut Cursor::new(wire)),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn svg_verdicts_round_trip() {
+    for (verdict, byte) in [(true, 1), (false, 0)] {
+        let mut wire = Vec::new();
+        write_svg_verdict(&mut wire, verdict).unwrap();
+        assert_eq!(wire, [&b"SAKKAV01"[..], &[byte]].concat());
+        assert_eq!(read_svg_verdict(&mut Cursor::new(wire)).unwrap(), verdict);
+    }
+}
+
+#[test]
+fn a_verdict_byte_other_than_0_or_1_is_refused() {
+    for byte in [2, b'1', 255] {
+        let wire = [&b"SAKKAV01"[..], &[byte]].concat();
+        assert!(matches!(
+            read_svg_verdict(&mut Cursor::new(wire)),
+            Err(CompileError::InvalidInput(_))
+        ));
+    }
+    assert!(matches!(
+        read_svg_verdict(&mut Cursor::new(b"SAKKAR01\x01".to_vec())),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn a_truncated_or_overlong_verdict_is_refused() {
+    let valid = b"SAKKAV01\x01";
+    for end in 0..valid.len() {
+        assert!(matches!(
+            read_svg_verdict(&mut Cursor::new(&valid[..end])),
+            Err(CompileError::Protocol(_))
+        ));
+    }
+    assert!(matches!(
+        read_svg_verdict(&mut Cursor::new(b"SAKKAV01\x01\x00".to_vec())),
+        Err(CompileError::InvalidInput(_))
+    ));
+}

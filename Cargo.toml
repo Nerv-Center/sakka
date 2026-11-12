@@ -14,7 +14,7 @@ members = [
     "engine/crates/baitai-hub",
     "engine/crates/sakka-analytics",
 ]
-exclude = ["spikes/dioxus-editor", "engine/fuzz"]
+exclude = ["spikes/dioxus-editor", "engine/fuzz", "engine/vendor/lightningcss"]
 
 [workspace.package]
 version = "1.0.0-rc.26"
@@ -99,3 +99,16 @@ strip = true
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+
+# lightningcss 1.0.0-alpha.72 is vendored in engine/vendor/lightningcss so the
+# build can carry changes to its behaviour. Two calc() sums add side by side, with
+# no search for terms that merge, so calc((1px + 1vw) + (2px + 2vw)) prints as
+# calc(1px + 1vw + 2px + 2vw). A single term still merges into a sum, by moving the
+# terms around it and copying none, for percentages and bare lengths alike. A
+# percentage or number calc() that does not reduce is invalid. A property syntax
+# holds at most 16 alternatives. A min() or max() argument is compared with the
+# first 64 kept.
+# Remove this table and the vendored copy once a released lightningcss includes
+# the same changes.
+[patch.crates-io]
+lightningcss = { path = "engine/vendor/lightningcss" }

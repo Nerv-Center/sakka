@@ -1,8 +1,5 @@
 use super::super::ApiError;
 
-#[cfg(test)]
-mod svg_tests;
-
 /// Maximum upload size per file: 50 MB
 pub const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
 
@@ -76,13 +73,6 @@ pub fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError>
     }
 
     Ok(())
-}
-
-mod svg;
-
-/// Validate a static SVG using parsed XML attributes and CSS URL tokens.
-pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
-    svg::validate(data, filename)
 }
 
 /// Sanitize a media filename: strip path components, reject dangerous patterns,
@@ -272,139 +262,6 @@ mod tests {
         assert!(validate_magic_bytes(data, "video.mp4").is_err());
     }
 
-    // --- SVG safety validation ---
-
-    #[test]
-    fn svg_clean_accepted() {
-        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><rect fill='red'/></svg>";
-        assert!(validate_svg_safe(svg, "icon.svg").is_ok());
-    }
-
-    #[test]
-    fn svg_script_rejected() {
-        let svg = b"<svg><script>alert('xss')</script></svg>";
-        assert!(validate_svg_safe(svg, "evil.svg").is_err());
-    }
-
-    #[test]
-    fn svg_onload_rejected() {
-        let svg = b"<svg onload=\"alert('xss')\"></svg>";
-        assert!(validate_svg_safe(svg, "evil.svg").is_err());
-    }
-
-    #[test]
-    fn svg_onerror_rejected() {
-        let svg = b"<svg><image onerror=\"alert(1)\"/></svg>";
-        assert!(validate_svg_safe(svg, "evil.svg").is_err());
-    }
-
-    #[test]
-    fn svg_foreignobject_rejected() {
-        let svg = b"<svg><foreignObject><body>html here</body></foreignObject></svg>";
-        assert!(validate_svg_safe(svg, "evil.svg").is_err());
-    }
-
-    #[test]
-    fn svg_javascript_url_rejected() {
-        let svg = b"<svg><a href=\"javascript:alert(1)\"><rect/></a></svg>";
-        assert!(validate_svg_safe(svg, "evil.svg").is_err());
-    }
-
-    #[test]
-    fn svg_external_use_rejected() {
-        let svg = b"<svg><use href=\"https://evil.com/payload.svg#icon\"/></svg>";
-        assert!(validate_svg_safe(svg, "evil.svg").is_err());
-    }
-
-    #[test]
-    fn svg_invalid_utf8_rejected() {
-        let svg = b"\xff\xfe<svg></svg>";
-        assert!(validate_svg_safe(svg, "bad.svg").is_err());
-    }
-
-    // --- M9 regression: SVG XSS bypass vectors ---
-
-    #[test]
-    fn svg_entity_encoded_script_rejected() {
-        // &#x69; decodes to 'i', forming "script" — bypasses plain <script check
-        let svg = b"<svg><scr&#x69;pt>alert(1)</scr&#x69;pt></svg>";
-        assert!(validate_svg_safe(svg, "entity.svg").is_err());
-    }
-
-    #[test]
-    fn svg_decimal_entity_rejected() {
-        // &#105; is decimal for 'i'
-        let svg = b"<svg><scr&#105;pt>alert(1)</scr&#105;pt></svg>";
-        assert!(validate_svg_safe(svg, "entity.svg").is_err());
-    }
-
-    #[test]
-    fn svg_cdata_section_rejected() {
-        let svg = b"<svg><![CDATA[<script>alert(1)</script>]]></svg>";
-        assert!(validate_svg_safe(svg, "cdata.svg").is_err());
-    }
-
-    #[test]
-    fn svg_animate_element_rejected() {
-        let svg = b"<svg><animate attributeName=\"onmouseover\" to=\"alert(1)\"/></svg>";
-        assert!(validate_svg_safe(svg, "animate.svg").is_err());
-    }
-
-    #[test]
-    fn svg_set_element_rejected() {
-        let svg = b"<svg><set attributeName=\"onclick\" to=\"alert(1)\"/></svg>";
-        assert!(validate_svg_safe(svg, "set.svg").is_err());
-    }
-
-    #[test]
-    fn svg_embed_element_rejected() {
-        let svg = b"<svg><embed src=\"evil.html\"/></svg>";
-        assert!(validate_svg_safe(svg, "embed.svg").is_err());
-    }
-
-    #[test]
-    fn svg_object_element_rejected() {
-        let svg = b"<svg><object data=\"evil.html\"/></svg>";
-        assert!(validate_svg_safe(svg, "object.svg").is_err());
-    }
-
-    #[test]
-    fn svg_iframe_element_rejected() {
-        let svg = b"<svg><iframe src=\"evil.html\"/></svg>";
-        assert!(validate_svg_safe(svg, "iframe.svg").is_err());
-    }
-
-    #[test]
-    fn svg_data_text_html_rejected() {
-        let svg = b"<svg><a href=\"data:text/html,<script>alert(1)</script>\">click</a></svg>";
-        assert!(validate_svg_safe(svg, "data.svg").is_err());
-    }
-
-    #[test]
-    fn svg_data_application_rejected() {
-        let svg = b"<svg><a href=\"data:application/javascript,alert(1)\">click</a></svg>";
-        assert!(validate_svg_safe(svg, "data.svg").is_err());
-    }
-
-    #[test]
-    fn svg_data_image_svg_rejected() {
-        // Recursive SVG data URI can carry scripts
-        let svg = b"<svg><image href=\"data:image/svg+xml,<svg onload='alert(1)'/>\"/></svg>";
-        assert!(validate_svg_safe(svg, "recursive.svg").is_err());
-    }
-
-    #[test]
-    fn svg_safe_data_image_png_accepted() {
-        let svg = b"<svg><image href=\"data:image/png;base64,iVBOR\"/></svg>";
-        assert!(validate_svg_safe(svg, "safe.svg").is_ok());
-    }
-
-    #[test]
-    fn svg_safe_data_image_jpeg_accepted() {
-        let svg = b"<svg><image href=\"data:image/jpeg;base64,/9j/4A\"/></svg>";
-        assert!(validate_svg_safe(svg, "safe.svg").is_ok());
-    }
-
     // --- Filename sanitization ---
 
     #[test]
@@ -531,31 +388,6 @@ mod tests {
             #[test]
             fn validate_magic_bytes_rejects_short(data in proptest::collection::vec(proptest::num::u8::ANY, 0..4)) {
                 prop_assert!(validate_magic_bytes(&data, "test.png").is_err());
-            }
-
-            #[test]
-            fn validate_svg_safe_never_panics(s in "\\PC{0,500}") {
-                let _ = validate_svg_safe(s.as_bytes(), "test.svg");
-            }
-
-            #[test]
-            fn validate_svg_safe_rejects_script_tag(
-                prefix in "[a-zA-Z <]{0,30}",
-                suffix in "[a-zA-Z >]{0,30}",
-            ) {
-                let svg = format!("{}<script>{}", prefix, suffix);
-                prop_assert!(validate_svg_safe(svg.as_bytes(), "test.svg").is_err(),
-                    "SVG with <script> must be rejected");
-            }
-
-            #[test]
-            fn validate_svg_safe_rejects_event_handlers(
-                handler in "(onclick|onload|onerror|onmouseover|onfocus)",
-                value in "[a-zA-Z()]{1,20}",
-            ) {
-                let svg = format!(r#"<svg {}="{}">{}</svg>"#, handler, value, "");
-                prop_assert!(validate_svg_safe(svg.as_bytes(), "test.svg").is_err(),
-                    "SVG with {} must be rejected", handler);
             }
         }
     }

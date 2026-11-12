@@ -119,7 +119,7 @@ fn a_theme_with_mismatched_closers_builds_and_stays_unminified() {
 }
 
 #[test]
-fn a_theme_nested_too_deep_builds_and_stays_unminified() {
+fn a_theme_past_the_parser_limits_builds_and_stays_unminified() {
     let tmp = TempDir::new().unwrap();
     project_with_child(
         &tmp,
@@ -156,7 +156,7 @@ fn the_deepest_stylesheet_allowed_builds_minified() {
 }
 
 #[tokio::test]
-async fn custom_css_nested_too_deep_builds() {
+async fn custom_css_past_the_parser_limits_builds() {
     for code in [nested_media(1000), nested_calc(24)] {
         custom_css_is_published(&code).await;
     }

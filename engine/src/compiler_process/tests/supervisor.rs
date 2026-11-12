@@ -1,5 +1,5 @@
 use super::*;
-use crate::compiler_process::tests::support::probe_path;
+use crate::compiler_process::tests::support::{assert_child_gone, probe_path};
 use std::time::Instant;
 
 fn request() -> CompileRequest {
@@ -10,15 +10,6 @@ fn request() -> CompileRequest {
         spoiler_labels_json: "{}".into(),
         media_base: "/media".into(),
     }
-}
-
-fn assert_child_gone(service: &CompilerService) {
-    let pid = service.0.last_pid.load(Ordering::Acquire);
-    assert!(pid != 0);
-    assert!(
-        !crate::compiler_process::tests::support::process_exists(pid),
-        "worker {pid} survived cleanup"
-    );
 }
 
 #[test]

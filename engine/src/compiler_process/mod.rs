@@ -18,6 +18,7 @@ pub(crate) const MAX_MODULES: usize = 256;
 pub(crate) const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_HTML_BYTES: usize = 10 * 1024 * 1024;
 pub(crate) const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_SVG_BYTES: usize = 50 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ProcessLimits {
@@ -29,6 +30,15 @@ impl ProcessLimits {
     pub const COMPILER: Self = Self {
         memory_bytes: 1024 * 1024 * 1024,
         cpu_seconds: 20,
+    };
+    /// A 50 MiB SVG of 200,000 nodes peaks at 107 MiB of commit on Windows and
+    /// 146 MiB of address space on Linux, measured on the 39 MiB release bench
+    /// binary. A 39 MiB SVG with 20 attributes per element peaks at 341 MiB and
+    /// 380 MiB.
+    #[cfg(any(feature = "serve", test))]
+    pub const SVG_VALIDATOR: Self = Self {
+        memory_bytes: 512 * 1024 * 1024,
+        cpu_seconds: 5,
     };
     #[cfg(any(feature = "serve", all(test, target_os = "linux")))]
     pub const LANGUAGE_SERVER: Self = Self {

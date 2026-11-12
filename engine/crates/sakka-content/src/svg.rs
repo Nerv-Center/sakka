@@ -1,6 +1,8 @@
-//! Validate static SVG as bounded XML, including decoded attributes and CSS.
+//! Validates static SVG, limiting node count and element depth. Callers run this
+//! in the confined worker, so a failure in a parser cannot reach the server.
 
-use crate::api::ApiError;
+/// The deepest of 7,746 real SVGs is 9. The limit makes the verdict the same on every host.
+pub const MAX_ELEMENT_DEPTH: usize = 64;
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
@@ -12,44 +14,52 @@ const ANNOTATION_NAMESPACES: &[&str] = &[
     "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd",
 ];
 
-pub(super) fn validate(data: &[u8], filename: &str) -> Result<(), ApiError> {
-    let invalid = || {
-        ApiError::bad_request(format!(
-            "SVG file '{filename}' contains unsupported or active content"
-        ))
+/// Whether `data` is a static SVG: well-formed UTF-8 XML whose elements,
+/// attributes and styles are all in the supported static set.
+pub fn is_static_svg(data: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(data) else {
+        return false;
     };
-    let text = std::str::from_utf8(data).map_err(|_| invalid())?;
     // Keep CDATA outside the supported static format, including text that an
     // HTML consumer could reparse differently from the standalone XML parser.
     if text.contains("<![CDATA[") {
-        return Err(invalid());
+        return false;
     }
-    let document = roxmltree::Document::parse_with_options(
+    let Ok(document) = roxmltree::Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {
             allow_dtd: false,
             nodes_limit: 200_000,
             ..Default::default()
         },
-    )
-    .map_err(|_| invalid())?;
+    ) else {
+        return false;
+    };
     let root = document.root_element().tag_name();
     if root.name() != "svg" || !matches!(root.namespace(), None | Some(SVG_NAMESPACE)) {
-        return Err(invalid());
+        return false;
     }
     for node in document.descendants() {
         if node.is_pi() {
-            return Err(invalid());
+            return false;
         }
         if !node.is_element() {
             continue;
+        }
+        if node
+            .ancestors()
+            .filter(|ancestor| ancestor.is_element())
+            .nth(MAX_ELEMENT_DEPTH)
+            .is_some()
+        {
+            return false;
         }
         let tag = node.tag_name();
         let annotation = tag
             .namespace()
             .is_some_and(|namespace| ANNOTATION_NAMESPACES.contains(&namespace));
         if !annotation && !matches!(tag.namespace(), None | Some(SVG_NAMESPACE)) {
-            return Err(invalid());
+            return false;
         }
         // Annotation vocabularies are inert XML, but every descendant still
         // passes through this loop, including SVG elements embedded in metadata.
@@ -113,7 +123,7 @@ pub(super) fn validate(data: &[u8], filename: &str) -> Result<(), ApiError> {
                     | "feTurbulence"
             )
         {
-            return Err(invalid());
+            return false;
         }
         if !annotation && tag.name() == "style" {
             let css: String = node
@@ -122,7 +132,7 @@ pub(super) fn validate(data: &[u8], filename: &str) -> Result<(), ApiError> {
                 .filter_map(|child| child.text())
                 .collect();
             if !sakka_css::validate_svg_styles(&css) {
-                return Err(invalid());
+                return false;
             }
         }
         for attribute in node.attributes() {
@@ -131,7 +141,7 @@ pub(super) fn validate(data: &[u8], filename: &str) -> Result<(), ApiError> {
             if name.to_ascii_lowercase().starts_with("on")
                 || matches!(name, "src" | "base" | "ping")
             {
-                return Err(invalid());
+                return false;
             }
             if let Some(namespace) = attribute.namespace()
                 && namespace != XLINK_NAMESPACE
@@ -141,7 +151,7 @@ pub(super) fn validate(data: &[u8], filename: &str) -> Result<(), ApiError> {
                 continue;
             }
             if name == "href" && !sakka_css::is_static_svg_reference(value) {
-                return Err(invalid());
+                return false;
             }
             let css = match name {
                 "style" => Some(format!("svg {{{value}}}")),
@@ -154,9 +164,12 @@ pub(super) fn validate(data: &[u8], filename: &str) -> Result<(), ApiError> {
             if let Some(css) = css
                 && !sakka_css::validate_svg_styles(&css)
             {
-                return Err(invalid());
+                return false;
             }
         }
     }
-    Ok(())
+    true
 }
+
+#[cfg(test)]
+mod tests;

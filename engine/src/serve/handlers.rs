@@ -31,6 +31,7 @@ pub(super) async fn shutdown_signal() {
 
     tracing::info!("Shutdown signal received, draining in-flight requests...");
     crate::compiler_process::supervisor::shared().shutdown();
+    crate::compiler_process::supervisor::svg_validator().shutdown();
 }
 
 /// Dynamic robots.txt — generated from the `crawler.policy` DB setting.

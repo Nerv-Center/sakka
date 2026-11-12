@@ -58,6 +58,32 @@ fn linux_parent_death_kills_the_worker() {
 }
 
 #[test]
+fn linux_sets_the_kernel_cpu_limit_one_second_past_the_pool_limit() {
+    let workspace = tempfile::tempdir().unwrap();
+    let limits = ProcessLimits::SVG_VALIDATOR;
+    let mut child = spawn(LaunchSpec {
+        executable: probe_path(),
+        args: vec!["--fault-worker".into(), "wait".into()],
+        policy: ProcessPolicy::Probe,
+        limits,
+        workspace: workspace.path().to_owned(),
+        runtime_reads: vec![],
+    })
+    .unwrap();
+    let pid = child.id();
+    let table = std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
+    let line = table
+        .lines()
+        .find_map(|line| line.strip_prefix("Max cpu time"))
+        .unwrap();
+    let backstop = (limits.cpu_seconds + 1).to_string();
+    let fields: Vec<_> = line.split_whitespace().collect();
+    assert_eq!(fields, [&*backstop, &*backstop, "seconds"]);
+    child.terminate_and_reap().unwrap();
+    assert!(!process_exists(pid));
+}
+
+#[test]
 fn linux_enforces_the_production_cpu_limit_and_recovers() {
     let workspace = tempfile::tempdir().unwrap();
     let mut child = spawn(LaunchSpec {

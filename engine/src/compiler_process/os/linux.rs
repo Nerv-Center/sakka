@@ -184,6 +184,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
     let mut filter = Filter::new(spec.policy);
     let parent = unsafe { libc::getpid() };
     let limits = spec.limits;
+    let cpu_backstop = limits.cpu_seconds.saturating_add(1);
     let mut command = Command::new(&image);
     command
         .args(&spec.args)
@@ -214,7 +215,9 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
             }
             for (resource, maximum) in [
                 (libc::RLIMIT_AS, limits.memory_bytes),
-                (libc::RLIMIT_CPU, limits.cpu_seconds),
+                // poll() enforces the exact CPU limit and reports it. This one
+                // second later remains a kernel-enforced backstop.
+                (libc::RLIMIT_CPU, cpu_backstop),
                 (libc::RLIMIT_FSIZE, 0),
                 (libc::RLIMIT_CORE, 0),
             ] {

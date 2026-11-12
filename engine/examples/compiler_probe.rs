@@ -139,8 +139,21 @@ fn fault_worker(operation: &str) {
             compiler_process::protocol::write_response(&mut std::io::stdout().lock(), &Ok(html))
                 .unwrap();
         }
+        "spin" => loop {
+            std::hint::black_box(0u64);
+        },
+        "stack-overflow" => {
+            std::hint::black_box(recurse(0));
+        }
         _ => panic!("Unknown fault operation"),
     }
+}
+
+// The frame stays live across the call, so this cannot become a loop.
+#[allow(unconditional_recursion)]
+fn recurse(depth: u64) -> u64 {
+    let frame = std::hint::black_box([depth; 64]);
+    recurse(frame[0] + 1) + std::hint::black_box(frame[63])
 }
 
 fn probe() {

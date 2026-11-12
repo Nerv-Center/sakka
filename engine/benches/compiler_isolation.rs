@@ -6,7 +6,7 @@ use std::hint::black_box;
 use std::time::Duration;
 
 #[path = "../src/compiler_process/mod.rs"]
-// The benchmark intentionally uses only the production compile path.
+// The benchmark intentionally uses the production compile path and SVG validation.
 #[allow(dead_code, unused_imports)]
 mod compiler_process;
 
@@ -125,6 +125,37 @@ fn compilation(c: &mut Criterion) {
     }
 }
 
+// The worker case adds launch, IPC and reap to the same validation, so the
+// difference between the two is the cost of isolating one upload.
+fn svg_validation(c: &mut Criterion) {
+    let svg: &'static [u8] =
+        include_bytes!("../scaffold/themes/vanilla-base/static/licenses/gfdl.svg");
+    // An accepted file walks every element; a refused one can stop at the first.
+    assert!(sakka_content::svg::is_static_svg(svg));
+    let mut group = c.benchmark_group("svg_validation");
+    group.sample_size(30);
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(3));
+    group.bench_function("in_process", |b| {
+        b.iter(|| black_box(sakka_content::svg::is_static_svg(black_box(svg))))
+    });
+    if std::env::var_os("SAKKA_BENCH_ISOLATED").is_some() {
+        group.bench_function("worker", |b| {
+            b.iter(|| {
+                black_box(
+                    compiler_process::supervisor::svg_validator()
+                        .validate_svg(
+                            black_box(svg),
+                            compiler_process::supervisor::CancelSignal::default(),
+                        )
+                        .unwrap(),
+                )
+            })
+        });
+    }
+    group.finish();
+}
+
 fn main() {
     if let Some(result) =
         compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>())
@@ -138,5 +169,6 @@ fn main() {
     let mut criterion = Criterion::default().configure_from_args();
     transport(&mut criterion);
     compilation(&mut criterion);
+    svg_validation(&mut criterion);
     criterion.final_summary();
 }

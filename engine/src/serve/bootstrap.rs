@@ -505,6 +505,7 @@ pub fn run(
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             compiler: crate::compiler_process::supervisor::shared().clone(),
+            svg_validator: crate::compiler_process::supervisor::svg_validator().clone(),
             baitai_api_limiter: TokenBucket::new(
                 crate::api::baitai_handler::BAITAI_API_BURST,
                 crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,

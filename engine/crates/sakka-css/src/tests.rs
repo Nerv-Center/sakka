@@ -1,5 +1,6 @@
 use super::*;
 
+mod calc_sums;
 mod containment;
 
 fn ctx() -> ScanContext {
