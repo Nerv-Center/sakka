@@ -1,5 +1,7 @@
 use super::*;
 
+mod allocations;
+
 /// One nesting level of each kind the parser recurses into, as the text before
 /// and after what it wraps.
 const LEVELS: &[(&str, &str, &str)] = &[
@@ -920,22 +922,50 @@ fn a_sum_of_bare_lengths_holding_a_long_argument_list_keeps_every_term() {
     }
 }
 
-#[test]
-fn terms_merging_beside_a_long_argument_list_keep_every_term() {
-    let count = 96 * 1024;
+/// `calc()` around `min()` of `count` arguments, three sums deep, each sum
+/// adding `terms` lengths that merge. A longer sheet, since the list is four
+/// levels deep.
+fn sum_beside_list(property: &str, count: usize, terms: usize) -> String {
     let arguments = vec!["1em + 1vw"; count].join(",");
-    let tail = " + 1px".repeat(29);
+    let tail = " + 1px".repeat(terms);
     let mut value = format!("1px + min({arguments}){tail}");
     for _ in 0..2 {
         value = format!("1px + ({value}){tail}");
     }
-    // A longer sheet, since the list is four levels deep.
-    let room = "x".repeat(3 * 1024 * 1024);
+    let room = "x".repeat(32 * count);
+    format!("a{{{property}:calc({value})}}b{{--x:\"{room}\"}}")
+}
+
+/// Merging a term into a sum that holds a long `min()` once copied the whole
+/// list, so the work grew with the list times the terms. Bytes allocated are
+/// the measure, since they do not change with the machine's speed or load:
+/// the copies allocated 8.7 to 21.5 times what the same sheet with no terms
+/// to merge does, and merging in place 1.00 to 1.05 times.
+#[test]
+fn terms_merging_beside_a_long_argument_list_keep_every_term() {
+    let count = 8 * 1024;
+    let routes: [(&str, fn(&str)); 3] = [
+        ("minify", |css| _ = crate::minify(css)),
+        ("scan", |css| _ = crate::scan(css, &slot())),
+        ("svg", |css| _ = crate::validate_svg_styles(css)),
+    ];
     for property in ["width", "border-top-width"] {
-        let css = format!("a{{{property}:calc({value})}}b{{--x:\"{room}\"}}");
-        let minified = passes_within(std::time::Duration::from_secs(4), &css);
+        // Finishes in under half a second on a busy machine; the limit is for
+        // work that never ends.
+        let merging = sum_beside_list(property, count, 29);
+        let minified = passes_within(std::time::Duration::from_secs(30), &merging);
         assert_eq!(minified.matches("1em").count(), count, "{property}");
         assert!(minified.contains("calc(90px + min("), "{property}");
+
+        let plain = sum_beside_list(property, count, 0);
+        for (name, route) in routes {
+            let without = allocations::allocated_by(|| route(&plain));
+            let with = allocations::allocated_by(|| route(&merging));
+            assert!(
+                with < 2 * without,
+                "{property} {name}: {with} bytes merging terms, {without} without"
+            );
+        }
     }
 }
 
