@@ -2,6 +2,19 @@
 
 use super::*;
 
+#[tokio::test]
+async fn pruned_job_history_preserves_video_sources_in_built_markup() {
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::test_support::completed_video_after_history_prune(&pool, "clip.mov").await;
+    let manifest = sakka_db::baitai_jobs::video_variant_manifest(&pool)
+        .await
+        .unwrap();
+    let out = rewrite_video_variants(&media_html("clip.mov"), "/media", &manifest);
+    assert!(out.contains("/media/.variants/clip.mov.av1.mp4"), "{out}");
+    assert!(out.contains("/media/.variants/clip.mov.mp4"), "{out}");
+    assert!(!out.contains("src=\"/media/clip.mov\""), "{out}");
+}
+
 #[test]
 fn video_variant_rewrite_prefers_av1_then_mp4() {
     let html = media_html("clip.mp4");

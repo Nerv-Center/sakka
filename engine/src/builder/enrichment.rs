@@ -393,7 +393,7 @@ pub(super) async fn build_in_generation(
     };
 
     // Which videos have baitai-encoded variants (filename -> av1 exists). Read
-    // from completed video jobs so the build can prefer AV1 / normalized MP4.
+    // from durable current-source selection, independent of job history retention.
     let video_variants = sakka_db::baitai_jobs::video_variant_manifest(&pool).await?;
 
     // Run the build on a dedicated thread (not tokio's blocking pool) so

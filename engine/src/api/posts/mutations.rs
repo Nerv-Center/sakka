@@ -551,6 +551,7 @@ pub async fn update(
             .join(&space)
             .join(&category);
 
+        let is_publishing = changes.contains(&"publish");
         let mut tx = crate::api::begin_content_write(
             &state.pool,
             &headers,
@@ -599,6 +600,10 @@ pub async fn update(
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
+        if is_publishing {
+            sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &new_slug)
+                .await?;
+        }
         operation.finish(tx.commit().await).await?;
 
         // Record this user as a contributor for the updated post.
@@ -621,23 +626,6 @@ pub async fn update(
             {
                 eprintln!("post_contributors write failed (update): {}", e);
             }
-        }
-
-        let is_publishing = changes.contains(&"publish");
-
-        // Publishing a draft revokes its per-user shares: the post is no longer
-        // author-only, so the explicit read grants are obsolete (and would
-        // otherwise silently linger if the post were later unpublished).
-        if is_publishing
-            && let Err(e) = sakka_db::post_shares::remove_all_for_post(
-                &state.pool,
-                &space,
-                &category,
-                &new_slug,
-            )
-            .await
-        {
-            eprintln!("post_shares revoke-on-publish failed: {}", e);
         }
 
         let audit_action = if is_publishing {

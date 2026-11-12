@@ -93,6 +93,9 @@ pub async fn grant_access(
     .await?
     {
         sakka_db::post_access::AccessGrantAdmission::Current(bit_index) => bit_index,
+        sakka_db::post_access::AccessGrantAdmission::Missing => {
+            return Err(ApiError::not_found("Post not found"));
+        }
         sakka_db::post_access::AccessGrantAdmission::CredentialRevoked => {
             return Err(ApiError(
                 StatusCode::UNAUTHORIZED,
@@ -458,6 +461,28 @@ mod tests {
             sakka_db::post_access::has_access(&state.pool, target, 0)
                 .await
                 .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_grant_access_rejects_missing_post() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let reader = create_user(&state, "missing-post-reader", sakka_db::users::Role::User).await;
+        let error = grant_access(
+            State(state.clone()),
+            Path(("blog".into(), "general".into(), "not-created".into())),
+            Json(GrantRequest { user_id: reader }),
+        )
+        .await
+        .err()
+        .expect("a missing post must not receive a grant");
+        assert_eq!(error.0, StatusCode::NOT_FOUND);
+        assert!(
+            sakka_db::post_access::get_user_mask(&state.pool, reader)
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 

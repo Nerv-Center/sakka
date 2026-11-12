@@ -168,6 +168,7 @@ async fn blender_job_round_trip() {
                 .method("POST")
                 .uri(format!("/v1/baitai/jobs/{}/complete", job.id))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", job.claim_token.as_deref().unwrap())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -240,6 +241,7 @@ async fn put_variant_avif_on_blender_job_is_rejected() {
         .id;
 
     // PUT /variant/avif on a blender job → 400.
+    let claim = claim_token_for(&state, id).await;
     let res = app
         .clone()
         .oneshot(
@@ -247,6 +249,7 @@ async fn put_variant_avif_on_blender_job_is_rejected() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{id}/variant/avif"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .body(Body::from("x"))
                 .unwrap(),
         )

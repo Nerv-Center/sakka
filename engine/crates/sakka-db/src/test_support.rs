@@ -389,6 +389,98 @@ pub async fn enqueue_sidebar(
     Ok(operation)
 }
 
+/// Complete an automatic video, then prune its job behind 1,000 newer jobs.
+/// The encoded source remains live; only its diagnostic history disappears.
+pub async fn completed_video_after_history_prune(pool: &crate::Pool, filename: &str) -> i64 {
+    crate::media::upsert(
+        pool,
+        &crate::media::MediaRow {
+            filename: filename.into(),
+            content_type: "video/quicktime".into(),
+            size: 1,
+            sha256: "a".repeat(64),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    crate::media::versions::ensure(pool, filename)
+        .await
+        .unwrap();
+    let video = crate::baitai_jobs::enqueue(
+        pool,
+        filename,
+        None,
+        "local",
+        "video",
+        80,
+        Some(r#"{"av1":true}"#),
+    )
+    .await
+    .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET status='processing' WHERE id=$1",
+    ))
+    .bind(video)
+    .execute(pool)
+    .await
+    .unwrap();
+    crate::baitai_jobs::mark_done(pool, video).await.unwrap();
+    assert_eq!(
+        crate::baitai_jobs::video_variant_manifest(pool)
+            .await
+            .unwrap()
+            .get(filename),
+        Some(&true),
+        "the video is selected before history pruning"
+    );
+    let mut tx = crate::begin_write(pool).await.unwrap();
+    let mut newest = 0;
+    for index in 0..1000 {
+        newest = crate::baitai_jobs::enqueue_with_refs_in(
+            &mut tx,
+            "newer.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        sqlx::query(crate::sq("UPDATE baitai_jobs SET status=$1 WHERE id=$2"))
+            .bind(if index == 999 { "processing" } else { "done" })
+            .bind(newest)
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    crate::baitai_jobs::mark_done(pool, newest).await.unwrap();
+    assert!(
+        crate::baitai_jobs::get(pool, video)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let terminal: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM baitai_jobs WHERE status IN ('done','failed','canceled')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(terminal, 1000);
+    video
+}
+
 pub async fn cleanup(pool: crate::Pool) {
     #[cfg(feature = "postgres")]
     {

@@ -8,6 +8,8 @@ use anyhow::Result;
 
 use super::Pool;
 
+mod video_variants;
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct JobRow {
     pub id: i64,
@@ -24,8 +26,13 @@ pub struct JobRow {
     pub error_log: Option<String>,
     pub claimed_by: Option<i64>,
     pub claimed_at: Option<i64>,
+    pub claim_token: Option<String>,
     pub created_at: i64,
     pub completed_at: Option<i64>,
+    /// User that queued this job, if it came from an interactive request.
+    pub created_by: Option<i64>,
+    /// Submit key that owns this job, if it came through the control plane.
+    pub created_by_key: Option<i64>,
     /// Submit-time source read-cap URL; `None` for legacy rows minted at claim.
     pub download_url: Option<String>,
     /// Submit-time outputs as a JSON array of `{format,url}` write caps; `None`
@@ -41,43 +48,74 @@ pub use baitai_types::AttemptFailure;
 
 const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
+const MAX_FAILURE_STAGE_CHARS: usize = 64;
+const MAX_FAILURE_SUMMARY_CHARS: usize = 2000;
+const MAX_TERMINAL_JOBS_PER_CREATOR: i64 = 1000;
+
+/// Retain bounded diagnostics for each creator cohort; active jobs are never deleted.
+async fn prune_terminal_for_creator(
+    pool: &Pool,
+    created_by: Option<i64>,
+    created_by_key: Option<i64>,
+) -> Result<()> {
+    if let Some(key) = created_by_key {
+        sqlx::query(crate::sq(
+            "DELETE FROM baitai_jobs
+             WHERE created_by_key=$1 AND status IN ('done', 'failed', 'canceled')
+               AND id NOT IN (
+                 SELECT id FROM baitai_jobs
+                  WHERE created_by_key=$2 AND status IN ('done', 'failed', 'canceled')
+                  ORDER BY id DESC LIMIT $3)",
+        ))
+        .bind(key)
+        .bind(key)
+        .bind(MAX_TERMINAL_JOBS_PER_CREATOR)
+        .execute(pool)
+        .await?;
+    }
+    if let Some(user) = created_by {
+        sqlx::query(crate::sq(
+            "DELETE FROM baitai_jobs
+             WHERE created_by=$1 AND status IN ('done', 'failed', 'canceled')
+               AND id NOT IN (
+                 SELECT id FROM baitai_jobs
+                  WHERE created_by=$2 AND status IN ('done', 'failed', 'canceled')
+                  ORDER BY id DESC LIMIT $3)",
+        ))
+        .bind(user)
+        .bind(user)
+        .bind(MAX_TERMINAL_JOBS_PER_CREATOR)
+        .execute(pool)
+        .await?;
+    }
+    if created_by.is_none() && created_by_key.is_none() {
+        sqlx::query(crate::sq(
+            "DELETE FROM baitai_jobs
+             WHERE created_by IS NULL AND created_by_key IS NULL
+               AND status IN ('done', 'failed', 'canceled')
+               AND id NOT IN (
+                 SELECT id FROM baitai_jobs
+                  WHERE created_by IS NULL AND created_by_key IS NULL
+                    AND status IN ('done', 'failed', 'canceled')
+                  ORDER BY id DESC LIMIT $1)",
+        ))
+        .bind(MAX_TERMINAL_JOBS_PER_CREATOR)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
 
 /// For each video that has a completed encode job, whether an AV1 variant exists
 /// (the value); a normalized H.264 MP4 always exists for any returned key, since
 /// a `done` video job guarantees every listed variant was produced and uploaded.
 /// The site builder uses this to emit AV1/MP4 `<source>` elements preferring the
-/// better-compressed variant. The latest job per filename wins, so it reflects
-/// the current encode settings.
+/// better-compressed variant. The latest successful job per filename wins.
+/// Selection survives diagnostic pruning and requires the current source revision.
 pub async fn video_variant_manifest(
     pool: &Pool,
 ) -> Result<std::collections::HashMap<String, bool>> {
-    let rows = sqlx::query_as::<_, (String, Option<String>)>(crate::sq(
-        "SELECT media_filename, params_json FROM baitai_jobs \
-         WHERE kind = 'video' AND status = 'done' ORDER BY created_at, id",
-    ))
-    .fetch_all(pool)
-    .await?;
-
-    let mut map = std::collections::HashMap::new();
-    for (filename, params_json) in rows {
-        let params = params_json
-            .as_deref()
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok());
-        // One-off encodes have distinct output identities and are never an
-        // implicit change to the public site's automatic variant selection.
-        if params.as_ref().is_some_and(|p| {
-            p.get(baitai_types::encoding::ENCODING_METADATA_KEY)
-                .is_some()
-        }) {
-            continue;
-        }
-        let av1 = params
-            .as_ref()
-            .and_then(|v| v.get("av1").and_then(|b| b.as_bool()))
-            .unwrap_or(false);
-        map.insert(filename, av1); // newer rows overwrite older
-    }
-    Ok(map)
+    video_variants::manifest(pool).await
 }
 
 /// Enqueue a pending job with no user attribution. Returns the new job id.
@@ -191,8 +229,8 @@ pub(crate) async fn enqueue_with_refs_in(
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11)
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json, source_version)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11, (SELECT version FROM media_versions WHERE filename=$1))
          RETURNING id",
     ))
     .bind(media_filename)
@@ -266,13 +304,13 @@ pub async fn claim_next(
     let now = chrono::Utc::now().timestamp();
     let cutoff = now - lease_secs;
 
-    // Build an optional `AND kind IN ($4, $5, …)` clause when kinds is non-empty.
-    // Placeholders continue from $4 so the three fixed binds ($1/$2/$3) are
+    // Build an optional `AND kind IN ($5, $6, …)` clause when kinds is non-empty.
+    // Placeholders continue from $5 so the four fixed binds are
     // unaffected regardless of how many kinds are supplied.
     let kind_clause = if kinds.is_empty() {
         String::new()
     } else {
-        let ph: Vec<String> = (0..kinds.len()).map(|i| format!("${}", i + 4)).collect();
+        let ph: Vec<String> = (0..kinds.len()).map(|i| format!("${}", i + 5)).collect();
         format!(" AND kind IN ({})", ph.join(", "))
     };
 
@@ -285,11 +323,11 @@ pub async fn claim_next(
     #[cfg(feature = "sqlite")]
     let sql = format!(
         "UPDATE baitai_jobs
-            SET status='processing', claimed_by=$1, claimed_at=$2
+            SET status='processing', claimed_by=$1, claimed_at=$2, claim_token=$3
           WHERE id = (
               SELECT id FROM baitai_jobs
                WHERE (status='pending'
-                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)){}
+                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $4)){}
                ORDER BY created_at, id
                LIMIT 1)
           RETURNING *",
@@ -298,11 +336,11 @@ pub async fn claim_next(
     #[cfg(feature = "postgres")]
     let sql = format!(
         "UPDATE baitai_jobs
-            SET status='processing', claimed_by=$1, claimed_at=$2
+            SET status='processing', claimed_by=$1, claimed_at=$2, claim_token=$3
           WHERE id = (
               SELECT id FROM baitai_jobs
                WHERE (status='pending'
-                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)){}
+                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $4)){}
                ORDER BY created_at, id
                FOR UPDATE SKIP LOCKED
                LIMIT 1)
@@ -310,9 +348,16 @@ pub async fn claim_next(
         kind_clause,
     );
 
+    use rand::RngExt;
+    let token: String = rand::rng()
+        .sample_iter(rand::distr::Alphanumeric)
+        .take(32)
+        .map(char::from)
+        .collect();
     let mut query = sqlx::query_as::<_, JobRow>(sqlx::AssertSqlSafe(sql))
         .bind(token_id)
         .bind(now)
+        .bind(token)
         .bind(cutoff);
     for k in kinds {
         query = query.bind(k);
@@ -337,18 +382,89 @@ pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
     Ok(())
 }
 
+/// Renew only the current lease held by an active admin-owned baitai token.
+pub async fn set_progress_claimed(
+    pool: &Pool,
+    id: i64,
+    worker: i64,
+    claim_token: &str,
+    percent: i64,
+) -> Result<bool> {
+    let now = chrono::Utc::now().timestamp();
+    let result = sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
+          WHERE id=$3 AND status='processing' AND claimed_by=$4 AND claim_token=$5
+            AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
+                         WHERE t.id=$6 AND t.scope='baitai' AND u.role='admin'
+                           AND (t.expires_at IS NULL OR t.expires_at > $7))",
+    ))
+    .bind(percent)
+    .bind(now)
+    .bind(id)
+    .bind(worker)
+    .bind(claim_token)
+    .bind(worker)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Mark a job done.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(crate::sq(
+    let mut tx = crate::begin_write(pool).await?;
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
-          WHERE id=$2 AND status='processing'",
+          WHERE id=$2 AND status='processing' RETURNING created_by, created_by_key, kind",
     ))
     .bind(now)
     .bind(id)
-    .execute(pool)
+    .fetch_optional(&mut **tx)
     .await?;
+    if creator.as_ref().is_some_and(|(_, _, kind)| kind == "video") {
+        video_variants::record_completed_in(&mut tx, id).await?;
+    }
+    tx.commit().await?;
+    if let Some((user, key, _)) = creator {
+        prune_terminal_for_creator(pool, user, key).await?;
+    }
     Ok(())
+}
+
+/// Complete only the current claim held by an active worker token.
+pub async fn mark_done_claimed(
+    pool: &Pool,
+    id: i64,
+    worker: i64,
+    claim_token: &str,
+) -> Result<bool> {
+    let now = chrono::Utc::now().timestamp();
+    let mut tx = crate::begin_write(pool).await?;
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(
+        "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
+          WHERE id=$2 AND status='processing' AND claimed_by=$3 AND claim_token=$4
+            AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
+                         WHERE t.id=$5 AND t.scope='baitai' AND u.role='admin'
+                           AND (t.expires_at IS NULL OR t.expires_at > $6))
+          RETURNING created_by, created_by_key, kind",
+    ))
+    .bind(now)
+    .bind(id)
+    .bind(worker)
+    .bind(claim_token)
+    .bind(worker)
+    .bind(now)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if creator.as_ref().is_some_and(|(_, _, kind)| kind == "video") {
+        video_variants::record_completed_in(&mut tx, id).await?;
+    }
+    tx.commit().await?;
+    if let Some((user, key, _)) = creator {
+        prune_terminal_for_creator(pool, user, key).await?;
+    }
+    Ok(creator.is_some())
 }
 
 /// Record a failure with full diagnostics. Increments `attempts`; requeues to
@@ -366,14 +482,70 @@ pub async fn mark_failed_detailed(
     log_tail: &str,
     max_attempts: i64,
 ) -> Result<()> {
+    mark_failed_detailed_inner(
+        pool,
+        id,
+        summary,
+        stage,
+        exit_code,
+        log_tail,
+        max_attempts,
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Record failure only for the current claim held by an active worker token.
+#[allow(clippy::too_many_arguments)]
+pub async fn mark_failed_detailed_claimed(
+    pool: &Pool,
+    id: i64,
+    worker: i64,
+    claim_token: &str,
+    summary: &str,
+    stage: &str,
+    exit_code: Option<i64>,
+    log_tail: &str,
+    max_attempts: i64,
+) -> Result<bool> {
+    mark_failed_detailed_inner(
+        pool,
+        id,
+        summary,
+        stage,
+        exit_code,
+        log_tail,
+        max_attempts,
+        Some((worker, claim_token)),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn mark_failed_detailed_inner(
+    pool: &Pool,
+    id: i64,
+    summary: &str,
+    stage: &str,
+    exit_code: Option<i64>,
+    log_tail: &str,
+    max_attempts: i64,
+    claimant: Option<(i64, &str)>,
+) -> Result<bool> {
     // 1. Load the job; no-op unless it is currently 'processing' (mirrors mark_failed's guard).
     let Some(row) = get(pool, id).await? else {
-        return Ok(());
+        return Ok(false);
     };
-    if row.status != "processing" {
-        return Ok(());
+    if row.status != "processing"
+        || claimant.is_some_and(|(worker, token)| {
+            row.claimed_by != Some(worker) || row.claim_token.as_deref() != Some(token)
+        })
+    {
+        return Ok(false);
     }
     let attempt = row.attempts + 1;
+    let summary: String = summary.chars().take(MAX_FAILURE_SUMMARY_CHARS).collect();
 
     // 2. Append to the existing array (parse or start empty), cap log + entries.
     let mut entries: Vec<AttemptFailure> = row
@@ -395,9 +567,9 @@ pub async fn mark_failed_detailed(
     entries.push(AttemptFailure {
         attempt,
         at: chrono::Utc::now().timestamp(),
-        stage: stage.to_string(),
+        stage: stage.chars().take(MAX_FAILURE_STAGE_CHARS).collect(),
         exit_code,
-        summary: summary.to_string(),
+        summary: summary.clone(),
         log,
     });
 
@@ -408,23 +580,47 @@ pub async fn mark_failed_detailed(
     let error_log_json = serde_json::to_string(&entries)?;
 
     // 3. Same transition as mark_failed, plus error_log; guarded on processing.
-    sqlx::query(crate::sq(
+    let sql = if claimant.is_some() {
         "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
                 error_log = $2,
                 status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
                 claimed_by = NULL,
-                claimed_at = NULL
-          WHERE id = $4 AND status='processing'",
-    ))
-    .bind(summary)
-    .bind(&error_log_json)
-    .bind(max_attempts)
-    .bind(id)
-    .execute(pool)
-    .await?;
-    Ok(())
+                claimed_at = NULL,
+                claim_token = NULL
+          WHERE id = $4 AND status='processing' AND claimed_by=$5 AND claim_token=$6
+            AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
+                         WHERE t.id=$7 AND t.scope='baitai' AND u.role='admin'
+                           AND (t.expires_at IS NULL OR t.expires_at > $8))"
+    } else {
+        "UPDATE baitai_jobs
+            SET attempts = attempts + 1,
+                last_error = $1,
+                error_log = $2,
+                status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
+                claimed_by = NULL,
+                claimed_at = NULL,
+                claim_token = NULL
+          WHERE id = $4 AND status='processing'"
+    };
+    let mut query = sqlx::query(crate::sq(sql))
+        .bind(&summary)
+        .bind(&error_log_json)
+        .bind(max_attempts)
+        .bind(id);
+    if let Some((worker, token)) = claimant {
+        query = query
+            .bind(worker)
+            .bind(token)
+            .bind(worker)
+            .bind(chrono::Utc::now().timestamp());
+    }
+    let changed = query.execute(pool).await?.rows_affected() == 1;
+    if changed && attempt >= max_attempts {
+        prune_terminal_for_creator(pool, row.created_by, row.created_by_key).await?;
+    }
+    Ok(changed)
 }
 
 /// Record a failure. Increments `attempts`; requeues to `pending` (clearing the
@@ -440,6 +636,19 @@ pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
         .bind(id)
         .fetch_optional(pool)
         .await?;
+    Ok(row)
+}
+
+/// Return only a job owned by this submit key. Jobs without an owning submit
+/// key remain visible to the admin and worker APIs, not the submit API.
+pub async fn get_for_creator_key(pool: &Pool, id: i64, key_id: i64) -> Result<Option<JobRow>> {
+    let row = sqlx::query_as::<_, JobRow>(crate::sq(
+        "SELECT * FROM baitai_jobs WHERE id=$1 AND created_by_key=$2",
+    ))
+    .bind(id)
+    .bind(key_id)
+    .fetch_optional(pool)
+    .await?;
     Ok(row)
 }
 
@@ -464,15 +673,18 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
 /// `canceled`. Net: the result is discarded and the status is authoritative
 /// immediately.
 pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(crate::sq(
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(crate::sq(
         "UPDATE baitai_jobs
-            SET status='canceled', claimed_by=NULL, claimed_at=NULL
-          WHERE id=$1 AND status IN ('pending','processing')",
+            SET status='canceled', claimed_by=NULL, claimed_at=NULL, claim_token=NULL
+          WHERE id=$1 AND status IN ('pending','processing') RETURNING created_by, created_by_key",
     ))
     .bind(id)
-    .execute(pool)
+    .fetch_optional(pool)
     .await?;
-    Ok(res.rows_affected() > 0)
+    if let Some((user, key)) = creator {
+        prune_terminal_for_creator(pool, user, key).await?;
+    }
+    Ok(creator.is_some())
 }
 
 /// Reset a terminally-`failed` job back to `pending` so the worker re-processes
@@ -482,7 +694,7 @@ pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
     let res = sqlx::query(crate::sq(
         "UPDATE baitai_jobs
             SET status='pending', attempts=0, progress=0,
-                claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
+                claimed_by=NULL, claimed_at=NULL, claim_token=NULL, last_error=NULL, error_log=NULL,
                 download_url=NULL, outputs_json=NULL
           WHERE id=$1 AND status='failed'",
     ))
@@ -515,7 +727,7 @@ where
 {
     let result = sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET status='pending', attempts=0, progress=0,
-         claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
+         claimed_by=NULL, claimed_at=NULL, claim_token=NULL, last_error=NULL, error_log=NULL,
          download_url=$1, outputs_json=$2 WHERE id=$3 AND status='failed'",
     ))
     .bind(download_url)

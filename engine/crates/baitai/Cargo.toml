@@ -17,6 +17,7 @@ sakka-media         = { path = "../sakka-media" }
 
 clap   = { workspace = true, features = ["env"] }
 ureq   = { workspace = true, features = ["json"] }
+url    = { workspace = true }
 anyhow = { workspace = true }
 
 [dev-dependencies]

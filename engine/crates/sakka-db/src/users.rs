@@ -325,6 +325,26 @@ pub(crate) async fn lock_active_credential(
     Ok(active.is_some())
 }
 
+/// Check whether a session or personal token still belongs to this user.
+/// Long-lived read connections use this to stop when their issuing credential
+/// is revoked, without holding a write transaction for their lifetime.
+pub async fn credential_active(pool: &Pool, user_id: i64, presenting_hash: &str) -> Result<bool> {
+    let now = chrono::Utc::now().timestamp();
+    let active = sqlx::query_scalar::<_, i64>(crate::sq(
+        "SELECT CAST(1 AS BIGINT) FROM sessions WHERE token = $1 AND user_id = $2 AND expires_at > $3
+         UNION ALL
+         SELECT CAST(1 AS BIGINT) FROM api_tokens WHERE token_hash = $1 AND user_id = $2
+           AND scope = 'user' AND (expires_at IS NULL OR expires_at > $3)
+         LIMIT 1",
+    ))
+    .bind(presenting_hash)
+    .bind(user_id)
+    .bind(now)
+    .fetch_optional(pool)
+    .await?;
+    Ok(active.is_some())
+}
+
 /// Set the public-contributions opt-in flag for the given user.
 ///
 /// Defaults to `false` (privacy-by-default). When `true`, this user's edits

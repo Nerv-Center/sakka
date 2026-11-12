@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use baitai_types::HubSubmit;
@@ -22,6 +23,25 @@ const MAX_PENDING_PER_KEY: i64 = 1000;
 /// Max accepted length for a media path or capability-URL field. Bounds per-row
 /// storage so a single submit can't inflate a row toward the body limit.
 const MAX_FIELD_LEN: usize = 2048;
+const MAX_PARAMS_LEN: usize = 8 * 1024;
+
+fn validate_outputs(req: &HubSubmit) -> Result<(), HubError> {
+    let formats: Vec<&str> = req
+        .outputs
+        .iter()
+        .map(|output| output.format.as_str())
+        .collect();
+    let valid = match req.kind {
+        baitai_types::JobKind::Avif => formats == ["avif"],
+        baitai_types::JobKind::Jxl => formats == ["jxl"],
+        baitai_types::JobKind::Video => formats == ["mp4"] || formats == ["mp4", "av1"],
+        baitai_types::JobKind::Blender => formats == ["png"] || formats == ["jpeg"],
+    };
+    if !valid {
+        return Err(HubError::bad_request("outputs do not match the job kind"));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmitResponse {
@@ -64,16 +84,17 @@ async fn submit(
             "a media path or capability URL is too long",
         ));
     }
-    // Per-key queue quota: cap in-flight jobs so a single (possibly leaked) submit
-    // key can't fill the queue/disk. The key drains its quota as jobs complete.
-    if crate::db::jobs::count_pending_for_creator(&state.pool, kid).await? >= MAX_PENDING_PER_KEY {
-        return Err(HubError::too_many(
-            "submit quota exceeded: too many in-flight jobs for this key",
-        ));
-    }
+    validate_outputs(&req)?;
     let params = req.params.as_ref().map(|v| v.to_string());
-    let outputs_json = serde_json::to_string(&req.outputs).ok();
-    let job_id = crate::db::jobs::enqueue(
+    if params
+        .as_ref()
+        .is_some_and(|json| json.len() > MAX_PARAMS_LEN)
+    {
+        return Err(HubError::bad_request("params are too large"));
+    }
+    let outputs_json = serde_json::to_string(&req.outputs)
+        .map_err(|_| HubError::internal("could not serialize output refs"))?;
+    let admitted = crate::db::jobs::enqueue_authorized(
         &state.pool,
         &req.media_filename,
         req.space.as_deref(),
@@ -81,11 +102,22 @@ async fn submit(
         req.kind.as_str(),
         req.quality,
         params.as_deref(),
-        Some(kid), // attribute the job to the submitting key (per-key accounting)
-        Some(&req.download_url),
-        outputs_json.as_deref(),
+        kid,
+        &req.download_url,
+        &outputs_json,
+        MAX_PENDING_PER_KEY,
     )
     .await?;
+    let job_id = match admitted {
+        Some(id) => id,
+        None if !crate::db::keys::is_active(&state.pool, kid, "submit").await? => {
+            return Err(HubError(
+                StatusCode::UNAUTHORIZED,
+                "submit key revoked".into(),
+            ));
+        }
+        None => return Err(HubError::too_many("submit quota exceeded")),
+    };
     state.emit(job_id, "pending", 0);
     Ok(Json(SubmitResponse { job_id }))
 }
@@ -93,10 +125,10 @@ async fn submit(
 /// `GET /v1/jobs/{id}` — read a job's status.
 async fn status(
     State(state): State<Arc<HubState>>,
-    Extension(KeyId(_)): Extension<KeyId>,
+    Extension(KeyId(kid)): Extension<KeyId>,
     Path(id): Path<i64>,
 ) -> Result<Json<JobStatus>, HubError> {
-    let row = crate::db::jobs::get(&state.pool, id)
+    let row = crate::db::jobs::get_for_creator(&state.pool, id, kid)
         .await?
         .ok_or_else(|| HubError::not_found("no such job"))?;
     Ok(Json(JobStatus {

@@ -98,6 +98,7 @@ async fn nonexistent_legacy_job_rejects_without_polling_the_body() {
                 .method("PUT")
                 .uri("/v1/baitai/jobs/99999/variant/avif")
                 .header("authorization", format!("Bearer {raw}"))
+                .header("x-baitai-claim", "nonexistent-claim")
                 .body(body)
                 .unwrap(),
         )
@@ -117,7 +118,7 @@ async fn saturated_legacy_worker_upload_rejects_without_polling_the_body() {
     let (state, user, row) = original(tmp.path()).await;
     let job = submit(&state, &row).await;
     let (token, raw) = worker_token(&state, user.id).await;
-    sakka_db::baitai_jobs::claim_next(&state.pool, token, 600, &[])
+    let claim = sakka_db::baitai_jobs::claim_next(&state.pool, token, 600, &[])
         .await
         .unwrap()
         .unwrap();
@@ -135,6 +136,7 @@ async fn saturated_legacy_worker_upload_rejects_without_polling_the_body() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{}/variant/avif", job.id))
                 .header("authorization", format!("Bearer {raw}"))
+                .header("x-baitai-claim", claim.claim_token.unwrap())
                 .body(body)
                 .unwrap(),
         )

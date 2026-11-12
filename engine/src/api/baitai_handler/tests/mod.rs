@@ -66,6 +66,15 @@ async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, Strin
     (state, raw.to_string())
 }
 
+async fn claim_token_for(state: &Arc<AppState>, id: i64) -> String {
+    sakka_db::baitai_jobs::get(&state.pool, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .claim_token
+        .unwrap()
+}
+
 mod authorization;
 mod blender;
 mod diagnostics;

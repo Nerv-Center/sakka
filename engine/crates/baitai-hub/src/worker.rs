@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use baitai_types::{
@@ -106,6 +106,7 @@ async fn next_job(
 
     let job = Job {
         id: r.id,
+        claim_token: r.claim_token,
         media_filename: r.media_filename,
         kind,
         quality: r.quality.clamp(1, 100) as u8,
@@ -120,11 +121,22 @@ async fn next_job(
 /// Load a job and assert it belongs to this worker key and is processing. The
 /// hub never derives a path from the filename, so (unlike Sakka) no traversal
 /// check is needed here.
-async fn claimed(state: &HubState, id: i64, kid: i64) -> Result<(), HubError> {
+fn claim_token(headers: &HeaderMap) -> Result<&str, HubError> {
+    headers
+        .get("x-baitai-claim")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| HubError(StatusCode::FORBIDDEN, "claim token is required".into()))
+}
+
+async fn claimed(state: &HubState, id: i64, kid: i64, claim_token: &str) -> Result<(), HubError> {
     let job = crate::db::jobs::get(&state.pool, id)
         .await?
         .ok_or_else(|| HubError::not_found("job not found"))?;
-    if job.status != "processing" || job.claimed_by != Some(kid) {
+    if job.status != "processing"
+        || job.claimed_by != Some(kid)
+        || job.claim_token.as_deref() != Some(claim_token)
+    {
         return Err(HubError(
             StatusCode::FORBIDDEN,
             "job is not claimed by this key".to_string(),
@@ -137,12 +149,19 @@ async fn claimed(state: &HubState, id: i64, kid: i64) -> Result<(), HubError> {
 async fn progress(
     State(state): State<Arc<HubState>>,
     Extension(KeyId(kid)): Extension<KeyId>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(body): Json<ProgressRequest>,
 ) -> Result<StatusCode, HubError> {
-    claimed(&state, id, kid).await?;
+    let token = claim_token(&headers)?;
+    claimed(&state, id, kid, token).await?;
     let pct = (body.percent.min(100)) as i64;
-    crate::db::jobs::set_progress(&state.pool, id, pct).await?;
+    if !crate::db::jobs::set_progress_claimed(&state.pool, id, kid, token, pct).await? {
+        return Err(HubError(
+            StatusCode::FORBIDDEN,
+            "claim is no longer current".into(),
+        ));
+    }
     state.emit(id, "processing", pct);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -151,10 +170,17 @@ async fn progress(
 async fn complete(
     State(state): State<Arc<HubState>>,
     Extension(KeyId(kid)): Extension<KeyId>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, HubError> {
-    claimed(&state, id, kid).await?;
-    crate::db::jobs::mark_done(&state.pool, id).await?;
+    let token = claim_token(&headers)?;
+    claimed(&state, id, kid, token).await?;
+    if !crate::db::jobs::mark_done_claimed(&state.pool, id, kid, token).await? {
+        return Err(HubError(
+            StatusCode::FORBIDDEN,
+            "claim is no longer current".into(),
+        ));
+    }
     state.emit(id, "done", 100);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -163,22 +189,32 @@ async fn complete(
 async fn fail(
     State(state): State<Arc<HubState>>,
     Extension(KeyId(kid)): Extension<KeyId>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(body): Json<FailRequest>,
 ) -> Result<StatusCode, HubError> {
-    claimed(&state, id, kid).await?;
+    let token = claim_token(&headers)?;
+    claimed(&state, id, kid, token).await?;
     let stage = body.stage.as_deref().unwrap_or("encode");
     let log = body.log.as_deref().unwrap_or("");
-    crate::db::jobs::mark_failed_detailed(
+    if !crate::db::jobs::mark_failed_detailed_claimed(
         &state.pool,
         id,
+        kid,
+        token,
         &body.error,
         stage,
         body.exit_code,
         log,
         MAX_ATTEMPTS,
     )
-    .await?;
+    .await?
+    {
+        return Err(HubError(
+            StatusCode::FORBIDDEN,
+            "claim is no longer current".into(),
+        ));
+    }
     // The resulting status may be `failed` or (auto-retry) `pending`; either
     // differs from the worker's `processing`, so admins refetch the true state.
     state.emit(id, "failed", 0);
@@ -320,6 +356,7 @@ mod tests {
         let row = crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap();
         assert_eq!(row.status, "processing");
         assert_eq!(row.claimed_by, Some(kid));
+        assert_eq!(job.claim_token, row.claim_token);
     }
 
     /// A video job with av1=true relays its two stored output caps in order.
@@ -433,6 +470,12 @@ mod tests {
             )
             .await
             .unwrap();
+        let claim = crate::db::jobs::get(&st.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claim_token
+            .unwrap();
 
         // Progress.
         let res = crate::router(st.clone())
@@ -441,6 +484,7 @@ mod tests {
                     .method("POST")
                     .uri(format!("/v1/baitai/jobs/{id}/progress"))
                     .header("authorization", auth)
+                    .header("x-baitai-claim", &claim)
                     .header("content-type", "application/json")
                     .body(Body::from(r#"{"percent":50}"#))
                     .unwrap(),
@@ -464,6 +508,7 @@ mod tests {
                     .method("POST")
                     .uri(format!("/v1/baitai/jobs/{id}/complete"))
                     .header("authorization", auth)
+                    .header("x-baitai-claim", &claim)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -492,6 +537,12 @@ mod tests {
             )
             .await
             .unwrap();
+        let claim = crate::db::jobs::get(&st.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claim_token
+            .unwrap();
 
         let res = crate::router(st.clone())
             .oneshot(
@@ -499,6 +550,7 @@ mod tests {
                     .method("POST")
                     .uri(format!("/v1/baitai/jobs/{id}/fail"))
                     .header("authorization", auth)
+                    .header("x-baitai-claim", &claim)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         r#"{"error":"boom","stage":"transcode","exit_code":1,"log":"ffmpeg: bad"}"#,
@@ -541,6 +593,12 @@ mod tests {
             )
             .await
             .unwrap();
+        let claim = crate::db::jobs::get(&st.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claim_token
+            .unwrap();
 
         // Worker B tries to complete it → 403.
         let res = crate::router(st.clone())
@@ -549,6 +607,7 @@ mod tests {
                     .method("POST")
                     .uri(format!("/v1/baitai/jobs/{id}/complete"))
                     .header("authorization", "Bearer wB")
+                    .header("x-baitai-claim", &claim)
                     .body(Body::empty())
                     .unwrap(),
             )

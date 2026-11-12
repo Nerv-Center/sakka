@@ -5,6 +5,117 @@ const LEASE: i64 = 600;
 const MAX_ATTEMPTS: i64 = 3;
 
 #[tokio::test]
+async fn worker_failure_stage_is_bounded_in_job_history() {
+    let pool = test_database().await;
+    let worker = make_token(&pool, "stage-bound").await;
+    let id = enqueue(&pool, "stage.png", None, "local", "avif", 80, None)
+        .await
+        .unwrap();
+    claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    mark_failed_detailed(&pool, id, "failed", &"x".repeat(16 * 1024), None, "", 1)
+        .await
+        .unwrap();
+    let row = get(&pool, id).await.unwrap().unwrap();
+    let entries: Vec<AttemptFailure> =
+        serde_json::from_str(row.error_log.as_deref().unwrap()).unwrap();
+    assert!(entries[0].stage.len() <= 64);
+    assert!(row.error_log.unwrap().len() < 1024);
+}
+
+#[tokio::test]
+async fn worker_failure_summary_is_bounded_in_job_history() {
+    let pool = test_database().await;
+    let worker = make_token(&pool, "summary-bound").await;
+    let id = enqueue(&pool, "summary.png", None, "local", "avif", 80, None)
+        .await
+        .unwrap();
+    claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    mark_failed_detailed(&pool, id, &"x".repeat(16 * 1024), "encode", None, "", 1)
+        .await
+        .unwrap();
+    let row = get(&pool, id).await.unwrap().unwrap();
+    let entries: Vec<AttemptFailure> =
+        serde_json::from_str(row.error_log.as_deref().unwrap()).unwrap();
+    assert!(row.last_error.as_deref().unwrap().len() <= 2000);
+    assert!(entries[0].summary.len() <= 2000);
+}
+
+#[tokio::test]
+async fn submit_key_terminal_history_is_bounded() {
+    let pool = test_database().await;
+    let key = crate::baitai_api_keys::create(&pool, "terminal-history-key", "submit", "test")
+        .await
+        .unwrap();
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    for _ in 0..1001 {
+        let id = enqueue_with_refs_in(
+            &mut tx,
+            "small.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+            None,
+            Some(key),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        sqlx::query(crate::sq(
+            "UPDATE baitai_jobs SET status='done' WHERE id=$1",
+        ))
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let newest = enqueue_with_refs(
+        &pool,
+        "small.png",
+        None,
+        "local",
+        "avif",
+        80,
+        None,
+        None,
+        Some(key),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET status='processing' WHERE id=$1",
+    ))
+    .bind(newest)
+    .execute(&pool)
+    .await
+    .unwrap();
+    mark_done(&pool, newest).await.unwrap();
+    let retained: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM baitai_jobs WHERE created_by_key=$1 AND status='done'",
+    ))
+    .bind(key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        retained <= 1000,
+        "retained {retained} terminal jobs for one submit key"
+    );
+}
+
+#[tokio::test]
 async fn retry_with_refs_preserves_snapshot_and_updates_only_a_failed_job() {
     let pool = test_database().await;
     let token = make_token(&pool, "bound-retry").await;
@@ -87,6 +198,25 @@ async fn retry_with_refs_rolls_back_with_authority_transaction() {
 /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
 /// `mark_done` only transitions a `processing` job, so the claim is required.
 async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {
+    crate::media::upsert(
+        pool,
+        &crate::media::MediaRow {
+            filename: filename.into(),
+            content_type: "video/mp4".into(),
+            size: 1,
+            sha256: "a".repeat(64),
+            uploaded_at: 1,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    crate::media::versions::ensure(pool, filename)
+        .await
+        .unwrap();
     let id = enqueue(pool, filename, None, "local", kind, 0, params)
         .await
         .unwrap();
@@ -519,6 +649,37 @@ async fn a_stale_processing_job_is_reclaimed() {
 }
 
 #[tokio::test]
+async fn an_old_claim_cannot_finish_after_the_same_token_reclaims_a_job() {
+    let pool = test_database().await;
+    let worker = make_token(&pool, "shared-claim").await;
+    let id = enqueue_one(&pool).await;
+    let first = claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2",
+    ))
+    .bind(1_i64)
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let second = claim_next(&pool, worker, LEASE, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.claimed_by, second.claimed_by);
+    assert_ne!(first.claim_token, second.claim_token);
+    assert!(
+        !mark_done_claimed(&pool, id, worker, first.claim_token.as_deref().unwrap())
+            .await
+            .unwrap()
+    );
+    assert_eq!(get(&pool, id).await.unwrap().unwrap().status, "processing");
+}
+
+#[tokio::test]
 async fn mark_failed_requeues_until_max_then_fails_terminally() {
     let pool = test_database().await;
     let tid = make_token(&pool, "e").await;
@@ -590,136 +751,8 @@ async fn enqueue_persists_params_json() {
     assert_eq!(row.kind, "video");
 }
 
-#[tokio::test]
-async fn retry_resets_failed_job_to_pending() {
-    let pool = test_database().await;
-    let tid = make_token(&pool, "r1").await;
-    let id = enqueue_one(&pool).await;
-
-    // Drive to terminal failed (max_attempts=1 means one strike and it's done).
-    claim_next(&pool, tid, LEASE, &[]).await.unwrap();
-    mark_failed(&pool, id, "boom", 1).await.unwrap();
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(
-        j.status, "failed",
-        "precondition: job must be terminal failed"
-    );
-
-    // retry must return true and reset all fields.
-    let reset = retry(&pool, id).await.unwrap();
-    assert!(reset, "retry should return true for a failed job");
-
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(j.status, "pending");
-    assert_eq!(j.attempts, 0);
-    assert_eq!(j.progress, 0);
-    assert!(j.claimed_by.is_none());
-    assert!(j.last_error.is_none());
-}
-
-#[tokio::test]
-async fn retry_is_noop_on_non_failed() {
-    let pool = test_database().await;
-    let tid = make_token(&pool, "r2").await;
-    let id = enqueue_one(&pool).await;
-
-    // Pending job: retry is a no-op.
-    let result = retry(&pool, id).await.unwrap();
-    assert!(!result, "retry on a pending job must return false");
-    assert_eq!(
-        get(&pool, id).await.unwrap().unwrap().status,
-        "pending",
-        "pending job must remain pending"
-    );
-
-    // Processing job: retry is also a no-op.
-    claim_next(&pool, tid, LEASE, &[]).await.unwrap();
-    let result = retry(&pool, id).await.unwrap();
-    assert!(!result, "retry on a processing job must return false");
-    assert_eq!(
-        get(&pool, id).await.unwrap().unwrap().status,
-        "processing",
-        "processing job must remain processing"
-    );
-}
-
-#[tokio::test]
-async fn retry_is_noop_on_missing_id() {
-    let pool = test_database().await;
-    let result = retry(&pool, 9999).await.unwrap();
-    assert!(!result, "retry on a missing id must return false");
-}
-
-// --- Cancel tests ---
-
-#[tokio::test]
-async fn cancel_pending_job_returns_true_and_marks_canceled() {
-    let pool = test_database().await;
-    let id = enqueue_one(&pool).await;
-
-    let result = cancel(&pool, id).await.unwrap();
-    assert!(result, "cancel on a pending job must return true");
-
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(j.status, "canceled");
-    assert!(j.claimed_by.is_none(), "claimed_by must be cleared");
-    assert!(j.claimed_at.is_none(), "claimed_at must be cleared");
-}
-
-#[tokio::test]
-async fn cancel_processing_job_returns_true_then_mark_done_is_noop() {
-    let pool = test_database().await;
-    let tid = make_token(&pool, "cp1").await;
-    let id = enqueue_one(&pool).await;
-
-    // Claim it — now processing.
-    claim_next(&pool, tid, LEASE, &[]).await.unwrap();
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(j.status, "processing", "precondition: must be processing");
-
-    // Cancel it.
-    let result = cancel(&pool, id).await.unwrap();
-    assert!(result, "cancel on a processing job must return true");
-
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(j.status, "canceled", "status must be canceled after cancel");
-    assert!(j.claimed_by.is_none(), "claimed_by must be cleared");
-
-    // Now mark_done — guarded WHERE status='processing', so it's a no-op.
-    mark_done(&pool, id).await.unwrap();
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(
-        j.status, "canceled",
-        "mark_done must not override canceled status — guard verified"
-    );
-}
-
-#[tokio::test]
-async fn cancel_done_job_returns_false() {
-    let pool = test_database().await;
-    let tid = make_token(&pool, "cd1").await;
-    let id = enqueue_one(&pool).await;
-
-    claim_next(&pool, tid, LEASE, &[]).await.unwrap();
-    mark_done(&pool, id).await.unwrap();
-    let j = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(j.status, "done", "precondition: job must be done");
-
-    let result = cancel(&pool, id).await.unwrap();
-    assert!(!result, "cancel on a done job must return false");
-    assert_eq!(
-        get(&pool, id).await.unwrap().unwrap().status,
-        "done",
-        "done job must remain done"
-    );
-}
-
-#[tokio::test]
-async fn cancel_missing_id_returns_false() {
-    let pool = test_database().await;
-    let result = cancel(&pool, 9999).await.unwrap();
-    assert!(!result, "cancel on a missing id must return false");
-}
+mod lifecycle;
+mod variant_persistence;
 
 // --- New tests for mark_failed_detailed and error_log ---
 

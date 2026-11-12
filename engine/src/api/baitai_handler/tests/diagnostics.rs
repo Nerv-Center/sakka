@@ -101,6 +101,7 @@ async fn fail_with_diagnostics_persists_stage_exit_code_and_log() {
         .unwrap();
 
     // POST /fail with full diagnostics.
+    let claim = claim_token_for(&state, job_id).await;
     let fail_body = serde_json::json!({
         "error": "ffmpeg transcode failed",
         "stage": "transcode",
@@ -115,6 +116,7 @@ async fn fail_with_diagnostics_persists_stage_exit_code_and_log() {
                 .method("POST")
                 .uri(format!("/v1/baitai/jobs/{job_id}/fail"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .header("content-type", "application/json")
                 .body(Body::from(fail_body))
                 .unwrap(),
@@ -144,8 +146,7 @@ async fn fail_with_diagnostics_persists_stage_exit_code_and_log() {
     assert_eq!(entry.summary, "ffmpeg transcode failed");
 }
 
-/// POST /fail with only `error` (old-worker payload) must still succeed —
-/// backward-compat for workers that predate the diagnostics fields.
+/// POST /fail with only `error` remains a valid payload for updated workers.
 #[tokio::test]
 async fn fail_old_payload_without_diagnostics_still_works() {
     let tmp = TempDir::new().unwrap();
@@ -185,6 +186,7 @@ async fn fail_old_payload_without_diagnostics_still_works() {
         .unwrap();
 
     // Old-style payload: only `error`.
+    let claim = claim_token_for(&state, job_id).await;
     let fail_body = r#"{"error":"encoder produced no output"}"#;
     let res = app
         .clone()
@@ -193,6 +195,7 @@ async fn fail_old_payload_without_diagnostics_still_works() {
                 .method("POST")
                 .uri(format!("/v1/baitai/jobs/{job_id}/fail"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .header("content-type", "application/json")
                 .body(Body::from(fail_body))
                 .unwrap(),
@@ -270,6 +273,7 @@ async fn put_variant_rejects_image_format_on_video_job() {
         .id;
 
     // PUT /variant/avif to a video job → 400 (format/kind mismatch).
+    let claim = claim_token_for(&state, id).await;
     let res = app
         .clone()
         .oneshot(
@@ -277,6 +281,7 @@ async fn put_variant_rejects_image_format_on_video_job() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{id}/variant/avif"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .body(Body::from("x"))
                 .unwrap(),
         )
@@ -295,6 +300,7 @@ async fn put_variant_rejects_image_format_on_video_job() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{id}/variant/jxl"))
                 .header("authorization", &auth)
+                .header("x-baitai-claim", &claim)
                 .body(Body::from("x"))
                 .unwrap(),
         )
