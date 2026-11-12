@@ -55,6 +55,12 @@ variables:
           - '.woodpecker.yml'
         ignore_message: '[ALL]'
 
+  # Every step that runs Cargo fetches the kiban crates from Codeberg by git
+  # and the rest from crates.io. Cargo's default of three retries gives up
+  # after about 13 s of server errors; twenty wait about three minutes in all.
+  - &cargo_network
+    CARGO_NET_RETRY: "20"
+
 # Disposable database for test-engine-postgres. Each test fixture migrates
 # its own schema and most leave it behind, so the container must not outlive
 # the run.
@@ -75,6 +81,7 @@ steps:
     image: rust:1.94-bookworm
     when:
       - event: [push, tag]
+    environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq python3
       - rustup target add wasm32-unknown-unknown
@@ -108,6 +115,7 @@ steps:
   audit-deps:
     image: rust:1.94-bookworm
     when: *rust_changes
+    environment: *cargo_network
     commands:
       - cargo fetch --locked
       - cargo install cargo-deny cargo-audit --locked
@@ -120,6 +128,7 @@ steps:
   test-engine:
     image: rust:1.94-bookworm
     when: *rust_changes
+    environment: *cargo_network
     commands:
       - cargo check -p sakka --locked --no-default-features
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign
@@ -141,6 +150,7 @@ steps:
     image: rust:1.94-bookworm
     when: *rust_changes
     environment:
+      <<: *cargo_network
       SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
@@ -186,6 +196,7 @@ steps:
     when:
       - event: tag
     environment:
+      <<: *cargo_network
       CARGO_TARGET_DIR: target/amd64
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
@@ -201,6 +212,7 @@ steps:
     image: rust:1.94-bookworm
     when:
       - event: tag
+    environment: *cargo_network
     commands: &tinymist_commands
       - apt-get update -qq && apt-get install -yqq python3 git
       - python3 -W error -m unittest discover -s scripts -p 'test_tinymist.py'
@@ -214,6 +226,7 @@ steps:
     when:
       - event: tag
     environment:
+      <<: *cargo_network
       CARGO_TARGET_DIR: target/arm64
     commands:
       - dpkg --add-architecture arm64
@@ -347,6 +360,7 @@ steps:
     when:
       - event: manual
         branch: main
+    environment: *cargo_network
     commands: *tinymist_commands
     depends_on: [prepare-existing-release]
 
