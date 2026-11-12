@@ -399,7 +399,10 @@ async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
     let writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
 
     let imported = tokio::time::timeout(
-        std::time::Duration::from_millis(500),
+        // The writer stays held until import returns, so an import that waits
+        // for the build never finishes. An import measured up to 0.5 s on a
+        // loaded machine; 5 s leaves room for a slower CI runner.
+        std::time::Duration::from_secs(5),
         import(
             State(state.clone()),
             Extension(admin_auth()),
