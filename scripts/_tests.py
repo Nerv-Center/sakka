@@ -29,12 +29,16 @@ WEB_DIR = REPO_ROOT / "web"
 # These tests observe process-wide handles/recovery or require free slots in
 # the shared compiler admission budget. Builders can occupy both slots, so
 # preview admission tests must run after the independent pass has finished.
+# CLI build tests take the project's source lock with a non-blocking flock
+# several times in a row. A child another test forks shares the lock's open
+# file until it execs, so a lock just released can still be held for a moment.
 # Keep whole namespaces exclusive, including future tests added there.
 ISOLATED_FILTERS = (
     "compiler_process::",
     "api::lsp::",
     "api::rbac_http_test::build_preview::",
     "api::pages_handler::editor::tests::sidebars::",
+    "builder::cli_build::",
 )
 
 
