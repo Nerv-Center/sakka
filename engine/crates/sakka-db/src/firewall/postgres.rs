@@ -55,6 +55,17 @@ mod tests {
     use super::*;
     use crate::{firewall, test_support};
 
+    async fn applied_versions(pool: &Pool) -> Vec<i64> {
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    fn source_versions(migrations: &sqlx::migrate::Migrator) -> Vec<i64> {
+        migrations.iter().map(|m| m.version).collect()
+    }
+
     #[tokio::test]
     async fn shared_database_keeps_migration_histories_separate_on_restart() {
         let main = test_support::pool().await;
@@ -76,26 +87,15 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let content_migrations: i64 =
-            sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
-                .fetch_one(&main)
-                .await
-                .unwrap();
-        let firewall_migrations: i64 =
-            sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
-                .fetch_one(&reopened)
-                .await
-                .unwrap();
-        let latest = |migrator: sqlx::migrate::Migrator| {
-            migrator.iter().map(|migration| migration.version).max()
-        };
+        let content_migrations = applied_versions(&main).await;
+        let firewall_migrations = applied_versions(&reopened).await;
         assert_eq!(
-            Some(content_migrations),
-            latest(sqlx::migrate!("./migrations-pg"))
+            content_migrations,
+            source_versions(&sqlx::migrate!("./migrations-pg"))
         );
         assert_eq!(
-            Some(firewall_migrations),
-            latest(sqlx::migrate!("./firewall-migrations-pg"))
+            firewall_migrations,
+            source_versions(&sqlx::migrate!("./firewall-migrations-pg"))
         );
         assert_ne!(content_migrations, firewall_migrations);
         test_support::cleanup(reopened).await;
