@@ -468,3 +468,12 @@ it('rejects a slugless create acknowledgement in another category or without a s
     expect(await pending).toMatchObject({ code: 'invalid_response', saved: 'unknown' })
   }
 })
+
+it('maps an ended session to signed_out, not an unknown transport outcome, and keeps the draft', async () => {
+  const { handler, calls, next, session, recovery, key } = setup()
+  const pending = handler.save(firstId); await posted(calls); edit(session)
+  const error = Object.assign(new Error('Your session has ended. Sign in again.'), { status: 401 }); next.reject(error)
+  expect(await pending).toMatchObject({ kind: 'failed', code: 'signed_out', saved: false, error })
+  expect(handler.state().pending).toBeUndefined()
+  expect((await recovery.readRecovery(key)).record).toEqual({ version: 1, baseRevision: '11', snapshot: session.snapshot() })
+})

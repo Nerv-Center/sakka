@@ -12,7 +12,7 @@ export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevisio
 export type PostDocumentState = { postId: string; location: PostLocation; draftRevision: SavedRevision
   publishedRevision: SavedRevision | null; document: DocumentDraft; schedule: PostSchedule | null }
 export type SaveAck = { serverRevision: SavedRevision; localRevision: number; dirty: boolean }
-type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'address_in_use' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
+type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'address_in_use' | 'signed_out' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
 export type SaveResult =
   | { kind: 'saved'; saved: true; ack: SaveAck; key: RecoveryKey; recovery: RecoveryOutcome; recoveryOperations: RecoveryOutcome[] }
   | { kind: 'failed'; saved: boolean | 'unknown'; code: FailureCode; error?: unknown; recovery?: RecoveryOutcome; recoveryOperations?: RecoveryOutcome[] }
@@ -117,13 +117,15 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
       // slug, so it releases the request without marking a revision conflict.
       const addressInUse = code === 'address_in_use'
       const conflict = !addressInUse && (status === 409 || code === 'conflict')
-      if (conflict || addressInUse || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
+      // The server checks the session before any write, so a 401 saved nothing.
+      const signedOut = status === 401
+      if (conflict || addressInUse || signedOut || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
         let retained: RecoveryOutcome
         try { retained = track(await recoveryStore.rejectSave(key, flight, currentRecord())) }
         catch (recoveryError) { retained = track({ operation: 'save', saved: false, error: recoveryError, fallback: { saved: false, storage: null } }) }
         try { assertScope() } catch (scopeError) { return failed('scope', false, scopeError) }
         if (retained.saved) { pending = undefined; token = undefined }
-        return failed(conflict ? 'conflict' : addressInUse ? 'address_in_use' : 'rejected', false, error, retained)
+        return failed(conflict ? 'conflict' : addressInUse ? 'address_in_use' : signedOut ? 'signed_out' : 'rejected', false, error, retained)
       }
       return failed('transport', 'unknown', error, await retain())
     } finally { busy = false }
