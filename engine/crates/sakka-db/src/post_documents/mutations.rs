@@ -77,9 +77,16 @@ pub async fn create_document(
     .fetch_optional(&mut **tx)
     .await?;
     if legacy.is_some() || find_id(&mut tx, &location).await?.is_some() {
-        return Err(DocumentError::Conflict);
+        return Err(DocumentError::AddressInUse);
     }
-    crate::publications::posts::assert_route_available(&mut tx, &location, None).await?;
+    // A new document has no revision to conflict with, so a taken route can only
+    // mean the address is in use.
+    crate::publications::posts::assert_route_available(&mut tx, &location, None)
+        .await
+        .map_err(|error| match error {
+            DocumentError::Conflict => DocumentError::AddressInUse,
+            other => other,
+        })?;
     let envelope = create_envelope(&request.document)?;
     let post_id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp();

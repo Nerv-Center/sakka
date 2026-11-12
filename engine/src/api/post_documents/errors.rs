@@ -59,6 +59,11 @@ impl From<DocumentError> for AuthoringError {
                 "conflict",
                 "Document changed. Reload before saving.",
             ),
+            DocumentError::AddressInUse => Self::new(
+                StatusCode::CONFLICT,
+                "address_in_use",
+                "This address is already in use. Change the slug in Settings.",
+            ),
             DocumentError::Expired => Self::new(
                 StatusCode::CONFLICT,
                 "expired",

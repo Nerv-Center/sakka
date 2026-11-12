@@ -70,6 +70,10 @@ pub(crate) async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
+    let slug = match body.slug {
+        Some(slug) if !slug.is_empty() => slug,
+        _ => title_slug(&body.document.metadata.title)?,
+    };
     Ok(PrivateJson(
         store::create_document(
             &state.pool,
@@ -79,12 +83,24 @@ pub(crate) async fn create(
                 request_id: body.request_id,
                 draft_session_id: body.draft_session_id,
                 category: body.category,
-                slug: body.slug,
+                slug,
                 document: body.document,
             },
         )
         .await?,
     ))
+}
+/// The slug a first save without one gets, transliterated the same way as the
+/// legacy create path so titles in any script produce an address.
+fn title_slug(title: &str) -> Result<String, AuthoringError> {
+    let slug = slug::slugify(title);
+    if slug.is_empty() {
+        return Err(AuthoringError::invalid(
+            "This title cannot be used as an address. Enter a slug in Settings.",
+        ));
+    }
+    crate::api::validate_slug(&slug).map_err(|_| AuthoringError::invalid("Invalid slug"))?;
+    Ok(slug)
 }
 pub(crate) async fn get(
     State(state): State<Arc<AppState>>,

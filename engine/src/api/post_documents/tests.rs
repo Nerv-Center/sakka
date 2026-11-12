@@ -247,3 +247,84 @@ async fn post_document_http_global_token_write_gets_no_grant_answer() {
         assert_eq!(response.status(), expected, "{space}");
     }
 }
+
+async fn author_router(name: &str) -> (TempDir, axum::Router, String) {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (uid, token) = create_test_user(&state.pool, name, sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "news", "author").await;
+    (tmp, crate::api::router(state), token)
+}
+fn draft_titled(title: &str) -> sakka_content::content::source_envelope::DocumentDraft {
+    let raw = format!(
+        "---\ntitle = {}\ndate = \"2026-10-27\"\n---\nHello\n",
+        toml_string(title)
+    );
+    sakka_content::content::source_envelope::SourceEnvelope::parse(raw)
+        .unwrap()
+        .draft()
+}
+fn toml_string(value: &str) -> String {
+    serde_json::to_string(value).unwrap()
+}
+async fn json_body(response: axum::response::Response) -> serde_json::Value {
+    serde_json::from_slice(
+        &to_bytes(response.into_body(), 16 * 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn post_document_http_first_save_at_a_used_address_is_address_in_use() {
+    let (_tmp, router, token) = author_router("address-owner").await;
+    let create = || {
+        post_request(
+            "/spaces/news/post-documents",
+            Some(&token),
+            serde_json::json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "draftSessionId": uuid::Uuid::new_v4().to_string(),
+                "category": "general",
+                "slug": "taken",
+                "document": draft_titled("Taken"),
+            }),
+        )
+    };
+    let first = router.clone().oneshot(create()).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let second = router.clone().oneshot(create()).await.unwrap();
+    assert_eq!(second.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(second).await["code"], "address_in_use");
+}
+
+#[tokio::test]
+async fn post_document_http_first_save_without_slug_derives_it_from_the_title() {
+    let (_tmp, router, token) = author_router("slug-owner").await;
+    let create = |title: &str| {
+        post_request(
+            "/spaces/news/post-documents",
+            Some(&token),
+            serde_json::json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "draftSessionId": uuid::Uuid::new_v4().to_string(),
+                "category": "general",
+                "document": draft_titled(title),
+            }),
+        )
+    };
+    let created = router.clone().oneshot(create("東京の夜市")).await.unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    let state = json_body(created).await;
+    assert_eq!(slug::slugify("東京の夜市"), "dong-jing-noye-shi");
+    assert_eq!(state["location"]["slug"], "dong-jing-noye-shi");
+    assert_eq!(state["location"]["category"], "general");
+    let punctuation = router.clone().oneshot(create("!!! ???")).await.unwrap();
+    assert_eq!(punctuation.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(punctuation).await["error"],
+        "This title cannot be used as an address. Enter a slug in Settings."
+    );
+}

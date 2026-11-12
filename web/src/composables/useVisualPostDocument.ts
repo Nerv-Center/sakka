@@ -84,6 +84,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
         if (result.code === 'conflict') conflict.value = true
         error.value = result.saved === 'unknown' ? 'Save not confirmed. Retry the pending save.'
           : result.code === 'conflict' ? 'A newer saved version exists. Review it before saving.'
+          : result.code === 'address_in_use' ? 'This address is already in use. Change the slug in Settings.'
+          : result.code === 'signed_out' ? 'You are signed out. Sign in again to save.'
           : result.code === 'unresolved' ? 'Retry the pending save before saving again.'
           : result.code === 'recovery' ? 'The save could not be retained on this device. Try again.'
           : result.error ? toErrorMessage(result.error) : 'The article could not be saved. Try again.'

@@ -813,3 +813,35 @@ async fn global_token_write_gets_no_grant_answer() {
     assert_eq!(count(&p).await, 0);
     cleanup(p).await;
 }
+#[tokio::test]
+async fn first_save_at_a_used_address_reports_address_in_use() {
+    let (p, a) = fixture().await;
+    sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('news','articles','legacy','Legacy','2026-10-27',0)").execute(&p).await.unwrap();
+    let legacy = CreateDocumentRequest {
+        slug: "legacy".into(),
+        ..request()
+    };
+    let result = create_document(&p, a.grant(), legacy).await;
+    assert!(
+        matches!(result, Err(DocumentError::AddressInUse)),
+        "{result:?}"
+    );
+    create_document(&p, a.grant(), request()).await.unwrap();
+    let result = create_document(&p, a.grant(), request()).await;
+    assert!(
+        matches!(result, Err(DocumentError::AddressInUse)),
+        "{result:?}"
+    );
+    // A case variant is a different row but the same public route.
+    let route = CreateDocumentRequest {
+        slug: "ORIGINAL".into(),
+        ..request()
+    };
+    let result = create_document(&p, a.grant(), route).await;
+    assert!(
+        matches!(result, Err(DocumentError::AddressInUse)),
+        "{result:?}"
+    );
+    assert_eq!(count(&p).await, 1);
+    cleanup(p).await;
+}

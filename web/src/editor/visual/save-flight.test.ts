@@ -158,6 +158,26 @@ describe('save flight', () => {
     expect(await pending).toMatchObject({ kind: 'failed', code: 'conflict', saved: false, error })
   })
 
+  it('maps a used address on first save to a state that lets a later save with another slug through', async () => {
+    const { options, session, recovery, key } = setup('draft'), calls: SaveFlight[] = []
+    const error = new HttpError('This address is already in use. Change the slug in Settings.', 409, 'address_in_use')
+    const handler = createSaveFlightHandler({ ...options, requireCreationContext: true,
+      transport: async flight => { calls.push(structuredClone(flight)); if (calls.length === 1) throw error; return response(flight) } })
+    expect(await handler.save(firstId, { category: 'blog', slug: 'taken' })).toMatchObject({ kind: 'failed', code: 'address_in_use', saved: false, error })
+    expect(handler.state().pending).toBeUndefined()
+    expect((await recovery.readRecovery(key)).record).toEqual({ version: 1, baseRevision: null, snapshot: session.snapshot() })
+    expect(await handler.save(secondId, { category: 'blog', slug: 'free' })).toMatchObject({ kind: 'saved' })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toMatchObject({ requestId: secondId, creation: { category: 'blog', slug: 'free' } })
+  })
+
+  it('keeps a revision conflict with the conflict code distinct from a used address', async () => {
+    const { handler, calls, next } = setup()
+    const pending = handler.save(firstId); await posted(calls)
+    const error = new HttpError('Document changed. Reload before saving.', 409, 'conflict'); next.reject(error)
+    expect(await pending).toMatchObject({ kind: 'failed', code: 'conflict', saved: false, error })
+  })
+
   it('reports server save success separately from original local recovery failure and final fallback state', async () => {
     const { handler, storage, calls, next, recovery, key } = setup()
     const error = new DOMException('Quota full', 'QuotaExceededError')
@@ -426,4 +446,34 @@ it('rejects a create acknowledgement with a different frozen location', async ()
   expect(await pending).toMatchObject({ code: 'invalid_response', saved: 'unknown' })
   expect(session.snapshot().revision).toBe(0)
   expect(handler.state().pending).toEqual(flight)
+})
+
+it('sends a first save without a slug and accepts the slug the server derived', async () => {
+  const { options, calls, next, recovery, key } = setup('draft')
+  const handler = createSaveFlightHandler({ ...options, requireCreationContext: true })
+  const pending = handler.save(firstId, { category: 'blog' }), flight = await posted(calls)
+  expect(flight.creation).toEqual({ category: 'blog' })
+  expect((await recovery.readRecovery(key)).record?.pendingSave?.creation).toEqual({ category: 'blog' })
+  const result = response(flight); result.location.slug = 'dong-jing-noye-shi'
+  next.resolve(result)
+  expect(await pending).toMatchObject({ kind: 'saved' })
+})
+
+it('rejects a slugless create acknowledgement in another category or without a slug', async () => {
+  for (const location of [{ category: 'other', slug: 'derived' }, { category: 'blog', slug: '' }]) {
+    const { options, calls, next } = setup('draft')
+    const handler = createSaveFlightHandler({ ...options, requireCreationContext: true })
+    const pending = handler.save(firstId, { category: 'blog' }), flight = await posted(calls)
+    next.resolve({ ...response(flight), location: { space: 'notes', ...location } })
+    expect(await pending).toMatchObject({ code: 'invalid_response', saved: 'unknown' })
+  }
+})
+
+it('maps an ended session to signed_out, not an unknown transport outcome, and keeps the draft', async () => {
+  const { handler, calls, next, session, recovery, key } = setup()
+  const pending = handler.save(firstId); await posted(calls); edit(session)
+  const error = Object.assign(new Error('Your session has ended. Sign in again.'), { status: 401 }); next.reject(error)
+  expect(await pending).toMatchObject({ kind: 'failed', code: 'signed_out', saved: false, error })
+  expect(handler.state().pending).toBeUndefined()
+  expect((await recovery.readRecovery(key)).record).toEqual({ version: 1, baseRevision: '11', snapshot: session.snapshot() })
 })

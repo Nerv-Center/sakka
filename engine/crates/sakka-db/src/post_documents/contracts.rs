@@ -73,6 +73,9 @@ pub enum DocumentError {
     Expired,
     SourceChanged,
     Conflict,
+    /// A first save names an address another post already uses. Unlike
+    /// `Conflict`, the request can succeed once the author picks another slug.
+    AddressInUse,
     Invalid(String),
     InvalidLegacy,
     Limit,
@@ -107,6 +110,7 @@ impl std::fmt::Display for DocumentError {
             Self::Expired => "Source snapshot expired",
             Self::SourceChanged => "Source configuration changed",
             Self::Conflict => "Document changed",
+            Self::AddressInUse => "Address already in use",
             Self::Invalid(s) => s,
             Self::InvalidLegacy => "Invalid legacy source",
             Self::Limit => "Document limit exceeded",

@@ -3,7 +3,8 @@ import { RecoveryError, validSavedRevision, validUuid, validateRecoveryRecord, v
   type RecoveryKey, type RecoveryOutcome, type RecoveryRecord, type RecoveryStore, type SourceTarget } from './recovery'
 
 export type { SourceTarget } from './recovery'
-export type SaveCreationContext = { category: string; slug: string }
+/** Without a slug the server derives one from the title and returns it in the location. */
+export type SaveCreationContext = { category: string; slug?: string }
 export type SaveFlight = { creation?: SaveCreationContext; requestId: string; target: SourceTarget; requested: SourceSnapshot; expectedRevision: SavedRevision | null }
 export type PostLocation = { space: string; category: string; slug: string }
 export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevision; dueAt: string
@@ -11,7 +12,7 @@ export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevisio
 export type PostDocumentState = { postId: string; location: PostLocation; draftRevision: SavedRevision
   publishedRevision: SavedRevision | null; document: DocumentDraft; schedule: PostSchedule | null }
 export type SaveAck = { serverRevision: SavedRevision; localRevision: number; dirty: boolean }
-type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
+type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'address_in_use' | 'signed_out' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
 export type SaveResult =
   | { kind: 'saved'; saved: true; ack: SaveAck; key: RecoveryKey; recovery: RecoveryOutcome; recoveryOperations: RecoveryOutcome[] }
   | { kind: 'failed'; saved: boolean | 'unknown'; code: FailureCode; error?: unknown; recovery?: RecoveryOutcome; recoveryOperations?: RecoveryOutcome[] }
@@ -111,14 +112,20 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
       if (error instanceof RecoveryError && error.code === 'scope') return failed('scope', sent ? 'unknown' : false, error)
       if (!sent && error instanceof RecoveryError) return failed('invalid_request', false, error)
       const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined
-      const conflict = status === 409 || (!!error && typeof error === 'object' && 'code' in error && error.code === 'conflict')
-      if (conflict || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+      // A used address is answered before any write and is fixed by choosing another
+      // slug, so it releases the request without marking a revision conflict.
+      const addressInUse = code === 'address_in_use'
+      const conflict = !addressInUse && (status === 409 || code === 'conflict')
+      // The server checks the session before any write, so a 401 saved nothing.
+      const signedOut = status === 401
+      if (conflict || addressInUse || signedOut || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
         let retained: RecoveryOutcome
         try { retained = track(await recoveryStore.rejectSave(key, flight, currentRecord())) }
         catch (recoveryError) { retained = track({ operation: 'save', saved: false, error: recoveryError, fallback: { saved: false, storage: null } }) }
         try { assertScope() } catch (scopeError) { return failed('scope', false, scopeError) }
         if (retained.saved) { pending = undefined; token = undefined }
-        return failed(conflict ? 'conflict' : 'rejected', false, error, retained)
+        return failed(conflict ? 'conflict' : addressInUse ? 'address_in_use' : signedOut ? 'signed_out' : 'rejected', false, error, retained)
       }
       return failed('transport', 'unknown', error, await retain())
     } finally { busy = false }
@@ -187,7 +194,8 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
 function matches(flight: SaveFlight, result: PostDocumentState, space: string): boolean {
   if (!result || !validUuid(result.postId) || !result.location || result.location.space !== space
     || typeof result.location.category !== 'string' || typeof result.location.slug !== 'string'
-    || (flight.creation !== undefined && (result.location.category !== flight.creation.category || result.location.slug !== flight.creation.slug))
+    || (flight.creation !== undefined && (result.location.category !== flight.creation.category
+      || (flight.creation.slug === undefined ? !result.location.slug : result.location.slug !== flight.creation.slug)))
     || !validSavedRevision(result.draftRevision)
     || (flight.expectedRevision !== null && BigInt(result.draftRevision) < BigInt(flight.expectedRevision))
     || (flight.target.kind === 'post' && flight.target.postId !== result.postId)) return false

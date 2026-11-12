@@ -3,6 +3,7 @@ import { useVisualPostDocument } from '../useVisualPostDocument'
 import { createRecoveryStore } from '../../editor/visual/recovery'
 import { documentFixture, postFixture, memoryStorage, deferred, ids } from './test-fixtures'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
+import { HttpError } from '../../api/http-error'
 
 it('opens a local new article and recovers exact source without server creation', async () => {
   const storage = memoryStorage(), transport = vi.fn()
@@ -131,4 +132,43 @@ it('resumes recovery if typing arrives after deletion but before the restored vi
   const reopened = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage) })
   expect(reopened.snapshot.value.document.metadata.title).toBe('Last moment typing')
   await reopened.dispose()
+})
+it('a used address on first save does not block a later save with another slug', async () => {
+  const calls: SaveFlight[] = []
+  const transport = async (flight: SaveFlight) => {
+    calls.push(flight)
+    if (calls.length === 1) throw new HttpError('This address is already in use. Change the slug in Settings.', 409, 'address_in_use')
+    return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'free' } }
+  }
+  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'draft', draftSessionId: ids.draft }, document: documentFixture(), recovery: createRecoveryStore(memoryStorage()), transport })
+  expect(await owner.save({ category: 'journal', slug: 'taken' })).toMatchObject({ kind: 'failed', saved: false })
+  expect(owner.conflict.value).toBe(false)
+  expect(owner.pendingSave.value).toBeUndefined()
+  expect(owner.error.value).toBe('This address is already in use. Change the slug in Settings.')
+  expect(await owner.save({ category: 'journal', slug: 'free' })).toMatchObject({ kind: 'saved' })
+  expect(calls.map(flight => flight.creation)).toEqual([{ category: 'journal', slug: 'taken' }, { category: 'journal', slug: 'free' }])
+  expect(owner.saved.value?.location.slug).toBe('free')
+  expect(owner.error.value).toBe('')
+  await owner.dispose()
+})
+it('a revision conflict still blocks saving until it is resolved', async () => {
+  const transport = vi.fn(async () => { throw new HttpError('Document changed. Reload before saving.', 409, 'conflict') })
+  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport })
+  owner.editMetadata({ summary: 'Mine' })
+  await owner.save({ category: 'journal', slug: 'a-story' })
+  expect(owner.conflict.value).toBe(true)
+  await owner.save({ category: 'journal', slug: 'a-story' })
+  expect(transport).toHaveBeenCalledTimes(1)
+  await owner.dispose()
+})
+it('tells the author to sign in again when the session has ended', async () => {
+  const transport = vi.fn(async () => { throw Object.assign(new Error('Your session has ended. Sign in again.'), { status: 401 }) })
+  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport })
+  owner.editMetadata({ summary: 'Kept' })
+  expect(await owner.save({ category: 'journal', slug: 'a-story' })).toMatchObject({ kind: 'failed', saved: false })
+  expect(owner.error.value).toBe('You are signed out. Sign in again to save.')
+  expect(owner.pendingSave.value).toBeUndefined()
+  expect(owner.conflict.value).toBe(false)
+  expect(owner.snapshot.value.document.metadata.summary).toBe('Kept')
+  await owner.dispose()
 })

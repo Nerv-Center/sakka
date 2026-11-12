@@ -226,11 +226,15 @@ export function validateSaveFlight(value: unknown): asserts value is SaveFlight 
     || !validTarget(value.target) || (value.expectedRevision !== null && !validSavedRevision(value.expectedRevision))
     || ((value.target as SourceTarget).kind === 'draft' && value.expectedRevision !== null)) throw new RecoveryError('invalid_record')
   if ('creation' in value) {
-    if ((value.target as SourceTarget).kind !== 'draft' || !exact(value.creation, ['category', 'slug'])
-      || typeof value.creation.category !== 'string' || typeof value.creation.slug !== 'string') throw new RecoveryError('invalid_record')
+    if ((value.target as SourceTarget).kind !== 'draft' || !validCreation(value.creation)) throw new RecoveryError('invalid_record')
     boundedJsonBytes(value.creation, 4096)
   }
   validateSnapshot(value.requested)
+}
+/** A first save names its category and, unless the server derives it from the title, its slug. */
+function validCreation(value: unknown): boolean {
+  if (exact(value, ['category'])) return typeof value.category === 'string'
+  return exact(value, ['category', 'slug']) && typeof value.category === 'string' && typeof value.slug === 'string'
 }
 function validTarget(value: unknown): value is SourceTarget {
   return (exact(value, ['kind', 'postId']) && value.kind === 'post' && validUuid(value.postId))

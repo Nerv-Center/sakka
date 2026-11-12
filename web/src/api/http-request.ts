@@ -1,4 +1,4 @@
-import { HttpError } from './http-error'
+import { HttpError, SignedOutError } from './http-error'
 import type { ApiError } from './types'
 import { removeToken } from '@/utils/auth'
 import { type TSchema, type Static } from '@sinclair/typebox'
@@ -60,7 +60,7 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
     if (res.status === 401) {
       removeToken() // clean up stale localStorage entries
       import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Your session has ended. Sign in again.')
+      throw new SignedOutError()
     }
 
     const body: ApiError & { code?: unknown } = await res.json().catch(() => ({
