@@ -3,7 +3,8 @@ import { RecoveryError, validSavedRevision, validUuid, validateRecoveryRecord, v
   type RecoveryKey, type RecoveryOutcome, type RecoveryRecord, type RecoveryStore, type SourceTarget } from './recovery'
 
 export type { SourceTarget } from './recovery'
-export type SaveCreationContext = { category: string; slug: string }
+/** Without a slug the server derives one from the title and returns it in the location. */
+export type SaveCreationContext = { category: string; slug?: string }
 export type SaveFlight = { creation?: SaveCreationContext; requestId: string; target: SourceTarget; requested: SourceSnapshot; expectedRevision: SavedRevision | null }
 export type PostLocation = { space: string; category: string; slug: string }
 export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevision; dueAt: string
@@ -191,7 +192,8 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
 function matches(flight: SaveFlight, result: PostDocumentState, space: string): boolean {
   if (!result || !validUuid(result.postId) || !result.location || result.location.space !== space
     || typeof result.location.category !== 'string' || typeof result.location.slug !== 'string'
-    || (flight.creation !== undefined && (result.location.category !== flight.creation.category || result.location.slug !== flight.creation.slug))
+    || (flight.creation !== undefined && (result.location.category !== flight.creation.category
+      || (flight.creation.slug === undefined ? !result.location.slug : result.location.slug !== flight.creation.slug)))
     || !validSavedRevision(result.draftRevision)
     || (flight.expectedRevision !== null && BigInt(result.draftRevision) < BigInt(flight.expectedRevision))
     || (flight.target.kind === 'post' && flight.target.postId !== result.postId)) return false

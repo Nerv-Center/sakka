@@ -299,3 +299,32 @@ async fn post_document_http_first_save_at_a_used_address_is_address_in_use() {
     assert_eq!(second.status(), StatusCode::CONFLICT);
     assert_eq!(json_body(second).await["code"], "address_in_use");
 }
+
+#[tokio::test]
+async fn post_document_http_first_save_without_slug_derives_it_from_the_title() {
+    let (_tmp, router, token) = author_router("slug-owner").await;
+    let create = |title: &str| {
+        post_request(
+            "/spaces/news/post-documents",
+            Some(&token),
+            serde_json::json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "draftSessionId": uuid::Uuid::new_v4().to_string(),
+                "category": "general",
+                "document": draft_titled(title),
+            }),
+        )
+    };
+    let created = router.clone().oneshot(create("東京の夜市")).await.unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    let state = json_body(created).await;
+    assert_eq!(slug::slugify("東京の夜市"), "dong-jing-noye-shi");
+    assert_eq!(state["location"]["slug"], "dong-jing-noye-shi");
+    assert_eq!(state["location"]["category"], "general");
+    let punctuation = router.clone().oneshot(create("!!! ???")).await.unwrap();
+    assert_eq!(punctuation.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(punctuation).await["error"],
+        "This title cannot be used as an address. Enter a slug in Settings."
+    );
+}

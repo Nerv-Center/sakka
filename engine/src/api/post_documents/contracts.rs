@@ -7,7 +7,9 @@ pub(crate) struct CreateRequest {
     pub request_id: String,
     pub draft_session_id: String,
     pub category: String,
-    pub slug: String,
+    /// Absent when the author chose none; the server derives it from the title.
+    #[serde(default)]
+    pub slug: Option<String>,
     pub document: DocumentDraft,
 }
 #[derive(Deserialize)]

@@ -1,0 +1,115 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
+import { defineComponent, h, ref, shallowRef } from 'vue'
+import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
+import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
+import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
+import ManagedPostEditor from './ManagedPostEditor.vue'
+
+const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
+vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
+  const original = await importOriginal<typeof import('../../composables/useVisualPostDocument')>()
+  const { createRecoveryStore } = await import('../../editor/visual/recovery')
+  return { ...original, useVisualPostDocument: (options: Parameters<typeof original.useVisualPostDocument>[0]) =>
+    original.useVisualPostDocument({ ...options, recovery: createRecoveryStore(memoryStorage()), transport: flight => hoisted.transport(flight) }) }
+})
+vi.mock('../../api/post-documents', async importOriginal => ({
+  ...await importOriginal<typeof import('../../api/post-documents')>(),
+  publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
+  deletePostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
+}))
+vi.mock('../../composables/visual-post/projection', () => ({
+  createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
+}))
+vi.mock('../../composables/visual-post/preview', () => ({
+  createDocumentPreview: () => ({ state: ref({ status: 'idle' }), html: ref(''), compile() {}, invalidate() {}, setEnabled() {}, dispose() {} }),
+}))
+vi.mock('../../composables/visual-post/refresh', () => ({
+  createTableRefresh: () => ({ states: ref({}), refresh() {}, dispose() {} }),
+}))
+
+// The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
+const surface = (name: string) => defineComponent({ name, inheritAttrs: false, setup(_, { expose }) {
+  expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {} })
+  return () => h('div')
+} })
+const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
+const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor'), ManagedEditorDialog: dialog }
+const wrappers: VueWrapper[] = []
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.restoreAllMocks() })
+async function mountEditor(initial?: PostDocumentState) {
+  const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
+    categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}) }, global: { stubs } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  const owner = (wrapper.vm as unknown as { owner: VisualPostDocument }).owner
+  return { wrapper, owner }
+}
+function notice(wrapper: VueWrapper) { return wrapper.find('.editor-notice').exists() ? wrapper.find('.editor-notice').text() : '' }
+async function clickSave(wrapper: VueWrapper) {
+  await wrapper.findAll('button').find(button => button.text() === 'Save draft')!.trigger('click')
+  await flushPromises()
+}
+
+it.each(['東京の夜市', 'Привет мир'])('saves a first draft titled %s without a client slug and keeps the server slug', async title => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'server-slug' } } }
+  const { wrapper, owner } = await mountEditor()
+  owner.editMetadata({ title })
+  await clickSave(wrapper)
+  expect(notice(wrapper)).toBe('')
+  expect(flights).toHaveLength(1)
+  expect(flights[0]!.creation).toEqual({ category: 'journal' })
+  expect(owner.saved.value?.location.slug).toBe('server-slug')
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  expect(wrapper.findComponent({ name: 'ManagedArticleSettings' }).props('slug')).toBe('server-slug')
+})
+
+it('names the missing title or category before saving', async () => {
+  const transport = vi.fn()
+  hoisted.transport = transport
+  const { wrapper, owner } = await mountEditor()
+  await clickSave(wrapper)
+  expect(notice(wrapper)).toBe('Enter an article title before saving.')
+  owner.editMetadata({ title: 'Night market' })
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('apply', { slug: '', category: '', metadata: {} })
+  await flushPromises()
+  await clickSave(wrapper)
+  expect(notice(wrapper)).toBe('Choose a category before saving.')
+  expect(transport).not.toHaveBeenCalled()
+})
+
+it('sends a slug the author typed or a Latin title gives', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: flight.creation!.slug! } } }
+  const { wrapper, owner } = await mountEditor()
+  owner.editMetadata({ title: 'Night Market' })
+  await clickSave(wrapper)
+  expect(flights[0]!.creation).toEqual({ category: 'journal', slug: 'night-market' })
+})
+
+it('publishes a first draft titled in Japanese and names a missing category', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'server-slug' } } }
+  const { wrapper, owner } = await mountEditor()
+  const publishNow = async () => {
+    await wrapper.find('.document-actions button.primary').trigger('click')
+    await wrapper.findAll('.modal-actions button.primary').find(button => button.text() === 'Publish now')!.trigger('click')
+    await flushPromises()
+  }
+  await publishNow()
+  expect(notice(wrapper)).toBe('Enter an article title before publishing.')
+  owner.editMetadata({ title: '東京の夜市' })
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('apply', { slug: '', category: '', metadata: {} })
+  await flushPromises()
+  await publishNow()
+  expect(notice(wrapper)).toBe('Choose a category before publishing.')
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('apply', { slug: '', category: 'journal', metadata: {} })
+  await flushPromises()
+  await publishNow()
+  expect(flights.map(flight => flight.creation)).toEqual([{ category: 'journal' }])
+  expect(notice(wrapper)).toBe('Article published')
+})

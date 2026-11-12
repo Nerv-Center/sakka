@@ -447,3 +447,24 @@ it('rejects a create acknowledgement with a different frozen location', async ()
   expect(session.snapshot().revision).toBe(0)
   expect(handler.state().pending).toEqual(flight)
 })
+
+it('sends a first save without a slug and accepts the slug the server derived', async () => {
+  const { options, calls, next, recovery, key } = setup('draft')
+  const handler = createSaveFlightHandler({ ...options, requireCreationContext: true })
+  const pending = handler.save(firstId, { category: 'blog' }), flight = await posted(calls)
+  expect(flight.creation).toEqual({ category: 'blog' })
+  expect((await recovery.readRecovery(key)).record?.pendingSave?.creation).toEqual({ category: 'blog' })
+  const result = response(flight); result.location.slug = 'dong-jing-noye-shi'
+  next.resolve(result)
+  expect(await pending).toMatchObject({ kind: 'saved' })
+})
+
+it('rejects a slugless create acknowledgement in another category or without a slug', async () => {
+  for (const location of [{ category: 'other', slug: 'derived' }, { category: 'blog', slug: '' }]) {
+    const { options, calls, next } = setup('draft')
+    const handler = createSaveFlightHandler({ ...options, requireCreationContext: true })
+    const pending = handler.save(firstId, { category: 'blog' }), flight = await posted(calls)
+    next.resolve({ ...response(flight), location: { space: 'notes', ...location } })
+    expect(await pending).toMatchObject({ code: 'invalid_response', saved: 'unknown' })
+  }
+})

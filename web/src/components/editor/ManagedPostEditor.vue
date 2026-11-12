@@ -15,7 +15,7 @@ import { encodeTableInput } from '../../editor/visual/table-content'
 import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
 import type { EditRejected, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
-import type { PostDocumentState } from '../../editor/visual/save-flight'
+import type { PostDocumentState, SaveCreationContext } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
 import { toErrorMessage } from '../../utils/error'
 import VisualDocument from './VisualDocument.vue'
@@ -39,7 +39,9 @@ const tableError = ref(''), selectedBinding = ref(''), connections = ref<Connect
 const theme = useAdminTheme()
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
-const slug = computed(() => customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''))
+// A saved article's slug is the one the server stored. A first save sends no slug when
+// the title gives none here (no Latin letters), and the server derives one from the title.
+const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
 const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value)
 const error = computed(() => owner.value?.error.value || actions.value?.error.value || feedback.value)
 const status = computed(() => owner.value?.busy.value ? 'Saving…' : owner.value?.pendingSave.value ? 'Save not confirmed' : owner.value?.conflict.value ? 'Newer saved version available' : owner.value?.dirty.value ? 'Unsaved changes' : owner.value?.saved.value ? 'All changes saved' : 'Not saved')
@@ -114,18 +116,26 @@ function importTable(value: { input: ParsedTable; provenance?: ImportProvenance 
   else tableError.value = 'This table could not be inserted here. Open Typst to choose an insertion point.'
 }
 function editMetadata(patch: Partial<PostEditableMetadata>) { owner.value?.editMetadata(patch, selection()) }
+function creation(): SaveCreationContext { return slug.value ? { category: category.value, slug: slug.value } : { category: category.value } }
+function missingLocation(action: 'saving' | 'publishing') {
+  return !document.value?.metadata.title.trim() ? `Enter an article title before ${action}.` : !category.value ? `Choose a category before ${action}.` : ''
+}
 async function save(retry = false) {
   await settled(); if (!active || !owner.value) return
-  if (!retry && (!document.value?.metadata.title.trim() || !slug.value || !category.value)) { feedback.value = 'Enter an article title and choose a category before saving.'; return }
+  const missing = retry ? '' : missingLocation('saving')
+  if (missing) { feedback.value = missing; return }
   feedback.value = ''
-  const result = retry ? await owner.value.retry() : await owner.value.save({ category: category.value, slug: slug.value })
+  const result = retry ? await owner.value.retry() : await owner.value.save(creation())
   if (!active || result?.kind !== 'saved') return
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; preview.value?.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') preview.value?.setEnabled(false); modal.value = null }
 async function publish() {
-  await settled(); if (!active || !actions.value || !document.value?.metadata.title.trim() || !slug.value) { feedback.value = 'Enter an article title before publishing.'; return }
+  await settled(); if (!active || !actions.value) return
+  const missing = missingLocation('publishing')
+  if (missing) { feedback.value = missing; return }
+  feedback.value = ''
   const kind = modal.value; modal.value = null
   if (kind === 'schedule') await actions.value.schedule(dueAt.value)
   else await actions.value.publish()
@@ -139,7 +149,7 @@ async function applySettings(value: { slug: string; category: string; metadata: 
     operationBusy.value = true
     try {
       if (owner.value.pendingSave.value || owner.value.conflict.value) throw new Error('Resolve the pending save before moving the article.')
-      if (owner.value.dirty.value) { const result = await owner.value.save({ category: category.value, slug: slug.value }); if (result?.kind !== 'saved') return }
+      if (owner.value.dirty.value) { const result = await owner.value.save(creation()); if (result?.kind !== 'saved') return }
       const result = await movePostDocument(saved.postId, owner.value.saved.value!.draftRevision, value.category, value.slug)
       if (!active) return
       if (!await owner.value.resolveConflict(result)) throw new Error('Article moved. Reopen it to load the saved location.')
@@ -208,10 +218,10 @@ onMounted(async () => {
     if (!active) { await current.dispose(); return }
     owner.value = current
     const pending = current.pendingSave.value
-    if (pending?.creation) { customSlug.value = pending.creation.slug; category.value = pending.creation.category }
+    if (pending?.creation) { customSlug.value = pending.creation.slug ?? ''; category.value = pending.creation.category }
     parser.value = createDocumentProjection(current.session)
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value })
-    actions.value = createDocumentActions(current, () => ({ category: category.value, slug: slug.value }))
+    actions.value = createDocumentActions(current, creation)
     refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing })
     stopOwner = current.session.subscribe(change => { remembered = change.selectionAfter })
     window.addEventListener('beforeunload', beforeUnload)
