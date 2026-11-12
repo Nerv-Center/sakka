@@ -35,6 +35,7 @@ pub async fn set_config(
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_theme(&state, query.theme.as_deref()).await;
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)

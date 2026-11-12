@@ -22,14 +22,19 @@ mod http2_regression;
 mod layout_cascade;
 #[cfg(feature = "serve")]
 mod maintenance;
-#[cfg(all(test, feature = "serve"))]
+#[cfg(feature = "serve")]
 mod mutation_store;
 mod page_controls;
+mod project_lock;
 mod publication;
 #[cfg(feature = "serve")]
 mod site_config;
 #[cfg(feature = "serve")]
 mod site_themes;
+#[cfg(feature = "serve")]
+mod source_git;
+#[cfg(feature = "serve")]
+mod source_paths;
 #[cfg(feature = "serve")]
 mod table_sources;
 #[cfg(all(test, unix))]

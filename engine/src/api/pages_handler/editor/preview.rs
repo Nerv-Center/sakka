@@ -26,13 +26,17 @@ pub async fn preview(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<StorePreviewResponse>, ApiError> {
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
+    crate::api::operator_access::require(&state.pool, &user).await?;
     let previous = load(&state, &slug).await?;
     validate_draft(&state, &slug, &body.draft, Some(&previous.draft)).await?;
     render_owned(
         state,
         user,
+        sources,
         PreviewOwner::Page {
             title: body.draft.title,
             slug,
@@ -73,6 +77,7 @@ impl PreviewOwner {
 pub(crate) async fn render_owned(
     state: Arc<AppState>,
     user: AuthUser,
+    sources: Arc<crate::mutation_store::ReadGate>,
     owner: PreviewOwner,
     document: sakka_content::page_document::PageDocument,
     test_scripts: bool,
@@ -154,11 +159,13 @@ pub(crate) async fn render_owned(
         }
     }
     let project_dir = state.project_dir.clone();
+    let capture = sources.clone();
     let (html, script_sources, theme) =
         tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Vec<String>, String)> {
             // Hold the shared CPU permit in the blocking closure until rendering
             // ends, even if the requesting browser disconnects.
             let _permit = permit;
+            let _sources = capture;
             let themes_dir = project_dir.join("themes");
             let mut graph = sakka_content::content::graph::ContentGraph::load(
                 &project_dir.join("content"),
@@ -289,6 +296,7 @@ pub(crate) async fn render_owned(
         script_sources,
         &theme,
         &user,
+        sources,
     )
     .await?;
     Ok(Json(StorePreviewResponse { token }))

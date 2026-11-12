@@ -47,9 +47,9 @@ async fn real_tinymist_uses_only_virtual_sources_and_returns_editor_results() {
         initialized: initialized.clone(),
         runtime: tokio::runtime::Handle::current(),
     };
-    let path = project.path().to_owned();
+    let modules = crate::compiler_process::sources::load_modules(project.path(), 0).unwrap();
     let supervisor =
-        tokio::task::spawn_blocking(move || transport::run(image, path, channels, permit));
+        tokio::task::spawn_blocking(move || transport::run(image, modules, channels, permit));
     let ready = tokio::time::timeout(Duration::from_secs(10), receive)
         .await
         .unwrap()

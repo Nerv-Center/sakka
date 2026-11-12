@@ -873,6 +873,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         // unaffected (those still return 404).
         .fallback(|| async { unauthorized_response() })
         .method_not_allowed_fallback(|| async { unauthorized_response() })
-        .with_state(state.clone());
+        .with_state(state.clone())
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::api::mutation::read_sources,
+        ));
     crate::api::web_config::protect_api(routes, state, maintenance, Some(write_governor))
 }

@@ -103,7 +103,8 @@ impl Operation {
         ))
     }
 
-    async fn change<T, F>(&self, work: F) -> Result<T, ApiError>
+    /// Apply a bounded batch of explicit journal actions on a blocking worker.
+    pub(crate) async fn change<T, F>(&self, work: F) -> Result<T, ApiError>
     where
         T: Send + 'static,
         F: FnOnce(&mut Journal) -> anyhow::Result<T> + Send + 'static,
@@ -142,6 +143,67 @@ impl Operation {
     pub(crate) async fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
         let (path, bytes) = (self.relative(path)?, bytes.to_vec());
         self.change(move |journal| journal.write(&path, &bytes))
+            .await?;
+        #[cfg(test)]
+        self.pause("filesystem-write-applied").await;
+        Ok(())
+    }
+
+    pub(crate) async fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+        let (path, bytes) = (self.relative(path)?, bytes.to_vec());
+        self.change(move |journal| journal.create_file(&path, &bytes))
+            .await
+    }
+
+    pub(crate) async fn move_path(&self, from: &Path, to: &Path) -> Result<(), ApiError> {
+        let (from, to) = (self.relative(from)?, self.relative(to)?);
+        self.change(move |journal| journal.move_path(&from, &to))
+            .await?;
+        #[cfg(test)]
+        self.pause("filesystem-move-applied").await;
+        Ok(())
+    }
+
+    pub(crate) async fn remove_empty_dir(&self, path: &Path) -> Result<(), ApiError> {
+        let path = self.relative(path)?;
+        self.change(move |journal| journal.remove_empty_dir(&path))
+            .await
+    }
+
+    pub(crate) async fn remove(&self, path: &Path) -> Result<(), ApiError> {
+        let path = self.relative(path)?;
+        self.change(move |journal| journal.remove(&path)).await?;
+        #[cfg(test)]
+        self.pause("filesystem-remove-applied").await;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    async fn pause(&self, phase: &'static str) {
+        crate::api::auth::credential_race_tests::pause(
+            phase,
+            &self.inner.requested.to_string_lossy(),
+        )
+        .await;
+    }
+
+    pub(crate) async fn mkdir(&self, path: &Path) -> Result<(), ApiError> {
+        let path = self.relative(path)?;
+        self.change(move |journal| journal.mkdir(&path)).await
+    }
+
+    pub(crate) async fn stage_directory(&self) -> Result<PathBuf, ApiError> {
+        self.change(Journal::stage_directory).await
+    }
+
+    pub(crate) async fn install_tree(
+        &self,
+        path: &Path,
+        stage: &Path,
+        replace: bool,
+    ) -> Result<(), ApiError> {
+        let (path, stage) = (self.relative(path)?, stage.to_owned());
+        self.change(move |journal| journal.install_tree(&path, &stage, replace))
             .await
     }
 
@@ -209,6 +271,23 @@ where
     // Cancellation while queued drops the complete request body. Once acquired,
     // ownership transfers to the task without another cancellation point.
     let gate = recovery::acquire(&project, &pool).await?;
+    run_prepared(project, pool, gate, work).await
+}
+
+/// Continue under an explicitly transferred, already recovered project gate.
+pub(crate) async fn run_prepared<T, W, F>(
+    project: PathBuf,
+    pool: Pool,
+    gate: gate::WriteGate,
+    work: W,
+) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    W: FnOnce(Operation) -> F + Send + 'static,
+    F: Future<Output = Result<T, ApiError>> + Send + 'static,
+{
+    // Admission callers transfer the lease without reacquiring it or waiting
+    // for another lock between admission and this owner task's creation.
     let task = tokio::spawn(async move {
         let operation = Operation::new(project, pool, gate);
         let owned = operation.clone();

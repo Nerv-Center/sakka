@@ -1,4 +1,19 @@
 use super::*;
+#[test]
+fn initialized_runtime_journal_requires_database_publication_inputs() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project.path().join(crate::project_lock::STORE)).unwrap();
+    std::fs::write(
+        project
+            .path()
+            .join(crate::project_lock::STORE)
+            .join("format"),
+        crate::project_lock::FORMAT,
+    )
+    .unwrap();
+    assert!(database_evidence(project.path()).unwrap());
+}
+
 #[cfg(not(feature = "postgres"))]
 #[test]
 fn configured_invalid_database_never_falls_back_to_mutable_source() {
@@ -7,7 +22,10 @@ fn configured_invalid_database_never_falls_back_to_mutable_source() {
     let output = project.path().join("alternate-output");
     assert!(database_evidence(project.path()).unwrap());
     assert!(build(project.path(), &output, false).is_err());
-    assert!(!output.exists());
+    // Acquiring the stable output writer can initialize an empty store, but
+    // invalid database inputs must never activate a public generation.
+    assert!(crate::publication::Snapshot::open(&output).is_err());
+    assert!(!output.join("index.html").exists());
 }
 #[cfg(all(feature = "serve", feature = "sqlite"))]
 #[test]

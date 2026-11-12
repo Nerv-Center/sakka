@@ -30,6 +30,7 @@ mod cache_retention;
 mod content;
 mod markup;
 mod owned_pages;
+mod recovery;
 mod section_pages;
 mod snippets;
 mod stylesheet_order;

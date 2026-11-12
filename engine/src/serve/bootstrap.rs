@@ -1,11 +1,23 @@
 //! Server startup and listener lifecycle; background jobs are registered separately.
 
 use crate::serve::*;
+mod source_refresh;
 
 #[cfg(test)]
 mod owned_restore_tests;
 #[cfg(test)]
 mod private_output_gate_tests;
+#[cfg(test)]
+mod recovery_tests;
+
+async fn load_configuration(
+    project: &std::path::Path,
+    pool: &db::Pool,
+) -> Result<(SiteConfig, crate::mutation_store::WriteGate), crate::api::ApiError> {
+    let gate = crate::mutation_store::recovery::acquire(project, pool).await?;
+    let config = crate::site_config::load(project).await?;
+    Ok((config, gate))
+}
 
 /// Every server checks the shared publication state before leasing a public
 /// generation, so a privacy change cannot leave an older snapshot readable.
@@ -81,7 +93,11 @@ pub fn run(
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
-        let config = SiteConfig::load(&project_dir)?;
+        // Database selection uses the fixed local path or DATABASE_URL, not
+        // mutable project configuration that may require restoration.
+        let pool = db::init(&project_dir).await?;
+        let (config, startup_gate) = load_configuration(&project_dir, &pool).await
+            .map_err(|error| anyhow::anyhow!("Cannot load startup sources ({})", error.status()))?;
 
         // Install the media-subprocess confinement policy before anything can
         // spawn an encoder. run_with_timeout reads this process-wide value; in
@@ -174,7 +190,6 @@ pub fn run(
         let variant_cache_max_bytes = config.media.variant_cache_max_bytes;
 
         // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.
-        let pool = db::init(&project_dir).await?;
 
         // Seed mutable site settings into DB on first startup (idempotent).
         if let Err(e) = db::settings::seed_site_settings(
@@ -220,45 +235,8 @@ pub fn run(
             tracing::warn!(%space, "Private space has no space administrator; local ownership repair is required");
         }
 
-        // Migrate themes/default/ → themes/vanilla-base/ if the old name exists.
-        // The DB migration renames the slug but can't touch the filesystem.
-        {
-            let old_dir = project_dir.join("themes").join("default");
-            let new_dir = project_dir.join("themes").join("vanilla-base");
-            if old_dir.exists() && !new_dir.exists() {
-                if let Err(e) = std::fs::rename(&old_dir, &new_dir) {
-                    tracing::warn!("Failed to rename themes/default → vanilla-base: {}", e);
-                } else {
-                    tracing::info!("Renamed themes/default → themes/vanilla-base");
-                }
-            }
-        }
-
-        // Restore the built-in theme from the embedded scaffold on every startup.
-        // The built-in theme is immutable — always matches the binary version.
-        if let Err(e) = crate::commands::restore_default_theme(&project_dir) {
-            tracing::warn!("Failed to restore built-in theme (non-fatal): {}", e);
-        }
-
-        // Likewise restore the built-in addon packages, so newly-shipped or
-        // bug-fixed built-ins reach existing sites on upgrade. User-authored
-        // addons are left untouched.
-        if let Err(e) = crate::commands::restore_builtin_addons(&project_dir) {
-            tracing::warn!("Failed to restore built-in addons (non-fatal): {}", e);
-        }
-
-        // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
-        // Uses the LSP-specific stub (no html.elem calls) so tinymist can
-        // fully analyze function signatures for type checking and diagnostics.
-        // The real implementation (with html.elem) is injected at compile time.
-        let stub_path = project_dir.join("sakka.typ");
-        if let Err(e) = std::fs::write(
-            &stub_path,
-            sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP,
-        ) {
-            tracing::warn!("Failed to write sakka.typ stub (non-fatal): {}", e);
-        }
-
+        source_refresh::refresh(project_dir.clone(), pool.clone(), startup_gate).await
+            .map_err(|error| anyhow::anyhow!("Cannot refresh startup sources ({})", error.status()))?;
         // Startup and later rebuilds share the same public-only input policy.
         let build_queue = crate::builder::BuildQueue::new(
             project_dir.clone(), output_dir.clone(), pool.clone(),
@@ -555,8 +533,9 @@ pub fn run(
             firewall_cache: Arc::new(tokio::sync::RwLock::new(
                 db::firewall::FirewallSnapshot::empty()
             )),
-            commit_queue: sakka_git::CommitQueue::spawn(
+            commit_queue: crate::source_git::queue(
                 project_dir.clone(),
+                pool.clone(),
                 std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
             ),
             build_queue,

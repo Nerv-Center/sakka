@@ -107,6 +107,7 @@ pub async fn put_structure(
     Query(q): Query<ScopeQuery>,
     Json(overrides): Json<BTreeMap<String, String>>,
 ) -> Result<Json<SavedCountScope>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 

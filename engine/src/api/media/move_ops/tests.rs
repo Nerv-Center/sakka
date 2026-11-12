@@ -505,6 +505,7 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             let result = bulk_move(
                 State(state.clone()),
                 Extension(user),
+                HeaderMap::new(),
                 Json(BulkMoveRequest {
                     filenames: vec!["private.png".into()],
                     target_space: "destination".into(),

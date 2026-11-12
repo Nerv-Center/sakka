@@ -1,0 +1,62 @@
+//! Startup must restore sources before parsing mutable configuration.
+
+#[tokio::test]
+async fn startup_configuration_waits_for_recovery_before_parsing() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title='Restored'\nbase_url='https://example.test'\n",
+    )
+    .unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let key = project
+        .path()
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let (started, resume) =
+        crate::api::auth::credential_race_tests::install("filesystem-recovery", &key);
+    let writing = tokio::spawn(crate::mutation_store::operation::run(
+        project.path().to_owned(),
+        pool.clone(),
+        {
+            let pool = pool.clone();
+            move |operation| async move {
+                let mut tx = sakka_db::begin_write(&pool).await?;
+                let receipt =
+                    sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?;
+                operation.enlist(receipt).await?;
+                operation
+                    .write(std::path::Path::new("sakka.toml"), b"[invalid")
+                    .await?;
+                drop(tx);
+                Err::<(), crate::api::ApiError>(crate::api::ApiError::bad_request(
+                    "injected rejection",
+                ))
+            }
+        },
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(5), started)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut loading = tokio::spawn({
+        let (path, pool) = (project.path().to_owned(), pool.clone());
+        async move { super::load_configuration(&path, &pool).await }
+    });
+    let early = tokio::time::timeout(std::time::Duration::from_millis(150), &mut loading).await;
+    let completed_early = early.is_ok();
+    resume.send(()).unwrap();
+    assert!(writing.await.unwrap().is_err());
+    let loaded = match early {
+        Ok(result) => result.unwrap(),
+        Err(_) => loading.await.unwrap(),
+    };
+    assert!(
+        !completed_early,
+        "startup parsed uncommitted configuration before restoration"
+    );
+    let (config, _gate) = loaded.unwrap();
+    assert_eq!(config.title, "Restored");
+}

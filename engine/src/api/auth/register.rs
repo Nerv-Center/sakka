@@ -26,6 +26,16 @@ pub async fn register(
     let username = body.username.trim();
     validate_username(username)?;
     validate_password(&body.password)?;
+    let bootstrap_gate = if is_bootstrap {
+        Some(crate::mutation_store::recovery::acquire(&state.project_dir, pool).await?)
+    } else {
+        None
+    };
+    if bootstrap_gate.is_some() && sakka_db::users::count(pool).await? != 0 {
+        return Err(ApiError::conflict(
+            "initial setup has already been completed",
+        ));
+    }
 
     // --- Bootstrap setup-token guard ---
     // Production first-admin setup requires a one-time token generated on the
@@ -171,6 +181,10 @@ pub async fn register(
     #[cfg(test)]
     credential_race_tests::pause("register-open-check", username).await;
 
+    let mutation = match bootstrap_gate {
+        Some(gate) => gate,
+        None => crate::mutation_store::recovery::acquire(&state.project_dir, pool).await?,
+    };
     let (user_id, role) = if is_bootstrap {
         match sakka_db::users::create_first_admin(pool, username, &password_hash).await {
             Ok(Some(id)) => (id, "admin".to_string()),
@@ -269,17 +283,16 @@ pub async fn register(
 
     // A setup token is only useful before the first admin exists. Remove it
     // after successful bootstrap so leaked old setup URLs cannot be replayed.
-    if is_bootstrap {
-        match crate::site_config::load(&state.project_dir).await {
-            Ok(mut config) => {
-                config.setup_token_hash = None;
-                if let Err(e) = crate::site_config::save(&config, &state.project_dir).await {
-                    tracing::warn!("failed to remove setup token after bootstrap: {e}");
-                }
-            }
-            Err(e) => tracing::warn!("failed to load config to remove setup token: {e}"),
+    let _mutation = if is_bootstrap {
+        if let Err(error) = clear_setup_token(state.clone(), mutation).await {
+            tracing::warn!(status = %error.status(), "Failed to clear setup token after bootstrap");
         }
-    }
+        // Cleanup releases its recovered gate. Session admission starts with
+        // fresh coordination and still checks the original credentials in SQL.
+        crate::mutation_store::recovery::acquire(&state.project_dir, pool).await?
+    } else {
+        mutation
+    };
 
     #[cfg(test)]
     credential_race_tests::pause("register", username).await;
@@ -356,4 +369,26 @@ pub async fn register(
         }),
     )
         .into_response())
+}
+
+async fn clear_setup_token(
+    state: Arc<AppState>,
+    gate: crate::mutation_store::WriteGate,
+) -> Result<(), ApiError> {
+    crate::mutation_store::operation::run_prepared(
+        state.project_dir.clone(),
+        state.pool.clone(),
+        gate,
+        move |operation| async move {
+            let mut config = crate::site_config::load(&state.project_dir).await?;
+            config.setup_token_hash = None;
+            let mut tx = sakka_db::begin_write(&state.pool).await?;
+            operation
+                .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+                .await?;
+            crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
+            operation.finish(tx.commit().await).await
+        },
+    )
+    .await
 }

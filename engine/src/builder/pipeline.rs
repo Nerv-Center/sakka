@@ -1,13 +1,17 @@
 //! Owns staged build publication; rendering alone never changes the active generation.
 
 use crate::builder::assets::precompress_static_assets;
-use crate::builder::render::{render_into, run_hooks};
+#[cfg(test)]
+use crate::builder::render::render_into;
+use crate::builder::render::run_hooks;
+#[cfg(test)]
 use crate::builder::{BuildReport, PageData};
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::config::SiteConfig;
 use std::path::Path;
 
+#[cfg(test)]
 pub fn build(
     project_dir: &Path,
     output_dir: &Path,

@@ -83,6 +83,7 @@ async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<NavigationEditorState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     space_portals::authorize(&state, &user, &space).await?;
     body.draft.validate().map_err(ApiError::bad_request)?;
     let writer = begin_current_write(&state, &user, &headers, &space).await?;
@@ -185,7 +186,9 @@ async fn publish(
     headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     tokio::spawn(async move {
+        let _sources = sources;
         space_portals::authorize(&state, &user, &space).await?;
         let current = load(&state, &space).await?;
         current
@@ -235,8 +238,10 @@ async fn preview(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<crate::api::preview_handler::StorePreviewResponse>, ApiError> {
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
     let row = space_portals::authorize(&state, &user, &space).await?;
     body.draft
         .validate_slots(&theme_catalog(&state, &space).await?.slots)
@@ -261,6 +266,7 @@ async fn preview(
     crate::api::pages_handler::editor::preview::render_owned(
         state,
         user,
+        sources,
         crate::api::pages_handler::editor::preview::PreviewOwner::Navigation {
             snapshot: NavigationSnapshot {
                 space,

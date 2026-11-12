@@ -122,8 +122,38 @@ pub(crate) async fn store_section_preview_html(
     script_sources: Vec<String>,
     theme: &str,
     user: &AuthUser,
+    sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<String, ApiError> {
-    let assets = assets::build_theme_assets(state, theme).await?;
+    store_section_preview_render(
+        state,
+        move || Ok(html),
+        script_sources,
+        theme,
+        user,
+        sources,
+    )
+    .await
+}
+
+/// Capture assets before running a renderer that uses only frozen inputs.
+pub(crate) async fn store_section_preview_render(
+    state: &Arc<AppState>,
+    render: impl FnOnce() -> anyhow::Result<String> + Send + 'static,
+    script_sources: Vec<String>,
+    theme: &str,
+    user: &AuthUser,
+    sources: Arc<crate::mutation_store::ReadGate>,
+) -> Result<String, ApiError> {
+    let assets = assets::build_theme_assets(state, theme, sources).await?;
+    let html = tokio::task::spawn_blocking(render)
+        .await
+        .map_err(|_| ApiError::internal("Preview task failed"))?
+        .map_err(
+            |error| match error.downcast::<crate::compiler_process::CompileError>() {
+                Ok(error) => crate::api::build_handler::compiler_error(error),
+                Err(error) => ApiError::from(error),
+            },
+        )?;
     let owner_id = (user.role != "admin").then_some(user.id);
     store_preview_entry(state, html, Some(script_sources), Some(assets), owner_id).await
 }
@@ -219,13 +249,15 @@ pub struct StorePreviewResponse {
 pub async fn store_preview(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: axum::http::HeaderMap,
     Json(payload): Json<StorePayload>,
 ) -> Result<Json<StorePreviewResponse>, ApiError> {
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
     // This allocates slots in the shared preview store. Accounts without an
     // editorial grant must not displace active editor previews.
     crate::api::require_any_space_writer(&state.pool, &user).await?;
     let assets = if let Some(theme) = payload.theme.as_deref() {
-        assets::prepare_theme_assets(&state, &user, theme).await?
+        assets::prepare_theme_assets(&state, &user, theme, sources).await?
     } else {
         None
     };

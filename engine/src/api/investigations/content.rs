@@ -66,6 +66,7 @@ pub(super) async fn post_snapshot(
     conn: &mut Connection,
     reference: &ContentReference,
     permit: OwnedSemaphorePermit,
+    sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<PostSnapshot, ApiError> {
     let ContentReference::Post {
         space,
@@ -84,7 +85,15 @@ pub(super) async fn post_snapshot(
         .join(space)
         .join(category)
         .join(format!("{slug}.typ"));
+    #[cfg(test)]
+    let project_key = state.project_dir.to_string_lossy().into_owned();
     let (digest, fm, body, permit) = tokio::task::spawn_blocking(move || {
+        let _sources = sources;
+        #[cfg(test)]
+        tokio::runtime::Handle::current().block_on(crate::api::auth::credential_race_tests::pause(
+            "investigation-source-capture",
+            &project_key,
+        ));
         let mut bytes = Vec::new();
         std::fs::File::open(path)
             .map_err(|_| missing())?

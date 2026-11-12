@@ -60,7 +60,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateTheme>,
 ) -> Result<Json<ThemeInfo>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         let slug = slug::slugify(&payload.name);
         validate_slug(&slug)?;
 
@@ -92,23 +92,20 @@ pub async fn create(
             &state, &auth_user, &headers, true,
         )
         .await?;
+        operation
+            .enlist(authority.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        let staging = operation.stage_directory().await?;
         tokio::task::spawn_blocking({
-            let (target, theme_type) = (target.clone(), theme_type.to_owned());
-            move || copy_theme_filtered(&source, &target, &theme_type)
+            let (staging, theme_type) = (staging.clone(), theme_type.to_owned());
+            move || copy_theme_filtered(&source, &staging, &theme_type)
         })
-        .await?
-        .map_err(ApiError::from)?;
-        if payload.copy_settings
-            && let Err(error) = authority.copy_theme_configs(base, &slug).await
-        {
-            // Don't leave a copy that looks like the base but lost its settings.
-            let _ = tokio::fs::remove_dir_all(&target).await;
-            return Err(error.into());
+        .await??;
+        if payload.copy_settings {
+            authority.copy_theme_configs(base, &slug).await?;
         }
-        if let Err(error) = authority.commit().await {
-            let _ = tokio::fs::remove_dir_all(&target).await;
-            return Err(error.into());
-        }
+        operation.install_tree(&target, &staging, false).await?;
+        operation.finish(authority.commit().await).await?;
 
         let pool = state.pool.clone();
         let uid = auth_user.id;
@@ -128,7 +125,15 @@ pub async fn create(
 
         let build_id = start_site_rebuild(&state);
 
-        let templates = tokio::task::spawn_blocking(move || list_templates(&target)).await?;
+        let sources = std::sync::Arc::new(
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?,
+        );
+        let capture = sources.clone();
+        let templates = tokio::task::spawn_blocking(move || {
+            let _sources = capture;
+            list_templates(&target)
+        })
+        .await?;
         let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
         Ok(Json(ThemeInfo {
             slug,
@@ -180,7 +185,7 @@ pub async fn delete(
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
 
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -238,42 +243,12 @@ pub async fn delete(
         )
         .await?;
 
-        // The stored settings go with the folder, so a later theme with this
-        // name doesn't inherit them. Move the folder aside first (a rename on the
-        // same volume), then delete the rows; if that fails, put the folder back.
-        // The slow recursive removal runs last, off the async workers and outside
-        // any database transaction.
-        let trash = state
-            .project_dir
-            .join(".theme-trash")
-            .join(format!("{name}-{}", uuid::Uuid::new_v4()));
-        if let Some(parent) = trash.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        tokio::fs::rename(&target, &trash).await?;
-        if let Err(error) = authority.delete_theme_configs(&name).await {
-            if let Err(restore) = tokio::fs::rename(&trash, &target).await {
-                tracing::error!(
-                    "Theme '{name}' kept its settings but its folder is at {}: {restore}",
-                    trash.display()
-                );
-            }
-            return Err(error.into());
-        }
-        if let Err(error) = authority.commit().await {
-            if let Err(restore) = tokio::fs::rename(&trash, &target).await {
-                tracing::error!(
-                    "Theme '{name}' commit failed; its folder is at {}: {restore}",
-                    trash.display()
-                );
-            }
-            return Err(error.into());
-        }
-        tokio::task::spawn_blocking(move || {
-            if let Err(error) = std::fs::remove_dir_all(&trash) {
-                tracing::warn!("Could not remove {}: {error}", trash.display());
-            }
-        });
+        operation
+            .enlist(authority.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        authority.delete_theme_configs(&name).await?;
+        operation.remove(&target).await?;
+        operation.finish(authority.commit().await).await?;
 
         let pool = state.pool.clone();
         let uid = auth_user.id;
@@ -390,18 +365,29 @@ pub(super) mod tests {
     async fn create_names_the_rebuild_it_started_without_waiting_for_it() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = project_state(tmp.path()).await;
+        // Exercise build ordering with a small inheriting theme. Bundled font
+        // copies have their own coverage and should not consume this watchdog.
+        let source = tmp.path().join("themes/minimal-source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(
+            source.join("theme.toml"),
+            "name = \"Source\"\ninherits = \"vanilla-base\"\n",
+        )
+        .unwrap();
         // Hold the publication writer, so a build cannot finish meanwhile.
         let writer = crate::publication::BuildGeneration::begin(&state.output_dir).unwrap();
 
         let created = tokio::time::timeout(
-            std::time::Duration::from_millis(500),
+            // The writer stays held until create returns. This detects a
+            // dependency on build completion without timing filesystem copies.
+            std::time::Duration::from_secs(5),
             create(
                 State(state.clone()),
                 Extension(admin_auth()),
                 operator_headers(&state).await,
                 Json(CreateTheme {
                     name: "Harbour Light".into(),
-                    from: Some("vanilla-base".into()),
+                    from: Some("minimal-source".into()),
                     theme_type: None,
                     copy_settings: false,
                 }),
@@ -535,6 +521,11 @@ pub(super) mod tests {
             &state.pool,
             "harbour-night",
             preview.path(),
+            std::sync::Arc::new(
+                crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
+                    .await
+                    .unwrap(),
+            ),
         )
         .await
         .unwrap();

@@ -125,6 +125,17 @@ pub(super) async fn build_in_generation(
     pool: sakka_db::Pool,
     input: Option<sakka_db::publications::Input>,
 ) -> Result<BuildReport> {
+    let sources = std::sync::Arc::new(
+        crate::mutation_store::recovery::read(&project_dir, &pool)
+            .await
+            .map_err(crate::builder::publications::mutation_error)?,
+    );
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "build-source-capture",
+        &project_dir.to_string_lossy(),
+    )
+    .await;
     // Initialize persistent defaults before capturing public inputs. The reads
     // below must still invalidate the build if another writer changes them.
     prepare_build_settings(&pool).await?;
@@ -396,9 +407,11 @@ pub(super) async fn build_in_generation(
         .map(|(slug, _)| slug.clone())
         .collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let capture = sources.clone();
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
+            let _sources = capture;
             let result = render_with_portals(
                 &proj_for_build,
                 &out,
@@ -496,33 +509,46 @@ pub(super) async fn build_in_generation(
     .await??;
     // Keep the database guard only through the final activation/export step,
     // after compilation, hooks and compression have finished.
-    let mut guard = sakka_db::build_revision::guard(&pool, public_revision).await?;
-    let published = tokio::task::spawn_blocking(move || {
-        let published = pipeline::activate(generation.1)?;
-        crate::builder::publications::owned_exports::finalize_snapshot(
-            &generation.0,
-            &owned_exports,
-        )
-        .map_err(|e| anyhow::Error::new(ActivatedBuildError(e)))?;
-        crate::builder::publications::post_exports::finalize_plan(&generation.0, post_plan)
-            .map_err(|e| anyhow::Error::new(ActivatedBuildError(e)))?;
-        Ok::<_, anyhow::Error>(published)
-    })
-    .await??;
-    sakka_db::build_revision::mark_published_in(&mut guard, public_revision)
+    // Release shared admission before waiting for exclusive finalization.
+    // The output-generation writer remains owned throughout this transition.
+    drop(sources);
+    let gate = crate::mutation_store::recovery::acquire(&generation.0, &pool)
         .await
-        .map_err(|e| ActivatedBuildError(e.into()))?;
-    guard
-        .commit()
-        .await
-        .map_err(|e| ActivatedBuildError(e.into()))?;
-    sakka_db::post_exports::finish(&pool, &post_generation)
-        .await
-        .map_err(ActivatedBuildError)?;
-    tokio::task::spawn_blocking(move || published.cleanup())
-        .await
-        .map_err(|e| ActivatedBuildError(e.into()))?;
-    Ok(report)
+        .map_err(crate::builder::publications::mutation_error)?;
+    let finalize_pool = pool.clone();
+    crate::builder::publications::coordinate(
+        generation.0.clone(),
+        pool,
+        gate,
+        move |operation| async move {
+            use crate::builder::publications::{mutation_error, owned_exports, post_exports};
+            let mut guard =
+                sakka_db::build_revision::guard(&finalize_pool, public_revision).await?;
+            operation
+                .enlist(sakka_db::filesystem_mutations::record(&mut guard, operation.id()).await?)
+                .await
+                .map_err(mutation_error)?;
+            let (project, prepared_generation) = generation;
+            let published =
+                tokio::task::spawn_blocking(move || pipeline::activate(prepared_generation))
+                    .await??;
+            let finalize = async {
+                owned_exports::apply_snapshot(&operation, &project, owned_exports).await?;
+                post_exports::apply_plan(&operation, &project, post_plan).await?;
+                sakka_db::build_revision::mark_published_in(&mut guard, public_revision).await?;
+                sakka_db::post_exports::finish_in(&mut guard, &post_generation).await?;
+                operation
+                    .finish(guard.commit().await)
+                    .await
+                    .map_err(mutation_error)?;
+                tokio::task::spawn_blocking(move || published.cleanup()).await?;
+                Ok::<_, anyhow::Error>(report)
+            }
+            .await;
+            finalize.map_err(|error| anyhow::Error::new(ActivatedBuildError(error)))
+        },
+    )
+    .await
 }
 
 async fn prepare_build_settings(pool: &sakka_db::Pool) -> Result<()> {

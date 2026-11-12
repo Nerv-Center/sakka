@@ -165,10 +165,6 @@ pub async fn upload_font(
     }
 
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-    }
-
     // The route limits the complete multipart body to 15 MB. Read and
     // validate it before acquiring authority, then write every file while
     // that authority remains current.
@@ -232,23 +228,24 @@ pub async fn upload_font(
         return Err(ApiError::bad_request("No font files in upload"));
     }
 
-    crate::api::mutation::run(async move {
-        let writer = super::super::settings_scoped::begin_current_admin_write(
+    crate::api::mutation::run(state.clone(), move |operation| async move {
+        if !theme_dir.exists() {
+            return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
+        }
+        let mut writer = super::super::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
         .await?;
         let fonts_dir = theme_dir.join("static").join("fonts");
-        let uploaded = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<String>> {
-            std::fs::create_dir_all(&fonts_dir)?;
-            let mut uploaded = Vec::with_capacity(pending.len());
-            for (safe_name, data) in pending {
-                std::fs::write(fonts_dir.join(&safe_name), &data)?;
-                uploaded.push(safe_name);
-            }
-            Ok(uploaded)
-        })
-        .await??;
-        writer.commit().await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        let mut uploaded = Vec::with_capacity(pending.len());
+        for (safe_name, data) in pending {
+            operation.write(&fonts_dir.join(&safe_name), &data).await?;
+            uploaded.push(safe_name);
+        }
+        operation.finish(writer.commit().await).await?;
 
         let msg = if uploaded.len() == 1 {
             format!("Add font {} to theme {}", uploaded[0], name)
@@ -257,8 +254,22 @@ pub async fn upload_font(
         };
         state.commit_queue.commit(msg).await;
 
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "font-response-capture",
+            &state.project_dir.to_string_lossy(),
+        )
+        .await;
+
+        let sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+
         Ok(Json(
-            tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await?,
+            tokio::task::spawn_blocking(move || {
+                let _sources = sources;
+                scan_theme_fonts(&theme_dir)
+            })
+            .await?,
         ))
     })
     .await
@@ -270,7 +281,7 @@ pub async fn delete_font(
     Path((name, filename)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause(
             "font-delete-admission",
@@ -301,12 +312,15 @@ pub async fn delete_font(
             )));
         }
 
-        let authority = super::super::settings_scoped::begin_current_admin_write(
+        let mut authority = super::super::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
         .await?;
-        tokio::fs::remove_file(&font_path).await?;
-        authority.commit().await?;
+        operation
+            .enlist(authority.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        operation.remove(&font_path).await?;
+        operation.finish(authority.commit().await).await?;
 
         state
             .commit_queue

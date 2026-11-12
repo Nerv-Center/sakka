@@ -748,11 +748,8 @@ async fn removed_post_writer_cannot_trash_source() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn held_post_trash_serializes_password_change_until_source_move_commits() {
-    use std::io::Write;
-
     let tmp = tempfile::TempDir::new().unwrap();
     let pool = sakka_db::test_support::concurrent_pool(tmp.path()).await;
     let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
@@ -775,7 +772,7 @@ async fn held_post_trash_serializes_password_change_until_source_move_commits() 
         tmp.path(),
         "held-content",
         "general",
-        "fifo-post",
+        "guarded-post",
         user_id,
         false,
         "public",
@@ -783,29 +780,11 @@ async fn held_post_trash_serializes_password_change_until_source_move_commits() 
     .await;
     let source = tmp
         .path()
-        .join("content/held-content/general/fifo-post.typ");
-    let original = std::fs::read(&source).unwrap();
-    std::fs::remove_file(&source).unwrap();
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&source)
-            .status()
-            .unwrap()
-            .success()
+        .join("content/held-content/general/guarded-post.typ");
+    let (applied, resume) = crate::api::auth::credential_race_tests::install(
+        "filesystem-move-applied",
+        &state.project_dir.to_string_lossy(),
     );
-
-    let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let writer_source = source.clone();
-    let writer = std::thread::spawn(move || {
-        let mut pipe = std::fs::OpenOptions::new()
-            .write(true)
-            .open(writer_source)
-            .unwrap();
-        opened_tx.send(()).unwrap();
-        release_rx.recv().unwrap();
-        pipe.write_all(&original).unwrap();
-    });
     let delete_state = state.clone();
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
@@ -820,18 +799,19 @@ async fn held_post_trash_serializes_password_change_until_source_move_commits() 
                 username: "held-content-admin".into(),
                 role: "admin".into(),
             }),
-            axum::extract::Path(("held-content".into(), "general".into(), "fifo-post".into())),
+            axum::extract::Path((
+                "held-content".into(),
+                "general".into(),
+                "guarded-post".into(),
+            )),
             headers,
         )
         .await
     });
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        tokio::task::spawn_blocking(move || opened_rx.recv().unwrap()),
-    )
-    .await
-    .expect("post delete reached the source FIFO")
-    .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), applied)
+        .await
+        .unwrap()
+        .unwrap();
 
     let change_pool = state.pool.clone();
     let (change_started_tx, change_started_rx) = tokio::sync::oneshot::channel();
@@ -844,18 +824,17 @@ async fn held_post_trash_serializes_password_change_until_source_move_commits() 
     change_started_rx.await.unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let change_waited_for_delete = !change.is_finished();
-    release_tx.send(()).unwrap();
+    resume.send(()).unwrap();
     let result = held.await.unwrap();
     let status = result.err().map_or(StatusCode::OK, |error| error.0);
     change.await.unwrap();
-    writer.join().unwrap();
     eprintln!("post trash status: {status}; password change waited: {change_waited_for_delete}");
     assert_eq!(status, StatusCode::OK);
     assert!(change_waited_for_delete);
     assert!(!source.exists());
     assert!(
         tmp.path()
-            .join(".trash/held-content/general/fifo-post.typ")
+            .join(".trash/held-content/general/guarded-post.typ")
             .is_file()
     );
     let app = crate::api::router(state);

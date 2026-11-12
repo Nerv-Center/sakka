@@ -11,6 +11,37 @@ fn fixture() -> (tempfile::TempDir, String, Journal) {
     (tmp, id, journal)
 }
 
+#[cfg(any(windows, unix))]
+#[test]
+fn aborted_empty_directory_removal_restores_the_original_object() {
+    fn identity(path: &Path) -> (u64, u64) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(0x02000000)
+                .open(path)
+                .unwrap();
+            let info = winapi_util::file::information(&file).unwrap();
+            (info.volume_serial_number(), info.file_index())
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let metadata = std::fs::metadata(path).unwrap();
+            (metadata.dev(), metadata.ino())
+        }
+    }
+    let (project, _, mut journal) = fixture();
+    let directory = project.path().join("empty");
+    std::fs::create_dir(&directory).unwrap();
+    let before = identity(&directory);
+    journal.remove_empty_dir(Path::new("empty")).unwrap();
+    journal.resolve(Outcome::Aborted).unwrap();
+    assert_eq!(identity(&directory), before);
+}
+
 #[test]
 fn replacement_restores_original_bytes_after_abort() {
     let (tmp, id, mut journal) = fixture();
@@ -324,7 +355,7 @@ fn interrupted_last_record_is_ignored_before_recovery_appends() {
 fn interrupted_format_initialization_can_be_recovered_without_existing_actions() {
     let tmp = tempfile::tempdir().unwrap();
     let store = tmp.path().join(".sakka-mutations");
-    std::fs::create_dir(&store).unwrap();
+    super::paths::private_directory(&store).unwrap();
     std::fs::write(store.join("format"), b"sakka-mut").unwrap();
     let mut journal = Journal::create(tmp.path(), &uuid::Uuid::new_v4().to_string()).unwrap();
     journal.resolve(Outcome::Aborted).unwrap();
@@ -400,4 +431,16 @@ fn replacement_preserves_private_file_mode() {
             0o600
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn existing_recovery_metadata_must_be_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = tempfile::tempdir().unwrap();
+    let store = project.path().join(".sakka-mutations");
+    std::fs::create_dir(&store).unwrap();
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(Journal::create(project.path(), &uuid::Uuid::new_v4().to_string()).is_err());
+    assert!(!store.join("operations").exists());
 }

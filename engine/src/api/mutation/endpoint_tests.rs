@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
 use tower::ServiceExt;
 
-async fn operator() -> (tempfile::TempDir, Arc<crate::serve::AppState>, i64, String) {
+pub(crate) async fn operator() -> (tempfile::TempDir, Arc<crate::serve::AppState>, i64, String) {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
     let (id, session) = crate::api::rbac_http_test::create_test_user(
@@ -28,6 +28,42 @@ struct UploadBody {
     input: mpsc::Receiver<Result<Bytes, std::io::Error>>,
     read: Arc<Notify>,
     dropped: Arc<AtomicBool>,
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_special_theme_file_is_refused_without_waiting_for_a_pipe_reader() {
+    use std::os::unix::fs::FileTypeExt;
+    let (tmp, state, _, session) = operator().await;
+    let path = tmp.path().join("themes/owned/static/special.css");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let response = tokio::time::timeout(
+        Duration::from_secs(5),
+        crate::api::router(state).oneshot(crate::api::rbac_http_test::put_request(
+            "/themes/owned/files/static/special.css",
+            Some(&session),
+            serde_json::json!({"content":"body {}"}),
+        )),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert!(
+        std::fs::symlink_metadata(path)
+            .unwrap()
+            .file_type()
+            .is_fifo()
+    );
 }
 
 #[tokio::test]
@@ -174,29 +210,15 @@ async fn an_incomplete_field_after_a_theme_archive_never_starts_installation() {
     drop(input);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn cancelled_theme_file_write_keeps_credential_revocation_waiting() {
-    use std::io::Read;
     let (tmp, state, id, session) = operator().await;
     let path = tmp.path().join("themes/owned/static/held.css");
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&path)
-            .status()
-            .unwrap()
-            .success()
+    std::fs::write(&path, b"before").unwrap();
+    let (started, resume) = crate::api::auth::credential_race_tests::install(
+        "filesystem-write-applied",
+        &state.project_dir.to_string_lossy(),
     );
-    let (opened, started) = tokio::sync::oneshot::channel();
-    let (release, blocked) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        let mut file = std::fs::File::open(path).unwrap();
-        let _ = opened.send(());
-        let _ = blocked.recv_timeout(Duration::from_secs(5));
-        let mut written = Vec::new();
-        file.read_to_end(&mut written).unwrap();
-        written
-    });
     let content = "x".repeat(256 * 1024);
     let request = crate::api::rbac_http_test::put_request(
         "/themes/owned/files/static/held.css",
@@ -215,10 +237,7 @@ async fn cancelled_theme_file_write_keeps_credential_revocation_waiting() {
         async move { sakka_db::sessions::delete_for_user(&pool, id).await }
     });
     let early = tokio::time::timeout(Duration::from_millis(200), &mut revoke).await;
-    let _ = release.send(());
-    let written = tokio::task::spawn_blocking(move || reader.join().unwrap())
-        .await
-        .unwrap();
+    resume.send(()).unwrap();
     assert!(
         early.is_err(),
         "revocation finished while the admitted file write was blocked"
@@ -228,7 +247,7 @@ async fn cancelled_theme_file_write_keeps_credential_revocation_waiting() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert_eq!(written, content.as_bytes());
+    assert_eq!(std::fs::read(&path).unwrap(), content.as_bytes());
     assert!(
         sakka_db::sessions::find_for_user(&state.pool, &session)
             .await

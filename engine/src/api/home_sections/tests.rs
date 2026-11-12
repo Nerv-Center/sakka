@@ -331,6 +331,8 @@ async fn preview_endpoint_rejects_too_many_sections() {
         .collect();
     let err = preview_home(
         State(state),
+        admin_actor(),
+        HeaderMap::new(),
         theme_q(None),
         Json(UpdateSections { sections }),
     )
@@ -350,6 +352,8 @@ async fn preview_endpoint_rejects_malformed_bg_color() {
     })];
     let err = preview_home(
         State(state),
+        admin_actor(),
+        HeaderMap::new(),
         theme_q(None),
         Json(UpdateSections { sections }),
     )
@@ -370,8 +374,11 @@ async fn preview_home_returns_retrievable_html_without_mutating_public_output() 
     std::fs::write(&legacy_preview, "existing public preview").unwrap();
     let state = make_state(tmp.path()).await;
 
+    let (actor, headers) = operator_actor(&state).await;
     let Json(result) = preview_home(
         State(state.clone()),
+        actor.clone(),
+        headers.clone(),
         theme_q(None),
         Json(UpdateSections {
             sections: vec![serde_json::json!({ "type": "spaces" })],
@@ -411,8 +418,11 @@ async fn preview_home_renders_the_production_home_template() {
     std::fs::create_dir_all(tmp.path().join("public")).unwrap();
     let state = make_state(tmp.path()).await;
 
+    let (actor, headers) = operator_actor(&state).await;
     let Json(response) = preview_home(
         State(state.clone()),
+        actor.clone(),
+        headers.clone(),
         theme_q(None),
         Json(UpdateSections {
             sections: vec![serde_json::json!({ "type": "spaces" })],
@@ -459,8 +469,11 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
 
     let state = make_state(tmp.path()).await;
 
+    let (actor, headers) = operator_actor(&state).await;
     let Json(response) = preview_home(
         State(state.clone()),
+        actor.clone(),
+        headers.clone(),
         theme_q(None),
         Json(UpdateSections {
             sections: vec![serde_json::json!({ "type": "spaces" })],
@@ -483,8 +496,11 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
 /// Render both homepage previews of `sections` and return their HTML: the
 /// Portal editor's live frame and the server preview it opens in a tab.
 async fn home_previews(state: &Arc<AppState>, sections: Vec<serde_json::Value>) -> [String; 2] {
+    let (actor, headers) = operator_actor(&state).await;
     let Json(server) = preview_home(
         State(state.clone()),
+        actor.clone(),
+        headers.clone(),
         theme_q(None),
         Json(UpdateSections {
             sections: sections.clone(),
@@ -494,6 +510,8 @@ async fn home_previews(state: &Arc<AppState>, sections: Vec<serde_json::Value>) 
     .expect("server preview renders");
     let Json(live) = render_home_endpoint(
         State(state.clone()),
+        actor,
+        headers,
         Json(RenderHome {
             sections,
             nav_links: vec![],
@@ -663,6 +681,8 @@ async fn render_endpoint_rejects_too_many_sections() {
         .collect();
     let err = render_home_endpoint(
         State(state),
+        admin_actor(),
+        HeaderMap::new(),
         Json(RenderHome {
             sections,
             nav_links: vec![],

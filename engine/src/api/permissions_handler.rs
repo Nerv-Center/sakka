@@ -86,6 +86,8 @@ pub async fn set(
     Path((space, user_id)): Path<(String, i64)>,
     Json(payload): Json<SetPermission>,
 ) -> Result<Json<PermissionEntry>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     // Per the locked RBAC model: reader < author < editor < space-admin.
     // Old values 'editor'/'author' kept; new model adds 'reader' and 'space-admin'.
     if !matches!(
@@ -124,6 +126,8 @@ pub async fn delete(
     headers: HeaderMap,
     Path((space, user_id)): Path<(String, i64)>,
 ) -> Result<Json<DeletedFlag>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let hash = super::presented_credential_hash(&headers, state.is_https);
     let actor = grant_actor(&auth_user, hash.as_deref())?;
     if !sakka_db::permissions::delete_authorized(&state.pool, actor, user_id, &space).await? {
@@ -245,6 +249,8 @@ pub async fn invite_member(
     Path(space): Path<String>,
     Json(body): Json<InviteMemberRequest>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     if !matches!(
         body.role.as_str(),
         "reader" | "author" | "editor" | "space-admin"

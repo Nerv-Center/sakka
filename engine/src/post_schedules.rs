@@ -2,99 +2,9 @@
 use crate::builder::BuildQueue;
 use chrono::{DateTime, Utc};
 use sakka_db as db;
-use std::{
-    collections::BTreeSet,
-    fs::File,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
-#[derive(Default)]
-pub(crate) struct ManagedPostPaths {
-    logical: BTreeSet<PathBuf>,
-    canonical: BTreeSet<PathBuf>,
-    identities: BTreeSet<(u64, u64)>,
-    unavailable_identity: bool,
-}
-fn path_key(path: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        PathBuf::from(path.to_string_lossy().replace('/', "\\").to_lowercase())
-    }
-    #[cfg(not(windows))]
-    {
-        path.to_owned()
-    }
-}
-fn file_identity(file: &File) -> Option<(u64, u64)> {
-    #[cfg(windows)]
-    {
-        let info = winapi_util::file::information(file).ok()?;
-        Some((info.volume_serial_number(), info.file_index()))
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let meta = file.metadata().ok()?;
-        Some((meta.dev(), meta.ino()))
-    }
-    #[cfg(not(any(windows, unix)))]
-    {
-        let _ = file;
-        None
-    }
-}
-impl ManagedPostPaths {
-    fn new(project: &Path, locations: &[db::post_documents::PostLocation]) -> Self {
-        let mut paths = Self::default();
-        for location in locations {
-            let path = project
-                .join("content")
-                .join(&location.space)
-                .join(&location.category)
-                .join(format!("{}.typ", location.slug));
-            paths.logical.insert(path_key(&path));
-            if let Ok(canonical) = path.canonicalize() {
-                paths.canonical.insert(path_key(&canonical));
-            }
-            match File::open(&path) {
-                Ok(file) => {
-                    if let Some(identity) = file_identity(&file) {
-                        paths.identities.insert(identity);
-                    } else {
-                        paths.unavailable_identity = true;
-                        tracing::warn!(path=%path.display(),"Managed source identity unavailable; legacy schedule writes skipped");
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    paths.unavailable_identity = true;
-                    tracing::warn!(path=%path.display(),%error,"Managed source identity unavailable; legacy schedule writes skipped");
-                }
-            }
-        }
-        paths
-    }
-    pub(crate) fn contains_path(&self, path: &Path) -> bool {
-        self.unavailable_identity
-            || self.logical.contains(&path_key(path))
-            || path
-                .canonicalize()
-                .ok()
-                .is_some_and(|path| self.canonical.contains(&path_key(&path)))
-    }
-    pub(crate) fn contains_file(&self, file: &File) -> bool {
-        if self.logical.is_empty() {
-            return false;
-        }
-        match file_identity(file) {
-            Some(identity) => self.identities.contains(&identity),
-            None => {
-                tracing::warn!("Source identity unavailable; legacy schedule write skipped");
-                true
-            }
-        }
-    }
-}
+use std::{path::Path, sync::Arc};
+mod legacy;
+use crate::source_paths::ManagedPostPaths;
 #[derive(Debug, Default, PartialEq, Eq)]
 struct DuePosts {
     admitted: usize,
@@ -110,14 +20,8 @@ async fn collect_due(
     pool: &db::Pool,
     now: DateTime<Utc>,
 ) -> anyhow::Result<DuePosts> {
-    let locations = db::post_schedules::managed_locations(pool).await?;
     let admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
-    let project = project.to_owned();
-    let legacy_changed = tokio::task::spawn_blocking(move || {
-        let paths = ManagedPostPaths::new(&project, &locations);
-        crate::watcher::clear_due_publish_at(&project, &paths, now).unwrap_or(0)
-    })
-    .await?;
+    let legacy_changed = legacy::publish_due(project, pool, now).await?;
     Ok(DuePosts {
         admitted,
         legacy_changed,
@@ -132,15 +36,21 @@ pub(crate) async fn run_tick(
 ) -> anyhow::Result<()> {
     let due = collect_due(project, pool, now).await?;
     if due.legacy_changed > 0 {
-        sakka_git::try_commit_async(
-            project.to_owned(),
+        crate::source_git::commit(
+            project,
+            pool,
             format!("Publish {} scheduled post(s)", due.legacy_changed),
         )
-        .await;
+        .await?;
     }
     if due.needs_build() {
         queue.build().await?;
         if due.legacy_changed > 0 {
+            let _sources = crate::mutation_store::recovery::read(project, pool)
+                .await
+                .map_err(|error| {
+                    anyhow::anyhow!("Cannot index scheduled sources ({})", error.status())
+                })?;
             db::posts::sync_from_dir(pool, &project.join("content")).await?;
         }
     }

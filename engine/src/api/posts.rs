@@ -31,7 +31,6 @@ pub use metadata::{
 mod management;
 pub(crate) use management::private_inventory_response;
 mod mutations;
-pub(crate) use mutations::write_new_source;
 pub use mutations::{create, update};
 mod lifecycle;
 mod mirror_head;

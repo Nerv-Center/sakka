@@ -39,11 +39,23 @@ struct CommitRequest {
 impl CommitQueue {
     /// Create a new queue and spawn the background flush task.
     /// `delay` controls how long to wait for additional commits before flushing.
-    pub fn spawn(project_dir: PathBuf, delay: std::time::Duration) -> Self {
+    /// `admit` recovers/leases project sources; its guard outlives blocking capture.
+    pub fn spawn<L, F, G>(project_dir: PathBuf, delay: std::time::Duration, admit: L) -> Self
+    where
+        L: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = anyhow::Result<G>> + Send + 'static,
+        G: Send + 'static,
+    {
         let (tx, rx) = mpsc::unbounded_channel();
         let flushed = Arc::new(Notify::new());
         let flushed_clone = flushed.clone();
-        tokio::spawn(Self::flush_loop(project_dir, rx, flushed_clone, delay));
+        tokio::spawn(Self::flush_loop(
+            project_dir,
+            rx,
+            flushed_clone,
+            delay,
+            admit,
+        ));
         Self { tx, flushed }
     }
 
@@ -114,12 +126,17 @@ impl CommitQueue {
         });
     }
 
-    async fn flush_loop(
+    async fn flush_loop<L, F, G>(
         project_dir: PathBuf,
         mut rx: mpsc::UnboundedReceiver<CommitRequest>,
         flushed: Arc<Notify>,
         delay: std::time::Duration,
-    ) {
+        admit: L,
+    ) where
+        L: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = anyhow::Result<G>> + Send + 'static,
+        G: Send + 'static,
+    {
         loop {
             let first = match rx.recv().await {
                 Some(r) => r,
@@ -159,7 +176,16 @@ impl CommitQueue {
             }
 
             let dir = project_dir.clone();
+            let sources = match admit().await {
+                Ok(sources) => sources,
+                Err(error) => {
+                    eprintln!("[sakka-git] source capture unavailable: {error}");
+                    flushed.notify_waiters();
+                    continue;
+                }
+            };
             let _ = tokio::task::spawn_blocking(move || {
+                let _sources = sources;
                 // Root repo: squash requests
                 for (rel_path, messages) in &root_squash {
                     let combined = messages.join("\n");

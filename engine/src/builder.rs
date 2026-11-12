@@ -24,6 +24,7 @@ pub(crate) const BASE_THEME: &str = "vanilla-base";
 pub use jobs::BuildOperation;
 #[cfg(all(test, feature = "serve"))]
 pub use jobs::BuildStatus;
+#[cfg(test)]
 pub use pipeline::build;
 #[cfg(feature = "serve")]
 pub use queue::BuildQueue;
@@ -69,6 +70,7 @@ pub(crate) async fn build_preview_theme_assets(
     pool: &sakka_db::Pool,
     theme: &str,
     output_dir: &std::path::Path,
+    sources_lease: std::sync::Arc<crate::mutation_store::ReadGate>,
 ) -> anyhow::Result<()> {
     let default_theme = crate::site_themes::default_theme(pool, project_dir).await?;
     let themes_dir = project_dir.join("themes");
@@ -76,7 +78,9 @@ pub(crate) async fn build_preview_theme_assets(
     let output = output_dir.to_owned();
     let sources = themes_dir.clone();
     let default = default_theme.clone();
+    let capture = sources_lease.clone();
     tokio::task::spawn_blocking(move || {
+        let _sources = capture;
         assets::copy_theme_static_assets(&sources, &output, &default, &[&theme_name])
     })
     .await??;

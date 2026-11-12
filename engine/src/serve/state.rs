@@ -368,8 +368,11 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
     // Bind anything that needs `pool` before the literal moves it.
     let build_queue =
         builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());
-    let commit_queue =
-        sakka_git::CommitQueue::spawn(project_dir.to_path_buf(), Duration::from_millis(10));
+    let commit_queue = crate::source_git::queue(
+        project_dir.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
     // Started with the `sakka.toml` the settings tests write (`admin_state`),
     // the same base URL as `public_base_url` below.
     let startup_settings = {

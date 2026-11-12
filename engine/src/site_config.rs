@@ -21,6 +21,37 @@ pub(crate) async fn save(config: &SiteConfig, project_dir: &Path) -> anyhow::Res
     tokio::task::spawn_blocking(move || config.save(&project_dir)).await?
 }
 
+/// Preserve the configuration's public/secret split under the admitted receipt.
+pub(crate) async fn save_journaled(
+    config: &SiteConfig,
+    project_dir: &Path,
+    operation: &crate::mutation_store::operation::Operation,
+) -> Result<(), crate::api::ApiError> {
+    let staging = operation.stage_directory().await?;
+    let (config, stage) = (config.clone(), staging.clone());
+    let (public, secrets) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        config.save(&stage)?;
+        let public = std::fs::read(stage.join("sakka.toml"))?;
+        let secrets = match std::fs::read(stage.join(".secrets.toml")) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        Ok((public, secrets))
+    })
+    .await??;
+    operation
+        .write(&project_dir.join("sakka.toml"), &public)
+        .await?;
+    let path = project_dir.join(".secrets.toml");
+    if let Some(secrets) = secrets {
+        operation.write(&path, &secrets).await?;
+    } else if tokio::fs::try_exists(&path).await? {
+        operation.remove(&path).await?;
+    }
+    Ok(())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use crate::test_fifo::{assert_reads_off_runtime, assert_writes_off_runtime};

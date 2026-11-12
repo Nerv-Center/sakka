@@ -605,6 +605,8 @@ pub async fn update_home_sections(
 /// Store the production home render under a short-lived preview token.
 pub async fn preview_home(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<RenderTokenResponse>, ApiError> {
@@ -614,6 +616,8 @@ pub async fn preview_home(
     // unbounded synchronous render, and unvalidated CSS can't reach
     // the rendered preview.
     validate_sections(&body.sections)?;
+    let (user, sources) = super::mutation::read_for_request(&state, user, &headers).await?;
+    super::operator_access::require(&state.pool, &user).await?;
 
     let sections_json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
@@ -623,6 +627,7 @@ pub async fn preview_home(
     let preloaded = preview_context::preload(&state).await?;
 
     let html = tokio::task::spawn_blocking(move || {
+        let _sources = sources;
         use sakka_content::config::SiteConfig;
         use sakka_content::content::graph::ContentGraph;
         use sakka_content::render::pages;
@@ -690,6 +695,8 @@ pub struct RenderTokenResponse {
 /// store under a preview token, return `{ token }`.
 pub async fn render_home_endpoint(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<RenderHome>,
 ) -> Result<Json<RenderTokenResponse>, ApiError> {
     use sakka_content::render::pages::PreviewChrome;
@@ -698,6 +705,8 @@ pub async fn render_home_endpoint(
     // before rendering, so this per-edit endpoint can't be driven into an
     // unbounded synchronous render with an arbitrarily long sections list.
     validate_sections(&body.sections)?;
+    let (user, sources) = super::mutation::read_for_request(&state, user, &headers).await?;
+    super::operator_access::require(&state.pool, &user).await?;
 
     let sections_json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {e}")))?;
@@ -737,6 +746,7 @@ pub async fn render_home_endpoint(
     let preloaded = preview_context::preload(&state).await?;
 
     let html = tokio::task::spawn_blocking(move || {
+        let _sources = sources;
         use sakka_content::config::SiteConfig;
         use sakka_content::content::graph::ContentGraph;
         use sakka_content::render::pages;

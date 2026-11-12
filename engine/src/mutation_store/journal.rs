@@ -7,7 +7,9 @@ use crate::mutation_store::paths::{self, State, checked, ordinary, relative, sta
 use anyhow::{Result, ensure};
 use sakka_db::filesystem_mutations::Outcome;
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
+#[cfg(any(all(not(windows), not(target_os = "linux")), test))]
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +51,7 @@ impl Journal {
             ordinary(&directory)?.is_some_and(|m| m.is_dir()),
             "Filesystem journal is missing"
         );
+        paths::private_directory(&directory)?;
         let manifest = Manifest::load(&directory, id)?;
         let journal = Self {
             project: project.canonicalize()?,
@@ -155,13 +158,22 @@ impl Journal {
         };
         let staged = self.reserve()?;
         let staged_path = self.directory.join(&staged);
+        #[cfg(windows)]
+        let mut file = crate::project_lock::windows::stage_file(&staged_path, &absolute)?;
+        #[cfg(target_os = "linux")]
+        let mut file = crate::project_lock::linux::stage_file(&staged_path, &absolute)?;
+        #[cfg(all(not(windows), not(target_os = "linux")))]
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&staged_path)?;
+        file.set_len(0)?;
         file.write_all(bytes)?;
         file.sync_all()?;
+        #[cfg(target_os = "linux")]
+        crate::project_lock::linux::finish_file(&file, &absolute)?;
         drop(file);
+        #[cfg(all(not(windows), not(target_os = "linux")))]
         if before.is_some() {
             fs::set_permissions(&staged_path, fs::metadata(&absolute)?.permissions())?;
         }
@@ -219,7 +231,12 @@ impl Journal {
                 Some(metadata) => {
                     ensure!(metadata.is_dir(), "Directory path is occupied by a file")
                 }
-                None => self.apply(Action::CreateDirectory { path: name })?,
+                None => {
+                    // Publish a previously fingerprinted empty object so undo
+                    // can distinguish our directory from unexpected edits.
+                    let stage = self.stage_directory()?;
+                    self.install_tree(&current, &stage, false)?;
+                }
             }
         }
         Ok(())
@@ -236,7 +253,9 @@ impl Journal {
             fs::read_dir(absolute)?.next().is_none(),
             "Directory is not empty"
         );
-        self.apply(Action::RemoveDirectory { path: name })
+        // Retain the directory object itself, including ACL, mode and identity.
+        // Recreating it on abort would silently inherit different permissions.
+        self.remove(path)
     }
 
     pub(crate) fn stage_directory(&mut self) -> Result<PathBuf> {
@@ -266,10 +285,31 @@ impl Journal {
             before.as_ref().is_none_or(State::directory),
             "Cannot replace a file with a directory"
         );
+        self.parent(path)?;
+        #[cfg(any(windows, target_os = "linux"))]
+        let staged = {
+            let name = self.reserve()?;
+            #[cfg(windows)]
+            crate::project_lock::windows::prepare_tree(
+                stage,
+                &checked(&self.project, &relative(path)?)?,
+                &self.directory.join(&name),
+            )?;
+            #[cfg(target_os = "linux")]
+            crate::project_lock::linux::prepare_tree(
+                stage,
+                &checked(&self.project, &relative(path)?)?,
+                &self.directory.join(&name),
+            )?;
+            name
+        };
+        #[cfg(any(windows, target_os = "linux"))]
+        let prepared = self.directory.join(&staged);
+        #[cfg(any(windows, target_os = "linux"))]
+        let stage = prepared.as_path();
         let after = state(stage)?
             .filter(State::directory)
             .ok_or_else(|| anyhow::anyhow!("Staged tree is missing"))?;
-        self.parent(path)?;
         let backup = if before.is_some() {
             Some(self.reserve()?)
         } else {

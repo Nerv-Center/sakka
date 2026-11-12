@@ -26,12 +26,6 @@ pub(crate) enum Action {
         to: String,
         before: State,
     },
-    CreateDirectory {
-        path: String,
-    },
-    RemoveDirectory {
-        path: String,
-    },
 }
 
 #[derive(Clone)]
@@ -43,10 +37,7 @@ pub(crate) enum Expected {
 impl Action {
     pub(crate) fn paths(&self) -> Vec<&str> {
         match self {
-            Self::Replace { path, .. }
-            | Self::Remove { path, .. }
-            | Self::CreateDirectory { path }
-            | Self::RemoveDirectory { path } => vec![path],
+            Self::Replace { path, .. } | Self::Remove { path, .. } => vec![path],
             Self::Move { from, to, .. } => vec![from, to],
         }
     }
@@ -79,7 +70,6 @@ impl Action {
                         .is_none_or(|value| value.directory() == after.directory())
             }
             Self::Move { before, .. } | Self::Remove { before, .. } => before.valid(),
-            _ => true,
         }
     }
 
@@ -168,8 +158,6 @@ impl Action {
                 );
                 fs::rename(from, to)?;
             }
-            Self::CreateDirectory { path } => fs::create_dir(checked(project, path)?)?,
-            Self::RemoveDirectory { path } => fs::remove_dir(checked(project, path)?)?,
         }
         Ok(())
     }
@@ -250,23 +238,6 @@ impl Action {
                 );
                 fs::rename(to, from)?;
             }
-            Self::CreateDirectory { path } => {
-                let path = checked(project, path)?;
-                if ordinary(&path)?.is_some() {
-                    fs::remove_dir(path)?;
-                }
-            }
-            Self::RemoveDirectory { path } => {
-                let path = checked(project, path)?;
-                if let Some(metadata) = ordinary(&path)? {
-                    ensure!(
-                        metadata.is_dir(),
-                        "Removed directory was replaced by another object"
-                    );
-                } else {
-                    fs::create_dir(path)?;
-                }
-            }
         }
         Ok(())
     }
@@ -276,14 +247,13 @@ impl Action {
             Self::Replace { path, after, .. } => {
                 vec![(path, Expected::Snapshot(Some(after.clone())))]
             }
-            Self::Remove { path, .. } | Self::RemoveDirectory { path } => {
+            Self::Remove { path, .. } => {
                 vec![(path, Expected::Snapshot(None))]
             }
             Self::Move { from, to, before } => vec![
                 (from, Expected::Snapshot(None)),
                 (to, Expected::Snapshot(Some(before.clone()))),
             ],
-            Self::CreateDirectory { path } => vec![(path, Expected::Directory)],
         }
     }
 }

@@ -11,6 +11,7 @@ use tower::ServiceExt;
 mod activity;
 mod concurrency;
 mod media;
+mod recovery;
 
 struct Fixture {
     _directory: TempDir,

@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -57,43 +57,72 @@ pub(in crate::builder) async fn plan(
     })
     .await?
 }
-pub(super) async fn finalize(
+pub(super) async fn recovery_plan(
     pool: &sakka_db::Pool,
     generation: &str,
     project: &Path,
-) -> Result<()> {
+) -> Result<Option<Prepared>> {
     let Some(receipt) = sakka_db::post_exports::get(pool, generation).await? else {
-        return Ok(());
+        return Ok(None);
     };
     if receipt.finalized {
-        return Ok(());
+        return Ok(None);
     }
     let (previous, sources) = previous(pool).await?;
-    let project = project.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let prepared = prepare(
-            &project,
+    let project_path = project.to_owned();
+    let prepared = tokio::task::spawn_blocking(move || {
+        prepare(
+            &project_path,
             Arc::new(receipt.overlay),
             &receipt.exported_post_ids,
             previous.as_ref(),
             &sources,
-        )?;
-        finalize_plan(&project, prepared)?;
-        Ok::<_, anyhow::Error>(())
+        )
     })
     .await??;
-    sakka_db::post_exports::finish(pool, generation).await?;
-    Ok(())
+    Ok(Some(prepared))
 }
 pub(in crate::builder) struct Prepared {
     overlay: Arc<PublishedInputOverlay>,
     mutations: Vec<Mutation>,
 }
+#[cfg(test)]
 pub(in crate::builder) fn finalize_plan(project: &Path, prepared: Prepared) -> Result<()> {
     for mutation in prepared.mutations {
         apply(project, mutation, &prepared.overlay)?;
     }
     Ok(())
+}
+
+pub(in crate::builder) async fn apply_plan(
+    operation: &crate::mutation_store::operation::Operation,
+    project: &Path,
+    prepared: Prepared,
+) -> Result<()> {
+    let project = project.to_owned();
+    operation
+        .change(move |journal| {
+            let project = project.canonicalize()?;
+            for mutation in prepared.mutations {
+                let path = checked_path(&project, &mutation.location, false)?;
+                ensure!(
+                    fingerprint(&path)? == mutation.expected,
+                    "Published source export changed during finalization"
+                );
+                let relative = path.strip_prefix(&project)?;
+                if let Some(index) = mutation.desired {
+                    journal.write(
+                        relative,
+                        prepared.overlay.posts[index].envelope.raw().as_bytes(),
+                    )?;
+                } else if mutation.expected.is_some() {
+                    journal.remove(relative)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(super::mutation_error)
 }
 struct Mutation {
     location: PostLocation,
@@ -314,7 +343,9 @@ fn fingerprint(path: &Path) -> Result<Option<[u8; 32]>> {
     Ok(Some(hash.finalize().into()))
 }
 
+#[cfg(test)]
 fn apply(project: &Path, mutation: Mutation, overlay: &PublishedInputOverlay) -> Result<()> {
+    use std::io::Write;
     let path = checked_path(project, &mutation.location, mutation.desired.is_some())?;
     ensure!(
         fingerprint(&path)? == mutation.expected,

@@ -433,6 +433,11 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(error["code"], "credential_revoked");
     assert_eq!(f.count(HEADS).await, 1);
 }
 

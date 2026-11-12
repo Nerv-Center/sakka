@@ -1,4 +1,4 @@
-//! Move category posts with their identities and roll back failed source moves.
+//! Relocate category posts and generated directories under one recovery owner.
 use crate::api::categories::*;
 use std::{
     collections::HashSet,
@@ -12,7 +12,7 @@ pub async fn delete(
     headers: HeaderMap,
     Json(payload): Json<DeleteCategoryPayload>,
 ) -> Result<Json<CategoryDeleteResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&slug)?;
         if slug == "general" {
@@ -71,8 +71,10 @@ pub async fn delete(
         {
             return Err(ApiError::not_found("Target category not found"));
         }
-        let (general, mut created_general) =
-            ensure_general_in(&mut tx, &state.project_dir, &space).await?;
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .await?;
+        let general = ensure_general_in(&mut tx, &state.project_dir, &space, &operation).await?;
         let source = state.project_dir.join("content").join(&space).join(&slug);
         let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut moved_to_target = 0;
@@ -94,7 +96,8 @@ pub async fn delete(
         let config_bytes = scan.config_bytes;
         let mut posts = observe_posts(scan.posts);
         loop {
-            let (post, remaining) = tokio::task::spawn_blocking(move || (posts.next(), posts)).await?;
+            let (post, remaining) =
+                tokio::task::spawn_blocking(move || (posts.next(), posts)).await?;
             posts = remaining;
             let Some(post) = post else { break };
             let (post, fm) = post?;
@@ -108,7 +111,8 @@ pub async fn delete(
                 && !fm.draft
                 && fm.visibility.is_readable_without_grant()
                 && !sakka_content::content::graph::is_future_publish_at(&fm);
-            let old = sakka_db::posts::row_from_fm(&space, &slug, &post.slug, &fm, &post.path, None);
+            let old =
+                sakka_db::posts::row_from_fm(&space, &slug, &post.slug, &fm, &post.path, None);
             sakka_db::posts::upsert_in(&mut tx, &old).await?;
             let new = sakka_db::posts::PostRow {
                 space: destination_space.into(),
@@ -127,57 +131,16 @@ pub async fn delete(
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
-        // The moves and removals run as one step with their own rollback, so a
-        // dropped request cannot leave the category half moved.
-        tokio::task::spawn_blocking({
-            let (source, config, moves, config_bytes) = (
-                source.clone(),
-                config.clone(),
-                moves.clone(),
-                config_bytes.clone(),
-            );
-            move || {
-                let mut applied = 0;
-                let file_result = (|| -> std::io::Result<()> {
-                    for (old, new) in &moves {
-                        std::fs::rename(old, new)?;
-                        applied += 1;
-                    }
-                    if config_bytes.is_some() {
-                        std::fs::remove_file(&config)?;
-                    }
-                    if source.exists() {
-                        std::fs::remove_dir(&source)?;
-                    }
-                    Ok(())
-                })();
-                if let Err(error) = file_result {
-                    rollback(&source, &config, config_bytes.as_deref(), &moves[..applied]).map_err(
-                        |undo| {
-                            ApiError::internal_logged("Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
-                                "Category deletion failed: {error}; restoration failed: {undo}"
-                            ))
-                        },
-                    )?;
-                    return Err(error.into());
-                }
-                Ok::<_, ApiError>(())
-            }
-        })
-        .await??;
-        if let Err(error) = tx.commit().await {
-            let failure = error.to_string();
-            tokio::task::spawn_blocking(move || {
-                rollback(&source, &config, config_bytes.as_deref(), &moves).map_err(|undo| {
-                    ApiError::internal_logged("Could not delete the category. The changes may be incomplete. Check the server log for details.", format!(
-                        "Category commit failed: {failure}; restoration failed: {undo}"
-                    ))
-                })
-            })
-            .await??;
-            return Err(error.into());
+        for (old, new) in &moves {
+            operation.move_path(old, new).await?;
         }
-        created_general.disarm();
+        if config_bytes.is_some() {
+            operation.remove(&config).await?;
+        }
+        if source.exists() {
+            operation.remove_empty_dir(&source).await?;
+        }
+        operation.finish(tx.commit().await).await?;
         crate::api::commit_for_space(
             &state,
             &space,
@@ -302,31 +265,12 @@ fn scan_category(
     })
 }
 
-struct CreatedGeneralDir {
-    paths: Vec<PathBuf>,
-}
-
-impl CreatedGeneralDir {
-    fn disarm(&mut self) {
-        self.paths.clear();
-    }
-}
-
-impl Drop for CreatedGeneralDir {
-    fn drop(&mut self) {
-        for path in self.paths.iter().rev() {
-            if let Err(error) = std::fs::remove_dir(path) {
-                tracing::warn!(path = %path.display(), %error, "could not remove new empty general directory");
-            }
-        }
-    }
-}
-
 async fn ensure_general_in(
     tx: &mut sakka_db::Transaction<'_>,
     project_dir: &FsPath,
     space: &str,
-) -> Result<(PathBuf, CreatedGeneralDir), ApiError> {
+    operation: &crate::api::mutation::Operation,
+) -> Result<PathBuf, ApiError> {
     if sakka_db::categories::get_in(tx, space, "general")
         .await?
         .is_none()
@@ -347,47 +291,8 @@ async fn ensure_general_in(
     }
     let space_dir = project_dir.join("content").join(space);
     let general = space_dir.join("general");
-    // The guard learns every directory made, including before a later failure.
-    let (paths, made) = tokio::task::spawn_blocking({
-        let general = general.clone();
-        move || {
-            let mut paths = Vec::new();
-            let made = (|| -> std::io::Result<()> {
-                if !space_dir.exists() {
-                    std::fs::create_dir_all(&space_dir)?;
-                    paths.push(space_dir);
-                }
-                if !general.exists() {
-                    std::fs::create_dir(&general)?;
-                    paths.push(general);
-                }
-                Ok(())
-            })();
-            (paths, made)
-        }
-    })
-    .await?;
-    let created = CreatedGeneralDir { paths };
-    made?;
-    Ok((general, created))
-}
-
-fn rollback(
-    source: &std::path::Path,
-    config: &std::path::Path,
-    bytes: Option<&[u8]>,
-    moves: &[(PathBuf, PathBuf)],
-) -> std::io::Result<()> {
-    std::fs::create_dir_all(source)?;
-    if let Some(bytes) = bytes
-        && !config.exists()
-    {
-        std::fs::write(config, bytes)?;
-    }
-    for (old, new) in moves.iter().rev() {
-        std::fs::rename(new, old)?;
-    }
-    Ok(())
+    operation.mkdir(&general).await?;
+    Ok(general)
 }
 
 #[cfg(test)]

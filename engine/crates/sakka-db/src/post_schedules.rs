@@ -322,8 +322,10 @@ pub async fn dispatch_due_posts(pool: &Pool, now: DateTime<Utc>) -> Result<usize
     Ok(admitted)
 }
 /// Metadata-only route inventory for the legacy scheduler's pre-read exclusion.
-pub async fn managed_locations(pool: &Pool) -> Result<Vec<PostLocation>, DocumentError> {
-    let rows:Vec<(String,String,String)>=sqlx::query_as("SELECT space,category,slug FROM post_document_heads UNION SELECT space,category,slug FROM post_document_revisions UNION SELECT space,category,slug FROM post_route_reservations UNION SELECT space,category,slug FROM post_export_routes").fetch_all(pool).await?;
+pub async fn managed_locations<'e>(
+    executor: impl sqlx::Executor<'e, Database = Db>,
+) -> Result<Vec<PostLocation>, DocumentError> {
+    let rows:Vec<(String,String,String)>=sqlx::query_as("SELECT space,category,slug FROM post_document_heads UNION SELECT space,category,slug FROM post_document_revisions UNION SELECT space,category,slug FROM post_route_reservations UNION SELECT space,category,slug FROM post_export_routes").fetch_all(executor).await?;
     Ok(rows
         .into_iter()
         .map(|(space, category, slug)| PostLocation {

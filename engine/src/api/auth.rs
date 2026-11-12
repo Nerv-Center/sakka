@@ -368,6 +368,11 @@ pub async fn logout(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> axum::response::Response {
+    let _mutation =
+        match crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await {
+            Ok(gate) => gate,
+            Err(error) => return error.into_response(),
+        };
     // Try cookie first, then Bearer header
     let token = extract_cookie_token(&headers, state.is_https).or_else(|| {
         headers

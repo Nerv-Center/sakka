@@ -105,7 +105,7 @@ fn bare_remote(dir: &std::path::Path) {
 
 #[tokio::test]
 async fn sync_configures_and_pushes_off_the_runtime_thread() {
-    let (tmp, state, user, _, _) = mirrored_post("held-sync").await;
+    let (tmp, state, user, headers, _) = mirrored_post("held-sync").await;
     let remote = tmp.path().join("remote.git");
     bare_remote(&remote);
     std::fs::create_dir_all(tmp.path().join("themes/held")).unwrap();
@@ -117,7 +117,7 @@ async fn sync_configures_and_pushes_off_the_runtime_thread() {
     config.git.remote_url = Some(remote.display().to_string());
     config.save(tmp.path()).unwrap();
 
-    let request = trigger_sync(State(state), Extension(user));
+    let request = trigger_sync(State(state), Extension(user), headers);
     let _synced = assert_opens_off_runtime(&tmp.path().join(".git/config"), request)
         .await
         .unwrap();

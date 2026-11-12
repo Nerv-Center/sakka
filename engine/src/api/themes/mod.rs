@@ -163,7 +163,7 @@ pub async fn put_card(
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<CardWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
         validate_style_key(&key)?;
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -180,10 +180,13 @@ pub async fn put_card(
         let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
             .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
 
-        let writer =
+        let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
 
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
         let themes_dir = state.project_dir.join("themes");
 
         let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
@@ -215,17 +218,15 @@ pub async fn put_card(
         .map_err(style_write_error)?;
         // Ensure static/ exists before resolving its child path (resolve_theme_file
         // canonicalizes the parent directory and fails if it is absent).
-        tokio::fs::create_dir_all(themes_dir.join(&name).join("static")).await?;
+        operation
+            .mkdir(&themes_dir.join(&name).join("static"))
+            .await?;
         let css_path =
             resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
         let css_out = edit.css;
-        // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
-        // can't leave a half-written style.css — it carries EVERY card's rules, not
-        // just this one, so a torn write would corrupt them all. CSS first: if the
-        // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
-        // than a broken reference.
-        write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
-        writer.commit().await?;
+        // Both files resolve together from the authorized SQL outcome.
+        write_files(&operation, vec![(css_path, css_out), (toml_path, toml_out)]).await?;
+        operation.finish(writer.commit().await).await?;
 
         state
             .commit_queue
@@ -246,44 +247,15 @@ fn style_write_error(error: sakka_content::render::theme_css::StyleWriteError) -
     }
 }
 
-/// Write `content` to `path` atomically: stage it in a uniquely-named sibling
-/// temp file, flush to disk, then rename over the target. A same-filesystem
-/// rename is atomic, so a reader (or a crash) never sees a truncated file — only
-/// the old or the new content. The temp name carries the pid + a per-call
-/// counter so concurrent writers (two cards, or admin-races-admin) can't collide.
-fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
-    // Blocks on file I/O; handlers go through write_atomically.
-    use std::io::Write;
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".tmp.{}.{}", std::process::id(), n));
-    let tmp = std::path::PathBuf::from(tmp);
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(content.as_bytes())?;
-        f.sync_all()?;
+/// Install the catalog and stylesheet under one recoverable transaction.
+async fn write_files(
+    operation: &crate::api::mutation::Operation,
+    files: Vec<(std::path::PathBuf, String)>,
+) -> Result<(), ApiError> {
+    for (path, text) in files {
+        operation.write(&path, text.as_bytes()).await?;
     }
-    match std::fs::rename(&tmp, path) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            std::fs::remove_file(&tmp).ok();
-            Err(e)
-        }
-    }
-}
-
-/// Run [`atomic_write`] for each file in order as one step off the runtime
-/// worker, so a dropped request cannot stop between the files.
-async fn write_atomically(files: Vec<(std::path::PathBuf, String)>) -> std::io::Result<()> {
-    let write = move || {
-        files
-            .iter()
-            .try_for_each(|(path, text)| atomic_write(path, text))
-    };
-    tokio::task::spawn_blocking(write)
-        .await
-        .map_err(std::io::Error::other)?
+    Ok(())
 }
 
 /// `DELETE /api/themes/{name}/cards/{key}` — remove a CMS-managed card style's
@@ -294,7 +266,7 @@ pub async fn delete_card(
     headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
         validate_style_key(&key)?;
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -330,9 +302,12 @@ pub async fn delete_card(
                 .map(|css_path| (css_path, edit.css))
         })
         .transpose()?;
-        let writer =
+        let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
         // Unreference from the catalog first; an orphan CSS block is inert.
         let mut writes = Vec::new();
         if let Some(toml) = toml {
@@ -341,8 +316,8 @@ pub async fn delete_card(
         if let Some((css_path, css)) = css {
             writes.push((css_path, css));
         }
-        write_atomically(writes).await?;
-        writer.commit().await?;
+        write_files(&operation, writes).await?;
+        operation.finish(writer.commit().await).await?;
         state
             .commit_queue
             .commit(format!("Update theme {name}: remove card style {key}"))
@@ -381,7 +356,9 @@ pub async fn card_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let _sources = sources;
         let (key, spec, css) = (&body.key, &body.spec, &body.css);
         sakka_content::render::pages::render_card_preview_adhoc(themes, &name, key, spec, css)
     })
@@ -501,7 +478,9 @@ pub async fn hero_preview(
     Json(body): Json<HeroPreviewBody>,
 ) -> Result<Json<HtmlFragment>, ApiError> {
     validate_slug(&name)?;
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let _sources = sources;
         sakka_content::render::pages::render_hero_fragment(themes, &name, &body.props)
             .map_err(preview_unavailable)
     });
@@ -576,7 +555,7 @@ pub async fn put_section(
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<SectionWrite>,
 ) -> Result<Json<OkKeyResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
         validate_style_key(&key)?;
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -593,10 +572,13 @@ pub async fn put_section(
         let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
             .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
 
-        let writer =
+        let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
 
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
         let themes_dir = state.project_dir.join("themes");
 
         let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
@@ -628,13 +610,15 @@ pub async fn put_section(
         .map_err(style_write_error)?;
         // Ensure static/ exists before resolving its child path (resolve_theme_file
         // canonicalizes the parent directory and fails if it is absent).
-        tokio::fs::create_dir_all(themes_dir.join(&name).join("static")).await?;
+        operation
+            .mkdir(&themes_dir.join(&name).join("static"))
+            .await?;
         let css_path =
             resolve_theme_file(&state.project_dir, &name, &format!("static/{}", edit.file))?;
         let css_out = edit.css;
         // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
-        write_atomically(vec![(css_path, css_out), (toml_path, toml_out)]).await?;
-        writer.commit().await?;
+        write_files(&operation, vec![(css_path, css_out), (toml_path, toml_out)]).await?;
+        operation.finish(writer.commit().await).await?;
 
         state
             .commit_queue
@@ -654,7 +638,7 @@ pub async fn delete_section(
     headers: HeaderMap,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<OkResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
         validate_style_key(&key)?;
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -690,9 +674,12 @@ pub async fn delete_section(
                 .map(|css_path| (css_path, edit.css))
         })
         .transpose()?;
-        let writer =
+        let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
         // Unreference from the catalog first; an orphan CSS block is inert.
         let mut writes = Vec::new();
         if let Some(toml) = toml {
@@ -701,8 +688,8 @@ pub async fn delete_section(
         if let Some((css_path, css)) = css {
             writes.push((css_path, css));
         }
-        write_atomically(writes).await?;
-        writer.commit().await?;
+        write_files(&operation, writes).await?;
+        operation.finish(writer.commit().await).await?;
         state
             .commit_queue
             .commit(format!("Update theme {name}: remove section style {key}"))
@@ -736,7 +723,9 @@ pub async fn section_preview(
 ) -> Result<Response, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let html = crate::blocking::themes(&state.project_dir, move |themes| {
+        let _sources = sources;
         let (key, spec, css) = (&body.key, &body.spec, &body.css);
         sakka_content::render::pages::render_section_preview_adhoc(themes, &name, key, spec, css)
     })
@@ -855,7 +844,7 @@ pub async fn update_file(
     Path((name, file_path)): Path<(String, String)>,
     Json(payload): Json<UpdateFilePayload>,
 ) -> Result<Json<SavedPath>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
 
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -863,17 +852,17 @@ pub async fn update_file(
         }
 
         let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
-        let authority =
+        let mut authority =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
 
-        // Create parent dirs if needed (e.g. static/)
-        if let Some(parent) = resolved.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-
-        tokio::fs::write(&resolved, &payload.content).await?;
-        authority.commit().await?;
+        operation
+            .enlist(authority.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        operation
+            .write(&resolved, payload.content.as_bytes())
+            .await?;
+        operation.finish(authority.commit().await).await?;
 
         state
             .commit_queue

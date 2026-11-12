@@ -77,6 +77,8 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateTokenRequest>,
 ) -> Result<Json<CreateTokenResponse>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let name = payload.name.trim().to_string();
     if name.is_empty() {
         return Err(ApiError::bad_request("token name must not be empty"));
@@ -147,6 +149,8 @@ pub async fn delete(
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<DeletedId>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     // Verify ownership before deletion.
     let owned = sakka_db::api_tokens::list_for_user(&state.pool, auth_user.id)
         .await?

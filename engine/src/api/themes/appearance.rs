@@ -407,6 +407,7 @@ async fn put_appearance(
     key: &str,
     body: Value,
 ) -> Result<Json<SavedFlagScope>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     validate_slug(name)?;
     validate_scope(scope)?;
     let themes_dir = state.project_dir.join("themes");

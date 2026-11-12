@@ -242,10 +242,10 @@ pub async fn freeze_bundle(
     Path(slug): Path<String>,
     Json(body): Json<FreezeRequest>,
 ) -> Result<Json<FrozenResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&slug)?;
 
-        let writer =
+        let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
                 .await?;
 
@@ -262,6 +262,9 @@ pub async fn freeze_bundle(
         .ok_or_else(|| ApiError::not_found("Bundle is not installed"))?
         .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
 
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
         let already_frozen = is_frozen(&content);
 
         let new_content = if body.frozen && !already_frozen {
@@ -275,16 +278,14 @@ pub async fn freeze_bundle(
                 + "\n"
         } else {
             // Already in the desired state
-            writer.commit().await?;
+            operation.finish(writer.commit().await).await?;
             return Ok(Json(FrozenResponse {
                 frozen: body.frozen,
             }));
         };
 
-        tokio::task::spawn_blocking(move || std::fs::write(&file_path, new_content))
-            .await?
-            .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
-        writer.commit().await?;
+        operation.write(&file_path, new_content.as_bytes()).await?;
+        operation.finish(writer.commit().await).await?;
 
         Ok(Json(FrozenResponse {
             frozen: body.frozen,

@@ -37,6 +37,9 @@ pub(crate) async fn adopt(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers)
+        .await
+        .map_err(super::preview_context::source_error)?;
     let location = PostLocation {
         space,
         category,
@@ -48,9 +51,19 @@ pub(crate) async fn adopt(
     }
     store::check_legacy_access(&state.pool, &reader(&user), &location).await?;
     let content = state.project_dir.join("content");
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "legacy-adoption-capture",
+        &state.project_dir.to_string_lossy(),
+    )
+    .await;
     let raw = tokio::task::spawn_blocking({
         let location = location.clone();
-        move || read_legacy_source(content, &location)
+        let sources = sources.clone();
+        move || {
+            let _sources = sources;
+            read_legacy_source(content, &location)
+        }
     })
     .await
     .map_err(|e| DocumentError::Storage(e.into()))??;

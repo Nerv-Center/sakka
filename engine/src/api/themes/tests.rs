@@ -264,17 +264,17 @@ async fn rows_of_harbour(state: &AppState) -> usize {
         .len()
 }
 
-/// The folder is moved aside before the rows go, so a folder that can't be
-/// moved leaves the theme and its settings as they were.
+/// Unrecognized recovery metadata blocks deletion without losing files or settings.
 #[tokio::test]
-async fn a_delete_that_cannot_move_the_folder_keeps_the_theme_and_its_settings() {
+async fn a_delete_with_invalid_recovery_metadata_keeps_the_theme_and_its_settings() {
     use crate::api::settings::tests_support::admin_auth;
     use crate::api::themes::catalog::tests::project_state;
     let tmp = tempfile::TempDir::new().unwrap();
     let state = project_state(tmp.path()).await;
     theme_with_a_setting(&state).await;
-    // A file where the trash folder goes makes the move fail.
-    std::fs::write(state.project_dir.join(".theme-trash"), "").unwrap();
+    let recovery = state.project_dir.join(".sakka-mutations");
+    std::fs::create_dir_all(&recovery).unwrap();
+    std::fs::write(recovery.join("format"), b"unknown-format").unwrap();
 
     let result = delete(
         State(state.clone()),

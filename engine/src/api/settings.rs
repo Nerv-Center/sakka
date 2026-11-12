@@ -390,7 +390,7 @@ pub async fn import_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         let prepared = match payload.version {
             EXPORT_VERSION => {
                 prepare_import_v2(&state, payload.settings, payload.infra, payload.extra).await?
@@ -405,8 +405,10 @@ pub async fn import_settings(
         let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
-        let result = write_import(&state, prepared, &mut writer).await?;
-        writer.commit().await?;
+        operation.enlist(writer.record_filesystem_mutation(operation.id()).await?).await?;
+        let result = write_import(&state, prepared, &mut writer, &operation).await?;
+        operation.finish(writer.commit().await).await?;
+        let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
 
         // An import can silently write any subset of the reputation/geoip keys
         // (v1 batch-writes everything non-secret; v2's `settings` map does too,
@@ -457,6 +459,7 @@ async fn write_import(
     state: &AppState,
     prepared: PreparedImport,
     writer: &mut sakka_db::settings::admin_write::AdminWrite,
+    operation: &crate::api::mutation::Operation,
 ) -> Result<ImportResult, ApiError> {
     if !prepared.settings.is_empty() {
         let entries: Vec<(&str, &str)> = prepared
@@ -471,7 +474,7 @@ async fn write_import(
         for (key, value) in &prepared.infra {
             apply_toml_field(key, value, &mut config);
         }
-        crate::site_config::save(&config, &state.project_dir).await?;
+        crate::site_config::save_journaled(&config, &state.project_dir, operation).await?;
     }
     if !prepared.extra.is_empty() {
         let entries: Vec<(&str, &str)> = prepared

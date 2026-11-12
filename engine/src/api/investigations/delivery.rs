@@ -73,6 +73,7 @@ fn response(
 pub async fn read_content(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    Extension(sources): Extension<crate::api::mutation::SourceReadContext>,
     Path(id): Path<String>,
     method: Method,
 ) -> Result<Response, ApiError> {
@@ -95,7 +96,9 @@ pub async fn read_content(
     }
     let reference: ContentReference = serde_json::from_str(&hint.reference_json)?;
     match &reference {
-        ContentReference::Post { .. } => read_post(state, user, id, reference).await,
+        ContentReference::Post { .. } => {
+            read_post(state, user, id, reference, sources.lease()?).await
+        }
         ContentReference::Media { filename } => {
             read_media(state, user, hint, filename.clone()).await
         }
@@ -107,6 +110,7 @@ async fn read_post(
     user: AuthUser,
     id: String,
     reference: ContentReference,
+    sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<Response, ApiError> {
     let permit = content::admit(&state)?;
     let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
@@ -114,7 +118,8 @@ async fn read_post(
     if grant.ended_at.is_some() {
         return Err(gone());
     }
-    let snapshot = match content::post_snapshot(&state, &mut tx, &reference, permit).await {
+    let snapshot = match content::post_snapshot(&state, &mut tx, &reference, permit, sources).await
+    {
         Ok(snapshot) => snapshot,
         Err(error) if error.0 == StatusCode::NOT_FOUND => {
             store::end_in(

@@ -13,7 +13,7 @@ pub use model::{
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use model::{CreateRequest, Page, PrepareRequest};
@@ -76,8 +76,10 @@ async fn records(
 pub async fn prepare(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<PrepareRequest>,
 ) -> Result<Response, ApiError> {
+    let (user, _sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
     current_admin(&state, &user).await?;
     let config = crate::site_config::load(&state.project_dir).await?;
     let parsed = reference::normalize(&body.url, &config.base_url)?;
@@ -93,9 +95,9 @@ pub async fn prepare(
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<Response, ApiError> {
-    current_admin(&state, &user).await?;
     let now = chrono::Utc::now().timestamp();
     if !(20..=1000).contains(&body.reason.trim().chars().count()) {
         return Err(ApiError::bad_request(
@@ -107,6 +109,8 @@ pub async fn create(
             "The access deadline is invalid. Confirm access again.",
         ));
     }
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
+    current_admin(&state, &user).await?;
     let config = crate::site_config::load(&state.project_dir).await?;
     let parsed = reference::normalize(&body.url, &config.base_url)?;
     if let store::ContentReference::Media { filename } = &parsed.reference {
@@ -131,6 +135,7 @@ pub async fn create(
                 &mut tx,
                 &parsed.reference,
                 permit.expect("post admission"),
+                sources.clone(),
             )
             .await?;
             if parsed.post_prefix.as_deref() != Some(snapshot.prefix.as_str()) {

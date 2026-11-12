@@ -38,8 +38,11 @@ pub async fn preview(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
     Extension(user): Extension<AuthUser>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<StorePreviewResponse>, ApiError> {
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
+    crate::api::require_admin(&user)?;
     let previous = load(&state, &slug).await?;
     validate(&state, &slug, &body.draft, Some(&previous.draft)).await?;
     if !state.preview_rate_limiter.check(user.id) {
@@ -96,146 +99,163 @@ pub async fn preview(
     };
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
-    let (html, sources, theme) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let _permit = permit;
-        let mut graph =
-            ContentGraph::load(&project.join("content"), config, false, Some(&preloaded))?;
-        let themes_dir = project.join("themes");
-        let (mut html, theme) = match body.route {
-            SidebarPreviewRoute::Page { slug } => {
-                anyhow::ensure!(
-                    targets.contains(&SidebarTarget::Page { slug: slug.clone() }),
-                    "Choose an assigned page"
-                );
-                let page = pages
-                    .iter()
-                    .find(|p| p.slug == slug && p.mode == "sections")
-                    .ok_or_else(|| anyhow::anyhow!("Public page not found"))?;
-                let document: PageDocument = serde_json::from_str(&page.body)?;
-                let theme = document
-                    .theme
-                    .as_deref()
-                    .or_else(|| {
-                        document.space.as_deref().and_then(|slug| {
-                            graph
-                                .spaces()
-                                .into_iter()
-                                .find(|(_, s)| s.slug == slug)
-                                .and_then(|(_, s)| s.config.theme.as_deref())
+    let capture = sources.clone();
+    let (render, script_sources, theme) =
+        tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let _sources = capture;
+            let mut graph =
+                ContentGraph::load(&project.join("content"), config, false, Some(&preloaded))?;
+            let themes_dir = project.join("themes");
+            let base_url = graph.config().base_url.clone();
+            let default_theme = graph.config().theme().to_owned();
+            type Render = Box<dyn FnOnce() -> anyhow::Result<String> + Send>;
+            let (render, theme): (Render, String) = match body.route {
+                SidebarPreviewRoute::Page { slug } => {
+                    anyhow::ensure!(
+                        targets.contains(&SidebarTarget::Page { slug: slug.clone() }),
+                        "Choose an assigned page"
+                    );
+                    let page = pages
+                        .iter()
+                        .find(|p| p.slug == slug && p.mode == "sections")
+                        .ok_or_else(|| anyhow::anyhow!("Public page not found"))?;
+                    let document: PageDocument = serde_json::from_str(&page.body)?;
+                    let theme = document
+                        .theme
+                        .as_deref()
+                        .or_else(|| {
+                            document.space.as_deref().and_then(|slug| {
+                                graph
+                                    .spaces()
+                                    .into_iter()
+                                    .find(|(_, s)| s.slug == slug)
+                                    .and_then(|(_, s)| s.config.theme.as_deref())
+                            })
                         })
-                    })
-                    .unwrap_or_else(|| graph.config().theme())
-                    .to_string();
-                let engine =
-                    TemplateEngine::load_cached(&themes_dir, &theme)?.with_sidebars(registry)?;
-                let html = pages::render_section_page(
-                    &engine,
-                    &graph,
-                    &themes_dir,
-                    &page.title,
-                    &slug,
-                    &document,
-                    &snippets,
-                    allow_js,
-                    true,
-                )?;
-                (html, theme)
-            }
-            SidebarPreviewRoute::Archive { slug } => {
-                anyhow::ensure!(
-                    targets.contains(&SidebarTarget::Space { slug: slug.clone() }),
-                    "Choose an assigned space"
-                );
-                let (id, space) = graph
-                    .public_spaces()
-                    .into_iter()
-                    .find(|(_, s)| s.slug == slug)
-                    .ok_or_else(|| anyhow::anyhow!("Public space not found"))?;
-                let theme = space
-                    .config
-                    .theme
-                    .as_deref()
-                    .unwrap_or_else(|| graph.config().theme())
-                    .to_string();
-                let engine =
-                    TemplateEngine::load_cached(&themes_dir, &theme)?.with_sidebars(registry)?;
-                (
-                    pages::render_space_index(&engine, &graph, &themes_dir, id)?,
-                    theme,
-                )
-            }
-            SidebarPreviewRoute::Article { path } => {
-                let id = graph
-                    .all_content()
-                    .into_iter()
-                    .find_map(|(id, sid, _)| {
-                        let data = graph.content(id);
-                        let (_, category) = graph.parent_category(id);
-                        let space = graph.space(sid);
-                        (space.config.visibility.is_listed()
-                            && data.frontmatter.visibility.is_listed()
-                            && !data.frontmatter.draft
-                            && format!("{}/{}/{}", space.slug, category.slug, data.slug) == path)
-                            .then_some(id)
-                    })
-                    .ok_or_else(|| anyhow::anyhow!("Public article not found"))?;
-                let (_, space) = graph.parent_space_of_content(id);
-                anyhow::ensure!(
-                    targets.contains(&SidebarTarget::Space {
-                        slug: space.slug.clone()
-                    }),
-                    "Choose an article from an assigned space"
-                );
-                let theme = space
-                    .config
-                    .theme
-                    .as_deref()
-                    .unwrap_or_else(|| graph.config().theme())
-                    .to_string();
-                let media = space
-                    .config
-                    .backend_name
-                    .as_deref()
-                    .map(|name| graph.config().media.backend_base_url(name))
-                    .unwrap_or_else(|| graph.config().media.base_url());
-                let source = &graph.content(id).typst_body;
-                let request = CompileRequest {
-                    data: vec![],
-                    body: source.clone(),
-                    modules: load_modules(&project, source.len())?,
-                    spoiler_labels_json: default_spoiler_labels_json(),
-                    media_base: media,
-                };
-                let compiled = supervisor::shared().compile_reserved(
-                    compiler_permit
-                        .ok_or_else(|| anyhow::anyhow!("Missing compiler reservation"))?,
-                    request,
-                    cancel,
-                )?;
-                graph.set_compiled_html(id, compiled);
-                let engine =
-                    TemplateEngine::load_cached(&themes_dir, &theme)?.with_sidebars(registry)?;
-                (pages::render_post_page(&engine, &graph, id)?, theme)
-            }
-        };
-        let sources = crate::api::preview_handler::section_preview_script_sources(
-            &graph.config().base_url,
-            &theme,
-            graph.config().theme(),
-        )?;
-        editor::preview::append_site_snippets(&mut html, &snippets, allow_js)?;
-        let html = pages::document_editor_preview(&html, allow_js, &root_id);
-        anyhow::ensure!(html.len() <= 10 * 1024 * 1024, "Preview exceeds 10 MiB");
-        Ok((html, sources, theme))
-    })
-    .await
-    .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
-    .map_err(|error| match error.downcast::<CompileError>() {
-        Ok(error) => crate::api::build_handler::compiler_error(error),
-        Err(error) => ApiError::from(error),
-    })?;
-    let token = crate::api::preview_handler::store_section_preview_html(
-        &state, html, sources, &theme, &user,
+                        .unwrap_or_else(|| graph.config().theme())
+                        .to_string();
+                    let engine = TemplateEngine::load_cached(&themes_dir, &theme)?
+                        .with_sidebars(registry)?;
+                    let html = pages::render_section_page(
+                        &engine,
+                        &graph,
+                        &themes_dir,
+                        &page.title,
+                        &slug,
+                        &document,
+                        &snippets,
+                        allow_js,
+                        true,
+                    )?;
+                    (Box::new(move || Ok(html)), theme)
+                }
+                SidebarPreviewRoute::Archive { slug } => {
+                    anyhow::ensure!(
+                        targets.contains(&SidebarTarget::Space { slug: slug.clone() }),
+                        "Choose an assigned space"
+                    );
+                    let (id, space) = graph
+                        .public_spaces()
+                        .into_iter()
+                        .find(|(_, s)| s.slug == slug)
+                        .ok_or_else(|| anyhow::anyhow!("Public space not found"))?;
+                    let theme = space
+                        .config
+                        .theme
+                        .as_deref()
+                        .unwrap_or_else(|| graph.config().theme())
+                        .to_string();
+                    let engine = TemplateEngine::load_cached(&themes_dir, &theme)?
+                        .with_sidebars(registry)?;
+                    let html = pages::render_space_index(&engine, &graph, &themes_dir, id)?;
+                    (Box::new(move || Ok(html)), theme)
+                }
+                SidebarPreviewRoute::Article { path } => {
+                    let id = graph
+                        .all_content()
+                        .into_iter()
+                        .find_map(|(id, sid, _)| {
+                            let data = graph.content(id);
+                            let (_, category) = graph.parent_category(id);
+                            let space = graph.space(sid);
+                            (space.config.visibility.is_listed()
+                                && data.frontmatter.visibility.is_listed()
+                                && !data.frontmatter.draft
+                                && format!("{}/{}/{}", space.slug, category.slug, data.slug)
+                                    == path)
+                                .then_some(id)
+                        })
+                        .ok_or_else(|| anyhow::anyhow!("Public article not found"))?;
+                    let (_, space) = graph.parent_space_of_content(id);
+                    anyhow::ensure!(
+                        targets.contains(&SidebarTarget::Space {
+                            slug: space.slug.clone()
+                        }),
+                        "Choose an article from an assigned space"
+                    );
+                    let theme = space
+                        .config
+                        .theme
+                        .as_deref()
+                        .unwrap_or_else(|| graph.config().theme())
+                        .to_string();
+                    let media = space
+                        .config
+                        .backend_name
+                        .as_deref()
+                        .map(|name| graph.config().media.backend_base_url(name))
+                        .unwrap_or_else(|| graph.config().media.base_url());
+                    let source = &graph.content(id).typst_body;
+                    let request = CompileRequest {
+                        data: vec![],
+                        body: source.clone(),
+                        modules: load_modules(&project, source.len())?,
+                        spoiler_labels_json: default_spoiler_labels_json(),
+                        media_base: media,
+                    };
+                    let engine = TemplateEngine::load_cached(&themes_dir, &theme)?
+                        .with_sidebars(registry)?;
+                    let render = Box::new(move || {
+                        let compiled = supervisor::shared().compile_reserved(
+                            compiler_permit
+                                .ok_or_else(|| anyhow::anyhow!("Missing compiler reservation"))?,
+                            request,
+                            cancel,
+                        )?;
+                        graph.set_compiled_html(id, compiled);
+                        pages::render_post_page(&engine, &graph, id)
+                    });
+                    (render, theme)
+                }
+            };
+            let script_sources = crate::api::preview_handler::section_preview_script_sources(
+                &base_url,
+                &theme,
+                &default_theme,
+            )?;
+            let render = move || {
+                let _permit = permit;
+                let mut html = render()?;
+                editor::preview::append_site_snippets(&mut html, &snippets, allow_js)?;
+                let html = pages::document_editor_preview(&html, allow_js, &root_id);
+                anyhow::ensure!(html.len() <= 10 * 1024 * 1024, "Preview exceeds 10 MiB");
+                Ok(html)
+            };
+            Ok((render, script_sources, theme))
+        })
+        .await
+        .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
+        .map_err(|error| match error.downcast::<CompileError>() {
+            Ok(error) => crate::api::build_handler::compiler_error(error),
+            Err(error) => ApiError::from(error),
+        })?;
+    let token = crate::api::preview_handler::store_section_preview_render(
+        &state,
+        render,
+        script_sources,
+        &theme,
+        &user,
+        sources,
     )
     .await?;
     Ok(Json(StorePreviewResponse { token }))

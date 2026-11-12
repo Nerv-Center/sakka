@@ -1,4 +1,46 @@
 use super::*;
+
+#[tokio::test]
+async fn activated_owned_exports_roll_back_when_recovery_commit_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (op, snapshots) = prepare(tmp.path(), &pool).await;
+    let generation = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    publications::start(&pool, &op.id, generation.id())
+        .await
+        .unwrap();
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots)
+        .await
+        .unwrap();
+    std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
+    generation.publish().unwrap();
+    let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    crate::mutation_store::test_support::fail_file_commits(&pool).await;
+    let result = reconcile(&pool, &next, tmp.path()).await;
+    let mirror = tmp.path().join(format!(
+        "content/game/_pages/{}.json",
+        snapshots.pages[0].key.as_str()
+    ));
+    assert!(
+        !mirror.exists(),
+        "failed recovery commit retained an uncommitted source mirror"
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "building"
+    );
+    sqlx::query("INSERT INTO fs_http_parent VALUES (999)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    assert!(mirror.exists());
+}
 use sakka_content::{
     navigation::identity::{OwnedSnapshots, SpacePageExport},
     space_page::SpacePageDraft,

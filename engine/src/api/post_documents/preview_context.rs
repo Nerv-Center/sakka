@@ -17,10 +17,18 @@ pub(super) struct PreviewInputs {
 pub(super) async fn inputs(
     state: &AppState,
     body_bytes: usize,
+    sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<PreviewInputs, AuthoringError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "document-source-capture",
+        &state.project_dir.to_string_lossy(),
+    )
+    .await;
     let labels = crate::api::build_handler::preview_spoiler_labels(&state.pool).await;
     let project = state.project_dir.clone();
     let (modules, media) = tokio::task::spawn_blocking(move || -> Result<_, CompileError> {
+        let _sources = sources;
         let media = SiteConfig::load(&project)
             .map_err(|_| CompileError::InvalidInput("Site configuration unavailable".into()))?
             .media
@@ -58,12 +66,26 @@ pub(super) async fn inputs(
 pub(crate) async fn preview_context(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    Extension(sources): Extension<crate::api::mutation::SourceReadContext>,
     Path(space): Path<String>,
 ) -> Result<PrivateJson<DocumentPreviewContext>, AuthoringError> {
     store::list_documents(&state.pool, &reader(&user), &space, None, 1).await?;
     Ok(PrivateJson(DocumentPreviewContext {
-        dependency_fingerprint: inputs(&state, 0).await?.fingerprint,
+        dependency_fingerprint: inputs(&state, 0, sources.lease().map_err(source_error)?)
+            .await?
+            .fingerprint,
     }))
+}
+
+pub(super) fn source_error(error: crate::api::ApiError) -> AuthoringError {
+    if error.status() == axum::http::StatusCode::UNAUTHORIZED {
+        return AuthoringError::credential_revoked();
+    }
+    AuthoringError::new(
+        error.status(),
+        "unavailable",
+        "Source context is unavailable",
+    )
 }
 pub(crate) async fn revision_document(
     State(state): State<Arc<AppState>>,

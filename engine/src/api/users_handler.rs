@@ -88,6 +88,8 @@ pub async fn update_role(
     headers: HeaderMap,
     Json(payload): Json<UpdateRole>,
 ) -> Result<Json<UserEntry>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let role = match payload.role.as_str() {
         "admin" => sakka_db::users::Role::Admin,
         "user" => sakka_db::users::Role::User,
@@ -183,6 +185,8 @@ pub async fn delete(
 
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("account-delete", &auth_user.username).await;
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let presenting_hash = if auth_user.id == 0 {
         None
     } else {

@@ -54,6 +54,7 @@ pub async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<PageEditorState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let previous = load(&state, &slug).await?;
     if previous.revision != body.expected_revision {
         return Err(ApiError::conflict("Page changed; reload before saving"));
@@ -75,11 +76,14 @@ pub async fn publish(
     headers: HeaderMap,
     Json(body): Json<PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     // A disconnected requester cannot leave a committed job without waking
     // its worker. This task awaits acceptance only, never site rendering.
-    tokio::spawn(async move { accept_publication(state, auth_user, headers, slug, body).await })
-        .await
-        .map_err(|e| ApiError::internal(format!("Publication request failed: {e}")))?
+    tokio::spawn(
+        async move { accept_publication(state, auth_user, headers, slug, body, sources).await },
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("Publication request failed: {e}")))?
 }
 
 async fn accept_publication(
@@ -88,7 +92,9 @@ async fn accept_publication(
     headers: HeaderMap,
     slug: String,
     body: PublishRequest,
+    sources: crate::mutation_store::ReadGate,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    let _sources = sources;
     let _guard = PUBLISH_LOCK.lock().await;
     let current = load(&state, &slug).await?;
     validate_draft(&state, &slug, &current.draft, Some(&current.draft)).await?;

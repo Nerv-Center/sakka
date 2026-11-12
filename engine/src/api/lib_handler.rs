@@ -111,25 +111,21 @@ pub async fn update(
     Path(name): Path<String>,
     Json(payload): Json<UpdateLibPayload>,
 ) -> Result<Json<LibModuleContent>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
 
-        let writer = crate::api::settings_scoped::begin_current_admin_write(
+        let mut writer = crate::api::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
         .await?;
 
         let lib_dir = state.project_dir.join("lib");
         let path = lib_dir.join(format!("{}.typ", name));
-        let content = payload.content.clone();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            std::fs::create_dir_all(&lib_dir)
-                .map_err(|e| anyhow::anyhow!("Failed to create lib directory: {}", e))?;
-            std::fs::write(&path, content)
-                .map_err(|e| anyhow::anyhow!("Failed to write module: {}", e))
-        })
-        .await??;
-        writer.commit().await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        operation.write(&path, payload.content.as_bytes()).await?;
+        operation.finish(writer.commit().await).await?;
 
         state
             .commit_queue
@@ -172,20 +168,23 @@ pub async fn delete(
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
 
-        let writer = crate::api::settings_scoped::begin_current_admin_write(
+        let mut writer = crate::api::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
         .await?;
 
         let path = state.project_dir.join("lib").join(format!("{}.typ", name));
-        tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::remove_file(&path)))
-            .await?
-            .ok_or_else(|| ApiError::not_found(format!("Module '{}' not found", name)))?
-            .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
-        writer.commit().await?;
+        if !path.exists() {
+            return Err(ApiError::not_found(format!("Module '{}' not found", name)));
+        }
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        operation.remove(&path).await?;
+        operation.finish(writer.commit().await).await?;
 
         state
             .commit_queue

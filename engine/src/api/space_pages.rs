@@ -133,6 +133,7 @@ async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<(StatusCode, Json<SpacePageEditorState>), ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     space_portals::authorize(&state, &user, &space).await?;
     let template = body.template.as_deref().unwrap_or("blank-sections");
     if !crate::api::pages_handler::TEMPLATES
@@ -215,6 +216,7 @@ async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SpacePageEditorState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     space_portals::authorize(&state, &user, &space).await?;
     let previous = load(&state, &space, &key).await?;
     validate(&state, &user, &space, &body.draft, &previous.draft).await?;
@@ -232,6 +234,7 @@ async fn remove(
     Extension(user): Extension<AuthUser>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     space_portals::authorize(&state, &user, &space).await?;
     load(&state, &space, &key).await?;
     #[cfg(test)]
@@ -263,7 +266,9 @@ async fn publish(
     headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     tokio::spawn(async move {
+        let _sources = sources;
         space_portals::authorize(&state, &user, &space).await?;
         let current = load(&state, &space, &key).await?;
         validate(&state, &user, &space, &current.draft, &current.draft).await?;

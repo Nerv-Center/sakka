@@ -2,7 +2,9 @@
 //! missing entries are already removed and unknown contents are retained.
 
 use crate::mutation_store::manifest::Manifest;
-use crate::mutation_store::paths::{State, checked, ordinary, relative, state};
+use crate::mutation_store::paths::{
+    State, checked, directory_metadata_digest, ordinary, relative, state,
+};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -24,7 +26,14 @@ struct Header {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Kind {
     File { digest: String },
-    Directory,
+    Directory { digest: String },
+}
+
+fn file_digest(path: &Path) -> Result<String> {
+    match state(path)? {
+        Some(State::File { digest }) => Ok(digest),
+        _ => anyhow::bail!("Cleanup file disappeared or changed type"),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -68,15 +77,14 @@ fn valid_entry(entry: &Entry, manifest: Option<&Manifest>) -> Result<()> {
             && manifest.is_none_or(|m| m.owns(root)),
         "Unowned cleanup artifact"
     );
-    if let Kind::File { digest } = &entry.state {
-        ensure!(
-            State::File {
-                digest: digest.clone()
-            }
-            .valid(),
-            "Invalid cleanup file digest"
-        );
-    }
+    let (Kind::File { digest } | Kind::Directory { digest }) = &entry.state;
+    ensure!(
+        State::File {
+            digest: digest.clone()
+        }
+        .valid(),
+        "Invalid cleanup file digest"
+    );
     Ok(())
 }
 
@@ -167,11 +175,11 @@ pub(crate) fn prepare(directory: &Path, id: &str, manifest: &Manifest) -> Result
             let metadata = ordinary(entry.path())?
                 .ok_or_else(|| anyhow::anyhow!("Artifact changed during cleanup preparation"))?;
             let kind = if metadata.is_dir() {
-                Kind::Directory
+                Kind::Directory {
+                    digest: directory_metadata_digest(entry.path())?,
+                }
             } else {
-                let State::File { digest } = state(entry.path())?.unwrap() else {
-                    unreachable!()
-                };
+                let digest = file_digest(entry.path())?;
                 Kind::File { digest }
             };
             let entry = Entry {
@@ -188,10 +196,22 @@ pub(crate) fn prepare(directory: &Path, id: &str, manifest: &Manifest) -> Result
     output.flush()?;
     output.get_ref().sync_all()?;
     drop(output);
-    let State::File { digest } = state(&path)?.unwrap() else {
-        unreachable!()
-    };
-    Ok(digest)
+    file_digest(&path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cleanup_file_removed_during_inventory_returns_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("backup");
+        fs::write(&file, b"original").unwrap();
+        assert!(ordinary(&file).unwrap().unwrap().is_file());
+        fs::remove_file(&file).unwrap();
+        assert!(file_digest(&file).is_err());
+    }
 }
 
 pub(crate) fn finish(directory: &Path, id: &str, digest: &str, manifest: &Manifest) -> Result<()> {
@@ -236,10 +256,14 @@ pub(crate) fn finish(directory: &Path, id: &str, digest: &str, manifest: &Manife
                 );
                 fs::remove_file(path)?;
             }
-            Kind::Directory => {
+            Kind::Directory { digest } => {
                 ensure!(
                     ordinary(&path)?.is_some_and(|m| m.is_dir()),
                     "Cleanup directory changed type"
+                );
+                ensure!(
+                    directory_metadata_digest(&path)? == digest,
+                    "Cleanup directory changed unexpectedly"
                 );
                 fs::remove_dir(path)?;
             }

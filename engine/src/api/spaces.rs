@@ -255,21 +255,6 @@ pub struct CreateSpace {
     default_license: Option<String>,
 }
 
-fn remove_new_empty_space_dirs(
-    space_dir: &std::path::Path,
-    general_dir: &std::path::Path,
-    space_existed: bool,
-    general_existed: bool,
-) -> std::io::Result<()> {
-    if !general_existed && general_dir.is_dir() {
-        std::fs::remove_dir(general_dir)?;
-    }
-    if !space_existed && space_dir.is_dir() {
-        std::fs::remove_dir(space_dir)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 async fn creation_headers(pool: &sakka_db::Pool, user_id: i64) -> HeaderMap {
     let token = sakka_auth::generate_token();
@@ -290,183 +275,169 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
-    let slug = slug::slugify(&payload.name);
-    if slug.is_empty() {
-        return Err(ApiError::bad_request(
-            "Name resolves to empty slug after sanitization",
-        ));
-    }
-    validate_slug(&slug)?;
-
-    if sakka_db::spaces::exists(&state.pool, &slug).await? {
-        return Err(ApiError::conflict(format!(
-            "Space '{}' already exists",
-            slug
-        )));
-    }
-
-    if let Some(ref sections) = payload.sections {
-        check_sections(sections)?;
-    }
-    let sections_json = payload.sections.as_ref().and_then(|s| {
-        if s.is_empty() {
-            None
-        } else {
-            serde_json::to_string(s).ok()
-        }
-    });
-
-    check_card_identity(
-        payload.card_label.as_deref(),
-        payload.accent_color.as_deref(),
-    )?;
-    check_card_source(
-        payload.card_source.as_deref(),
-        payload.card_animation.as_deref(),
-    )?;
-
-    if let Some(ref cover) = payload.cover
-        && !cover.is_empty()
-    {
-        validate_media_filename(cover)?;
-    }
-    if let Some(ref cover_video) = payload.cover_video
-        && !cover_video.is_empty()
-    {
-        validate_media_filename(cover_video)?;
-    }
-    let visibility = payload
-        .visibility
-        .as_deref()
-        .map(str::parse::<SpaceVisibility>)
-        .transpose()
-        .map_err(ApiError::bad_request)?
-        .unwrap_or_default();
-    let default_visibility = payload
-        .default_visibility
-        .as_deref()
-        .map(parse_default_visibility)
-        .transpose()?
-        .flatten();
-
-    let theme = payload.theme.filter(|theme| !theme.is_empty());
-
-    let row = SpaceRow {
-        slug: slug.clone(),
-        name: payload.name,
-        description: payload.description,
-        theme: None, // theme lives in theme_assignments, not the row
-        space_type: payload.space_type.unwrap_or_else(|| "blog".into()),
-        layout: payload.layout,
-        sections_json,
-        cover: payload.cover,
-        cover_remix_id: payload.cover_remix_id,
-        visibility,
-        default_visibility,
-        default_license: payload.default_license,
-        sort_order: 0,
-        backend_name: None,
-        git_remote: None,
-        cover_video: payload.cover_video,
-        card_label: payload.card_label.and_then(|l| {
-            let t = l.trim().to_string();
-            if t.is_empty() { None } else { Some(t) }
-        }),
-        accent_color: payload
-            .accent_color
-            .and_then(|a| if a.is_empty() { None } else { Some(a) }),
-        card_source: payload.card_source,
-        card_animation: payload.card_animation,
-    };
-    use sakka_db::grant_authority::GrantActor;
-    use sakka_db::spaces::authorized_create::BeginSpaceCreate;
-    let hash = if auth_user.id == 0 {
-        None
-    } else {
-        Some(
-            super::presented_credential_hash(&headers, state.is_https).ok_or_else(|| {
-                ApiError::from_auth(super::auth_core::AuthError::InvalidCredentials)
-            })?,
-        )
-    };
-    let actor = match hash.as_deref() {
-        Some(presenting_hash) => GrantActor::Personal {
-            user_id: auth_user.id,
-            presenting_hash,
-        },
-        None => GrantActor::GlobalToken,
-    };
-    let mut writer = match sakka_db::spaces::authorized_create::begin(&state.pool, actor).await? {
-        BeginSpaceCreate::Granted(writer) => writer,
-        BeginSpaceCreate::CredentialRevoked => {
-            return Err(ApiError::from_auth(
-                super::auth_core::AuthError::InvalidCredentials,
+    crate::api::mutation::run(state.clone(), move |operation| async move {
+        let slug = slug::slugify(&payload.name);
+        if slug.is_empty() {
+            return Err(ApiError::bad_request(
+                "Name resolves to empty slug after sanitization",
             ));
         }
-        BeginSpaceCreate::AuthorityRevoked => {
-            return Err(ApiError::forbidden("Administrator permission required"));
-        }
-    };
-    if !writer.insert(&row, auth_user.id, theme.as_deref()).await? {
-        return Err(ApiError::conflict(format!(
-            "Space '{}' already exists",
-            slug
-        )));
-    }
+        validate_slug(&slug)?;
 
-    let space_dir = state.project_dir.join("content").join(&slug);
-    let general_dir = space_dir.join("general");
-    // Creating the directories and undoing a failed creation stay one step.
-    let (space_existed, general_existed) = tokio::task::spawn_blocking({
-        let (space_dir, general_dir) = (space_dir.clone(), general_dir.clone());
-        move || {
-            let space_existed = space_dir.exists();
-            let general_existed = general_dir.exists();
-            if let Err(error) = std::fs::create_dir_all(&general_dir) {
-                remove_new_empty_space_dirs(
-                    &space_dir,
-                    &general_dir,
-                    space_existed,
-                    general_existed,
-                )?;
-                return Err(error);
+        if sakka_db::spaces::exists(&state.pool, &slug).await? {
+            return Err(ApiError::conflict(format!(
+                "Space '{}' already exists",
+                slug
+            )));
+        }
+
+        if let Some(ref sections) = payload.sections {
+            check_sections(sections)?;
+        }
+        let sections_json = payload.sections.as_ref().and_then(|s| {
+            if s.is_empty() {
+                None
+            } else {
+                serde_json::to_string(s).ok()
             }
-            Ok((space_existed, general_existed))
+        });
+
+        check_card_identity(
+            payload.card_label.as_deref(),
+            payload.accent_color.as_deref(),
+        )?;
+        check_card_source(
+            payload.card_source.as_deref(),
+            payload.card_animation.as_deref(),
+        )?;
+
+        if let Some(ref cover) = payload.cover
+            && !cover.is_empty()
+        {
+            validate_media_filename(cover)?;
         }
+        if let Some(ref cover_video) = payload.cover_video
+            && !cover_video.is_empty()
+        {
+            validate_media_filename(cover_video)?;
+        }
+        let visibility = payload
+            .visibility
+            .as_deref()
+            .map(str::parse::<SpaceVisibility>)
+            .transpose()
+            .map_err(ApiError::bad_request)?
+            .unwrap_or_default();
+        let default_visibility = payload
+            .default_visibility
+            .as_deref()
+            .map(parse_default_visibility)
+            .transpose()?
+            .flatten();
+
+        let theme = payload.theme.filter(|theme| !theme.is_empty());
+
+        let row = SpaceRow {
+            slug: slug.clone(),
+            name: payload.name,
+            description: payload.description,
+            theme: None, // theme lives in theme_assignments, not the row
+            space_type: payload.space_type.unwrap_or_else(|| "blog".into()),
+            layout: payload.layout,
+            sections_json,
+            cover: payload.cover,
+            cover_remix_id: payload.cover_remix_id,
+            visibility,
+            default_visibility,
+            default_license: payload.default_license,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+            cover_video: payload.cover_video,
+            card_label: payload.card_label.and_then(|l| {
+                let t = l.trim().to_string();
+                if t.is_empty() { None } else { Some(t) }
+            }),
+            accent_color: payload
+                .accent_color
+                .and_then(|a| if a.is_empty() { None } else { Some(a) }),
+            card_source: payload.card_source,
+            card_animation: payload.card_animation,
+        };
+        use sakka_db::grant_authority::GrantActor;
+        use sakka_db::spaces::authorized_create::BeginSpaceCreate;
+        let hash = if auth_user.id == 0 {
+            None
+        } else {
+            Some(
+                super::presented_credential_hash(&headers, state.is_https).ok_or_else(|| {
+                    ApiError::from_auth(super::auth_core::AuthError::InvalidCredentials)
+                })?,
+            )
+        };
+        let actor = match hash.as_deref() {
+            Some(presenting_hash) => GrantActor::Personal {
+                user_id: auth_user.id,
+                presenting_hash,
+            },
+            None => GrantActor::GlobalToken,
+        };
+        let mut writer =
+            match sakka_db::spaces::authorized_create::begin(&state.pool, actor).await? {
+                BeginSpaceCreate::Granted(writer) => writer,
+                BeginSpaceCreate::CredentialRevoked => {
+                    return Err(ApiError::from_auth(
+                        super::auth_core::AuthError::InvalidCredentials,
+                    ));
+                }
+                BeginSpaceCreate::AuthorityRevoked => {
+                    return Err(ApiError::forbidden("Administrator permission required"));
+                }
+            };
+        if !writer.insert(&row, auth_user.id, theme.as_deref()).await? {
+            return Err(ApiError::conflict(format!(
+                "Space '{}' already exists",
+                slug
+            )));
+        }
+
+        let general_dir = state
+            .project_dir
+            .join("content")
+            .join(&slug)
+            .join("general");
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        operation.mkdir(&general_dir).await?;
+        operation.finish(writer.commit().await).await?;
+
+        state
+            .commit_queue
+            .commit(format!("Create space {}", slug))
+            .await;
+
+        let pool = state.pool.clone();
+        let uid = auth_user.id;
+        let slug_audit = slug.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                Some(uid),
+                sakka_db::audit::actions::SPACE_CREATE,
+                Some("space"),
+                Some(&slug_audit),
+                None,
+                None,
+            )
+            .await;
+        });
+
+        let theme = resolve_space_theme(&state.pool, &row.slug).await;
+        let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
+        Ok(Json(space_info_from_row(row, theme, count, true)))
     })
-    .await??;
-    if let Err(error) = writer.commit().await {
-        tokio::task::spawn_blocking(move || {
-            remove_new_empty_space_dirs(&space_dir, &general_dir, space_existed, general_existed)
-        })
-        .await??;
-        return Err(error.into());
-    }
-
-    state
-        .commit_queue
-        .commit(format!("Create space {}", slug))
-        .await;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let slug_audit = slug.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::SPACE_CREATE,
-            Some("space"),
-            Some(&slug_audit),
-            None,
-            None,
-        )
-        .await;
-    });
-
-    let theme = resolve_space_theme(&state.pool, &row.slug).await;
-    let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
-    Ok(Json(space_info_from_row(row, theme, count, true)))
+    .await
 }
 
 #[derive(Deserialize)]
@@ -502,6 +473,8 @@ pub async fn update_authorized(
     crate::api::require_space_admin(&state.pool, &auth_user, &space).await?;
     #[cfg(test)]
     inflight_update_tests::pause_after_auth(&space).await;
+    let mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let changes_layout = payload.layout.is_some()
         || payload.sections.is_some()
         || payload
@@ -686,6 +659,7 @@ pub async fn update_authorized(
         let cn = codename.clone();
         let sp = space.clone();
         let _ = tokio::task::spawn_blocking(move || {
+            let _mutation = mutation;
             #[cfg(test)]
             inflight_update_tests::record_mirror(&sp);
             if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
@@ -696,6 +670,8 @@ pub async fn update_authorized(
             }
         })
         .await;
+    } else {
+        drop(mutation);
     }
 
     state
@@ -724,6 +700,7 @@ pub async fn update_authorized(
         .await;
     });
 
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
     Ok(Json(space_info_from_row(row, theme, count, true)))
@@ -937,6 +914,8 @@ mod inflight_create_tests;
 mod inflight_update_tests;
 #[cfg(test)]
 mod name_tests;
+#[cfg(test)]
+mod recovery_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

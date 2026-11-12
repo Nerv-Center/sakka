@@ -270,10 +270,12 @@ pub async fn setup_start(
     };
 
     // Load site title for the otpauth URI issuer field
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let issuer = crate::site_config::load(&state.project_dir)
         .await
         .map(|c| c.title)
         .unwrap_or_else(|_| "Sakka".to_string());
+    drop(sources);
 
     let totp = TOTP::new(
         Algorithm::SHA1,

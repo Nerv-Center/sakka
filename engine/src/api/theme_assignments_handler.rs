@@ -49,6 +49,13 @@ pub async fn set_assignment(
     headers: HeaderMap,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "theme-assignment-capture",
+        &state.project_dir.to_string_lossy(),
+    )
+    .await;
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     // The site default and the homepage read their themes from the
     // `site.default_theme` and `site.homepage_theme` settings only; an
     // assignment for either would be stored and never used.

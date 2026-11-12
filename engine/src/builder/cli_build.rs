@@ -9,13 +9,21 @@ fn database_evidence(project: &Path) -> Result<bool> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(e) => return Err(e.into()),
     };
-    Ok(local || std::env::var_os("DATABASE_URL").is_some())
+    // A previous database-enabled server may have used PostgreSQL even when
+    // this shell no longer has its DATABASE_URL. Never fall back to drafts.
+    let runtime_journal = project
+        .join(crate::project_lock::STORE)
+        .join("format")
+        .try_exists()?;
+    Ok(local || runtime_journal || std::env::var_os("DATABASE_URL").is_some())
 }
 pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
+    let generation = crate::publication::BuildGeneration::begin(output)?;
+    let _sources = crate::project_lock::source(project)?;
     if database_evidence(project)? {
         #[cfg(feature = "serve")]
         {
-            return managed(project, output, drafts);
+            return managed(project, generation, drafts);
         }
         #[cfg(not(feature = "serve"))]
         {
@@ -24,9 +32,9 @@ pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
             );
         }
     }
-    super::build(
+    super::render::render_into(
         project,
-        output,
+        generation.path(),
         drafts,
         &Default::default(),
         &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
@@ -36,11 +44,16 @@ pub(crate) fn build(project: &Path, output: &Path, drafts: bool) -> Result<()> {
         true,
         None,
         &Default::default(),
-    )
-    .map(|_| ())
+        Default::default(),
+    )?;
+    super::pipeline::finish(project, generation, true)
 }
 #[cfg(feature = "serve")]
-fn managed(project: &Path, output: &Path, drafts: bool) -> Result<()> {
+fn managed(
+    project: &Path,
+    generation: crate::publication::BuildGeneration,
+    drafts: bool,
+) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     let pool = runtime
         .block_on(sakka_db::existing::connect(project))
@@ -54,7 +67,6 @@ fn managed(project: &Path, output: &Path, drafts: bool) -> Result<()> {
         let revision=sakka_db::build_revision::read(&pool).await?;
         Ok::<_,anyhow::Error>((revision,preloaded(&pool,project).await?))
     }).map_err(|_|anyhow::anyhow!("Frozen publication inputs are unavailable or need recovery. Start the server and retry."))?;
-    let generation = crate::publication::BuildGeneration::begin(output)?;
     super::render::render_into(
         project,
         generation.path(),

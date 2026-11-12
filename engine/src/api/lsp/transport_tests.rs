@@ -65,13 +65,14 @@ async fn exercise(
         initialized,
         runtime: tokio::runtime::Handle::current(),
     };
-    let root = project.path().to_owned();
+    let modules = crate::compiler_process::sources::load_modules(project.path(), 0).unwrap();
     let image = probe_path();
     if operation == "healthy" {
         limits.initialize = Duration::from_secs(10);
     }
-    let supervisor =
-        tokio::task::spawn_blocking(move || run_with_limits(image, root, channels, permit, limits));
+    let supervisor = tokio::task::spawn_blocking(move || {
+        run_with_limits(image, modules, channels, permit, limits)
+    });
     let ready = tokio::time::timeout(Duration::from_secs(10), receive)
         .await
         .unwrap()

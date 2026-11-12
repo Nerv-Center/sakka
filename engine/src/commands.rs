@@ -9,6 +9,8 @@ mod operator;
 #[cfg(feature = "serve")]
 pub use operator::operator;
 #[cfg(test)]
+mod recovery_tests;
+#[cfg(test)]
 mod tests;
 
 use std::path::Path;
@@ -25,6 +27,8 @@ use sakka_content::config::SiteConfig;
 static SCAFFOLD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/scaffold");
 
 pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
+    std::fs::create_dir_all(project_dir)?;
+    let _sources = crate::project_lock::source(project_dir)?;
     let site_name = name.unwrap_or_else(|| {
         project_dir
             .file_name()
@@ -79,13 +83,17 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// too, so a stale file left over from an older binary can't linger and break
 /// template loading.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
+    restore_default_theme_at(&project_dir.join("themes").join(BASE_THEME))
+}
+
+/// Populate a staged theme without requiring a second project directory.
+pub(crate) fn restore_default_theme_at(target: &Path) -> Result<()> {
     let default_theme_scaffold = SCAFFOLD
         .get_dir(format!("themes/{BASE_THEME}"))
         .ok_or_else(|| anyhow!("Scaffold missing themes/{BASE_THEME} directory"))?;
 
-    let target = project_dir.join("themes").join(BASE_THEME);
-    std::fs::create_dir_all(&target)?;
-    extract_dir_overwrite(default_theme_scaffold, &target, true)?;
+    std::fs::create_dir_all(target)?;
+    extract_dir_overwrite(default_theme_scaffold, target, true)?;
     Ok(())
 }
 
@@ -187,6 +195,7 @@ fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
 }
 
 pub fn new(project_dir: &Path, kind: NewKind) -> Result<()> {
+    let _sources = crate::project_lock::source(project_dir)?;
     match kind {
         NewKind::Space { name } => new_space(project_dir, &name),
         NewKind::Category { path } => new_category(project_dir, &path),
@@ -326,6 +335,7 @@ fn new_theme(project_dir: &Path, name: &str, from: &str) -> Result<()> {
 }
 
 pub fn theme(project_dir: &Path, action: crate::cli::ThemeAction) -> Result<()> {
+    let _sources = crate::project_lock::source(project_dir)?;
     use crate::cli::ThemeAction;
     match action {
         ThemeAction::Migrate { write } => theme_migrate(project_dir, write),
@@ -721,6 +731,7 @@ pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
 }
 
 pub fn token(project_dir: &Path, action: TokenAction) -> Result<()> {
+    let _sources = crate::project_lock::source(project_dir)?;
     match action {
         TokenAction::Set => token_set(project_dir),
         TokenAction::Generate => token_generate(project_dir),
@@ -785,6 +796,7 @@ fn token_remove(project_dir: &Path) -> Result<()> {
 }
 
 pub fn setup_token(project_dir: &Path, action: SetupTokenAction) -> Result<()> {
+    let _sources = crate::project_lock::source(project_dir)?;
     match action {
         SetupTokenAction::Generate => setup_token_generate(project_dir),
         SetupTokenAction::Remove => setup_token_remove(project_dir),

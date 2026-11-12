@@ -63,12 +63,18 @@ pub async fn get(pool: &Pool, id: &str) -> anyhow::Result<Option<PostExportRecei
 /// A replay cannot move the active-generation marker back to an older receipt.
 pub async fn finish(pool: &Pool, id: &str) -> anyhow::Result<()> {
     let mut tx = begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
+    finish_in(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Finalize source-mirror state in the transaction that owns its file receipt.
+pub async fn finish_in(tx: &mut sqlx::Transaction<'_, crate::Db>, id: &str) -> anyhow::Result<()> {
+    crate::sidebars::lock_queue(tx).await?;
     let finalized = storage::validate(&mut **tx, id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Post export receipt is missing"))?;
     if finalized {
-        tx.commit().await?;
         return Ok(());
     }
     sqlx::query(sq(
@@ -83,8 +89,7 @@ pub async fn finish(pool: &Pool, id: &str) -> anyhow::Result<()> {
     .bind(id)
     .execute(&mut **tx)
     .await?;
-    crate::publications::posts::reconcile_routes(&mut tx).await?;
-    tx.commit().await?;
+    crate::publications::posts::reconcile_routes(tx).await?;
     Ok(())
 }
 /// Retain the active receipt and every unfinished generation for reconciliation.

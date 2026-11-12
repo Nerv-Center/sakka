@@ -95,7 +95,7 @@ pub async fn update_config(
     headers: HeaderMap,
     Json(payload): Json<UpsertBackendConfig>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         if payload.backend_type != "local" && payload.backend_type != "s3" {
             return Err(ApiError::bad_request(format!(
                 "Invalid backend type: '{}'. Use 'local' or 's3'.",
@@ -116,7 +116,7 @@ pub async fn update_config(
             )));
         }
 
-        let writer =
+        let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
                 .await?;
         let mut config = crate::site_config::load(&state.project_dir).await?;
@@ -163,8 +163,11 @@ pub async fn update_config(
             bc.path_style = v;
         }
 
-        crate::site_config::save(&config, &state.project_dir).await?;
-        writer.commit().await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
+        operation.finish(writer.commit().await).await?;
         Ok(Json(build_response(&config)))
     })
     .await
@@ -177,8 +180,8 @@ pub async fn delete_backend(
     headers: HeaderMap,
     Json(payload): Json<DeleteBackendRequest>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
-    crate::api::mutation::run(async move {
-        let writer =
+    crate::api::mutation::run(state.clone(), move |operation| async move {
+        let mut writer =
             crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
                 .await?;
         let mut config = crate::site_config::load(&state.project_dir).await?;
@@ -199,8 +202,11 @@ pub async fn delete_backend(
         }
 
         config.media.backends.remove(&payload.name);
-        crate::site_config::save(&config, &state.project_dir).await?;
-        writer.commit().await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
+        operation.finish(writer.commit().await).await?;
         Ok(Json(build_response(&config)))
     })
     .await

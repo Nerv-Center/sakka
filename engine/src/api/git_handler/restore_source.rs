@@ -4,7 +4,6 @@ use crate::api::{ApiError, auth::AuthUser, git_handler::RestoreRequest};
 use crate::serve::AppState;
 use axum::http::HeaderMap;
 use sakka_content::content::frontmatter::parse_frontmatter;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(super) async fn restore_snapshot(
@@ -15,7 +14,7 @@ pub(super) async fn restore_snapshot(
     codename: Option<String>,
     relative: String,
 ) -> Result<(), ApiError> {
-    tokio::spawn(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         let mut tx = crate::api::begin_content_write(
             &state.pool,
             &headers,
@@ -51,15 +50,12 @@ pub(super) async fn restore_snapshot(
         if let Some(name) = &codename {
             targets.push(state.project_dir.join(".repos").join(name).join(inner));
         }
-        let sources = tokio::task::spawn_blocking(move || {
-            targets
-                .into_iter()
-                .map(backup)
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .await??;
-        let was_publicly_readable = sources[0]
-            .1
+        let previous = match tokio::fs::read(&path).await {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let was_publicly_readable = previous
             .as_deref()
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
             .and_then(|source| parse_frontmatter(source).ok())
@@ -88,42 +84,21 @@ pub(super) async fn restore_snapshot(
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
-        let saved = async {
-            let mtime = tokio::task::spawn_blocking({
-                let targets: Vec<PathBuf> = sources.iter().map(|(path, _)| path.clone()).collect();
-                let (raw, path) = (raw.clone(), path.clone());
-                move || {
-                    for target in &targets {
-                        if let Some(parent) = target.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(target, &raw)?;
-                    }
-                    Ok::<_, ApiError>(sakka_db::posts::file_mtime_ms(&path))
-                }
-            })
-            .await??;
-            sakka_db::posts::update_file_mtime_in(
-                &mut tx,
-                &request.space,
-                &request.category,
-                &request.slug,
-                mtime?,
-            )
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
-            tx.commit().await?;
-            Ok::<_, ApiError>(())
+        for target in targets {
+            operation.write(&target, raw.as_bytes()).await?;
         }
-        .await;
-        if let Err(error) = saved {
-            let undone = tokio::task::spawn_blocking(move || rollback_sources(&sources)).await?;
-            undone.map_err(|undo| {
-                ApiError::internal(format!(
-                    "Restore failed: {error:?}; source restoration failed: {undo}"
-                ))
-            })?;
-            return Err(error);
-        }
+        sakka_db::posts::update_file_mtime_in(
+            &mut tx,
+            &request.space,
+            &request.category,
+            &request.slug,
+            sakka_db::posts::file_mtime_ms(&path)?,
+        )
+        .await?;
+        operation.finish(tx.commit().await).await?;
         crate::api::commit_for_space(
             &state,
             &request.space,
@@ -135,27 +110,4 @@ pub(super) async fn restore_snapshot(
         Ok(())
     })
     .await
-    .map_err(ApiError::internal)?
-}
-
-fn backup(path: PathBuf) -> Result<(PathBuf, Option<Vec<u8>>), ApiError> {
-    match std::fs::read(&path) {
-        Ok(bytes) => Ok((path, Some(bytes))),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((path, None)),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn rollback_sources(sources: &[(PathBuf, Option<Vec<u8>>)]) -> std::io::Result<()> {
-    for (path, previous) in sources {
-        match previous {
-            Some(bytes) => std::fs::write(path, bytes)?,
-            None => match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            },
-        }
-    }
-    Ok(())
 }

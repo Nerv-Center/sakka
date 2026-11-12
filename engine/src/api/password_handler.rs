@@ -80,6 +80,8 @@ pub async fn change_password_handler(
     let pool = state.pool.clone();
     let id = auth_user.id;
     let expected_hash = user.password_hash;
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let replaced = state
         .session_cache
         .revoke_user_after(id, async move {

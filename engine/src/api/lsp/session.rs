@@ -31,6 +31,18 @@ pub(super) async fn proxy_lsp(
 ) {
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
+    let (modules, permit) = match tokio::time::timeout(
+        transport::INITIALIZE_TIMEOUT,
+        capture_sources(project, &pool, &scope, permit),
+    )
+    .await
+    {
+        Ok(Ok(snapshot)) => snapshot,
+        _ => {
+            close(&mut socket, "Language server is unavailable").await;
+            return;
+        }
+    };
     let initialized = Arc::new(AtomicBool::new(false));
     let (input, reader) = mpsc::channel(transport::QUEUE_MESSAGES);
     let (writer, mut output) = mpsc::channel(transport::QUEUE_MESSAGES);
@@ -48,7 +60,7 @@ pub(super) async fn proxy_lsp(
     // The blocking supervisor owns admission even if this WebSocket future is
     // dropped. No native compilation or parsing happens in the server thread.
     let supervisor = tokio::task::spawn_blocking(move || {
-        let result = transport::run(image, project, channels, permit);
+        let result = transport::run(image, modules, channels, permit);
         if let Err(error) = &result {
             tracing::error!(%error, "Language-server supervisor stopped");
         }
@@ -137,6 +149,36 @@ pub(super) async fn proxy_lsp(
         close(&mut socket, "Language server stopped").await;
     }
 }
+
+async fn capture_sources(
+    project: PathBuf,
+    pool: &sakka_db::Pool,
+    scope: &LspAuth,
+    permit: OwnedSemaphorePermit,
+) -> Result<(Vec<(String, String)>, OwnedSemaphorePermit), CompileError> {
+    let sources = crate::mutation_store::recovery::read(&project, pool)
+        .await
+        .map_err(|_| CompileError::InvalidInput("Source recovery is unavailable".into()))?;
+    if !scope.currently_allowed(pool).await {
+        return Err(CompileError::InvalidInput("LSP access revoked".into()));
+    }
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "lsp-source-capture",
+        &project.to_string_lossy(),
+    )
+    .await;
+    tokio::task::spawn_blocking(move || {
+        let _sources = sources;
+        let modules = crate::compiler_process::sources::load_modules(&project, 0)?;
+        Ok((modules, permit))
+    })
+    .await
+    .map_err(|_| CompileError::Cancelled)?
+}
+
+#[cfg(test)]
+mod recovery_tests;
 
 async fn send_values(
     sender: &mpsc::Sender<Packet>,

@@ -1,5 +1,6 @@
 use super::*;
 use tempfile::TempDir;
+mod bootstrap_recovery;
 
 #[test]
 fn admin_wan_mfa_floor_upgrades_only_admin_optional_nonlocal() {

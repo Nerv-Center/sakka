@@ -176,6 +176,7 @@ async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SpacePortalEditorState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let row = authorize(&state, &user, &space).await?;
     let previous = load(&state, &row).await?;
     validate(&state, &user, &space, &body.draft, &previous.draft).await?;
@@ -254,7 +255,9 @@ async fn publish(
     headers: HeaderMap,
     Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     tokio::spawn(async move {
+        let _sources = sources;
         let row = authorize(&state, &user, &space).await?;
         let current = load(&state, &row).await?;
         validate(&state, &user, &space, &current.draft, &current.draft).await?;

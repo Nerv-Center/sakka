@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderName, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
@@ -55,10 +55,13 @@ pub struct PreviewResult {
 pub async fn preview(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<PreviewResult>, ApiError> {
     // Author authorization and rate limits precede shared compiler admission.
     // The worker receives virtual sources inside an enforced OS boundary.
+    let (auth_user, sources) =
+        super::mutation::read_for_request(&state, auth_user, &headers).await?;
     require_any_space_writer(&state.pool, &auth_user).await?;
 
     // Per-user token bucket: one author may flurry-edit but cannot monopolise
@@ -69,14 +72,13 @@ pub async fn preview(
 
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let spoiler_labels_json = preview_spoiler_labels(&state.pool).await;
-    let media_base = crate::site_config::load(&state.project_dir)
-        .await
-        .map(|c| c.media.base_url())
-        .unwrap_or_else(|_| "/media".to_string());
-
     let project = state.project_dir.clone();
     run_preview_compile(state.compiler.clone(), permit, move || {
         let modules = load_modules(&project, payload.body.len())?;
+        let media_base = sakka_content::config::SiteConfig::load(&project)
+            .map(|c| c.media.base_url())
+            .unwrap_or_else(|_| "/media".to_string());
+        drop(sources);
         Ok(CompileRequest {
             data: vec![],
             body: payload.body,

@@ -157,6 +157,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<(StatusCode, Json<SidebarEditorState>), ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let slug = uuid::Uuid::new_v4().to_string();
     let draft = SidebarDraft {
         title: body.title,
@@ -187,6 +188,7 @@ pub async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<Json<SidebarEditorState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let previous = load(&state, &slug).await?;
     validate(&state, &slug, &body.draft, Some(&previous.draft)).await?;
     let mut writer = begin_sidebar_write(&state, &auth_user, &headers).await?;
@@ -206,7 +208,9 @@ pub async fn publish(
     headers: HeaderMap,
     Json(body): Json<super::editor::PublishRequest>,
 ) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     tokio::spawn(async move {
+        let _sources = sources;
         let _guard = super::editor::publication_guard().await;
         let current = load(&state, &slug).await?;
         validate(&state, &slug, &current.draft, Some(&current.draft)).await?;

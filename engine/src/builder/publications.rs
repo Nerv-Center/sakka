@@ -11,6 +11,31 @@ mod exports;
 pub(super) mod owned_exports;
 pub(super) mod post_exports;
 
+pub(in crate::builder) fn mutation_error(error: crate::api::ApiError) -> anyhow::Error {
+    anyhow::anyhow!("Source coordination failed (HTTP {})", error.status())
+}
+
+pub(in crate::builder) async fn coordinate<T, W, F>(
+    project: PathBuf,
+    pool: sakka_db::Pool,
+    gate: crate::mutation_store::WriteGate,
+    work: W,
+) -> Result<T>
+where
+    T: Send + 'static,
+    W: FnOnce(crate::mutation_store::operation::Operation) -> F + Send + 'static,
+    F: std::future::Future<Output = Result<T>> + Send + 'static,
+{
+    crate::mutation_store::operation::run_prepared(
+        project,
+        pool,
+        gate,
+        move |operation| async move { Ok(work(operation).await) },
+    )
+    .await
+    .map_err(mutation_error)?
+}
+
 pub(super) async fn reconcile(
     pool: &sakka_db::Pool,
     generation: &BuildGeneration,
@@ -18,13 +43,64 @@ pub(super) async fn reconcile(
 ) -> Result<()> {
     let probe = generation.activation_probe();
     let active = tokio::task::spawn_blocking(move || probe.active_id()).await??;
-    if let Some(active) = active.as_deref() {
-        post_exports::finalize(pool, active, project).await?;
-        owned_exports::finalize(pool, active, project).await?;
-    }
-    for op in publications::building(pool).await? {
+    let gate = crate::mutation_store::recovery::acquire(project, pool)
+        .await
+        .map_err(mutation_error)?;
+    let operations = publications::building(pool).await?;
+    let pending = operations.clone();
+    let source_project = project.to_owned();
+    let source_pool = pool.clone();
+    let source_active = active.clone();
+    coordinate(
+        project.to_owned(),
+        pool.clone(),
+        gate,
+        move |operation| async move {
+            let (post, owned) = if let Some(active) = source_active.as_deref() {
+                (
+                    post_exports::recovery_plan(&source_pool, active, &source_project).await?,
+                    sakka_db::space_exports::get(&source_pool, active).await?,
+                )
+            } else {
+                (None, None)
+            };
+            let mut portals = Vec::new();
+            for op in &pending {
+                if op.generation.is_some()
+                    && op.generation == source_active
+                    && let Some(plan) = exports::plan(&source_pool, op, &source_project).await?
+                {
+                    portals.push(plan);
+                }
+            }
+            let mut tx = sakka_db::content_references::begin_write(&source_pool).await?;
+            operation
+                .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+                .await
+                .map_err(mutation_error)?;
+            if let Some(post) = post {
+                post_exports::apply_plan(&operation, &source_project, post).await?;
+                sakka_db::post_exports::finish_in(&mut tx, source_active.as_deref().unwrap())
+                    .await?;
+            }
+            if let Some(owned) = owned {
+                owned_exports::apply_snapshot(&operation, &source_project, owned).await?;
+            }
+            for (path, bytes) in portals {
+                operation
+                    .write(&path, &bytes)
+                    .await
+                    .map_err(mutation_error)?;
+            }
+            operation
+                .finish(tx.commit().await)
+                .await
+                .map_err(mutation_error)
+        },
+    )
+    .await?;
+    for op in operations {
         if op.generation.is_some() && op.generation == active {
-            exports::finalize(pool, &op, project).await?;
             publications::succeed(pool, &op.id).await?;
         } else {
             publications::terminal(
@@ -113,7 +189,39 @@ pub(super) async fn build(
             Ok(_) => {
                 // An export failure after activation stays recoverable. Do not
                 // report a failed build or promote a newer, unsaved revision.
-                exports::finalize(&pool, op, &export_project).await?;
+                let gate = crate::mutation_store::recovery::acquire(&export_project, &pool)
+                    .await
+                    .map_err(mutation_error)?;
+                let (export_pool, project, export_op) =
+                    (pool.clone(), export_project.clone(), op.clone());
+                coordinate(
+                    project.clone(),
+                    pool.clone(),
+                    gate,
+                    move |operation| async move {
+                        let portal = exports::plan(&export_pool, &export_op, &project).await?;
+                        let mut tx =
+                            sakka_db::content_references::begin_write(&export_pool).await?;
+                        operation
+                            .enlist(
+                                sakka_db::filesystem_mutations::record(&mut tx, operation.id())
+                                    .await?,
+                            )
+                            .await
+                            .map_err(mutation_error)?;
+                        if let Some((path, bytes)) = portal {
+                            operation
+                                .write(&path, &bytes)
+                                .await
+                                .map_err(mutation_error)?;
+                        }
+                        operation
+                            .finish(tx.commit().await)
+                            .await
+                            .map_err(mutation_error)
+                    },
+                )
+                .await?;
                 publications::succeed(&pool, &op.id).await?;
             }
             Err(error) => {

@@ -340,8 +340,12 @@ pub struct CssResponse {
 /// placements come from the request body rather than the database.
 pub async fn preview_addons(
     State(state): State<Arc<AppState>>,
+    Extension(user): Extension<crate::api::auth::AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<CssResponse>, ApiError> {
+    let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers).await?;
+    crate::api::operator_access::require(&state.pool, &user).await?;
     let theme = crate::site_themes::scope_theme(&state.pool, &state.project_dir, &body.scope)
         .await
         .unwrap_or_default();
@@ -370,6 +374,7 @@ pub async fn preview_addons(
     let project_dir = state.project_dir.clone();
     // The theme manifest and the addons are read off the runtime.
     let css = crate::blocking::run(move || {
+        let _sources = sources;
         let manifest = ThemeManifest::load(&project_dir.join("themes").join(&theme))
             .ok()
             .flatten();
@@ -522,7 +527,24 @@ mod tests {
                 params: json!({}),
             }],
         });
-        let request = preview_addons(State(state.clone()), body);
+        let (id, token) = crate::api::rbac_http_test::create_test_user(
+            &pool,
+            "addon-preview-operator",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        sakka_db::operators::grant(&pool, id).await.unwrap();
+        let user = crate::api::auth::AuthUser {
+            id,
+            username: "addon-preview-operator".into(),
+            role: "admin".into(),
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("sakka_session={token}").parse().unwrap(),
+        );
+        let request = preview_addons(State(state.clone()), Extension(user), headers, body);
         let preview = assert_reads_off_runtime(&style, CSS.as_bytes(), request)
             .await
             .unwrap();

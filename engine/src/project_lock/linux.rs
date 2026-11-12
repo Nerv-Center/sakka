@@ -1,0 +1,273 @@
+//! Preserve Linux source ownership and ACLs while preparing private replacements.
+//! Extended attributes are bounded and included in recovery fingerprints.
+#![allow(unsafe_code)]
+
+use anyhow::{Result, ensure};
+use std::ffi::CString;
+use std::fs::{self, File, OpenOptions};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
+use std::path::Path;
+
+const ATTRIBUTE_LIMIT: usize = 64 * 1024;
+const TOTAL_LIMIT: usize = 16 * 1024 * 1024;
+type Attributes = Vec<(CString, Vec<u8>)>;
+
+fn returned(value: libc::ssize_t) -> Result<usize> {
+    if value < 0 {
+        Err(std::io::Error::last_os_error().into())
+    } else {
+        Ok(value as usize)
+    }
+}
+
+pub(crate) fn attributes(file: &File) -> Result<Attributes> {
+    // SAFETY: the descriptor is borrowed for each call. Null is used only for
+    // size queries; every output buffer is allocated to the supplied length.
+    let size = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) };
+    if size < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP) {
+        return Ok(Vec::new());
+    }
+    let size = returned(size)?;
+    ensure!(
+        size <= ATTRIBUTE_LIMIT,
+        "Extended attribute names exceed limit"
+    );
+    if size == 0 {
+        return Ok(Vec::new());
+    }
+    let mut names = vec![0_u8; size];
+    let read = returned(unsafe {
+        libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len())
+    })?;
+    ensure!(
+        read == size && names.last() == Some(&0),
+        "Extended attributes changed"
+    );
+    let mut attributes = Vec::new();
+    let mut total = size;
+    for name in names[..names.len() - 1].split(|byte| *byte == 0) {
+        ensure!(
+            !name.is_empty() && attributes.len() < 1024,
+            "Invalid attribute inventory"
+        );
+        let name = CString::new(name)?;
+        let size = returned(unsafe {
+            libc::fgetxattr(file.as_raw_fd(), name.as_ptr(), std::ptr::null_mut(), 0)
+        })?;
+        total += size;
+        ensure!(
+            size <= ATTRIBUTE_LIMIT && total <= TOTAL_LIMIT,
+            "Extended attributes exceed limit"
+        );
+        let mut bytes = vec![0_u8; size];
+        let read = returned(unsafe {
+            libc::fgetxattr(
+                file.as_raw_fd(),
+                name.as_ptr(),
+                bytes.as_mut_ptr().cast(),
+                bytes.len(),
+            )
+        })?;
+        ensure!(read == size, "Extended attribute changed while reading");
+        attributes.push((name, bytes));
+    }
+    attributes.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(attributes)
+}
+
+fn set_attributes(file: &File, expected: &Attributes) -> Result<()> {
+    let current = attributes(file)?;
+    for (name, _) in &current {
+        if expected.iter().all(|(wanted, _)| wanted != name) {
+            // SAFETY: file owns a live descriptor and name is NUL terminated.
+            returned(
+                unsafe { libc::fremovexattr(file.as_raw_fd(), name.as_ptr()) } as libc::ssize_t,
+            )?;
+        }
+    }
+    for (name, bytes) in expected {
+        if current
+            .iter()
+            .any(|(found, value)| found == name && value == bytes)
+        {
+            continue;
+        }
+        // SAFETY: both pointers remain valid for the supplied byte length.
+        returned(unsafe {
+            libc::fsetxattr(
+                file.as_raw_fd(),
+                name.as_ptr(),
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                0,
+            )
+        } as libc::ssize_t)?;
+    }
+    ensure!(
+        attributes(file)? == *expected,
+        "Prepared extended attributes differ"
+    );
+    Ok(())
+}
+
+pub(crate) fn probe_write(destination: &Path) -> Result<()> {
+    let metadata = fs::metadata(destination)?;
+    ensure!(!metadata.permissions().readonly(), "Source is read-only");
+    OpenOptions::new().write(true).open(destination)?;
+    Ok(())
+}
+
+pub(crate) fn stage_file(stage: &Path, destination: &Path) -> Result<File> {
+    if crate::project_lock::ordinary(destination)?.is_some() {
+        probe_write(destination)?;
+    }
+    Ok(OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(stage)?)
+}
+
+fn creation_identity() -> Result<(u32, u32)> {
+    // Reading proc avoids changing the process-wide mask while other threads
+    // create files. A missing value refuses staging before source mutation.
+    let status = fs::read_to_string("/proc/self/status")?;
+    let value = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Umask:"))
+        .ok_or_else(|| anyhow::anyhow!("Process creation mask is unavailable"))?;
+    let gid = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Gid:"))
+        .and_then(|line| line.split_whitespace().nth(3))
+        .ok_or_else(|| anyhow::anyhow!("Filesystem group is unavailable"))?
+        .parse()?;
+    Ok((u32::from_str_radix(value.trim(), 8)?, gid))
+}
+
+fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
+    ensure!(
+        bytes.len() >= 4 && (bytes.len() - 4) % 8 == 0 && bytes[..4] == 2_u32.to_le_bytes(),
+        "Invalid default ACL"
+    );
+    let has_mask = bytes[4..]
+        .chunks_exact(8)
+        .any(|entry| u16::from_le_bytes([entry[0], entry[1]]) == 16);
+    let mut effective = 0;
+    for entry in bytes[4..].chunks_exact_mut(8) {
+        let tag = u16::from_le_bytes([entry[0], entry[1]]);
+        let bits = match tag {
+            1 => Some((6, 0o700)),
+            4 if !has_mask => Some((3, 0o070)),
+            16 => Some((3, 0o070)),
+            32 => Some((0, 0o007)),
+            _ => None,
+        };
+        if let Some((shift, mask)) = bits {
+            let permissions =
+                u16::from_le_bytes([entry[2], entry[3]]) & ((mode & mask) >> shift) as u16;
+            entry[2..4].copy_from_slice(&permissions.to_le_bytes());
+            effective |= (permissions as u32) << shift;
+        }
+    }
+    Ok((bytes, effective))
+}
+
+fn apply_metadata(file: &File, destination: &Path, parent: &Path, directory: bool) -> Result<()> {
+    let current = file.metadata()?;
+    let (uid, gid, mode, expected) =
+        if let Some(existing) = crate::project_lock::ordinary(destination)? {
+            ensure!(
+                existing.is_dir() == directory,
+                "Destination security type differs"
+            );
+            let source = File::open(destination)?;
+            (
+                existing.uid(),
+                existing.gid(),
+                existing.mode() & 0o7777,
+                attributes(&source)?,
+            )
+        } else {
+            let parent_file = File::open(parent)?;
+            let parent_metadata = parent_file.metadata()?;
+            let parent_attributes = attributes(&parent_file)?;
+            let default = parent_attributes
+                .iter()
+                .find(|(name, _)| name.as_bytes() == b"system.posix_acl_default");
+            let requested = if directory { 0o777 } else { 0o666 };
+            let mut expected: Attributes = attributes(file)?
+                .into_iter()
+                .filter(|(name, _)| !name.as_bytes().starts_with(b"system.posix_acl_"))
+                .collect();
+            let (mask, process_gid) = creation_identity()?;
+            let mut mode = requested & !mask;
+            if let Some((_, acl)) = default {
+                let (access, inherited_mode) = inherited_acl(acl.clone(), requested)?;
+                mode = inherited_mode;
+                // A three-entry ACL is represented entirely by the mode bits;
+                // Linux does not retain a redundant access-ACL xattr for it.
+                if access.len() > 4 + 3 * 8 {
+                    expected.push((CString::new("system.posix_acl_access")?, access));
+                }
+                if directory {
+                    expected.push((CString::new("system.posix_acl_default")?, acl.clone()));
+                }
+            }
+            let gid = if parent_metadata.mode() & 0o2000 != 0 {
+                if directory {
+                    mode |= 0o2000;
+                }
+                parent_metadata.gid()
+            } else {
+                process_gid
+            };
+            expected.sort_by(|a, b| a.0.cmp(&b.0));
+            (current.uid(), gid, mode, expected)
+        };
+    if (current.uid(), current.gid()) != (uid, gid) {
+        fchown(file, Some(uid), Some(gid))?;
+    }
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    set_attributes(file, &expected)?;
+    let actual = file.metadata()?;
+    ensure!(
+        actual.uid() == uid && actual.gid() == gid && actual.mode() & 0o7777 == mode,
+        "Prepared source ownership or mode differs"
+    );
+    file.sync_all()?;
+    Ok(())
+}
+
+pub(crate) fn finish_file(file: &File, destination: &Path) -> Result<()> {
+    apply_metadata(file, destination, destination.parent().unwrap(), false)
+}
+
+pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(source)
+        .follow_links(false)
+        .sort_by_file_name()
+    {
+        let entry = entry?;
+        let metadata = crate::project_lock::ordinary(entry.path())?
+            .ok_or_else(|| anyhow::anyhow!("Staged tree changed"))?;
+        let relative = entry.path().strip_prefix(source)?;
+        let target = destination.join(relative);
+        let stage = prepared.join(relative);
+        let parent = if relative.as_os_str().is_empty() {
+            destination.parent().unwrap()
+        } else {
+            stage.parent().unwrap()
+        };
+        if metadata.is_dir() {
+            fs::create_dir(&stage)?;
+            apply_metadata(&File::open(&stage)?, &target, parent, true)?;
+        } else {
+            let file = stage_file(&stage, &target)?;
+            fs::copy(entry.path(), &stage)?;
+            apply_metadata(&file, &target, parent, false)?;
+        }
+    }
+    Ok(())
+}

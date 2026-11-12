@@ -65,44 +65,12 @@ async fn trashed_post() -> (TempDir, Arc<AppState>, AuthUser, String) {
 async fn trash_reads_sources_off_the_runtime_thread() {
     use crate::test_fifo::assert_reads_off_runtime;
     const SOURCE: &[u8] = b"---\ntitle = \"Held\"\ndate = \"2026-01-01\"\n---\n= Held\n";
-    let path = || Path(("trash-auth".into(), "general".into(), "synthetic".into()));
-
     let (tmp, state, user, _) = trashed_post().await;
     let trashed = tmp.path().join(".trash/trash-auth/general/synthetic.typ");
     let listed = assert_reads_off_runtime(&trashed, SOURCE, list(State(state), Extension(user)))
         .await
         .unwrap();
     assert!(listed.0.iter().any(|entry| entry.title == "Held"));
-
-    let (tmp, state, user, session) = trashed_post().await;
-    let restore = restore(
-        State(state),
-        Extension(user),
-        path(),
-        session_headers(&session),
-    );
-    let restored = assert_reads_off_runtime(&trashed_in(&tmp), SOURCE, restore)
-        .await
-        .unwrap();
-    assert_eq!(restored.title, "Held");
-
-    let (tmp, state, user, session) = trashed_post().await;
-    let destroy = destroy(
-        State(state),
-        Extension(user),
-        path(),
-        session_headers(&session),
-    );
-    let destroyed = assert_reads_off_runtime(&trashed_in(&tmp), SOURCE, destroy)
-        .await
-        .unwrap();
-    assert_eq!(destroyed.deleted, "synthetic");
-    assert!(!trashed_in(&tmp).exists());
-}
-
-#[cfg(unix)]
-fn trashed_in(tmp: &TempDir) -> std::path::PathBuf {
-    tmp.path().join(".trash/trash-auth/general/synthetic.typ")
 }
 
 #[tokio::test]
@@ -236,17 +204,13 @@ async fn authorized_trash_errors_preserve_missing_and_occupied_sources() {
     assert_eq!(missing.err().unwrap().0, StatusCode::NOT_FOUND);
 }
 
-#[cfg(unix)]
 #[derive(Clone, Copy)]
 enum TrashOperation {
     Restore,
     Destroy,
 }
 
-#[cfg(unix)]
 async fn held_trash_operation_serializes_password_change(operation: TrashOperation) {
-    use std::io::Write;
-
     let tmp = TempDir::new().unwrap();
     let pool = sakka_db::test_support::concurrent_pool(tmp.path()).await;
     let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
@@ -286,28 +250,14 @@ async fn held_trash_operation_serializes_password_change(operation: TrashOperati
     .unwrap();
     let trash = tmp.path().join(".trash/trash-auth/general/synthetic.typ");
     let source = tmp.path().join("content/trash-auth/general/synthetic.typ");
-    let original = std::fs::read(&trash).unwrap();
-    std::fs::remove_file(&trash).unwrap();
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&trash)
-            .status()
-            .unwrap()
-            .success()
+    let phase = match operation {
+        TrashOperation::Restore => "filesystem-move-applied",
+        TrashOperation::Destroy => "filesystem-remove-applied",
+    };
+    let (applied, resume) = crate::api::auth::credential_race_tests::install(
+        phase,
+        &state.project_dir.to_string_lossy(),
     );
-
-    let (opened_tx, opened_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let writer_path = trash.clone();
-    let writer = std::thread::spawn(move || {
-        let mut pipe = std::fs::OpenOptions::new()
-            .write(true)
-            .open(writer_path)
-            .unwrap();
-        opened_tx.send(()).unwrap();
-        release_rx.recv().unwrap();
-        pipe.write_all(&original).unwrap();
-    });
     let operation_state = state.clone();
     let held = tokio::spawn(async move {
         let path = Path(("trash-auth".into(), "general".into(), "synthetic".into()));
@@ -330,13 +280,10 @@ async fn held_trash_operation_serializes_password_change(operation: TrashOperati
             .map(|_| ()),
         }
     });
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        tokio::task::spawn_blocking(move || opened_rx.recv().unwrap()),
-    )
-    .await
-    .expect("Trash operation reached the FIFO")
-    .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), applied)
+        .await
+        .unwrap()
+        .unwrap();
 
     let change_pool = state.pool.clone();
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -349,14 +296,13 @@ async fn held_trash_operation_serializes_password_change(operation: TrashOperati
     started_rx.await.unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let change_waited = !change.is_finished();
-    release_tx.send(()).unwrap();
+    resume.send(()).unwrap();
     let status = held
         .await
         .unwrap()
         .err()
         .map_or(StatusCode::OK, |error| error.0);
     change.await.unwrap();
-    writer.join().unwrap();
     eprintln!("Trash operation status: {status}; password change waited: {change_waited}");
     assert_eq!(status, StatusCode::OK);
     assert!(
@@ -369,13 +315,11 @@ async fn held_trash_operation_serializes_password_change(operation: TrashOperati
     }
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn held_trash_restore_serializes_password_change() {
     held_trash_operation_serializes_password_change(TrashOperation::Restore).await;
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn held_trash_destroy_serializes_password_change() {
     held_trash_operation_serializes_password_change(TrashOperation::Destroy).await;

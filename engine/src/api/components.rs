@@ -519,6 +519,7 @@ pub async fn update_config(
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<ComponentConfigPatch>,
 ) -> Result<Json<ComponentConfigState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let Some(def) = find_component(&name) else {
         return Err(ApiError::not_found(format!("unknown component: {name}")));
     };

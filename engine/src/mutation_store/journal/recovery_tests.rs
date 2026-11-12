@@ -44,7 +44,10 @@ fn interrupted_tree_install_between_renames_restores_original() {
         .unwrap();
     // Recreate the state after the old tree was backed up but before the
     // staged tree was installed. The second rename did not run.
-    fs::rename(tmp.path().join("theme"), stage).unwrap();
+    let Action::Replace { staged, .. } = journal.manifest.actions.last().unwrap() else {
+        panic!("missing replacement")
+    };
+    fs::rename(tmp.path().join("theme"), journal.directory.join(staged)).unwrap();
     drop(journal);
     Journal::open(tmp.path(), &id)
         .unwrap()
@@ -148,6 +151,65 @@ fn interrupted_cleanup_preserves_an_unexpected_changed_file() {
             .is_err()
     );
     assert_eq!(fs::read(backup.join("b.typ")).unwrap(), b"manual edit");
+}
+
+#[cfg(windows)]
+#[test]
+fn abort_preserves_a_new_directory_with_a_manual_stream() {
+    let (tmp, id, mut journal) = fixture();
+    journal.mkdir(Path::new("new-category")).unwrap();
+    let directory = tmp.path().join("new-category");
+    let mut stream = directory.as_os_str().to_owned();
+    stream.push(":evidence");
+    let stream = PathBuf::from(stream);
+    fs::write(&stream, b"manual directory evidence").unwrap();
+    drop(journal);
+    assert!(
+        Journal::open(tmp.path(), &id)
+            .unwrap()
+            .resolve(Outcome::Aborted)
+            .is_err()
+    );
+    assert_eq!(fs::read(stream).unwrap(), b"manual directory evidence");
+}
+
+#[cfg(unix)]
+#[test]
+fn abort_preserves_a_new_directory_with_manual_permissions() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let (tmp, id, mut journal) = fixture();
+    journal.mkdir(Path::new("new-category")).unwrap();
+    let directory = tmp.path().join("new-category");
+    let mode = fs::metadata(&directory).unwrap().mode() ^ 0o020;
+    fs::set_permissions(&directory, fs::Permissions::from_mode(mode)).unwrap();
+    drop(journal);
+    assert!(
+        Journal::open(tmp.path(), &id)
+            .unwrap()
+            .resolve(Outcome::Aborted)
+            .is_err()
+    );
+    assert_eq!(fs::metadata(directory).unwrap().mode(), mode);
+}
+
+#[cfg(windows)]
+#[test]
+fn interrupted_cleanup_preserves_a_new_directory_stream() {
+    let (tmp, id, journal, backup) = deletion_ready_for_cleanup();
+    fs::remove_file(backup.join("a.typ")).unwrap();
+    fs::remove_file(backup.join("b.typ")).unwrap();
+    let mut stream = backup.as_os_str().to_owned();
+    stream.push(":evidence");
+    let stream = PathBuf::from(stream);
+    fs::write(&stream, b"unique manual stream").unwrap();
+    drop(journal);
+    assert!(
+        Journal::open(tmp.path(), &id)
+            .unwrap()
+            .resolve(Outcome::Committed)
+            .is_err()
+    );
+    assert_eq!(fs::read(stream).unwrap(), b"unique manual stream");
 }
 
 #[test]

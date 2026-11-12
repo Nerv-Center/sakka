@@ -23,11 +23,19 @@ pub(crate) fn serving(project: &Path) -> Result<File> {
     Ok(file)
 }
 
-pub(crate) fn exclusive(project: &Path) -> Result<File> {
+pub(crate) struct MaintenanceLease {
+    _server_exclusion: File,
+    _sources: File,
+}
+
+pub(crate) fn exclusive(project: &Path) -> Result<MaintenanceLease> {
     let file = open(project)?;
     fs2::FileExt::try_lock_exclusive(&file)
         .context("stop all servers for this project before account maintenance")?;
-    Ok(file)
+    Ok(MaintenanceLease {
+        _server_exclusion: file,
+        _sources: crate::project_lock::source(project)?,
+    })
 }
 
 #[cfg(test)]
@@ -56,5 +64,13 @@ mod tests {
         let second = tempfile::tempdir().unwrap();
         let _server = serving(first.path()).unwrap();
         let _reset = exclusive(second.path()).unwrap();
+    }
+
+    #[test]
+    fn maintenance_refuses_pending_filesystem_recovery() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".sakka-mutations/operations/pending"))
+            .unwrap();
+        assert!(exclusive(project.path()).is_err());
     }
 }

@@ -512,7 +512,7 @@ pub async fn patch_instance_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         let entries =
             validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
         let requires_operator = entries
@@ -525,9 +525,15 @@ pub async fn patch_instance_settings(
         let entries = prepare_instance(&state, entries).await?;
         let mut writer =
             begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
-        let effects = apply_instance_authorized(&state, entries, &mut writer).await?;
-        writer.commit().await?;
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        let effects = apply_instance_authorized(&state, entries, &mut writer, &operation).await?;
+        operation.finish(writer.commit().await).await?;
+        let sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         effects.apply(&state).await;
+        drop(sources);
 
         if touches_reputation {
             rebuild_ip_reputation(&state).await;
@@ -549,6 +555,8 @@ pub async fn patch_instance_settings(
         )
         .await;
 
+        let _sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         let mut response = read_instance_with_restart(&state).await?;
         response.build_id = build.map(|operation| operation.id);
         Ok(Json(response))
@@ -740,9 +748,12 @@ pub async fn patch_space_settings_authorized(
     Path(space): Path<String>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
-    read_scope(&state, ScopeRef::Space(&space), false).await?;
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
+    let mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
+    read_scope(&state, ScopeRef::Space(&space), false).await?;
     apply_space_authorized(&state, &auth_user, &headers, &space, entries).await?;
+    drop(mutation);
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
@@ -765,6 +776,7 @@ pub async fn patch_space_settings_authorized(
     )
     .await;
 
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
     Ok(Json(PatchResponse {
         settings,
@@ -869,6 +881,12 @@ async fn apply_space_authorized(
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
     writer.save(&row, theme).await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "space-scope-committed",
+        &format!("{}:{slug}", state.project_dir.display()),
+    )
+    .await;
     Ok(())
 }
 

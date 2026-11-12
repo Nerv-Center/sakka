@@ -13,6 +13,7 @@ use kiban::{
     policy::{AccessRequirement, RequestTarget},
 };
 use std::net::{IpAddr, Ipv4Addr};
+mod source_reads;
 
 pub(crate) struct SakkaWebHost {
     state: ApiState,
@@ -74,6 +75,36 @@ impl SakkaWebHost {
         }
         Ok(None)
     }
+
+    async fn personal_user(
+        &self,
+        token: &str,
+        touch: bool,
+    ) -> Result<Option<auth::AuthUser>, AuthFailure> {
+        if let Some(user) = self.session_user(token).await? {
+            return Ok(Some(user));
+        }
+        let hash = auth::sha256_hex(token);
+        if let Ok(Some(api_token)) =
+            sakka_db::api_tokens::find_by_hash(&self.state.pool, &hash).await
+            && token_authenticates_user_routes(&api_token.scope)
+            && let Ok(Some(user)) =
+                sakka_db::users::find_by_id(&self.state.pool, api_token.user_id).await
+        {
+            if touch {
+                let pool = self.state.pool.clone();
+                tokio::spawn(async move {
+                    let _ = sakka_db::api_tokens::touch_last_used(&pool, api_token.id).await;
+                });
+            }
+            return Ok(Some(auth::AuthUser {
+                id: user.id,
+                username: user.username,
+                role: user.role,
+            }));
+        }
+        Ok(None)
+    }
 }
 
 /// Only personal user tokens authenticate the human/session route family.
@@ -128,27 +159,8 @@ impl RequestHost for SakkaWebHost {
         let Some(token) = token else {
             return Err(AuthFailure::new(unauthorized_response()));
         };
-        if let Some(user) = self.session_user(token).await? {
+        if let Some(user) = self.personal_user(token, true).await? {
             return Ok(self.accepted(user, &input));
-        }
-        let hash = auth::sha256_hex(token);
-        if let Ok(Some(api_token)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await
-            && token_authenticates_user_routes(&api_token.scope)
-            && let Ok(Some(user)) =
-                sakka_db::users::find_by_id(&state.pool, api_token.user_id).await
-        {
-            let pool = state.pool.clone();
-            tokio::spawn(async move {
-                let _ = sakka_db::api_tokens::touch_last_used(&pool, api_token.id).await;
-            });
-            return Ok(self.accepted(
-                auth::AuthUser {
-                    id: user.id,
-                    username: user.username,
-                    role: user.role,
-                },
-                &input,
-            ));
         }
         if let Some(hash) = &state.api_token_hash {
             let browser = input

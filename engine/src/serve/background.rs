@@ -3,6 +3,17 @@
 use crate::serve::*;
 use std::path::Path;
 
+async fn cleanup_authority(project: &Path, pool: &db::Pool) -> Result<(), crate::api::ApiError> {
+    let _recovery = crate::mutation_store::recovery::acquire(project, pool).await?;
+    db::sessions::delete_expired(pool).await?;
+    db::invitations::delete_expired(pool).await?;
+    db::api_tokens::delete_expired(pool).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod recovery_tests;
+
 pub(super) fn start(
     state: &Arc<AppState>,
     project_dir: &Path,
@@ -46,6 +57,7 @@ pub(super) fn start(
     // Hourly cleanup of expired/stale data.
     {
         let cleanup_pool = pool.clone();
+        let cleanup_project = project_dir.to_owned();
         // Variant-cache eviction inputs. `media_backends` values are Arcs, so
         // this clone is cheap; the ceiling is a plain u64 (0 = unlimited).
         let variant_backends = state.media_backends.clone();
@@ -54,19 +66,16 @@ pub(super) fn start(
             interval.tick().await; // skip immediate first tick
             loop {
                 interval.tick().await;
-                if let Err(e) = db::sessions::delete_expired(&cleanup_pool).await {
-                    tracing::warn!("Session cleanup error: {e}");
+                if let Err(error) = cleanup_authority(&cleanup_project, &cleanup_pool).await {
+                    tracing::warn!(
+                        status = error.status().as_u16(),
+                        "Credential cleanup failed"
+                    );
                 }
                 if let Err(e) =
                     db::investigations::cleanup(&cleanup_pool, chrono::Utc::now().timestamp()).await
                 {
                     tracing::warn!("Investigation cleanup error: {e}");
-                }
-                if let Err(e) = db::invitations::delete_expired(&cleanup_pool).await {
-                    tracing::warn!("Invitation cleanup error: {e}");
-                }
-                if let Err(e) = db::api_tokens::delete_expired(&cleanup_pool).await {
-                    tracing::warn!("API token cleanup error: {e}");
                 }
                 // Honeypot retention: drop entries not seen in 30 days.
                 if let Err(e) = db::honeypot::delete_older_than(&cleanup_pool, 30).await {

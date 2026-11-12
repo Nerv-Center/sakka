@@ -171,7 +171,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
 
         let slug = slug::slugify(&payload.name);
@@ -221,27 +221,12 @@ pub async fn create(
         .await?;
         sakka_db::categories::insert_in(&mut tx, &row).await?;
 
-        // The directory and row become one admitted content mutation. Remove only
-        // a newly created empty directory if the database commit fails.
         let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
-        let existed = tokio::task::spawn_blocking({
-            let cat_dir = cat_dir.clone();
-            move || {
-                let existed = cat_dir.exists();
-                std::fs::create_dir_all(&cat_dir).map(|()| existed)
-            }
-        })
-        .await??;
-        if let Err(error) = tx.commit().await {
-            if !existed {
-                tokio::fs::remove_dir(&cat_dir).await.map_err(|undo| {
-                    ApiError::internal_logged("Could not create the category. The changes may be incomplete. Check the server log for details.", format!(
-                        "Category commit failed: {error}; directory cleanup failed: {undo}"
-                    ))
-                })?;
-            }
-            return Err(error.into());
-        }
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .await?;
+        operation.mkdir(&cat_dir).await?;
+        operation.finish(tx.commit().await).await?;
 
         super::commit_for_space(
             &state,
@@ -279,7 +264,7 @@ pub async fn update(
     headers: HeaderMap,
     Json(payload): Json<UpdateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&slug)?;
 
@@ -294,7 +279,9 @@ pub async fn update(
         .await?;
         let mut row = sakka_db::categories::get_in(&mut tx, &space, &slug)
             .await?
-            .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
+            .ok_or_else(|| {
+                ApiError::not_found(format!("Category '{}/{}' not found", space, slug))
+            })?;
 
         // Apply updates
         if let Some(ref name) = payload.name {
@@ -349,22 +336,13 @@ pub async fn update(
         }
         row.slug = new_slug.clone();
         sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
-        let moved = renamed && old_dir.exists();
-        if moved {
-            tokio::fs::rename(&old_dir, &new_dir).await?;
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .await?;
+        if renamed && old_dir.exists() {
+            operation.move_path(&old_dir, &new_dir).await?;
         }
-        if let Err(error) = tx.commit().await {
-            if moved {
-                tokio::fs::rename(&new_dir, &old_dir)
-                    .await
-                    .map_err(|undo| {
-                        ApiError::internal_logged("Could not update the category. The changes may be incomplete. Check the server log for details.", format!(
-                            "Category commit failed: {error}; directory restoration failed: {undo}"
-                        ))
-                    })?;
-            }
-            return Err(error.into());
-        }
+        operation.finish(tx.commit().await).await?;
         let final_slug = new_slug;
 
         super::commit_for_space(
@@ -387,7 +365,13 @@ pub async fn update(
             .join("content")
             .join(&space)
             .join(&final_slug);
-        let post_count = tokio::task::spawn_blocking(move || count_posts(&cat_dir)).await?;
+        let sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        let post_count = tokio::task::spawn_blocking(move || {
+            let _sources = sources;
+            count_posts(&cat_dir)
+        })
+        .await?;
 
         let pool = state.pool.clone();
         let uid = auth_user.id;

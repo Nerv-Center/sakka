@@ -1,3 +1,6 @@
+//! Capture changed sources before requesting a build, without holding source
+//! coordination while waiting for the output-generation writer.
+
 use std::path::Path;
 
 use anyhow::Result;
@@ -8,6 +11,24 @@ mod managed_events;
 
 #[cfg(all(test, target_os = "linux"))]
 mod held_sync_tests;
+#[cfg(test)]
+mod recovery_tests;
+
+async fn synchronize(
+    renames: &mut managed_events::ManagedRenames,
+    pool: &db::Pool,
+    project: &Path,
+    events: &[notify::Event],
+) -> Result<()> {
+    let _sources = crate::mutation_store::recovery::read(project, pool)
+        .await
+        .map_err(|error| anyhow::anyhow!("Cannot capture project sources ({})", error.status()))?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("watcher-capture", &project.to_string_lossy())
+        .await;
+    renames.process(pool, project, events).await?;
+    db::posts::sync_from_dir(pool, &project.join("content")).await
+}
 
 pub fn watch_and_rebuild(
     project_dir: &Path,
@@ -58,8 +79,7 @@ pub fn watch_and_rebuild(
 
             tracing::info!("Change detected, rebuilding...");
             let result = handle.block_on(async {
-                renames.process(&pool, project_dir, &events).await?;
-                db::posts::sync_from_dir(&pool, &project_dir.join("content")).await?;
+                synchronize(&mut renames, &pool, project_dir, &events).await?;
                 queue.build().await
             });
             match result {
@@ -73,89 +93,4 @@ pub fn watch_and_rebuild(
             }
         }
     }
-}
-
-/// Walk `content/` for scheduled posts that are due. Clear their `publish_at`
-/// and return the number of posts updated, or `None` if no changes were made.
-pub fn clear_due_publish_at(
-    project_dir: &Path,
-    managed: &crate::post_schedules::ManagedPostPaths,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<usize> {
-    use sakka_content::content::frontmatter::parse_frontmatter;
-    use std::io::{Read, Seek, Write};
-
-    let content_dir = project_dir.join("content");
-    if !content_dir.exists() {
-        return None;
-    }
-
-    let mut count = 0;
-
-    for entry in walkdir::WalkDir::new(&content_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("typ") {
-            continue;
-        }
-
-        if managed.contains_path(path) {
-            continue;
-        }
-        // Inspect the opened object before reading bytes. Holding this handle
-        // also prevents a later path replacement from redirecting the write.
-        let mut file = match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-        {
-            Ok(file) => file,
-            Err(_) => continue,
-        };
-        if managed.contains_file(&file) {
-            continue;
-        }
-        let mut raw = String::new();
-        if file.read_to_string(&mut raw).is_err() {
-            continue;
-        }
-
-        let (mut fm, body) = match parse_frontmatter(&raw) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-
-        // Only process non-draft posts with a past/current publish_at
-        if fm.draft {
-            continue;
-        }
-
-        let publish_at = match &fm.publish_at {
-            Some(s) => s,
-            None => continue,
-        };
-
-        let dt = match chrono::DateTime::parse_from_rfc3339(publish_at) {
-            Ok(dt) => dt,
-            Err(_) => continue,
-        };
-
-        if dt > now {
-            continue;
-        }
-
-        // Due — clear publish_at and rewrite the file
-        fm.publish_at = None;
-        if let Ok(content) = fm.serialize_with_body(&body)
-            && file.rewind().is_ok()
-            && file.set_len(0).is_ok()
-            && file.write_all(content.as_bytes()).is_ok()
-        {
-            count += 1;
-        }
-    }
-
-    if count > 0 { Some(count) } else { None }
 }

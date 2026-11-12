@@ -13,7 +13,7 @@ pub(super) async fn apply_instance(
     entries: Vec<ValidatedEntry>,
 ) -> Result<(), ApiError> {
     let entries = prepare_instance(state, entries).await?;
-    let effects = apply_instance_inner(state, entries, None).await?;
+    let effects = apply_instance_inner(state, entries, None, None).await?;
     effects.apply(state).await;
     Ok(())
 }
@@ -24,8 +24,9 @@ pub(super) async fn apply_instance_authorized(
     state: &AppState,
     entries: Vec<ValidatedEntry>,
     writer: &mut sakka_db::settings::admin_write::AdminWrite,
+    operation: &crate::api::mutation::Operation,
 ) -> Result<InstanceEffects, ApiError> {
-    apply_instance_inner(state, entries, Some(writer)).await
+    apply_instance_inner(state, entries, Some(writer), Some(operation)).await
 }
 
 pub(super) struct InstanceEffects {
@@ -89,6 +90,7 @@ async fn apply_instance_inner(
     state: &AppState,
     entries: Vec<ValidatedEntry>,
     writer: Option<&mut sakka_db::settings::admin_write::AdminWrite>,
+    operation: Option<&crate::api::mutation::Operation>,
 ) -> Result<InstanceEffects, ApiError> {
     let mut kv_entries: Vec<(&str, &str)> = Vec::new();
     let mut toml_entries: Vec<&ValidatedEntry> = Vec::new();
@@ -128,7 +130,11 @@ async fn apply_instance_inner(
                 .expect("Instance-scope entries are never None — null-clears is Space-only");
             apply_toml_field(entry.def.key, value, &mut config);
         }
-        crate::site_config::save(&config, &state.project_dir).await?;
+        if let Some(operation) = operation {
+            crate::site_config::save_journaled(&config, &state.project_dir, operation).await?;
+        } else {
+            crate::site_config::save(&config, &state.project_dir).await?;
+        }
     }
 
     Ok(InstanceEffects {

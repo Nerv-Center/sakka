@@ -66,6 +66,11 @@ async fn render(
             "Invalid preview revision or dependency key",
         ));
     }
+    let sources = Arc::new(
+        crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
+            .await
+            .map_err(super::preview_context::source_error)?,
+    );
     candidates::validate_preview(
         &state.pool,
         actor,
@@ -95,7 +100,7 @@ async fn render(
         )
     })?
     .map_err(store::DocumentError::from)?;
-    let context = super::preview_context::inputs(&state, input.body.len()).await?;
+    let context = super::preview_context::inputs(&state, input.body.len(), sources).await?;
     let dependency_fingerprint = context.fingerprint.clone();
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let cancel = CancelSignal::default();

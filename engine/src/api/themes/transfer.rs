@@ -191,6 +191,7 @@ pub struct InstalledTheme {
 /// 3. require + parse `theme.toml` at the package root, and parse the settings
 ///    file when there is one (taking it out of the theme folder),
 /// 4. only then move the temp dir into place.
+#[cfg(test)]
 pub fn install_theme_from_zip_bytes(
     zip_bytes: &[u8],
     themes_dir: &Path,
@@ -460,6 +461,7 @@ fn list_top_level_templates(theme_dir: &Path) -> Vec<String> {
 /// Create a unique empty staging directory as a sibling of `themes_dir`, so the
 /// final install is a same-volume rename. Uses a v4 UUID for the name (already a
 /// serve dependency) — no extra crate, no PID-collision window.
+#[cfg(test)]
 fn make_staging_dir(themes_dir: &Path) -> std::io::Result<PathBuf> {
     let base = themes_dir
         .parent()
@@ -473,6 +475,7 @@ fn make_staging_dir(themes_dir: &Path) -> std::io::Result<PathBuf> {
 
 /// Move `src` → `dst`, falling back to copy-then-remove when a plain rename
 /// fails (e.g. cross-volume). `dst`'s parent is created first.
+#[cfg(test)]
 fn move_dir(src: &Path, dst: &Path) -> anyhow::Result<()> {
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
@@ -599,35 +602,30 @@ pub async fn import(
     let slug = slug_from_filename(&upload_name);
     validate_slug(&slug)?;
 
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         let mut authority = crate::api::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
         .await?;
         let themes_dir = state.project_dir.join("themes");
+        let target = themes_dir.join(&slug);
+        if slug == sakka_db::theme_assignments::BUILTIN_THEME || target.exists() {
+            return Err(ImportError::Conflict(format!("Theme '{slug}' already exists")).into());
+        }
+        operation
+            .enlist(authority.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        let staging = operation.stage_directory().await?;
         let installed = tokio::task::spawn_blocking({
-            let (themes_dir, slug) = (themes_dir.clone(), slug.clone());
-            move || {
-                std::fs::create_dir_all(&themes_dir)
-                    .map(|()| install_theme_from_zip_bytes(&zip_bytes, &themes_dir, &slug))
-            }
+            let staging = staging.clone();
+            move || extract_and_validate(&zip_bytes, &staging)
         })
         .await??;
-        let installed = installed?;
-        // Replace rather than add: rows left under this slug by a deleted theme of
-        // the same name must not mix with the imported settings.
-        if let Err(error) = authority
+        authority
             .replace_theme_configs(&slug, &installed.settings)
-            .await
-        {
-            // Fail closed: no theme without the settings its archive carries.
-            let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
-            return Err(error.into());
-        }
-        if let Err(error) = authority.commit().await {
-            let _ = tokio::fs::remove_dir_all(themes_dir.join(&slug)).await;
-            return Err(error.into());
-        }
+            .await?;
+        operation.install_tree(&target, &staging, false).await?;
+        operation.finish(authority.commit().await).await?;
 
         state
             .commit_queue
@@ -651,6 +649,8 @@ pub async fn import(
             .await;
         });
 
+        let _sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         let palette = crate::api::themes::palette::load_one(
             state.project_dir.join("themes"),
             &slug,

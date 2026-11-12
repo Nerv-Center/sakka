@@ -266,6 +266,8 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     // Validate role
     let role = payload.role.as_deref().unwrap_or("user");
     if !VALID_ROLES.contains(&role) {
@@ -365,6 +367,8 @@ pub async fn create_for_space(
     Path(space): Path<String>,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     // Per-space role only — never a system role — AND at or below the ceiling.
     let role = payload.role.as_deref().unwrap_or("author");
     let ceiling = sakka_db::settings::invite_role_ceiling(&state.pool, &space).await;
@@ -552,6 +556,8 @@ pub async fn revoke_for_space(
 
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("space-invite-delete", &user.username).await;
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let hash = super::presented_credential_hash(&headers, state.is_https);
     let actor = invitation_delete_actor(&user, hash.as_deref())?;
     let result =
@@ -570,6 +576,8 @@ pub async fn purge_expired(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("invite-purge", &user.username).await;
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let hash = super::presented_credential_hash(&headers, state.is_https);
     let actor = invitation_delete_actor(&user, hash.as_deref())?;
     match sakka_db::invitations::delete_expired_authorized(&state.pool, actor).await? {
@@ -607,6 +615,8 @@ pub async fn update_invitation(
     headers: HeaderMap,
     Json(payload): Json<UpdateInvitation>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let token_hash = &payload.token_hash;
     let current = authority::require_invitation(&state, &user, token_hash).await?;
     authority::require_scope(
@@ -688,6 +698,8 @@ pub async fn revoke(
     authority::require_invitation(&state, &user, &token_hash).await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("admin-invite-delete", &user.username).await;
+    let _mutation =
+        crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
     let hash = super::presented_credential_hash(&headers, state.is_https);
     let actor = invitation_delete_actor(&user, hash.as_deref())?;
     let result =

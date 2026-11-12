@@ -229,6 +229,7 @@ pub async fn put_tokens(
     Query(q): Query<ScopeQuery>,
     Json(body): Json<TokenOverridesBody>,
 ) -> Result<Json<SavedCountScope>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 

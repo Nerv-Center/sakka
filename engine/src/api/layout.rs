@@ -71,6 +71,7 @@ pub async fn update_layout(
     headers: HeaderMap,
     Json(body): Json<LayoutPatch>,
 ) -> Result<Json<LayoutState>, ApiError> {
+    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     use sakka_db::settings as s;
 
     // Validate the complete draft before any mutation, so rejected values

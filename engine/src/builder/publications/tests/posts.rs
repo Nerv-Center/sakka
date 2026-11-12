@@ -4,6 +4,48 @@ use sakka_content::content::{
 };
 use sakka_db::post_documents::{self, CreateDocumentRequest, PostDocumentState};
 use std::collections::BTreeSet;
+
+#[tokio::test]
+async fn failed_post_export_commit_restores_files_and_receipt_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (pool, actor, first) = fixture(tmp.path()).await;
+    let (op, overlay) = captured(&pool, &actor, &first).await;
+    let output = tmp.path().join("public");
+    let generation = BuildGeneration::begin(&output).unwrap();
+    let id = generation.id().to_owned();
+    publications::start(&pool, &op.id, &id).await.unwrap();
+    record(&pool, &id, &overlay).await;
+    std::fs::write(generation.path().join("index.html"), "Accepted").unwrap();
+    generation.publish().unwrap();
+    let next = BuildGeneration::begin(&output).unwrap();
+    let mirror = tmp.path().join("content/news/articles/entry.typ");
+    crate::mutation_store::test_support::fail_file_commits(&pool).await;
+    assert!(reconcile(&pool, &next, tmp.path()).await.is_err());
+    assert!(!mirror.exists());
+    assert!(
+        !sakka_db::post_exports::get(&pool, &id)
+            .await
+            .unwrap()
+            .unwrap()
+            .finalized
+    );
+    sqlx::query("INSERT INTO fs_http_parent VALUES (999)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(mirror).unwrap(),
+        overlay.posts[0].envelope.raw()
+    );
+    assert!(
+        sakka_db::post_exports::get(&pool, &id)
+            .await
+            .unwrap()
+            .unwrap()
+            .finalized
+    );
+}
 async fn fixture(
     project: &std::path::Path,
 ) -> (

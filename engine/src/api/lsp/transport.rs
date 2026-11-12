@@ -6,7 +6,6 @@ use crate::compiler_process::{
     CompileError, MAX_DIAGNOSTIC_BYTES, ProcessLimits, ProcessPolicy,
     os::{self, LaunchSpec},
     process::OwnedProcess,
-    sources::load_modules,
     supervisor::CancelSignal,
 };
 use std::collections::VecDeque;
@@ -89,16 +88,16 @@ pub(super) async fn send(
 
 pub(super) fn run(
     image: PathBuf,
-    project: PathBuf,
+    modules: Vec<(String, String)>,
     channels: Channels,
     _permit: OwnedSemaphorePermit,
 ) -> Result<(), CompileError> {
-    run_with_limits(image, project, channels, _permit, SessionLimits::DEFAULT)
+    run_with_limits(image, modules, channels, _permit, SessionLimits::DEFAULT)
 }
 
 fn run_with_limits(
     image: PathBuf,
-    project: PathBuf,
+    modules: Vec<(String, String)>,
     channels: Channels,
     _permit: OwnedSemaphorePermit,
     limits: SessionLimits,
@@ -108,7 +107,6 @@ fn run_with_limits(
         .prefix("sakka-lsp-")
         .tempdir()
         .map_err(|error| CompileError::IsolationUnavailable(error.to_string()))?;
-    let modules = load_modules(&project, 0)?;
     if channels.cancel.is_cancelled() {
         return Err(CompileError::Cancelled);
     }

@@ -28,17 +28,19 @@ pub(super) async fn prepare_theme_assets(
     state: &AppState,
     user: &AuthUser,
     theme: &str,
+    sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<Option<ThemeAssets>, ApiError> {
     crate::api::validate_slug(theme)?;
     if !can_preview_theme(state, user, theme).await? {
         return Err(ApiError::forbidden("Theme preview is not available"));
     }
-    Ok(Some(build_theme_assets(state, theme).await?))
+    Ok(Some(build_theme_assets(state, theme, sources).await?))
 }
 
 pub(super) async fn build_theme_assets(
     state: &AppState,
     theme: &str,
+    sources: Arc<crate::mutation_store::ReadGate>,
 ) -> Result<ThemeAssets, ApiError> {
     crate::api::validate_slug(theme)?;
     let directory = tempfile::Builder::new()
@@ -50,6 +52,7 @@ pub(super) async fn build_theme_assets(
         &state.pool,
         theme,
         directory.path(),
+        sources.clone(),
     )
     .await
     .map_err(|error| ApiError::internal(format!("Theme preview assets failed: {error}")))?;

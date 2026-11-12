@@ -1,5 +1,7 @@
-use std::collections::HashSet;
-use std::path::Path as StdPath;
+//! Media relocation retains storage claims; source references commit separately.
+mod references;
+#[cfg(test)]
+use references::{bulk_update_media_references, update_media_references};
 use std::sync::Arc;
 
 use axum::Extension;
@@ -41,30 +43,6 @@ async fn require_destination_write(
     Ok(())
 }
 
-async fn writable_reference_spaces(
-    state: &Arc<AppState>,
-    user: &AuthUser,
-) -> Result<HashSet<String>, ApiError> {
-    Ok(sakka_db::permissions::list_for_user(&state.pool, user.id)
-        .await?
-        .into_iter()
-        .filter(|permission| sakka_db::permissions::is_write_role(&permission.role))
-        .map(|permission| permission.space_slug)
-        .collect())
-}
-
-fn may_rewrite_reference(
-    content_dir: &StdPath,
-    path: &StdPath,
-    writable_spaces: &HashSet<String>,
-) -> bool {
-    path.strip_prefix(content_dir)
-        .ok()
-        .and_then(|relative| relative.components().next())
-        .and_then(|component| component.as_os_str().to_str())
-        .is_some_and(|space| writable_spaces.contains(space))
-}
-
 #[derive(Serialize, Clone, schemars::JsonSchema)]
 pub struct BulkMoveEntry {
     pub from: String,
@@ -89,131 +67,6 @@ pub struct BulkMoveResponse {
     pub db_sync_error: Option<String>,
 }
 
-/// Update all content references when a media file is moved/renamed.
-///
-/// Scans the content directory for references to `old_name` and replaces them
-/// with `new_name` in:
-/// - `_space.toml` cover fields
-/// - `_category.toml` icon fields
-/// - `.typ` post files (frontmatter cover + inline Typst helper references)
-///
-/// This is best-effort: failures on individual files are logged but don't
-/// prevent the move from succeeding.
-fn update_media_references(
-    project_dir: &StdPath,
-    old_name: &str,
-    new_name: &str,
-    writable_spaces: &HashSet<String>,
-) {
-    let content_dir = project_dir.join("content");
-    if !content_dir.exists() {
-        return;
-    }
-
-    let old_quoted = format!("\"{}\"", old_name);
-    let new_quoted = format!("\"{}\"", new_name);
-
-    for entry in walkdir::WalkDir::new(&content_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if !path.is_file() || !may_rewrite_reference(&content_dir, path, writable_spaces) {
-            continue;
-        }
-
-        let filename = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => continue,
-        };
-
-        match filename {
-            "_space.toml" | "_category.toml" => {
-                if let Ok(content) = std::fs::read_to_string(path)
-                    && content.contains(&old_quoted)
-                {
-                    let updated = content.replace(&old_quoted, &new_quoted);
-                    if let Err(e) = std::fs::write(path, &updated) {
-                        tracing::warn!("Failed to update {}: {}", path.display(), e);
-                    }
-                }
-            }
-            _ if filename.ends_with(".typ") => {
-                if let Ok(content) = std::fs::read_to_string(path)
-                    && content.contains(&old_quoted)
-                {
-                    let updated = content.replace(&old_quoted, &new_quoted);
-                    if let Err(e) = std::fs::write(path, &updated) {
-                        tracing::warn!("Failed to update {}: {}", path.display(), e);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Batch version of [`update_media_references`] — applies multiple renames in a
-/// single walk of the content directory.
-fn bulk_update_media_references(
-    project_dir: &StdPath,
-    renames: &[BulkMoveEntry],
-    writable_spaces: &HashSet<String>,
-) {
-    let content_dir = project_dir.join("content");
-    if !content_dir.exists() {
-        return;
-    }
-
-    // Build the list of (old_quoted, new_quoted) pairs, skipping no-ops
-    let pairs: Vec<(String, String)> = renames
-        .iter()
-        .filter(|m| m.from != m.to)
-        .map(|m| (format!("\"{}\"", m.from), format!("\"{}\"", m.to)))
-        .collect();
-    if pairs.is_empty() {
-        return;
-    }
-
-    for entry in walkdir::WalkDir::new(&content_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if !path.is_file() || !may_rewrite_reference(&content_dir, path, writable_spaces) {
-            continue;
-        }
-
-        let filename = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => continue,
-        };
-
-        let dominated =
-            matches!(filename, "_space.toml" | "_category.toml") || filename.ends_with(".typ");
-        if !dominated {
-            continue;
-        }
-
-        let content = match std::fs::read_to_string(path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-
-        let mut updated = content.clone();
-        let mut changed = false;
-        for (old_q, new_q) in &pairs {
-            if updated.contains(old_q.as_str()) {
-                updated = updated.replace(old_q.as_str(), new_q.as_str());
-                changed = true;
-            }
-        }
-        if changed && let Err(e) = std::fs::write(path, &updated) {
-            tracing::warn!("Failed to update {}: {}", path.display(), e);
-        }
-    }
-}
-
 /// `POST /api/admin/media/move`
 ///
 /// Renames/moves a media file. Used for organizing files into space directories.
@@ -229,8 +82,6 @@ pub async fn move_file(
             "Source and destination are the same".to_string(),
         ));
     }
-
-    let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
 
     let mut claim = super::operations::claim_current(
         &state,
@@ -312,15 +163,25 @@ pub async fn move_file(
     }
 
     // Update references in content files (covers, inline helpers, etc.)
-    // Runs in spawn_blocking because it walks the entire content tree.
-    let proj = state.project_dir.clone();
-    let from = body.from.clone();
-    let to = body.to.clone();
-    tokio::task::spawn_blocking(move || {
-        update_media_references(&proj, &from, &to, &writable_spaces)
-    })
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "media-reference-admission",
+        &state.project_dir.to_string_lossy(),
+    )
+    .await;
+    if let Err(error) = references::update(
+        state.clone(),
+        auth_user.clone(),
+        headers,
+        vec![BulkMoveEntry {
+            from: body.from.clone(),
+            to: body.to.clone(),
+        }],
+    )
     .await
-    .ok();
+    {
+        tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
+    }
 
     let _ = sakka_db::audit::log(
         &state.pool,
@@ -342,6 +203,7 @@ pub async fn move_file(
 pub async fn bulk_move(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<Json<BulkMoveResponse>, ApiError> {
     if body.filenames.is_empty() {
@@ -366,8 +228,6 @@ pub async fn bulk_move(
             body.target_space
         )));
     }
-
-    let writable_spaces = writable_reference_spaces(&state, &auth_user).await?;
 
     let mut moved = Vec::new();
     let mut failed = Vec::new();
@@ -560,15 +420,11 @@ pub async fn bulk_move(
         }
     }
 
-    // Update content references for all successfully moved files in one pass
-    if !moved.iter().all(|m| m.from == m.to) {
-        let proj = state.project_dir.clone();
-        let moved_clone = moved.clone();
-        tokio::task::spawn_blocking(move || {
-            bulk_update_media_references(&proj, &moved_clone, &writable_spaces)
-        })
-        .await
-        .ok();
+    if !moved.iter().all(|m| m.from == m.to)
+        && let Err(error) =
+            references::update(state.clone(), auth_user, headers, moved.clone()).await
+    {
+        tracing::warn!(status = %error.status(), "Media moved but source references could not be updated");
     }
 
     Ok(Json(BulkMoveResponse {
@@ -883,5 +739,7 @@ pub async fn migrate(
     }))
 }
 
+#[cfg(test)]
+mod recovery_tests;
 #[cfg(test)]
 mod tests;

@@ -202,7 +202,7 @@ pub async fn restore(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<TrashedPost>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
@@ -256,41 +256,22 @@ pub async fn restore(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
         )
         .await?;
-        // The restored source and the Trash removal stay one step, so a dropped
-        // request cannot leave the post in both places.
-        tokio::task::spawn_blocking({
-            let (trash_path, target_path) = (trash_path.clone(), target_path.clone());
-            move || {
-                crate::api::posts::write_new_source(&target_path, content.as_bytes())?;
-                if let Err(error) = std::fs::remove_file(&trash_path) {
-                    std::fs::remove_file(&target_path).map_err(|undo| {
-                        ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!("Restore failed: {error}; cleanup failed: {undo}"))
-                    })?;
-                    return Err(error.into());
-                }
-                Ok::<_, ApiError>(())
-            }
-        })
-        .await??;
-        if let Err(error) = tx.commit().await {
-            let failure = error.to_string();
-            tokio::task::spawn_blocking(move || {
-                crate::api::posts::write_new_source(&trash_path, raw.as_bytes()).map_err(|undo| {
-                    ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
-                        "Restore commit failed: {failure}; trash restoration failed: {undo:?}"
-                    ))
-                })?;
-                std::fs::remove_file(&target_path).map_err(|undo| {
-                    ApiError::internal_logged("Could not restore the post. The changes may be incomplete. Check the server log for details.", format!(
-                        "Restore commit failed: {failure}; cleanup failed: {undo}"
-                    ))
-                })
-            })
-            .await??;
-            return Err(error.into());
-        }
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .await?;
+        operation.move_path(&trash_path, &target_path).await?;
+        operation.write(&target_path, content.as_bytes()).await?;
+        sakka_db::posts::update_file_mtime_in(
+            &mut tx,
+            &space,
+            &category,
+            &slug,
+            sakka_db::posts::file_mtime_ms(&target_path)?,
+        )
+        .await?;
         let trash_root = state.project_dir.join(".trash");
-        tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
+        clean_empty_parents(&operation, &trash_root, &trash_path).await?;
+        operation.finish(tx.commit().await).await?;
 
         let rel = format!("content/{}/{}/{}.typ", space, category, slug);
         super::commit_for_space(
@@ -445,7 +426,7 @@ pub async fn destroy(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
@@ -465,23 +446,14 @@ pub async fn destroy(
             )));
         }
 
-        let raw = tokio::fs::read(&trash_path).await?;
         sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
-        tokio::fs::remove_file(&trash_path).await?;
-        if let Err(error) = tx.commit().await {
-            let failure = error.to_string();
-            tokio::task::spawn_blocking(move || {
-                crate::api::posts::write_new_source(&trash_path, &raw).map_err(|undo| {
-                    ApiError::internal_logged("Could not delete the post permanently. The changes may be incomplete. Check the server log for details.", format!(
-                        "Purge commit failed: {failure}; trash restoration failed: {undo:?}"
-                    ))
-                })
-            })
-            .await??;
-            return Err(error.into());
-        }
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .await?;
+        operation.remove(&trash_path).await?;
         let trash_root = state.project_dir.join(".trash");
-        tokio::task::spawn_blocking(move || clean_empty_parents(&trash_root, &trash_path)).await?;
+        clean_empty_parents(&operation, &trash_root, &trash_path).await?;
+        operation.finish(tx.commit().await).await?;
 
         let rel = format!("content/{}/{}/{}.typ", space, category, slug);
         super::commit_for_space(
@@ -498,22 +470,24 @@ pub async fn destroy(
 }
 
 /// Remove empty parent directories up to (but not including) the root.
-fn clean_empty_parents(root: &std::path::Path, file: &std::path::Path) {
+async fn clean_empty_parents(
+    operation: &crate::api::mutation::Operation,
+    root: &std::path::Path,
+    file: &std::path::Path,
+) -> Result<(), ApiError> {
     let mut dir = file.parent();
-    while let Some(d) = dir {
-        if d == root {
+    while let Some(path) = dir {
+        if path == root {
             break;
         }
-        if std::fs::read_dir(d)
-            .map(|mut r| r.next().is_none())
-            .unwrap_or(true)
-        {
-            let _ = std::fs::remove_dir(d);
-        } else {
+        let mut entries = tokio::fs::read_dir(path).await?;
+        if entries.next_entry().await?.is_some() {
             break;
         }
-        dir = d.parent();
+        operation.remove_empty_dir(path).await?;
+        dir = path.parent();
     }
+    Ok(())
 }
 
 #[cfg(test)]

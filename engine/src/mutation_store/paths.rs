@@ -3,81 +3,14 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-pub(crate) const STORE: &str = ".sakka-mutations";
-const FORMAT: &[u8] = b"sakka-mutations-v1\n";
+pub(crate) use crate::project_lock::{FORMAT, STORE, lock_directory, ordinary, private_directory};
 
 pub(crate) fn valid_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|value| value.to_string() == id)
-}
-
-pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    ensure!(
-        !metadata.file_type().is_symlink(),
-        "Journal path is a symbolic link"
-    );
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        ensure!(
-            metadata.file_attributes() & 0x400 == 0,
-            "Journal path is a reparse point"
-        );
-    }
-    ensure!(
-        metadata.is_file() || metadata.is_dir(),
-        "Journal path is not an ordinary file or directory"
-    );
-    Ok(Some(metadata))
-}
-
-pub(crate) fn private_directory(path: &Path) -> Result<()> {
-    if let Some(metadata) = ordinary(path)? {
-        ensure!(
-            metadata.is_dir(),
-            "Journal metadata path is not a directory"
-        );
-        return Ok(());
-    }
-    let builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    let builder = {
-        use std::os::unix::fs::DirBuilderExt;
-        let mut builder = builder;
-        builder.mode(0o700);
-        builder
-    };
-    match builder.create(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            ensure!(
-                ordinary(path)?.is_some_and(|m| m.is_dir()),
-                "Journal directory creation raced another object"
-            );
-        }
-        Err(error) => return Err(error.into()),
-    }
-    Ok(())
-}
-
-/// Create only the lock's parent; the caller initializes metadata under its gate.
-pub(crate) fn lock_directory(project: &Path) -> Result<PathBuf> {
-    let project = project.canonicalize()?;
-    ensure!(
-        ordinary(&project)?.is_some_and(|m| m.is_dir()),
-        "Project is not a directory"
-    );
-    let root = project.join(STORE);
-    private_directory(&root)?;
-    Ok(root)
 }
 
 pub(crate) fn store(project: &Path) -> Result<PathBuf> {
@@ -245,13 +178,53 @@ fn hash_file(path: &Path, hash: &mut Sha256) -> Result<()> {
         "Expected an ordinary file"
     );
     let mut file = File::open(path)?;
+    #[cfg(windows)]
+    {
+        let length = file.metadata()?.len();
+        hash.update(length.to_le_bytes());
+        ensure!(
+            hash_bytes(&mut file, hash)? == length,
+            "Source changed while recording its state"
+        );
+        hash_streams(path, hash)?;
+    }
+    #[cfg(not(windows))]
+    hash_bytes(&mut file, hash)?;
+    Ok(())
+}
+
+fn hash_bytes(file: &mut File, hash: &mut Sha256) -> Result<u64> {
     let mut bytes = [0; 64 * 1024];
+    let mut total = 0;
     loop {
         let count = file.read(&mut bytes)?;
         if count == 0 {
             break;
         }
         hash.update(&bytes[..count]);
+        total += count as u64;
+    }
+    Ok(total)
+}
+
+#[cfg(windows)]
+fn hash_streams(path: &Path, hash: &mut Sha256) -> Result<()> {
+    use std::os::windows::ffi::OsStringExt;
+    let streams = crate::project_lock::windows::alternate_streams(path)?;
+    hash.update((streams.len() as u64).to_le_bytes());
+    for (name, length) in streams {
+        hash.update((name.len() as u64).to_le_bytes());
+        for character in &name {
+            hash.update(character.to_le_bytes());
+        }
+        hash.update(length.to_le_bytes());
+        let mut stream_path = path.as_os_str().to_owned();
+        stream_path.push(std::ffi::OsString::from_wide(&name));
+        let mut stream = File::open(Path::new(&stream_path))?;
+        ensure!(
+            hash_bytes(&mut stream, hash)? == length,
+            "Source stream changed while recording its state"
+        );
     }
     Ok(())
 }
@@ -269,12 +242,56 @@ fn digest(hash: Sha256) -> String {
         .collect()
 }
 
+fn hash_permissions(path: &Path, metadata: &std::fs::Metadata, hash: &mut Sha256) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let security = crate::project_lock::windows::fingerprint(path)?;
+        hash.update((security.len() as u64).to_le_bytes());
+        hash.update(security);
+        hash.update([u8::from(metadata.permissions().readonly())]);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        hash.update(metadata.mode().to_le_bytes());
+        hash.update(metadata.uid().to_le_bytes());
+        hash.update(metadata.gid().to_le_bytes());
+        #[cfg(target_os = "linux")]
+        {
+            let attributes = crate::project_lock::linux::attributes(&File::open(path)?)?;
+            hash.update((attributes.len() as u64).to_le_bytes());
+            for (name, bytes) in attributes {
+                hash.update((name.as_bytes().len() as u64).to_le_bytes());
+                hash.update(name.as_bytes());
+                hash.update((bytes.len() as u64).to_le_bytes());
+                hash.update(bytes);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = path;
+    }
+    Ok(())
+}
+
+/// Directory attributes and named streams remain verifiable after children
+/// have been removed by an interrupted cleanup.
+pub(crate) fn directory_metadata_digest(path: &Path) -> Result<String> {
+    let metadata = ordinary(path)?.ok_or_else(|| anyhow::anyhow!("Directory is missing"))?;
+    ensure!(metadata.is_dir(), "Expected an ordinary directory");
+    let mut hash = Sha256::new();
+    hash_permissions(path, &metadata, &mut hash)?;
+    #[cfg(windows)]
+    hash_streams(path, &mut hash)?;
+    Ok(digest(hash))
+}
+
 pub(crate) fn state(path: &Path) -> Result<Option<State>> {
     let Some(metadata) = ordinary(path)? else {
         return Ok(None);
     };
     let mut hash = Sha256::new();
     if metadata.is_file() {
+        hash_permissions(path, &metadata, &mut hash)?;
         hash_file(path, &mut hash)?;
         return Ok(Some(State::File {
             digest: digest(hash),
@@ -296,9 +313,14 @@ pub(crate) fn state(path: &Path) -> Result<Option<State>> {
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name.as_bytes());
         hash.update([u8::from(metadata.is_file())]);
+        hash_permissions(entry.path(), &metadata, &mut hash)?;
         if metadata.is_file() {
             hash.update(metadata.len().to_le_bytes());
             hash_file(entry.path(), &mut hash)?;
+        }
+        #[cfg(windows)]
+        if metadata.is_dir() {
+            hash_streams(entry.path(), &mut hash)?;
         }
     }
     Ok(Some(State::Directory {

@@ -13,13 +13,14 @@ async fn cancelled_write(rollback: bool) {
         .execute(&pool)
         .await
         .unwrap();
+    let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
     let guard = Arc::new(Mutex::new(()));
     let (started, opened) = oneshot::channel();
     let (release, blocked) = mpsc::channel();
     let (finished, completed) = oneshot::channel();
-    let caller = tokio::spawn(run({
+    let caller = tokio::spawn(run(state, {
         let (pool, path, guard) = (pool.clone(), path.clone(), guard.clone());
-        async move {
+        move |_| async move {
             let held = guard.lock_owned().await;
             let mut tx = pool.begin().await?;
             sqlx::query("INSERT INTO mutation_results(value) VALUES(1)")
@@ -95,9 +96,15 @@ async fn caller_cancellation_retains_resources_through_file_rollback() {
 
 #[tokio::test]
 async fn an_attached_caller_receives_the_operation_error() {
-    let error = run(async { Err::<(), _>(ApiError::conflict("Synthetic conflict")) })
-        .await
-        .unwrap_err();
+    let tmp = tempfile::tempdir().unwrap();
+    let state = Arc::new(
+        crate::serve::test_app_state(tmp.path(), sakka_db::test_support::pool().await).await,
+    );
+    let error = run(state, |_| async {
+        Err::<(), _>(ApiError::conflict("Synthetic conflict"))
+    })
+    .await
+    .unwrap_err();
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
     assert_eq!(error.1, "Synthetic conflict");
 }
@@ -108,5 +115,9 @@ async fn an_attached_caller_receives_the_original_panic() {
     async fn operation() -> Result<(), ApiError> {
         panic!("mutation panic remains visible");
     }
-    run(operation()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let state = Arc::new(
+        crate::serve::test_app_state(tmp.path(), sakka_db::test_support::pool().await).await,
+    );
+    run(state, |_| operation()).await.unwrap();
 }

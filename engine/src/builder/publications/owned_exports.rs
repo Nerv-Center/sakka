@@ -11,23 +11,11 @@ use sakka_content::navigation::{
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
 
-pub(super) async fn finalize(
-    pool: &sakka_db::Pool,
-    generation: &str,
-    project: &Path,
-) -> Result<()> {
-    let Some(snapshots) = sakka_db::space_exports::get(pool, generation).await? else {
-        return Ok(());
-    };
-    let project = project.to_owned();
-    tokio::task::spawn_blocking(move || finalize_snapshot(&project, &snapshots)).await??;
-    Ok(())
-}
-
+#[cfg(test)]
 pub(in crate::builder) fn finalize_snapshot(
     project: &Path,
     snapshots: &OwnedSnapshots,
@@ -40,6 +28,28 @@ pub(in crate::builder) fn finalize_snapshot(
         fs::remove_file(path)?;
     }
     Ok(())
+}
+
+pub(in crate::builder) async fn apply_snapshot(
+    operation: &crate::mutation_store::operation::Operation,
+    project: &Path,
+    snapshots: OwnedSnapshots,
+) -> Result<()> {
+    let project = project.to_owned();
+    operation
+        .change(move |journal| {
+            let project = project.canonicalize()?;
+            let prepared = prepare(&project, &snapshots)?;
+            for (path, bytes) in prepared.writes {
+                journal.write(path.strip_prefix(&project)?, &bytes)?;
+            }
+            for path in prepared.removals {
+                journal.remove(path.strip_prefix(&project)?)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(super::mutation_error)
 }
 
 pub(in crate::builder) fn validate(project: &Path, snapshots: &OwnedSnapshots) -> Result<()> {
@@ -312,7 +322,9 @@ fn read_existing(path: &Path, total: &mut usize, files: &mut usize) -> Result<Ve
     bounded(&bytes, total)?;
     Ok(bytes)
 }
+#[cfg(test)]
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
     let parent = path.parent().context("Export path needs a parent")?;
     fs::create_dir_all(parent)?;
     let temporary = parent

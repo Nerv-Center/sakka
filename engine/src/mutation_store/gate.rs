@@ -1,10 +1,10 @@
 //! Project coordination independent of the data connection and transaction.
 
 use crate::mutation_store::paths;
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use fs2::FileExt;
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -61,20 +61,7 @@ async fn project(path: &Path) -> Result<PathBuf> {
 
 async fn open(project: &Path) -> Result<File> {
     let project = project.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let path = paths::lock_directory(&project)?.join("writer.lock");
-        ensure!(
-            paths::ordinary(&path)?.is_none_or(|m| m.is_file()),
-            "Project lock is not an ordinary file"
-        );
-        Ok(OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?)
-    })
-    .await?
+    tokio::task::spawn_blocking(move || crate::project_lock::open(&project)).await?
 }
 
 async fn wait(mut file: File, exclusive: bool) -> Result<File> {

@@ -418,8 +418,15 @@ pub async fn restore(
 pub async fn trigger_sync(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
 ) -> Result<Json<SyncResponse>, ApiError> {
+    let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+    let authority =
+        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
+            .await?;
     let config = crate::site_config::load(&state.project_dir).await?;
+    drop(authority);
+    drop(sources);
     let git_config = &config.git;
 
     let remote_url = git_config
@@ -478,7 +485,7 @@ pub async fn update_config(
     headers: HeaderMap,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         let mut config = crate::site_config::load(&state.project_dir).await?;
 
         if let Some(enabled) = payload.enabled {
@@ -518,9 +525,15 @@ pub async fn update_config(
             };
         }
 
-        let writer =
+        let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;
+
+        operation
+            .enlist(writer.record_filesystem_mutation(operation.id()).await?)
+            .await?;
+        crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
+        operation.finish(writer.commit().await).await?;
 
         // If remote URL changed, update the git remote too, off the runtime.
         if let Some(url) = config.git.remote_url.clone() {
@@ -531,9 +544,6 @@ pub async fn update_config(
                 eprintln!("Warning: failed to configure git remote: {}", e);
             }
         }
-
-        crate::site_config::save(&config, &state.project_dir).await?;
-        writer.commit().await?;
 
         let pool = state.pool.clone();
         let uid = auth_user.id;

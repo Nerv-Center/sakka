@@ -85,7 +85,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         require_content_creator(&auth_user)?;
         validate_slug(&space)?;
         validate_slug(&category)?;
@@ -219,29 +219,16 @@ pub async fn create(
             None,
         )
         .await?;
-        tokio::task::spawn_blocking({
-            let path = path.clone();
-            move || write_new_source(&path, content.as_bytes())
-        })
-        .await??;
-        let committed = async {
-            sakka_db::posts::upsert_in(
-                &mut tx,
-                &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
-            )
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
-            tx.commit().await?;
-            Ok::<_, anyhow::Error>(())
-        }
-        .await;
-        if let Err(error) = committed {
-            tokio::fs::remove_file(&path).await.map_err(|undo| {
-                ApiError::internal_logged("Could not create the post. The changes may be incomplete. Check the server log for details.", format!(
-                    "Post create failed: {error}; source cleanup failed: {undo}"
-                ))
-            })?;
-            return Err(error.into());
-        }
+        operation.create_file(&path, content.as_bytes()).await?;
+        sakka_db::posts::upsert_in(
+            &mut tx,
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        )
+        .await?;
+        operation.finish(tx.commit().await).await?;
 
         // Record this user as a contributor for the newly-created post.
         if auth_user.id != 0 {
@@ -293,7 +280,8 @@ pub async fn create(
             let project_dir = &state.project_dir;
             let before = head_before.as_ref();
             if let Some(head_after) =
-                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before).await
+                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before)
+                    .await
             {
                 sakka_db::posts::record_history_start(
                     &state.pool,
@@ -311,6 +299,8 @@ pub async fn create(
         state.build_queue.build_background();
 
         let mut info = post_info(slug, &fm);
+        let _sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         info.modified = read_post_mtime(&path);
         Ok(Json(info))
     })
@@ -324,13 +314,14 @@ pub async fn update(
     headers: HeaderMap,
     Json(payload): Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
-    crate::api::mutation::run(async move {
+    crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
         managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
 
-        let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+        let author_id =
+            sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
         require_owner_or_admin(&auth_user, author_id)?;
         require_space_write(&state.pool, &auth_user, &space).await?;
 
@@ -569,7 +560,10 @@ pub async fn update(
             Some((&category, &slug)),
         )
         .await?;
-        if new_slug != slug {
+        operation
+            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .await?;
+        let final_path = if new_slug != slug {
             let new_path = cat_dir.join(format!("{new_slug}.typ"));
             if new_path.exists() {
                 return Err(ApiError::conflict("A post already occupies that URL"));
@@ -582,95 +576,30 @@ pub async fn update(
                 &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &path, author_id),
             )
             .await?;
-            // The new source and the old one's removal stay one step, so a dropped
-            // request cannot leave both files behind.
-            let mtime = tokio::task::spawn_blocking({
-                let (path, new_path, content) = (path.clone(), new_path.clone(), content.clone());
-                move || {
-                    write_new_source(&new_path, content.as_bytes())?;
-                    if let Err(error) = std::fs::remove_file(&path) {
-                        std::fs::remove_file(&new_path).map_err(|undo| {
-                            ApiError::internal_logged("Could not rename the post. The changes may be incomplete. Check the server log for details.", format!(
-                                "Rename failed: {error}; cleanup failed: {undo}"
-                            ))
-                        })?;
-                        return Err(error.into());
-                    }
-                    Ok::<_, ApiError>(sakka_db::posts::file_mtime_ms(&new_path))
-                }
-            })
-            .await??;
-            let committed = async {
-                sakka_db::posts::update_file_mtime_in(&mut tx, &space, &category, &new_slug, mtime?)
-                    .await?;
-                if loses_public_readability {
-                    sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
-                }
-                tx.commit().await?;
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            if let Err(error) = committed {
-                let failure = error.to_string();
-                tokio::task::spawn_blocking({
-                    let (path, new_path, raw) = (path.clone(), new_path.clone(), raw.clone());
-                    move || {
-                        write_new_source(&path, raw.as_bytes()).map_err(|undo| {
-                            ApiError::internal_logged("Could not rename the post. The changes may be incomplete. Check the server log for details.", format!(
-                                "Rename commit failed: {failure}; source restoration failed: {undo:?}"
-                            ))
-                        })?;
-                        std::fs::remove_file(&new_path).map_err(|undo| {
-                            ApiError::internal_logged("Could not rename the post. The changes may be incomplete. Check the server log for details.", format!(
-                                "Rename commit failed: {failure}; cleanup failed: {undo}"
-                            ))
-                        })
-                    }
-                })
-                .await??;
-                return Err(error.into());
-            }
+            operation.move_path(&path, &new_path).await?;
             changes.push("slug");
+            new_path
         } else {
             sakka_db::posts::upsert_in(
                 &mut tx,
                 &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
             )
             .await?;
-            let mtime = tokio::task::spawn_blocking({
-                let (path, content, raw) = (path.clone(), content.clone(), raw.clone());
-                move || {
-                    if let Err(error) = std::fs::write(&path, &content) {
-                        std::fs::write(&path, &raw).map_err(|undo| {
-                            ApiError::internal_logged("Could not save the post. The changes may be incomplete. Check the server log for details.", format!(
-                                "Save failed: {error}; source restoration failed: {undo}"
-                            ))
-                        })?;
-                        return Err(error.into());
-                    }
-                    Ok::<_, ApiError>(sakka_db::posts::file_mtime_ms(&path))
-                }
-            })
-            .await??;
-            let committed = async {
-                sakka_db::posts::update_file_mtime_in(&mut tx, &space, &category, &slug, mtime?)
-                    .await?;
-                if loses_public_readability {
-                    sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
-                }
-                tx.commit().await?;
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            if let Err(error) = committed {
-                tokio::fs::write(&path, &raw).await.map_err(|undo| {
-                    ApiError::internal_logged("Could not save the post. The changes may be incomplete. Check the server log for details.", format!(
-                        "Save commit failed: {error}; source restoration failed: {undo}"
-                    ))
-                })?;
-                return Err(error.into());
-            }
+            path.clone()
+        };
+        operation.write(&final_path, content.as_bytes()).await?;
+        sakka_db::posts::update_file_mtime_in(
+            &mut tx,
+            &space,
+            &category,
+            &new_slug,
+            sakka_db::posts::file_mtime_ms(&final_path)?,
+        )
+        .await?;
+        if loses_public_readability {
+            sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
+        operation.finish(tx.commit().await).await?;
 
         // Record this user as a contributor for the updated post.
         // Use new_slug (post-rename) so the contributor row tracks where
@@ -700,9 +629,13 @@ pub async fn update(
         // author-only, so the explicit read grants are obsolete (and would
         // otherwise silently linger if the post were later unpublished).
         if is_publishing
-            && let Err(e) =
-                sakka_db::post_shares::remove_all_for_post(&state.pool, &space, &category, &new_slug)
-                    .await
+            && let Err(e) = sakka_db::post_shares::remove_all_for_post(
+                &state.pool,
+                &space,
+                &category,
+                &new_slug,
+            )
+            .await
         {
             eprintln!("post_shares revoke-on-publish failed: {}", e);
         }
@@ -756,7 +689,8 @@ pub async fn update(
             let project_dir = &state.project_dir;
             let before = head_before.as_ref();
             if let Some(head_after) =
-                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before).await
+                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before)
+                    .await
             {
                 sakka_db::posts::record_history_start(
                     &state.pool,
@@ -776,6 +710,8 @@ pub async fn update(
         // before reading mtime so we always look at the current location.
         let final_path = cat_dir.join(format!("{}.typ", new_slug));
         let mut info = post_info(new_slug, &fm);
+        let _sources =
+            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
         info.modified = read_post_mtime(&final_path);
         Ok(Json(info))
     })
@@ -792,23 +728,4 @@ fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {
         ));
     }
     Ok(Some(value.to_owned()))
-}
-
-/// Create only a new path; failed writes never replace an existing post.
-/// Blocks on file I/O, so handlers call it inside spawn_blocking.
-pub(crate) fn write_new_source(path: &std::path::Path, bytes: &[u8]) -> Result<(), ApiError> {
-    use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
-    let result = file.write_all(bytes).and_then(|_| file.sync_all());
-    drop(file);
-    if let Err(error) = result {
-        std::fs::remove_file(path).map_err(|undo| {
-            ApiError::internal_logged("Could not save the post. The changes may be incomplete. Check the server log for details.", format!("Write failed: {error}; cleanup failed: {undo}"))
-        })?;
-        return Err(error.into());
-    }
-    Ok(())
 }
