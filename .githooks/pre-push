@@ -1,0 +1,13 @@
+#!/bin/sh
+# Checks pushes to Codeberg with scripts/_pre_push.py. Installed by
+# `just install hooks`, which points core.hooksPath at this directory.
+script="$(dirname "$0")/../scripts/_pre_push.py"
+# The first interpreter that really is Python 3.9 or newer; on Windows
+# `python3` can be a store placeholder that fails to start.
+for py in python3 python; do
+    if "$py" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+        exec "$py" "$script" "$@"
+    fi
+done
+echo "pre-push: Python 3.9 or newer was not found; the push is refused." >&2
+exit 1
