@@ -11,6 +11,462 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.27 - 2026-11-12
+#### Features
+- (**build**) bundle a theme's local CSS imports - (f1cd4b9) - 0xdev
+- (**builder**) let a theme split its structural skin into files - (7c03fcd) - 0xdev
+- (**css**) declare the shell objects in the CSS standard - (3b516e8) - 0xdev
+- (**css**) add the CSS standard registry - (6af4850) - 0xdev
+- (**engine**) validate SVG in the confined worker - (11a3323) - 0xdev
+- (**scripts**) run the sakka-db PostgreSQL tests with `just test postgres` - (e6eed3f) - 0xdev
+- (**themes**) move index pages onto the CSS standard - (0ae5396) - 0xdev
+- (**themes**) move content components onto the CSS standard - (49a6b69) - 0xdev
+- (**themes**) move posts, prose and the table of contents onto the CSS standard - (1af2b1d) - 0xdev
+- (**themes**) move the hero, carousel and masthead onto the CSS standard - (e0055e9) - 0xdev
+- (**themes**) let the card addon slot style post cards and section items - (f209026) - 0xdev
+- (**themes**) move cards and card lists onto the CSS standard - (b6ee574) - 0xdev
+- (**themes**) move the page shell onto the CSS standard - (d5dbfb8) - 0xdev
+- (**themes**) fix the stylesheet order with cascade layers - (5ee8dbc) - 0xdev
+- (**web**) share source history through CodeMirror and Vim - (69f8b48) - 0xdev
+- (**web**) project Typst into guarded visual edits - (3b8475a) - 0xdev
+- (**web**) preserve Typst source through parser validation - (4e7fa02) - 0xdev
+- coordinate source mutations with durable SQL recovery - (1b274a3) - 0xdev
+- own filesystem recovery beyond SQL lock lifetime - (1b52759) - 0xdev
+- journal reversible filesystem mutations - (a689f79) - 0xdev
+- record filesystem mutation commit outcomes - (cb69420) - 0xdev
+- add managed Typst writing and captured post publication - (e381519) - 0xdev
+- preserve source envelopes and captured table snapshots - (6b1368e) - 0xdev
+- compile captured CSV through bounded virtual inputs - (3deed93) - 0xdev
+#### Bug Fixes
+- (**api**) recheck the credential in managed authoring writes - (6c5a401) - 0xdev
+- (**backend**) send the session cookie from the OIDC exchange - (1e1151f) - 0xdev
+- (**build**) keep @font-face rules that come from imported files - (577845d) - 0xdev
+- (**build**) keep bundled theme CSS inside the theme folder - (3115523) - 0xdev
+- (**builder**) finish appended stylesheet writes before returning - (218f19f) - 0xdev
+- (**cli**) print warnings from commands without a subscriber - (370bfa3) - 0xdev
+- (**css**) keep rules after <!-- and --> when wrapping them in a layer - (daf80d3) - 0xdev
+- (**css**) read layer names past comments in an @layer rule - (53130f0) - 0xdev
+- (**css**) rebase URLs of imported files and cap a bundle's size - (7e93d2c) - 0xdev
+- (**css**) tighten legacy class and state validation in the standard - (621b617) - 0xdev
+- (**db**) bound terminal jobs for every creator - (82c48c1) - 0xdev
+- (**db**) read space and category files off the runtime at startup - (0805f7e) - 0xdev
+- (**db**) read the legacy media manifest off the runtime at startup - (ed19e1b) - 0xdev
+- (**db**) give each SQLite database its own write queue - (c90ab9d) - 0xdev
+- (**db**) walk contributor history off the runtime in the sync - (2712cc0) - 0xdev
+- (**db**) walk and read post sources off the runtime in the sync - (f17a670) - 0xdev
+- (**db**) read capability revocations as a Boolean on PostgreSQL - (168ba08) - 0xdev
+- (**db**) read revoked media capabilities on PostgreSQL - (c8ecec8) - 0xdev
+- (**db**) lock the space before the post in managed writes - (476c80c) - 0xdev
+- (**db**) answer publication status through the shared space grant - (1331f4b) - 0xdev
+- (**db**) lock the space before the permission in space_grant - (56655ca) - 0xdev
+- (**db**) close public output when a managed post leaves public reach - (6300657) - 0xdev
+- (**db**) hide private spaces from managed writers without a grant - (6592f45) - 0xdev
+- (**deps**) update rustix to 1.1.6 for RUSTSEC-2026-0486 - (a311100) - 0xdev
+- (**deps**) override glob and minimatch for two moderate advisories - (df738e1) - 0xdev
+- (**deps**) update libz-sys to 1.1.31 for RUSTSEC-2026-0418 - (02cfc65) - 0xdev
+- (**engine**) escape theme colours in social cards - (f2a51b8) - 0xdev
+- (**engine**) check uploaded SVG in the confined worker - (3d8964c) - 0xdev
+- (**engine**) report a worker past its CPU limit as a resource limit - (db42b6e) - 0xdev
+- (**engine**) limit how deep SVG elements may nest - (d167869) - 0xdev
+- (**engine**) limit what a stylesheet can cost the parser - (0cd8909) - 0xdev
+- (**engine**) change how the vendored parser adds calc() sums - (890aca2) - 0xdev
+- (**engine**) check post mirror heads off the runtime worker - (68bcbc0) - 0xdev
+- (**engine**) read the restored Git version off the runtime worker - (3f311f8) - 0xdev
+- (**engine**) configure and push the Git remote off the runtime worker - (7376a76) - 0xdev
+- (**engine**) read Git history and versions off the runtime worker - (2e460b6) - 0xdev
+- (**engine**) finish component style appends before the next build step - (871df37) - 0xdev
+- (**engine**) read the layout theme manifest off the runtime worker - (30151f7) - 0xdev
+- (**engine**) read component manifest defaults off the runtime worker - (a540cc6) - 0xdev
+- (**engine**) read addons and theme manifests off the runtime worker - (47775a0) - 0xdev
+- (**engine**) read theme structure manifests off the runtime in handlers - (82e4e9c) - 0xdev
+- (**engine**) read theme tokens off the runtime worker - (2d294d7) - 0xdev
+- (**engine**) read theme catalogs and previews off the runtime worker - (a04f9c9) - 0xdev
+- (**engine**) type built pages off the runtime worker when injecting - (05e0b06) - 0xdev
+- (**engine**) list built theme styles off the runtime worker - (8cc379f) - 0xdev
+- (**engine**) read appearance manifest defaults off the runtime worker - (4f54e75) - 0xdev
+- (**engine**) read component manifests off the runtime worker - (68a79a1) - 0xdev
+- (**engine**) read theme structure manifests off the runtime worker - (599d151) - 0xdev
+- (**engine**) resolve space themes off the runtime worker in builds - (aa3c7d8) - 0xdev
+- (**engine**) read the active generation off the runtime worker - (8bbc865) - 0xdev
+- (**engine**) load and save the site config off the runtime worker - (937a66e) - 0xdev
+- (**engine**) component list no longer returns a description - (59f92d2) - 0xdev
+- (**engine**) API errors give a plain message and a next step - (7cbf874) - 0xdev
+- (**engine**) keep source renames from stopping the watcher - (ea00e97) - 0xdev
+- (**engine**) block one refused schedule instead of the whole tick - (056668e) - 0xdev
+- (**engine**) keep one managed file from stopping every sync - (256a30e) - 0xdev
+- (**engine**) keep one bad post location out of the whole build - (8a7b3aa) - 0xdev
+- (**engine**) list themes off the runtime worker in settings - (c129cca) - 0xdev
+- (**engine**) read auth page theme tokens off the runtime worker - (aee147d) - 0xdev
+- (**engine**) read adopted legacy sources off the runtime worker - (e694998) - 0xdev
+- (**engine**) handle theme fonts and archives off the runtime worker - (d3fbb08) - 0xdev
+- (**engine**) copy themes and scan spaces off the runtime worker - (6a927ef) - 0xdev
+- (**engine**) handle theme style and file writes off the runtime worker - (3cf3e35) - 0xdev
+- (**engine**) create space directories off the runtime worker - (47eb5e7) - 0xdev
+- (**engine**) back up and write restored sources off the runtime worker - (8c953ff) - 0xdev
+- (**engine**) handle category files off the runtime worker - (ce5d067) - 0xdev
+- (**engine**) handle Trash files off the runtime worker - (45b44e4) - 0xdev
+- (**engine**) write post sources off the runtime worker - (4dc8dc9) - 0xdev
+- (**engine**) read page editor theme manifests off the runtime worker - (92a131c) - 0xdev
+- (**engine**) read post sources off the runtime worker - (a8c36a7) - 0xdev
+- (**engine**) read and write bundle files off the runtime worker - (17daf9c) - 0xdev
+- (**engine**) handle library module files off the runtime worker - (e3e7d85) - 0xdev
+- (**engine**) let the crawler check page run its script - (69c0e95) - 0xdev
+- (**engine**) leave the module path out of CLI warnings - (020ab7c) - 0xdev
+- (**engine**) await theme file reads off the runtime worker - (33ed62b) - 0xdev
+- (**engine**) keep the crawler trap URL at /_sakka/crawler-trap - (dcfa3b0) - 0xdev
+- (**engine**) compile posts again after an engine upgrade - (7bc9e15) - 0xdev
+- (**engine**) retain operator authority for appearance - (3474b0d) - 0xdev
+- (**engine**) retain admin authority for bundle freeze - (6b86ff7) - 0xdev
+- (**engine**) retain operator authority for layout writes - (d8a98c1) - 0xdev
+- (**engine**) retain operator authority for library writes - (96389db) - 0xdev
+- (**engine**) retain operator authority for media backends - (774fe23) - 0xdev
+- (**engine**) retain operator authority for component config - (a951ac8) - 0xdev
+- (**engine**) retain operator authority for home sections - (7dd1dbf) - 0xdev
+- (**engine**) retain authority for portal configuration - (3194d91) - 0xdev
+- (**engine**) retain authority for theme config writes - (a650b1b) - 0xdev
+- (**engine**) retain authority for theme assignments - (4e71700) - 0xdev
+- (**engine**) retain authority for customization policy writes - (34abe47) - 0xdev
+- (**engine**) retain authority for invite ceiling writes - (0f7feba) - 0xdev
+- (**engine**) reject Windows drive-relative slugs - (34b5668) - 0xdev
+- (**engine**) bind OIDC UserInfo subject to ID token - (239d159) - 0xdev
+- (**engine**) recheck operator authority for theme files - (a2e6d38) - 0xdev
+- (**engine**) deny new OIDC sign-in when registration is closed - (292e8f6) - 0xdev
+- (**engine**) enroll OIDC identities under registration policy - (800c38a) - 0xdev
+- (**engine**) preserve publication lock order for space writes - (bdd77a4) - 0xdev
+- (**engine**) recheck legacy space updates at save - (4fca275) - 0xdev
+- (**engine**) recheck space settings authority at save - (ab2fcb4) - 0xdev
+- (**engine**) guard space settings writes in transactions - (c160f7a) - 0xdev
+- (**engine**) recheck authority for settings import - (12b737c) - 0xdev
+- (**engine**) guard instance settings writes with current admin - (51c918f) - 0xdev
+- (**engine**) guard administrator setting transactions - (e35e9f3) - 0xdev
+- (**engine**) recheck invitation authority at grant commit - (b7396a7) - 0xdev
+- (**engine**) recheck space authority before member grants - (964b95f) - 0xdev
+- (**engine**) serialize space permission grants with revocation - (2f84c06) - 0xdev
+- (**engine**) close stale token grants after role changes - (f4219a0) - 0xdev
+- (**engine**) gate public output on private Git restore - (25c7d0d) - 0xdev
+- (**engine**) gate public output on space page deletion - (8bfdc84) - 0xdev
+- (**engine**) fail closed on OIDC and passkey policy errors - (bf6788a) - 0xdev
+- (**engine**) close public output on content removal - (85e591d) - 0xdev
+- (**engine**) harden production security boundaries - (fe43282) - 0xdev
+- (**media**) read local media files off the runtime worker - (7ea26fe) - 0xdev
+- (**sakka-css**) count nesting on the parser's own tokens - (ebec0e8) - 0xdev
+- (**sakka-css**) keep deep parentheses away from the parser - (8ac37f9) - 0xdev
+- (**sakka-css**) keep CSS nested too deep away from the parser - (54884f1) - 0xdev
+- (**sakka-css**) refuse imports nested more than 16 levels deep - (5e3c4ea) - 0xdev
+- (**sakka-css**) reject a class both renamed and legacy - (48691e1) - 0xdev
+- (**theme**) read imports with a comment in the statement - (267f3bd) - 0xdev
+- (**theme**) keep anonymous layers below tokens and settings - (b088065) - 0xdev
+- (**theme**) strip a byte order mark from theme and custom CSS - (e39a80e) - 0xdev
+- (**theme**) start each published stylesheet with the layer order - (767c1df) - 0xdev
+- (**theme**) keep once-linked sheets for a child with its own stylesheet - (df8d2fc) - 0xdev
+- (**theme**) rank unlayered imports with the theme - (00ad743) - 0xdev
+- (**themes**) ignore preview messages from other windows - (1883d70) - 0xdev
+- (**themes**) name an invalid manifest in the style write refusal - (de7f39f) - 0xdev
+- (**themes**) read social card colours from the published stylesheet - (2f6d3dd) - 0xdev
+- (**themes**) delete style blocks from the files the editor writes - (b702066) - 0xdev
+- (**themes**) refuse a style write when the inherited rules are unknown - (7fdf0a6) - 0xdev
+- (**themes**) take social card colours from the theme's tokens - (ab31f59) - 0xdev
+- (**themes**) read style blocks from the files the editor writes - (594d249) - 0xdev
+- (**themes**) keep inherited styles when a child theme is edited - (979339d) - 0xdev
+- (**themes**) keep --surface working on the hero and home header - (8109f2d) - 0xdev
+- (**themes**) let saved section text styles reach page prose - (6cea5be) - 0xdev
+- (**themes**) tighten the legacy list and the directory count hook - (fff2fd3) - 0xdev
+- (**themes**) hide compare labels under both names - (71446b8) - 0xdev
+- (**themes**) keep figure frames whole on dark and child themes - (e8144df) - 0xdev
+- (**themes**) mark a revealed redacted span with aria-pressed - (2f3146b) - 0xdev
+- (**themes**) keep the dark label look on block spoilers only - (47aac3f) - 0xdev
+- (**themes**) apply the figure style setting on the site - (6bbbba5) - 0xdev
+- (**themes**) mark text blocks as prose, not the whole page content - (83501af) - 0xdev
+- (**themes**) let page prose inherit its text size again - (5aa8162) - 0xdev
+- (**themes**) make the hero scroll cue scroll past the hero - (a2d525b) - 0xdev
+- (**themes**) give the hero scroll cue its target - (8e12ca5) - 0xdev
+- (**themes**) put the card face on the card root - (160e5c9) - 0xdev
+- (**themes**) give each card part one meaning on every card kind - (13a0ca5) - 0xdev
+- (**themes**) emit section variants only for real section styles - (428d591) - 0xdev
+- (**themes**) make the directory search and goo card highlight find their cards - (32939ac) - 0xdev
+- (**themes**) keep the legacy shell names working beside the standard ones - (2bad9e2) - 0xdev
+- (**themes**) drop the footer-links class from the footer link wrapper - (6b9a585) - 0xdev
+- (**themes**) give a sticky header a fallback background - (13db3b7) - 0xdev
+- (**themes**) keep the page builder's styles directly in the theme layer - (05e32cf) - 0xdev
+- (**themes**) let theme skins beat the base theme's rules again - (6b027b7) - 0xdev
+- (**themes**) leave the sticky header's background to the theme - (95cdaa7) - 0xdev
+- (**themes**) put a copied theme's loose rules in the theme layer - (b5c486f) - 0xdev
+- (**themes**) put theme stylesheets without layers in the theme layer - (21c8b73) - 0xdev
+- (**themes**) keep saved theme edits above the generated settings - (daa0d8c) - 0xdev
+- (**themes**) apply reader settings and dark card shadows - (81bbb2b) - 0xdev
+- (**themes**) edit card and section blocks in the file that holds them - (4655cc1) - 0xdev
+- (**themes**) read the unbundled style.css fallback inside the theme - (23c052f) - 0xdev
+- (**web**) call the theme page's override panel what it counts - (e881097) - 0xdev
+- (**web**) remove the post editor's Move button - (6f5f612) - 0xdev
+- (**web**) name each role the same way everywhere - (189213b) - 0xdev
+- (**web**) stop printing the same count twice - (6e76b0d) - 0xdev
+- (**web**) give count labels a singular form - (b90fddd) - 0xdev
+- (**web**) describe the Editor role on the space permissions page - (a12bacd) - 0xdev
+- (**web**) error messages say what failed and what to do next - (ae800b4) - 0xdev
+- (**web**) plain wording in shared search, license and preview controls - (c90d775) - 0xdev
+- (**web**) plain wording for users, invitations, profile and sign-in - (8acd8a8) - 0xdev
+- (**web**) plain wording on pages, portal, layout, snippets and add-ons - (d698a48) - 0xdev
+- (**web**) plain wording in the space pages and admin shell - (fd2997e) - 0xdev
+- (**web**) plain wording on the Media and Encoding pages - (1bebb31) - 0xdev
+- (**web**) plain wording in the post editor and editor preferences - (34a8ad8) - 0xdev
+- (**web**) name networks the same way in all security text - (990b255) - 0xdev
+- (**web**) sentence case for trash and dashboard post labels - (9d54247) - 0xdev
+- (**web**) plain wording in bot protection, firewall and logs - (8c6d8d5) - 0xdev
+- (**web**) plain wording on the Settings pages - (35d4529) - 0xdev
+- (**web**) plain wording in card and section editors - (f6bc5d2) - 0xdev
+- (**web**) remove option descriptions from component editors - (afe928b) - 0xdev
+- (**web**) plain wording in the theme editor - (0d3a75b) - 0xdev
+- (**web**) plain wording on the Themes pages - (2b7a0b9) - 0xdev
+- fence worker claims and preserve publication authority - (a4cf132) - 0xdev
+- bound stylesheet parsing and confine SVG validation - (c8e6078) - 0xdev
+- use shared grants for publication status - (2830328) - 0xdev
+- keep recovery artifacts out of Git staging and history - (996ff12) - 0xdev
+- wait for admitted credentials during session deletion - (33f17a5) - 0xdev
+- observe category sources one at a time - (14bdc5d) - 0xdev
+- recheck authority before deleting theme fonts - (0689b71) - 0xdev
+- retain mutation ownership after request cancellation - (050309a) - 0xdev
+- read post sources lazily during filesystem sync - (1561c55) - 0xdev
+- close post access and worker resource exploits - (a009e97) - 0xdev
+- enforce baitai job authority and resource bounds - (845d115) - 0xdev
+- recheck authority for media mutations - (e323339) - 0xdev
+- retain author authority through draft-share removal - (13096f0) - 0xdev
+- retain authority through private-post revocation - (2e20aeb) - 0xdev
+- retain invitation revoke authority through deletion - (827fdf5) - 0xdev
+- bind addon removal to current operator - (7a0fbab) - 0xdev
+- retain space authority through page deletion - (651ccda) - 0xdev
+- keep operator authority through page deletion - (a343478) - 0xdev
+- bind passkey deletion to current credential - (11b589a) - 0xdev
+- recheck authority on remix deletion - (976b26d) - 0xdev
+- recheck operator authority on remote delete - (c98a98d) - 0xdev
+- recheck authority when deleting accounts - (8b87d45) - 0xdev
+- hold current authority through TOTP removal - (f56172b) - 0xdev
+- recheck authority when deleting encoding presets - (2af547a) - 0xdev
+- hide internal media files from public reads - (5ee212c) - 0xdev
+- recheck admin authority before encoding retry - (b2bba2f) - 0xdev
+- recheck admin authority before encoding cancellation - (bec3874) - 0xdev
+- serialize firewall rule removal with admin revocation - (bb04f65) - 0xdev
+- recheck admin authority for firewall writes - (7f7a18d) - 0xdev
+- recheck authority during invitation updates - (9b89413) - 0xdev
+- recheck administrator authority for role changes - (66dccf0) - 0xdev
+- recheck authority for private-post access grants - (02b04e9) - 0xdev
+- recheck authority before minting private share links - (d5ee7a7) - 0xdev
+- recheck authority for remix writes - (798d2fa) - 0xdev
+- reject revoked credentials during profile updates - (d52f94d) - 0xdev
+- recheck supporting-Page publication authority - (a5f52a2) - 0xdev
+- recheck supporting-Page create authority - (006edf5) - 0xdev
+- recheck supporting-Page save authority - (c2a31a3) - 0xdev
+- recheck Portal publication authority at admission - (4409939) - 0xdev
+- recheck Portal save authority at persistence - (21f8037) - 0xdev
+- hold space authority through navigation publication - (f0453f5) - 0xdev
+- hold space authority through navigation saves - (3993a21) - 0xdev
+- enforce submit-key queue ceiling in write transaction - (fce6573) - 0xdev
+- recheck baitai submit keys at job acceptance - (ec59a0e) - 0xdev
+- verify admin authority when queuing Blender renders - (cb6b2af) - 0xdev
+- verify admin authority when queuing manual encoding - (042acc8) - 0xdev
+- recheck encoding config authority at write time - (a9b888c) - 0xdev
+- guard addon placement with current operator authority - (cb75708) - 0xdev
+- recheck operator authority for theme style deletion - (a1999eb) - 0xdev
+- recheck operator authority before theme deletion - (b1b0cb5) - 0xdev
+- guard theme import with current operator authority - (f2b41c1) - 0xdev
+- recheck operator authority for theme writes - (cece782) - 0xdev
+- hold operator authority through theme creation - (6dcfbc7) - 0xdev
+- recheck operator authority for sidebar writes - (c16ca81) - 0xdev
+- recheck operator authority for page editing - (92aa193) - 0xdev
+- recheck operator authority for page writes - (17a5cd0) - 0xdev
+- recheck writer authority before Git restore - (4fb7476) - 0xdev
+- recheck operator authority for Git remote writes - (d3819f2) - 0xdev
+- recheck operator authority for Git configuration - (959ba23) - 0xdev
+- recheck admin authority for Trash mutations - (d386d41) - 0xdev
+- recheck writer authority for post trash - (5f6eab5) - 0xdev
+- recheck writer authority for post moves - (53fa840) - 0xdev
+- recheck writer authority for category deletion - (70bfd20) - 0xdev
+- check both spaces for content relocations - (f52da13) - 0xdev
+- recheck writer authority for category updates - (5256af8) - 0xdev
+- read category rows under content-write transaction - (9cff6a0) - 0xdev
+- recheck admin credential when creating spaces - (39d07df) - 0xdev
+- make space creation atomic under admin authority - (638275c) - 0xdev
+- enforce shared anonymous auth quota - (a9dd2fd) - 0xdev
+- share anonymous auth quota state across servers - (21988a5) - 0xdev
+- recheck content-write authority at mutation time - (ac073d2) - 0xdev
+- authorize media uploads at filename claim - (a6ee21a) - 0xdev
+- recheck draft-share authority at grant time - (f3a8d76) - 0xdev
+- block TOTP enrollment after credential revocation - (48c5f81) - 0xdev
+- require a live credential for TOTP enrollment - (a71a9b9) - 0xdev
+- block passkey enrollment after credential revocation - (04db22d) - 0xdev
+- require a live credential for passkey enrollment - (a8ed8f4) - 0xdev
+- recheck passkey and network policy before sessions - (ebe81ba) - 0xdev
+- add transactional passkey session admission - (a2d129d) - 0xdev
+- recheck network policy before OIDC sessions - (e3e5f7b) - 0xdev
+- recheck network policy before TOTP sessions - (722c5d5) - 0xdev
+- recheck network policy before password sessions - (3177f1b) - 0xdev
+- recheck network policy during OIDC provisioning - (950329b) - 0xdev
+- recheck network policy when redeeming invitations - (d7e92da) - 0xdev
+- serialize registration with network policy updates - (64d8396) - 0xdev
+- reuse verified binaries for release image assembly - (7daa00e) - 0xdev
+#### Performance Improvements
+- (**web**) count recovery and source bytes with fewer passes - (04beef5) - 0xdev
+- (**web**) count table literal bytes without encoding each character - (f7e4390) - 0xdev
+#### Documentation
+- (**css**) correct what two comments say the nesting check does - (8ccaee2) - 0xdev
+- (**css**) say where a theme's own layers rank - (32d221f) - 0xdev
+- (**css**) publish the CSS standard and check pages against it - (ca08b58) - 0xdev
+- (**sakka-css**) say what the goo card and hero strip look like - (6ad45be) - 0xdev
+- (**sakka-css**) plain wording in the CSS standard - (783e779) - 0xdev
+- (**sakka-css**) describe what the card object covers - (4d2da91) - 0xdev
+- (**sakka-css**) say page section in four legacy reasons - (ecc3971) - 0xdev
+- (**themes**) correct the spoiler and figure descriptions - (277ad49) - 0xdev
+- correct three comments on theme CSS and the object list - (e37ed38) - 0xdev
+- correct three comments on theme CSS - (a8918ad) - 0xdev
+- link the CSS standard from the README - (ea9d072) - 0xdev
+#### Tests
+- (**api**) start the home sections rollback test from a stored value - (6107f74) - 0xdev
+- (**api**) stop a removal retry test racing the build worker - (099ba02) - 0xdev
+- (**builder**) move the stylesheet order tests to their own file - (e0336c1) - 0xdev
+- (**builder**) give the no-base-theme case a sheet to refuse - (6b0a8a3) - 0xdev
+- (**css**) measure merge copies in bytes allocated, not seconds - (dd897ad) - 0xdev
+- (**css**) stop compiling if lightningcss and cssparser versions part - (57e28ca) - 0xdev
+- (**db**) create fixture sweep schemas already dated and held - (29fedd0) - 0xdev
+- (**db**) drop PostgreSQL fixture schemas that tests left behind - (6fabe9c) - 0xdev
+- (**db**) cover a content database restart on both backends - (b073b88) - 0xdev
+- (**db**) assert seeded timestamps survive the PostgreSQL upgrade - (0a4dab1) - 0xdev
+- (**db**) run the date order restart backfill on PostgreSQL - (d9d774d) - 0xdev
+- (**db**) run page draft and content reference tests on PostgreSQL - (297bdfc) - 0xdev
+- (**db**) require a CHECK violation for legacy role inserts - (d45996a) - 0xdev
+- (**db**) compare firewall history with its own latest migration - (92e4ce3) - 0xdev
+- (**db**) leave post tags to the column default in the author test - (3764875) - 0xdev
+- (**db**) create post share fixtures with portable SQL - (f0a1804) - 0xdev
+- (**db**) leave post tags to the column default in the upgrade test - (b7a4db1) - 0xdev
+- (**db**) compare migration histories with their sources - (b7c83d5) - 0xdev
+- (**db**) leave post tags to the column default in the authority test - (f5c84f4) - 0xdev
+- (**db**) create the post_shares fixture space on PostgreSQL - (b02d8d1) - 0xdev
+- (**db**) pin the answers of every managed post write - (cc3e91b) - 0xdev
+- (**db**) present a credential in the PostgreSQL connection test - (86541d5) - 0xdev
+- (**e2e**) let a cleanup pass over a space that was never seeded - (5c33adf) - 0xdev
+- (**e2e**) compare skin twins by full style and by elements - (c09339d) - 0xdev
+- (**engine**) give theme import 5 s before calling it blocked - (879f3ba) - 0xdev
+- (**engine**) compare inherited xattr names in any order - (744c783) - 0xdev
+- (**engine**) make the long file name test reach the name check - (8e04c1e) - 0xdev
+- (**engine**) check the warning sakka build prints for a missing import - (e336bfa) - 0xdev
+- (**engine**) run crawler tests on PostgreSQL - (dc87d6e) - 0xdev
+- (**engine**) stop candidate tests expiring with the calendar - (6767ad4) - 0xdev
+- (**engine**) seed spaces for grant authority HTTP tests - (08c273a) - 0xdev
+- (**firewall**) let a held delete wait its turn in the write queue - (99ae78a) - 0xdev
+- (**themes**) reuse the directory search space on a second run - (413c67b) - 0xdev
+- (**themes**) measure the post body without what follows it - (ef461e7) - 0xdev
+- (**themes**) tighten the child theme stylesheet tests - (1ac8426) - 0xdev
+- (**themes**) make the skin loader's order test catch an unsorted read - (15e6bf3) - 0xdev
+- (**themes**) cover compare video playback in the script tests - (29177c6) - 0xdev
+- (**themes**) pin the figure style names, rules and layer - (28d870c) - 0xdev
+- (**themes**) follow the post title selector in the layer test - (52dee46) - 0xdev
+- (**themes**) pin legacy post classes and tidy the prose registry - (1223fc5) - 0xdev
+- (**themes**) drop a no-op replace from the hero scroll target test - (078ba0b) - 0xdev
+- (**themes**) pin the current dot and hero variants, tidy the carousel - (de60cb8) - 0xdev
+- (**themes**) cover the goo highlight on standard-only card markup - (aa19fc9) - 0xdev
+- (**themes**) cover the logo-right header and the legacy part classes - (b37d60b) - 0xdev
+- (**themes**) record the built-in themes' computed styles - (e60d2f7) - 0xdev
+- (**web**) reject a table snapshot one byte over its 1 MiB limit - (4bfe813) - 0xdev
+- (**web**) remove the child themes the stylesheet spec creates - (73842ec) - 0xdev
+- (**web**) match the reworded queue chips, search paths and empty state - (f0c1e2f) - 0xdev
+- (**web**) match the encoder queue detail text - (b30e663) - 0xdev
+- (**web**) seed portal spaces so a second run of the hooks works - (5795716) - 0xdev
+- (**web**) state what the shell parts check leaves out - (f545d88) - 0xdev
+- run CLI build tests in the one-worker pass - (8307171) - 0xdev
+- verify complete PostgreSQL migration histories - (a7449f4) - 0xdev
+- keep LSP probe startup outside the fault CPU budget - (8fc7bf8) - 0xdev
+- isolate credential race barriers per runtime - (5a9b512) - 0xdev
+- stop waiting when a held-file request ends without opening it - (c2ce758) - 0xdev
+- serve later reads of a held file from a regular file - (bb66f48) - 0xdev
+- restore the appearance settings after each test - (81ac7de) - 0xdev
+- run trigger-based rollback tests on PostgreSQL - (1210c25) - 0xdev
+- inject write failures through the shared trigger helper - (eb9c855) - 0xdev
+- open concurrent test databases through test support - (b74e82b) - 0xdev
+- capture Page and sidebar publications as an operator - (359bf99) - 0xdev
+- save space drafts through SpaceWrite - (df5f61f) - 0xdev
+- capture space publications through SpaceWrite - (97ce4cc) - 0xdev
+- pin the snapshot actor check and global token answers - (d9b6747) - 0xdev
+- exercise Sakka through the shared production boundary - (4de7657) - 0xdev
+- run managed store fixtures through real sessions - (c4d7d06) - 0xdev
+- keep process startup from tripping the LSP CPU budget - (92f4301) - 0xdev
+- capture reusable web security boundaries - (24f7750) - 0xdev
+#### Build system
+- (**ci**) run the database and engine tests on PostgreSQL - (e4d9823) - 0xdev
+- (**ci**) classify the editor syntax build in local release checks - (0af8cf3) - 0xdev
+- refuse Codeberg pushes of unchecked work - (f35d973) - 0xdev
+- add a PostgreSQL scope to the test runner - (c63eabb) - 0xdev
+#### Continuous Integration
+- retry Cargo's network fetches for about three minutes - (8857409) - 0xdev
+- run tag checks and binary builds side by side - (381eea9) - 0xdev
+- run the engine tests when the standard export changes - (1d33303) - 0xdev
+- run the sakka-db tests against PostgreSQL - (f440129) - 0xdev
+#### Refactoring
+- (**builder**) name the base theme in one constant - (67da129) - 0xdev
+- (**builder**) log an unbundled stylesheet through tracing - (c856fe0) - 0xdev
+- (**css**) leave empty sections out of the standard's documentation - (206b864) - 0xdev
+- (**db**) extract baitai lifecycle tests - (6aac0b2) - 0xdev
+- (**db**) run startup data upgrades from one function - (d868048) - 0xdev
+- (**db**) remove actor-less space draft writes and page captures - (422df4c) - 0xdev
+- (**db**) remove actor-less space publication captures - (0acc38f) - 0xdev
+- (**db**) name the file watcher on observe_external_rename - (5fe288d) - 0xdev
+- (**db**) remove retire_public_post from the public API - (2dc496f) - 0xdev
+- (**db**) share admission checks and correct GrantActor docs - (4cb14f3) - 0xdev
+- (**db**) take presented credentials on managed writes - (fe7222c) - 0xdev
+- (**db**) read space grants through one function - (838b93e) - 0xdev
+- (**db**) let managed writes recheck a presented credential - (24979ff) - 0xdev
+- (**db**) move firewall tests into child module - (0fd7a50) - 0xdev
+- (**engine**) separate the worker transport from compile results - (162aebe) - 0xdev
+- (**engine**) move SVG validation to sakka-content - (618b485) - 0xdev
+- (**engine**) read crawler observation settings in Sakka - (b7bfce5) - 0xdev
+- (**engine**) split settings tests and instance apply logic - (dc3a202) - 0xdev
+- (**engine**) split space invitation tests by topic - (0a72f4f) - 0xdev
+- (**sakka-css**) list renamed classes as a table - (1c4b25f) - 0xdev
+- (**sakka-css**) move the legacy class list to its own file - (ff9ae60) - 0xdev
+- (**themes**) move the child theme style tests to their own file - (ee1e319) - 0xdev
+- (**themes**) split the codex and terminal skins by topic - (3cd4328) - 0xdev
+- (**themes**) move the built-in skins onto the CSS standard - (1a00d2b) - 0xdev
+- (**themes**) split vanilla-base style.css by topic - (23ff4e3) - 0xdev
+- require actors for publication and space writes - (4a908ff) - 0xdev
+- retain auth tests for the pending login branch - (5c212a8) - 0xdev
+- extract registration and invitation tests - (1cbef18) - 0xdev
+- extract coalescing Git commit queue - (75dc1c1) - 0xdev
+- extract theme filesystem helpers - (125e59d) - 0xdev
+- use the kiban, mamori and banpei crates - (b8716eb) - 0xdev
+- use shared optional request diagnostics - (35103ab) - 0xdev
+- consume shared routes and server lifecycle - (92ad386) - 0xdev
+- use shared credential and session infrastructure - (27d04e2) - 0xdev
+- consume shared browser and proxy protection - (8318c61) - 0xdev
+- split request boundary modules - (06486ac) - 0xdev
+- move passkey handler tests into child module - (aec7e71) - 0xdev
+- move session tests into child module - (a50ef4c) - 0xdev
+- move OIDC provisioning into child module - (5efff3c) - 0xdev
+- move registration handler into child module - (e61d3fb) - 0xdev
+- extract legacy post directory indexing - (45c5444) - 0xdev
+- move Typst compiler tests to child module - (1a07e9e) - 0xdev
+#### Miscellaneous Chores
+- (**deps**) accept RUSTSEC-2026-0459 until sqlx allows the fix - (14d8f67) - 0xdev
+- (**deps**) vet the toml crates added with source envelopes - (85f24f1) - 0xdev
+- (**engine**) vendor lightningcss 1.0.0-alpha.72 unchanged - (6ac8c49) - 0xdev
+- (**engine**) enable env-filter only with the serve feature - (071b24d) - 0xdev
+- (**themes**) drop a repeated footer selector in the codex skin - (2221566) - 0xdev
+- (**themes**) drop CSS that no markup uses - (f54615a) - 0xdev
+- merge PostgreSQL compatibility and runtime I/O fixes - (a1f938f) - 0xdev
+- merge the count, role and Move button fixes - (d37dece) - 0xdev
+- merge the plain wording cleanup - (91af016) - 0xdev
+- merge main into the wording cleanup - (6b6abcc) - 0xdev
+- merge the managed post failure isolation - (4d46af5) - 0xdev
+- merge the visual writing editor - (cda1663) - 0xdev
+- merge the CSS standard - (fd0cefe) - 0xdev
+- merge main into feat/css-standard - (7d58fa3) - 0xdev
+- regenerate API contracts for Mamori's documented types - (196dd24) - 0xdev
+- record reviewed dependency delta audits - (c89d4b4) - 0xdev
+- keep cache probes in test builds - (498731f) - 0xdev
+- merge the visual writing editor branch - (03a0a9f) - 0xdev
+#### Style
+- (**builder**) format the theme stylesheet code - (b98fc85) - 0xdev
+- (**builder**) write the font block separator as an escape - (2b181fa) - 0xdev
+- rewrap a long comment line in the base theme's stylesheet - (272bfc2) - 0xdev
+- format the Rust files changed on this branch - (9af1c7d) - 0xdev
+
+- - -
 ## 1.0.0-rc.26 - 2026-10-27
 #### Bug Fixes
 - support the release image Python archive API - (db2de99) - 0xdev
