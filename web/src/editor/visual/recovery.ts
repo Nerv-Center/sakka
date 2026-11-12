@@ -276,14 +276,20 @@ export function mergeRecoveryRecord(previous: unknown, next: RecoveryRecord, upd
   validateRecoveryRecord(record)
   return record
 }
+const JSON_ESCAPED_OR_WIDE = /[^\x20\x21\x23-\x5b\x5d-\x7e]/
 /** Count the actual JSON representation before allocating it or cloning an oversized record. */
 function boundedJsonBytes(value: unknown, limit = 8 * 1024 * 1024): number {
   const ancestors = new Set<object>()
   function stringBytes(text: string): number {
+    // Printable ASCII other than a quote or backslash is one byte in JSON.
+    if (!JSON_ESCAPED_OR_WIDE.test(text)) {
+      if (text.length + 2 > limit) throw new RecoveryError('limit')
+      return text.length + 2
+    }
     let size = 2
     for (let index = 0; index < text.length; index++) {
       const code = text.charCodeAt(index)
-      if (code === 34 || code === 92 || [8, 9, 10, 12, 13].includes(code)) size += 2
+      if (code === 34 || code === 92 || code === 8 || code === 9 || code === 10 || code === 12 || code === 13) size += 2
       else if (code < 32) size += 6
       else if (code >= 0xd800 && code <= 0xdbff) {
         const low = text.charCodeAt(++index)
