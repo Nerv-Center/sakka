@@ -1,7 +1,7 @@
 use super::*;
 use sakka_content::{page_document::PageDocument, space_portal::SpacePortalDraft};
 
-use crate::test_support::{cleanup, pool};
+use crate::test_support::{cleanup, pool, space_write};
 
 fn draft(css: &str) -> SpacePortalDraft {
     SpacePortalDraft {
@@ -29,8 +29,18 @@ async fn first_save_race_and_later_stale_save_do_not_replace_private_draft() {
     let first = draft("& {color:red}");
     let second = draft("& {color:blue}");
     let (a, b) = tokio::join!(
-        save_state(&pool, "news", &first, 0),
-        save_state(&pool, "news", &second, 0)
+        async {
+            space_write(&pool, "news")
+                .await
+                .save_portal(&first, 0)
+                .await
+        },
+        async {
+            space_write(&pool, "news")
+                .await
+                .save_portal(&second, 0)
+                .await
+        }
     );
     let a = a.unwrap();
     let b = b.unwrap();
@@ -40,12 +50,16 @@ async fn first_save_race_and_later_stale_save_do_not_replace_private_draft() {
     assert_eq!(state.published_revision, None);
     assert!(list_published(&pool).await.unwrap().is_empty());
     assert!(
-        save_state(&pool, "news", &draft(""), 0)
+        space_write(&pool, "news")
+            .await
+            .save_portal(&draft(""), 0)
             .await
             .unwrap()
             .is_none()
     );
-    let next = save_state(&pool, "news", &draft("& {color:green}"), 1)
+    let next = space_write(&pool, "news")
+        .await
+        .save_portal(&draft("& {color:green}"), 1)
         .await
         .unwrap()
         .unwrap();
@@ -62,7 +76,9 @@ async fn first_save_race_and_later_stale_save_do_not_replace_private_draft() {
 async fn portal_identity_survives_owner_rename_and_is_removed_with_owner() {
     let pool = pool().await;
     space(&pool, "news").await;
-    let first = save_state(&pool, "news", &draft(""), 0)
+    let first = space_write(&pool, "news")
+        .await
+        .save_portal(&draft(""), 0)
         .await
         .unwrap()
         .unwrap();
@@ -85,24 +101,34 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
     let pool = pool().await;
     space(&pool, "news").await;
     space(&pool, "other").await;
-    save_state(&pool, "news", &draft("& {color:red}"), 0)
+    space_write(&pool, "news")
+        .await
+        .save_portal(&draft("& {color:red}"), 0)
         .await
         .unwrap()
         .unwrap();
-    save_state(&pool, "other", &draft(""), 0)
+    space_write(&pool, "other")
+        .await
+        .save_portal(&draft(""), 0)
         .await
         .unwrap()
         .unwrap();
-    let op = crate::publications::enqueue_portal(&pool, "news", 1, "request-a")
+    let op = space_write(&pool, "news")
+        .await
+        .enqueue_portal_publication(1, "request-a")
         .await
         .unwrap()
         .unwrap();
-    save_state(&pool, "news", &draft("& {color:blue}"), 1)
+    space_write(&pool, "news")
+        .await
+        .save_portal(&draft("& {color:blue}"), 1)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        crate::publications::enqueue_portal(&pool, "news", 1, "request-a")
+        space_write(&pool, "news")
+            .await
+            .enqueue_portal_publication(1, "request-a")
             .await
             .unwrap()
             .unwrap()
@@ -110,13 +136,17 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
         op.id
     );
     assert!(
-        crate::publications::enqueue_portal(&pool, "news", 2, "request-a")
+        space_write(&pool, "news")
+            .await
+            .enqueue_portal_publication(2, "request-a")
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        crate::publications::enqueue_portal(&pool, "other", 1, "request-a")
+        space_write(&pool, "other")
+            .await
+            .enqueue_portal_publication(1, "request-a")
             .await
             .unwrap()
             .is_none()
@@ -134,7 +164,9 @@ async fn portal_publication_captures_one_revision_and_does_not_publish_later_edi
         list_published(&pool).await.unwrap()[0].draft.document.css,
         "& {color:red}"
     );
-    let retry = crate::publications::enqueue_portal(&pool, "news", 2, "request-b")
+    let retry = space_write(&pool, "news")
+        .await
+        .enqueue_portal_publication(2, "request-b")
         .await
         .unwrap()
         .unwrap();
@@ -151,8 +183,15 @@ async fn accepted_publication_keeps_owner_stable_until_terminal() {
     space(&pool, "news").await;
     let mut value = draft("");
     value.document.space = Some("news".into());
-    save_state(&pool, "news", &value, 0).await.unwrap().unwrap();
-    let op = crate::publications::enqueue_portal(&pool, "news", 1, "owner-job")
+    space_write(&pool, "news")
+        .await
+        .save_portal(&value, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    let op = space_write(&pool, "news")
+        .await
+        .enqueue_portal_publication(1, "owner-job")
         .await
         .unwrap()
         .unwrap();

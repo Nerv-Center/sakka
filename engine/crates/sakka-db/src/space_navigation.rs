@@ -24,19 +24,6 @@ pub async fn get(pool: &Pool, space: &str) -> Result<Option<StoredNavigation>> {
     .transpose()
 }
 
-pub async fn save_state(
-    pool: &Pool,
-    space: &str,
-    draft: &NavigationDraft,
-    expected: i64,
-) -> Result<Option<StoredNavigation>> {
-    draft.validate()?;
-    let mut tx = content_references::begin_write(pool).await?;
-    let saved = save_state_in(&mut tx, space, draft, expected).await?;
-    tx.commit().await?;
-    Ok(saved)
-}
-
 /// Save a draft inside the caller's content and authority transaction.
 pub(crate) async fn save_state_in(
     tx: &mut crate::Transaction<'_>,

@@ -315,6 +315,80 @@ pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
     }
 }
 
+/// Open the authority transaction a request holds for a space write, presenting
+/// the global API token. Panics if the space is missing or hidden from that token.
+pub async fn space_write(
+    pool: &crate::Pool,
+    space: &str,
+) -> crate::spaces::authorized_write::SpaceWrite {
+    use crate::spaces::authorized_write::{BeginSpaceWrite, begin_authorized_write};
+    let actor = crate::grant_authority::GrantActor::GlobalToken;
+    let BeginSpaceWrite::Granted(write) = begin_authorized_write(pool, actor, space).await.unwrap()
+    else {
+        panic!("the global token cannot write to space {space}");
+    };
+    write
+}
+
+/// An admin with a live session and the operator assignment that Page and sidebar
+/// writes require. The global API token cannot make those writes.
+pub async fn operator(pool: &crate::Pool) -> TestWriter {
+    let name = format!("operator-{}", uuid::Uuid::new_v4());
+    let user_id = crate::users::create(pool, &name, "unused-test-hash", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    crate::operators::grant(pool, user_id).await.unwrap();
+    writer(pool, user_id).await
+}
+
+/// Capture a Page publication as the publish request does: an operator's write
+/// that commits only when an operation comes back.
+pub async fn enqueue_page(
+    pool: &crate::Pool,
+    slug: &str,
+    expected: i64,
+    request_id: &str,
+) -> anyhow::Result<Option<crate::publications::Operation>> {
+    use crate::pages::{BeginOperatorWrite, begin_operator_write};
+    let operator = operator(pool).await;
+    let BeginOperatorWrite::Granted(mut write) =
+        begin_operator_write(pool, operator.grant()).await?
+    else {
+        panic!("the test operator cannot write pages");
+    };
+    let operation = write
+        .enqueue_publication(slug, expected, request_id)
+        .await?;
+    if operation.is_some() {
+        write.commit().await?;
+    }
+    Ok(operation)
+}
+
+/// Capture a sidebar publication as the publish request does: an operator's write
+/// that commits only when an operation comes back.
+pub async fn enqueue_sidebar(
+    pool: &crate::Pool,
+    slug: &str,
+    expected: i64,
+    request_id: &str,
+) -> anyhow::Result<Option<crate::publications::Operation>> {
+    use crate::sidebars::{BeginOperatorWrite, begin_operator_write};
+    let operator = operator(pool).await;
+    let BeginOperatorWrite::Granted(mut write) =
+        begin_operator_write(pool, operator.grant()).await?
+    else {
+        panic!("the test operator cannot write sidebars");
+    };
+    let operation = write
+        .enqueue_publication(slug, expected, request_id)
+        .await?;
+    if operation.is_some() {
+        write.commit().await?;
+    }
+    Ok(operation)
+}
+
 pub async fn cleanup(pool: crate::Pool) {
     #[cfg(feature = "postgres")]
     {

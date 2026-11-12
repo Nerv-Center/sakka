@@ -82,7 +82,15 @@ impl ManagedRenames {
                 return Ok(());
             }
         };
-        match sakka_db::post_documents::observe_external_rename(pool, &old, &new, &raw).await {
+        match sakka_db::post_documents::observe_external_rename(
+            pool,
+            sakka_db::grant_authority::BackgroundWork::file_watcher(),
+            &old,
+            &new,
+            &raw,
+        )
+        .await
+        {
             Err(error) if error.is_database_failure() => Err(error.into()),
             Err(error) => {
                 tracing::warn!(path = %to.display(), error = %error.cause(), "Managed source rename skipped");

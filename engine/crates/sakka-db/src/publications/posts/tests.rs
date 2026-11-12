@@ -290,6 +290,15 @@ async fn post_publications_fresh_roles_owner_and_request_scope_are_required() {
     ));
     cleanup(p).await;
 }
+/// Retire a post with no captured removal, to test what retirement alone changes.
+async fn retire_public_post(pool: &Pool, post: &str) -> Result<(), DocumentError> {
+    let mut tx = begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    reconcile_routes(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
 #[tokio::test]
 async fn post_publications_legacy_baseline_and_retirement_never_reopen_mutable_source() {
     let (p, a, first) = fixture().await;

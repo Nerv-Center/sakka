@@ -1,4 +1,4 @@
-use crate::test_support::{cleanup, pool, seed};
+use crate::test_support::{cleanup, pool, seed, space_write};
 use sakka_content::{
     navigation::{
         ContentKey,
@@ -72,20 +72,18 @@ async fn restore_preserves_export_keys_and_never_overwrites_later_drafts() {
         serde_json::to_value(&snapshot.navigation[0].draft).unwrap()
     );
     assert!(
-        crate::space_pages::delete(&pool, "game", key)
+        space_write(&pool, "game")
+            .await
+            .delete_space_page(key)
             .await
             .is_err()
     );
-    crate::space_pages::save_state(
-        &pool,
-        "game",
-        key,
-        &SpacePageDraft::blank("Private revision", "cast"),
-        3,
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    space_write(&pool, "game")
+        .await
+        .save_space_page(key, &SpacePageDraft::blank("Private revision", "cast"), 3)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(super::restore(&pool, &snapshot).await.unwrap(), 0);
     assert_eq!(
         crate::space_pages::get(&pool, "game", key)

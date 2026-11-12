@@ -34,7 +34,7 @@ async fn contextual_sidebar_owner_conflicts_return_actionable_409() {
     sakka_db::sidebars::create(&state.pool, "links", &sidebar)
         .await
         .unwrap();
-    let pending = sakka_db::publications::enqueue_sidebar(&state.pool, "links", 0, "sidebar-a")
+    let pending = sakka_db::test_support::enqueue_sidebar(&state.pool, "links", 0, "sidebar-a")
         .await
         .unwrap()
         .unwrap();
@@ -63,7 +63,7 @@ async fn contextual_sidebar_owner_conflicts_return_actionable_409() {
     sakka_db::publications::terminal(&state.pool, &pending.id, "failed", "Test cancellation")
         .await
         .unwrap();
-    sakka_db::publications::enqueue_page(&state.pool, "release", 1, "page-b")
+    sakka_db::test_support::enqueue_page(&state.pool, "release", 1, "page-b")
         .await
         .unwrap()
         .unwrap();

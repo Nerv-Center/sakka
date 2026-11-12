@@ -109,7 +109,7 @@ async fn page_promotion_waits_for_existing_build_writer() {
     let (started_tx, started_rx) = oneshot::channel();
     let mut publish = tokio::spawn(async move {
         started_tx.send(()).unwrap();
-        sakka_db::publications::enqueue_page(&queue.pool, "game", 1, "test-request")
+        sakka_db::test_support::enqueue_page(&queue.pool, "game", 1, "test-request")
             .await
             .unwrap()
             .unwrap();

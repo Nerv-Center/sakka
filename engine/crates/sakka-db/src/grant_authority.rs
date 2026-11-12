@@ -37,6 +37,98 @@
 //! ```compile_fail
 //! let _ = sakka_db::publications::posts::enqueue_scheduled_in;
 //! ```
+//!
+//! A post leaves public reach through a captured removal, which takes a
+//! [`GrantActor`]. Retirement has no public entry point of its own:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::posts::retire_public_post;
+//! ```
+//!
+//! A space's Portal, supporting Pages and navigation are captured for publication
+//! by [`SpaceWrite`](crate::spaces::authorized_write::SpaceWrite), which keeps the
+//! presented credential and the space locked until it commits. None of them has a
+//! public entry point without that check:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_portal;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_space_page;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_space_navigation;
+//! ```
+//!
+//! Their drafts are saved through the same writer, so a Page cannot be created,
+//! saved or deleted without it:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_portals::save_state;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_pages::create;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_pages::save_state;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_pages::delete;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::space_navigation::save_state;
+//! ```
+//!
+//! Instance Pages and sidebars are captured by
+//! [`PageWrite`](crate::pages::PageWrite) and
+//! [`SidebarWrite`](crate::sidebars::SidebarWrite), which keep the operator's
+//! credential and assignment locked until they commit:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_page;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::publications::enqueue_sidebar;
+//! ```
+//!
+//! The file watcher records external renames for no user, so
+//! `observe_external_rename` takes [`BackgroundWork`] where other managed writes
+//! take a credential. A call that names no actor does not compile:
+//!
+//! ```compile_fail
+//! # use sakka_db::post_documents::{PostLocation, observe_external_rename};
+//! # async fn check(pool: &sakka_db::Pool, from: &PostLocation, to: &PostLocation) {
+//! let _ = observe_external_rename(pool, from, to, "raw").await;
+//! # }
+//! ```
+//!
+//! Neither does a call that presents a credential:
+//!
+//! ```compile_fail
+//! # use sakka_db::post_documents::{PostLocation, observe_external_rename};
+//! # async fn check(pool: &sakka_db::Pool, from: &PostLocation, to: &PostLocation) {
+//! let actor = sakka_db::grant_authority::GrantActor::GlobalToken;
+//! let _ = observe_external_rename(pool, actor, from, to, "raw").await;
+//! # }
+//! ```
+//!
+//! The compiler does not guarantee that only the watcher calls it. The watcher and
+//! the request handlers are one crate, so a handler that names the watcher compiles:
+//!
+//! ```no_run
+//! # use sakka_db::post_documents::{PostLocation, observe_external_rename};
+//! # async fn check(pool: &sakka_db::Pool, from: &PostLocation, to: &PostLocation) {
+//! let work = sakka_db::grant_authority::BackgroundWork::file_watcher();
+//! let _ = observe_external_rename(pool, work, from, to, "raw").await;
+//! # }
+//! ```
 
 use crate::{Db, sq};
 use anyhow::Result;
@@ -52,6 +144,17 @@ pub enum GrantActor<'a> {
         user_id: i64,
         presenting_hash: &'a str,
     },
+}
+
+/// Background work that acts for no user and presents no credential. A write that
+/// takes this checks no grant, so a request handler must not name it.
+pub struct BackgroundWork(());
+
+impl BackgroundWork {
+    /// The file watcher, reporting what it saw on disk.
+    pub fn file_watcher() -> Self {
+        Self(())
+    }
 }
 
 /// Why a grant did or did not retain authority at commit time.

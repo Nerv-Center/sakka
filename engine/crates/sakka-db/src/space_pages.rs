@@ -66,14 +66,6 @@ pub(crate) async fn require_blog(conn: &mut Connection, space: &str) -> Result<(
     Ok(())
 }
 
-pub async fn create(pool: &Pool, space: &str, draft: &SpacePageDraft) -> Result<StoredSpacePage> {
-    draft.validate(space)?;
-    let mut tx = references::begin_write(pool).await?;
-    let page = create_in(&mut tx, space, draft).await?;
-    tx.commit().await?;
-    Ok(page)
-}
-
 /// Create a Page, its identity, and routes in the caller's authority transaction.
 pub(crate) async fn create_in(
     tx: &mut crate::Transaction<'_>,
@@ -102,22 +94,6 @@ pub(crate) async fn create_in(
         published_revision: None,
         published_slug: None,
     })
-}
-
-pub async fn save_state(
-    pool: &Pool,
-    space: &str,
-    key: &str,
-    draft: &SpacePageDraft,
-    expected: i64,
-) -> Result<Option<StoredSpacePage>> {
-    draft.validate(space)?;
-    let mut tx = references::begin_write(pool).await?;
-    let saved = save_state_in(&mut tx, space, key, draft, expected).await?;
-    if saved.is_some() {
-        tx.commit().await?;
-    }
-    Ok(saved)
 }
 
 /// Save a Page and its routes in the caller's authority transaction.
@@ -209,15 +185,6 @@ pub(crate) async fn reserve(conn: &mut Connection, id: i64) -> Result<()> {
         .await?;
     }
     Ok(())
-}
-
-pub async fn delete(pool: &Pool, space: &str, key: &str) -> Result<bool> {
-    let mut tx = references::begin_write(pool).await?;
-    let deleted = delete_in(&mut tx, space, key).await?;
-    if deleted {
-        tx.commit().await?;
-    }
-    Ok(deleted)
 }
 
 /// Delete a supporting Page while the caller holds the publication queue and

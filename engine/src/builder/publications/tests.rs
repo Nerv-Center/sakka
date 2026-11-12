@@ -15,7 +15,7 @@ async fn request(pool: &sakka_db::Pool) -> Operation {
     sakka_db::page_drafts::create(pool, "game", &draft, "blank-sections")
         .await
         .unwrap();
-    publications::enqueue_page(pool, "game", 0, "request")
+    sakka_db::test_support::enqueue_page(pool, "game", 0, "request")
         .await
         .unwrap()
         .unwrap()
@@ -131,11 +131,15 @@ async fn portal_request(
             ..Default::default()
         },
     };
-    let saved = sakka_db::space_portals::save_state(pool, "news", &draft, expected)
+    let saved = sakka_db::test_support::space_write(pool, "news")
+        .await
+        .save_portal(&draft, expected)
         .await
         .unwrap()
         .unwrap();
-    publications::enqueue_portal(pool, "news", saved.revision, request)
+    sakka_db::test_support::space_write(pool, "news")
+        .await
+        .enqueue_portal_publication(saved.revision, request)
         .await
         .unwrap()
         .unwrap()
@@ -157,7 +161,9 @@ async fn portal_restart_finalizes_export_only_for_the_activated_revision() {
             ..Default::default()
         },
     };
-    sakka_db::space_portals::save_state(&pool, "news", &later, 1)
+    sakka_db::test_support::space_write(&pool, "news")
+        .await
+        .save_portal(&later, 1)
         .await
         .unwrap()
         .unwrap();

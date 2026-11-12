@@ -1,6 +1,7 @@
 //! Bounded private observations of external edits; acceptance uses fresh access and CAS.
 use super::*;
 use crate::content_references::Connection;
+use crate::grant_authority::BackgroundWork;
 use serde::Serialize;
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -198,8 +199,11 @@ pub async fn accept_external_proposal(
 }
 
 /// Record a verified filesystem rename without changing the durable authoring location.
+/// This reserves a route and stores a proposal for whichever post `from` names, with
+/// no credential or grant check, so only the file watcher may call it.
 pub async fn observe_external_rename(
     pool: &Pool,
+    _work: BackgroundWork,
     from: &PostLocation,
     to: &PostLocation,
     raw: &str,

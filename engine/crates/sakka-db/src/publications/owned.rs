@@ -6,16 +6,6 @@ use sakka_content::{
     space_page::{SpacePageDraft, SpacePageSnapshot},
 };
 
-pub async fn enqueue_space_page(
-    pool: &Pool,
-    space: &str,
-    key: &str,
-    expected: i64,
-    request: &str,
-) -> Result<Option<Operation>> {
-    enqueue(pool, "space_page", space, Some(key), expected, request).await
-}
-
 /// Capture a supporting-Page publication in the caller's authority transaction.
 pub(crate) async fn enqueue_space_page_in(
     tx: &mut crate::Transaction<'_>,
@@ -25,14 +15,6 @@ pub(crate) async fn enqueue_space_page_in(
     request: &str,
 ) -> Result<Option<Operation>> {
     enqueue_in(tx, "space_page", space, Some(key), expected, request).await
-}
-pub async fn enqueue_space_navigation(
-    pool: &Pool,
-    space: &str,
-    expected: i64,
-    request: &str,
-) -> Result<Option<Operation>> {
-    enqueue(pool, "space_navigation", space, None, expected, request).await
 }
 /// Capture a navigation revision inside the caller's authority transaction.
 pub(crate) async fn enqueue_space_navigation_in(
@@ -50,22 +32,6 @@ pub async fn latest_space_page(pool: &Pool, space: &str, key: &str) -> Result<Op
 pub async fn latest_space_navigation(pool: &Pool, space: &str) -> Result<Option<Operation>> {
     Ok(sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='space_navigation' AND resource_id=(SELECT id FROM space_navigation WHERE space_slug=$1) ORDER BY created_at DESC,id DESC LIMIT 1"))
         .bind(space).fetch_optional(pool).await?)
-}
-
-async fn enqueue(
-    pool: &Pool,
-    kind: &str,
-    space: &str,
-    key: Option<&str>,
-    expected: i64,
-    request: &str,
-) -> Result<Option<Operation>> {
-    let mut tx = pool.begin().await?;
-    let operation = enqueue_in(&mut tx, kind, space, key, expected, request).await?;
-    if operation.is_some() {
-        tx.commit().await?;
-    }
-    Ok(operation)
 }
 
 async fn enqueue_in(
