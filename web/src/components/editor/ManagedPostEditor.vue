@@ -193,7 +193,8 @@ async function resolveConflict() {
 }
 async function remove() {
   await settled()
-  if (!active || !owner.value?.saved.value || !actions.value || !window.confirm('Delete this article?')) return
+  if (!active || !owner.value?.saved.value || !actions.value) return
+  if (!window.confirm(owner.value.dirty.value ? 'Delete this article? Unsaved changes will be lost.' : 'Delete this article?')) return
   closeModal(); await actions.value.remove()
 }
 watch(() => actions.value?.removed.value, removed => { if (active && removed) emit('back') })

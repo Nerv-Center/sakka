@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h, ref, shallowRef } from 'vue'
+import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
 import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
 import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
@@ -36,7 +36,7 @@ const surface = (name: string) => defineComponent({ name, inheritAttrs: false, s
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
 const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor'), ManagedEditorDialog: dialog }
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.restoreAllMocks() })
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
 async function mountEditor(initial?: PostDocumentState) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}) }, global: { stubs } })
@@ -112,4 +112,17 @@ it('publishes a first draft titled in Japanese and names a missing category', as
   await publishNow()
   expect(flights.map(flight => flight.creation)).toEqual([{ category: 'journal' }])
   expect(notice(wrapper)).toBe('Article published')
+})
+
+it.each([[false, 'Delete this article?'], [true, 'Delete this article? Unsaved changes will be lost.']])('asks before deleting with unsaved changes %s', async (dirty, message) => {
+  hoisted.transport = vi.fn()
+  const confirm = vi.fn(() => false); vi.stubGlobal('confirm', confirm)
+  // Test utils make mount props deeply reactive; the editor clones the initial state.
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  if (dirty) owner.editMetadata({ summary: 'Not saved yet' })
+  expect(owner.dirty.value).toBe(dirty)
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('delete')
+  await flushPromises()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(message)
 })
