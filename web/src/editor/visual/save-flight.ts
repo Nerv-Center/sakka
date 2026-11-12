@@ -11,7 +11,7 @@ export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevisio
 export type PostDocumentState = { postId: string; location: PostLocation; draftRevision: SavedRevision
   publishedRevision: SavedRevision | null; document: DocumentDraft; schedule: PostSchedule | null }
 export type SaveAck = { serverRevision: SavedRevision; localRevision: number; dirty: boolean }
-type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
+type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'address_in_use' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
 export type SaveResult =
   | { kind: 'saved'; saved: true; ack: SaveAck; key: RecoveryKey; recovery: RecoveryOutcome; recoveryOperations: RecoveryOutcome[] }
   | { kind: 'failed'; saved: boolean | 'unknown'; code: FailureCode; error?: unknown; recovery?: RecoveryOutcome; recoveryOperations?: RecoveryOutcome[] }
@@ -111,14 +111,18 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
       if (error instanceof RecoveryError && error.code === 'scope') return failed('scope', sent ? 'unknown' : false, error)
       if (!sent && error instanceof RecoveryError) return failed('invalid_request', false, error)
       const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined
-      const conflict = status === 409 || (!!error && typeof error === 'object' && 'code' in error && error.code === 'conflict')
-      if (conflict || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+      // A used address is answered before any write and is fixed by choosing another
+      // slug, so it releases the request without marking a revision conflict.
+      const addressInUse = code === 'address_in_use'
+      const conflict = !addressInUse && (status === 409 || code === 'conflict')
+      if (conflict || addressInUse || (typeof status === 'number' && [400, 403, 404, 413, 422].includes(status))) {
         let retained: RecoveryOutcome
         try { retained = track(await recoveryStore.rejectSave(key, flight, currentRecord())) }
         catch (recoveryError) { retained = track({ operation: 'save', saved: false, error: recoveryError, fallback: { saved: false, storage: null } }) }
         try { assertScope() } catch (scopeError) { return failed('scope', false, scopeError) }
         if (retained.saved) { pending = undefined; token = undefined }
-        return failed(conflict ? 'conflict' : 'rejected', false, error, retained)
+        return failed(conflict ? 'conflict' : addressInUse ? 'address_in_use' : 'rejected', false, error, retained)
       }
       return failed('transport', 'unknown', error, await retain())
     } finally { busy = false }

@@ -239,7 +239,7 @@ async fn post_publications_pending_route_survives_private_move_and_failed_work_r
     assert!(matches!(
         post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
             .await,
-        Err(DocumentError::Conflict)
+        Err(DocumentError::AddressInUse)
     ));
     crate::publications::terminal(&p, &op.id, "failed", "Build failed")
         .await

@@ -91,7 +91,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     alias.slug = "ångström".into();
     assert!(matches!(
         create_document(&pool, actor.grant(), alias).await,
-        Err(DocumentError::Conflict)
+        Err(DocumentError::AddressInUse)
     ));
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(

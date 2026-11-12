@@ -158,6 +158,26 @@ describe('save flight', () => {
     expect(await pending).toMatchObject({ kind: 'failed', code: 'conflict', saved: false, error })
   })
 
+  it('maps a used address on first save to a state that lets a later save with another slug through', async () => {
+    const { options, session, recovery, key } = setup('draft'), calls: SaveFlight[] = []
+    const error = new HttpError('This address is already in use. Change the slug in Settings.', 409, 'address_in_use')
+    const handler = createSaveFlightHandler({ ...options, requireCreationContext: true,
+      transport: async flight => { calls.push(structuredClone(flight)); if (calls.length === 1) throw error; return response(flight) } })
+    expect(await handler.save(firstId, { category: 'blog', slug: 'taken' })).toMatchObject({ kind: 'failed', code: 'address_in_use', saved: false, error })
+    expect(handler.state().pending).toBeUndefined()
+    expect((await recovery.readRecovery(key)).record).toEqual({ version: 1, baseRevision: null, snapshot: session.snapshot() })
+    expect(await handler.save(secondId, { category: 'blog', slug: 'free' })).toMatchObject({ kind: 'saved' })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toMatchObject({ requestId: secondId, creation: { category: 'blog', slug: 'free' } })
+  })
+
+  it('keeps a revision conflict with the conflict code distinct from a used address', async () => {
+    const { handler, calls, next } = setup()
+    const pending = handler.save(firstId); await posted(calls)
+    const error = new HttpError('Document changed. Reload before saving.', 409, 'conflict'); next.reject(error)
+    expect(await pending).toMatchObject({ kind: 'failed', code: 'conflict', saved: false, error })
+  })
+
   it('reports server save success separately from original local recovery failure and final fallback state', async () => {
     const { handler, storage, calls, next, recovery, key } = setup()
     const error = new DOMException('Quota full', 'QuotaExceededError')
