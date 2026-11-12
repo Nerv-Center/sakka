@@ -1,4 +1,5 @@
 //! Deterministic credential-revocation races against the real HTTP handlers.
+//! Independent test runtimes cannot consume each other's request barriers.
 
 use super::*;
 use crate::api::password_handler::{ChangePasswordRequest, change_password_handler};
@@ -14,7 +15,7 @@ struct Gate {
     resume: oneshot::Receiver<()>,
 }
 
-type GateKey = (&'static str, String);
+type GateKey = (tokio::runtime::Id, &'static str, String);
 static GATES: OnceLock<Mutex<HashMap<GateKey, Gate>>> = OnceLock::new();
 
 pub(crate) fn install(
@@ -23,8 +24,14 @@ pub(crate) fn install(
 ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
     let (started_tx, started_rx) = oneshot::channel();
     let (resume_tx, resume_rx) = oneshot::channel();
-    GATES.get_or_init(Mutex::default).lock().unwrap().insert(
-        (flow, username.into()),
+    let mut gates = GATES.get_or_init(Mutex::default).lock().unwrap();
+    gates.retain(|_, gate| !gate.started.is_closed());
+    gates.insert(
+        (
+            tokio::runtime::Handle::current().id(),
+            flow,
+            username.into(),
+        ),
         Gate {
             started: started_tx,
             resume: resume_rx,
@@ -34,15 +41,51 @@ pub(crate) fn install(
 }
 
 pub(crate) async fn pause(flow: &'static str, username: &str) {
-    let gate = GATES
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap()
-        .remove(&(flow, username.into()));
+    let gate = GATES.get_or_init(Mutex::default).lock().unwrap().remove(&(
+        tokio::runtime::Handle::current().id(),
+        flow,
+        username.into(),
+    ));
     if let Some(gate) = gate {
         let _ = gate.started.send(());
         let _ = gate.resume.await;
     }
+}
+
+#[test]
+fn synchronization_hooks_do_not_cross_runtime_boundaries() {
+    let first = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let second = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let (started, resume) = {
+        let _entered = first.enter();
+        install("runtime-isolation", "same-user")
+    };
+    second.block_on(async {
+        assert!(
+            tokio::time::timeout(
+                std::time::Duration::from_millis(150),
+                pause("runtime-isolation", "same-user")
+            )
+            .await
+            .is_ok(),
+            "another test runtime consumed this runtime's request barrier"
+        );
+    });
+    first.block_on(async {
+        let paused = tokio::spawn(pause("runtime-isolation", "same-user"));
+        tokio::time::timeout(std::time::Duration::from_secs(2), started)
+            .await
+            .unwrap()
+            .unwrap();
+        resume.send(()).unwrap();
+        paused.await.unwrap();
+    });
 }
 
 async fn fixture(username: &str) -> (tempfile::TempDir, Arc<AppState>, i64) {
