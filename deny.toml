@@ -32,6 +32,11 @@ ignore = [
     # harfrust), which Typst has not adopted yet. No vulnerability, no replacement.
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained via Typst/resvg, no replacement adopted upstream" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained via Typst/resvg, no replacement adopted upstream" },
+    # Bundled SQLite before 3.54.0 can return stale page-cache memory when it
+    # opens a database with a crafted -wal file of another page size. The fix
+    # is libsqlite3-sys 0.39, but sqlx-sqlite 0.9.0 requires <0.38. Sakka opens
+    # only the database files it creates in its own project directory.
+    { id = "RUSTSEC-2026-0459", reason = "SQLite WAL page-size bug via sqlx-sqlite 0.9.0, which caps libsqlite3-sys below the fixed 0.39; only Sakka-created database files in the project directory are opened; remove when sqlx allows libsqlite3-sys 0.39" },
 ]
 
 # License checks

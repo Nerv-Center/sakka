@@ -112,10 +112,11 @@ class TestTestsRunner(unittest.TestCase):
             ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=4",
              "--skip", "compiler_process::", "--skip", "api::lsp::",
              "--skip", "api::rbac_http_test::build_preview::",
-             "--skip", "api::pages_handler::editor::tests::sidebars::"],
+             "--skip", "api::pages_handler::editor::tests::sidebars::",
+             "--skip", "builder::cli_build::"],
             ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1",
              "compiler_process::", "api::lsp::", "api::rbac_http_test::build_preview::",
-             "api::pages_handler::editor::tests::sidebars::"],
+             "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::"],
         ])
 
     def test_web_suite_uses_string_command_with_shell(self):

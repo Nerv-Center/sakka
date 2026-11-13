@@ -159,6 +159,21 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('python3 scripts/_tests.py postgres', step['commands'])
         self.assertEqual(self.config['steps']['test-engine']['when'], step['when'])
 
+    def test_cargo_steps_retry_network_fetches_locally_as_well(self):
+        generated = local_pipeline(self.config)['steps']
+        cargo_steps = {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres',
+                       'build-amd64', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
+        # The one Rust image step that runs no Cargo command.
+        self.assertEqual(cargo_steps | {'prepare-existing-release'},
+                         {name for name, step in self.config['steps'].items() if step['image'].startswith('rust:')})
+        for name in cargo_steps:
+            with self.subTest(step=name):
+                retries = self.config['steps'][name].get('environment', {}).get('CARGO_NET_RETRY')
+                # Cargo's default of 3 gives up after about 13 s of failed fetches.
+                self.assertGreaterEqual(int(retries or 0), 20)
+                if name in generated:
+                    self.assertEqual(retries, generated[name]['environment']['CARGO_NET_RETRY'])
+
     def test_services_reach_local_checks_without_secrets(self):
         generated = local_pipeline(self.config)
         self.assertEqual(self.config['services'], generated['services'])

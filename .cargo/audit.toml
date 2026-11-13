@@ -17,4 +17,10 @@ ignore = [
     # rust-s3/citationberg adopt quick-xml 0.41.
     "RUSTSEC-2026-0194", # quick-xml quadratic-time duplicate-attr DoS
     "RUSTSEC-2026-0195", # quick-xml namespace-alloc memory-exhaustion DoS
+    # Bundled SQLite before 3.54.0 can return stale page-cache memory when it
+    # opens a database with a crafted -wal file of another page size. The fix
+    # is libsqlite3-sys 0.39, but sqlx-sqlite 0.9.0 requires <0.38. Sakka opens
+    # only the database files it creates in its own project directory. Remove
+    # when sqlx allows libsqlite3-sys 0.39.
+    "RUSTSEC-2026-0459", # libsqlite3-sys bundled SQLite WAL page-size bug
 ]

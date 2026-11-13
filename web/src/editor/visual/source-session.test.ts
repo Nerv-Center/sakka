@@ -158,7 +158,8 @@ describe('source session', () => {
   it('rejects an oversized inverse envelope without changing source or history', () => {
     const session = createSourceSession(document())
     const before = session.snapshot()
-    expect(session.transact(tx(0, { envelope: { tableSources: [{ ...binding, snapshot: { ...binding.snapshot, csvUtf8: 'a'.repeat(32 * 1024 * 1024) } }] } }))).toMatchObject({ code: 'limit', revision: 0 })
+    // One byte over the 1 MiB of snapshot CSV a document may hold, which no edit can pass.
+    expect(session.transact(tx(0, { envelope: { tableSources: [{ ...binding, snapshot: { ...binding.snapshot, csvUtf8: 'a'.repeat(1024 * 1024 + 1) } }] } }))).toMatchObject({ code: 'limit', revision: 0 })
     expect(session.snapshot()).toEqual(before)
     expect(session.undo()).toBeUndefined()
   })

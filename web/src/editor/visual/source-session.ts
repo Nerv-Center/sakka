@@ -15,9 +15,9 @@ export class SourceSessionError extends Error {
 /** Sole exact-source owner; validation precedes every body, envelope and history mutation. */
 export function createSourceSession(initial: DocumentDraft, initialRevision: LocalRevision = 0): SourceSession {
   if (!Number.isSafeInteger(initialRevision) || initialRevision < 0) throw new SourceSessionError('stale_revision')
-  const invalid = initialError(initial)
-  if (invalid) throw new SourceSessionError(invalid)
-  let bodyBytes = checkedBytes(initial.body)!
+  const checked = initialBodyBytes(initial)
+  if (typeof checked !== 'number') throw new SourceSessionError(checked)
+  let bodyBytes = checked
   let document = structuredClone(initial), revision = initialRevision
   let selection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
   const history = new SourceHistory()
@@ -222,8 +222,10 @@ function difference(before: string, after: string): RawEdit[] {
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
+const NON_ASCII = /[^\x00-\x7f]/
 /** Byte accounting also rejects lone surrogates, without building coordinate maps or encoded buffers. */
 function checkedBytes(value: string): number | undefined {
+  if (!NON_ASCII.test(value)) return value.length
   let bytes = 0
   for (let at = 0; at < value.length; at++) {
     const code = value.charCodeAt(at)
@@ -252,15 +254,17 @@ function bindingsError(bindings: unknown): EditRejected['code'] | undefined {
   }
   return undefined
 }
-function initialError(value: unknown): EditRejected['code'] | undefined {
+/** The body's UTF-8 length when the document is valid, read once; otherwise why it is not. */
+function initialBodyBytes(value: unknown): number | EditRejected['code'] {
   if (!record(value) || typeof value.body !== 'string' || !record(value.frontmatter)
     || typeof value.frontmatter.raw !== 'string' || typeof value.frontmatter.bodySeparator !== 'string'
     || !record(value.metadata) || !validEnvelope({ metadata: value.metadata })) return 'unsupported_edit'
   const required = [...stringFields, ...nullableFields, 'draft', 'sticky', 'tags']
   if (required.some(key => !Object.hasOwn(value.metadata as object, key))) return 'unsupported_edit'
-  const strings = [value.body, value.frontmatter.raw, value.frontmatter.bodySeparator,
+  const strings = [value.frontmatter.raw, value.frontmatter.bodySeparator,
     ...Object.values(value.metadata).flatMap(field => typeof field === 'string' ? [field] : Array.isArray(field) ? field : [])]
-  if (strings.some(text => checkedBytes(text) === undefined)) return 'invalid_boundary'
-  if (checkedBytes(value.body)! > MAX_BODY_BYTES) return 'limit'
-  return bindingsError(value.tableSources)
+  const bodyBytes = checkedBytes(value.body)
+  if (bodyBytes === undefined || strings.some(text => checkedBytes(text) === undefined)) return 'invalid_boundary'
+  if (bodyBytes > MAX_BODY_BYTES) return 'limit'
+  return bindingsError(value.tableSources) ?? bodyBytes
 }

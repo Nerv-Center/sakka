@@ -542,14 +542,22 @@ mod fixture_schema_tests {
             .fetch_one(&mut setup)
             .await
             .unwrap();
-        for schema in [&stale, &undated, &recent, &held] {
-            execute(&mut setup, format!("CREATE SCHEMA {schema}")).await;
-        }
-        let old = now - 2 * ORPHAN_GRACE_SECONDS;
-        execute(&mut setup, format!("COMMENT ON SCHEMA {stale} IS '{old}'")).await;
-        execute(&mut setup, format!("COMMENT ON SCHEMA {recent} IS '{now}'")).await;
-        execute(&mut setup, format!("COMMENT ON SCHEMA {held} IS '{old}'")).await;
+        // Fixtures in other tests sweep schemas at any moment. Each schema
+        // appears already dated, and `held` already has its session, so any
+        // sweep finds each one as this test describes it.
         let holder = connect(&held).await;
+        let old = now - 2 * ORPHAN_GRACE_SECONDS;
+        execute(&mut setup, format!("CREATE SCHEMA {undated}")).await;
+        for (schema, created) in [(&stale, old), (&recent, now), (&held, old)] {
+            let mut dated = setup.begin().await.unwrap();
+            execute(&mut dated, format!("CREATE SCHEMA {schema}")).await;
+            execute(
+                &mut dated,
+                format!("COMMENT ON SCHEMA {schema} IS '{created}'"),
+            )
+            .await;
+            dated.commit().await.unwrap();
+        }
 
         let pool = postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await;
 

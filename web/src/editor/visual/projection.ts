@@ -284,7 +284,9 @@ export function encodeLiteral(text: string, left: string, right: string, code: b
         || (previous === '-' && cp >= 48 && cp <= 57)) source = `\\u{${cp.toString(16)}}`
     }
     const from = rawBytes, kind = source === value ? 'identity' : 'escape'
-    raw += source; rawBytes += size(source)
+    // Escapes are ASCII; one code point's UTF-8 length follows from its value.
+    const cp = value.codePointAt(0)!
+    raw += source; rawBytes += source !== value ? source.length : cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
     const prior = maps.at(-1)
     if (kind === 'identity' && prior?.kind === 'identity') { prior.range.to = rawBytes; prior.display.to += value.length }
     else maps.push({ kind, range: { from, to: rawBytes }, display: { from: display, to: display + value.length } })

@@ -122,3 +122,14 @@ loadtest *args:
 # Push main + tags to the codeberg remote.
 push:
     git push codeberg main --tags
+
+# `just install hooks` points git at .githooks: pre-commit refuses private
+# signing keys, pre-push refuses Codeberg pushes of main while its CI is red
+# and release tags without a passed `just check release`.
+
+# Install repository tooling (hooks).
+install subject="hooks":
+    just _install-{{subject}}
+
+_install-hooks:
+    git config core.hooksPath .githooks

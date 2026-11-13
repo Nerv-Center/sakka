@@ -91,7 +91,8 @@ p=pathlib.Path(sys.argv[1])/'source'
 for expected,actual in [('direct.typ','new.typ'),('direct-dir','new-dir'),('direct-dir/nested.typ','new-dir/nested.typ')]:
     e,a=p/expected,p/actual
     assert (e.stat().st_uid,e.stat().st_gid,e.stat().st_mode)==(a.stat().st_uid,a.stat().st_gid,a.stat().st_mode),(expected,actual,'ownership/mode')
-    assert os.listxattr(e)==os.listxattr(a),(expected,actual,'attribute names')
+    # Name order is the filesystem's: ext4 keeps inherited ACLs default first.
+    assert sorted(os.listxattr(e))==sorted(os.listxattr(a)),(expected,actual,'attribute names')
     for name in os.listxattr(e): assert os.getxattr(e,name)==os.getxattr(a,name),(expected,actual,name)
 "#,
     );
