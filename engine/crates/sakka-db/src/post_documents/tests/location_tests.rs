@@ -93,7 +93,7 @@ async fn location_adoption_refusal_leaves_the_post_legacy() {
             Err(DocumentError::Invalid(_))
         ));
         assert!(matches!(
-            adopt_legacy_post(&p, a.grant(), &at(&slug), RAW, chrono::Utc::now()).await,
+            crate::test_support::post_from_file(&p, a.grant(), &at(&slug), RAW).await,
             Err(DocumentError::Invalid(_))
         ));
         assert_eq!(

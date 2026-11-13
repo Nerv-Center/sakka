@@ -20,7 +20,10 @@ async fn legacy_baseline_fixture() -> (Pool, crate::test_support::TestWriter, Po
         Some(a.user_id),
     );
     crate::posts::upsert(&p, &row).await.unwrap();
-    let adopted = adopt_legacy_post(&p, a.grant(), &location, RAW, chrono::Utc::now())
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, RAW, Some(a.user_id), a.user_id)
+            .await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
         .await
         .unwrap();
     let markers: (Option<i64>, Option<i64>) = sqlx::query_as(crate::sq(
@@ -91,7 +94,10 @@ async fn saving_a_legacy_baseline_keeps_its_published_row() {
         Some(a.user_id),
     );
     crate::posts::upsert(&p, &row).await.unwrap();
-    let adopted = adopt_legacy_post(&p, a.grant(), &location, RAW, chrono::Utc::now())
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, RAW, Some(a.user_id), a.user_id)
+            .await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
         .await
         .unwrap();
     let mut document = adopted.document.clone();

@@ -2,11 +2,11 @@
 import { Type } from '@sinclair/typebox'
 import { request, requestResponse } from './http-request'
 import { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentDraft,
-  DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation } from './generated'
+  DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation, ResolvedPost } from './generated'
 import { validateSaveFlight, type SourceTarget } from '../editor/visual/recovery'
 import type { SaveFlight } from '../editor/visual/save-flight'
 
-export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation }
+export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation, ResolvedPost }
 const segment = encodeURIComponent
 const postPath = (id: string) => `/post-documents/${segment(id)}`
 const spacePath = (space: string) => `/spaces/${segment(space)}/post-documents`
@@ -14,13 +14,15 @@ const json = (method: string, body: unknown, signal?: AbortSignal): RequestInit 
 export const getPostDocument = (id: string) => request(postPath(id), undefined, PostDocumentState)
 export const listPostDocuments = (space: string) => request(spacePath(space), undefined, Type.Array(PostDocumentSummary))
 export const resolvePostDocument = (space: string, category: string, slug: string) =>
-  request(`${spacePath(space)}/resolve/${segment(category)}/${segment(slug)}`, undefined, Type.Union([PostDocumentState, Type.Null()]))
-export const adoptPostDocument = (space: string, category: string, slug: string) =>
-  request(`${spacePath(space)}/resolve/${segment(category)}/${segment(slug)}`, { method: 'POST' }, PostDocumentState)
+  request(`${spacePath(space)}/resolve/${segment(category)}/${segment(slug)}`, undefined, ResolvedPost)
 export async function saveDocumentFlight(space: string, flight: SaveFlight): Promise<PostDocumentState> {
   validateSaveFlight(flight)
   if (flight.target.kind === 'draft') {
     if (!flight.creation) throw new Error('The pending save has no captured article location.')
+    if (flight.creation.file) {
+      return request(`${spacePath(space)}/resolve/${segment(flight.creation.category)}/${segment(flight.creation.slug!)}`,
+        json('POST', { requestId: flight.requestId, expectedSourceHash: flight.creation.file.sourceHash, document: flight.requested.document }), PostDocumentState)
+    }
     return request(spacePath(space), json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId,
       ...flight.creation, document: flight.requested.document }), PostDocumentState)
   }

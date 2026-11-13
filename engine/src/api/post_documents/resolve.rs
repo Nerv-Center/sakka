@@ -1,7 +1,38 @@
-//! Explicit adoption and identity-based lifecycle actions; resolving performs no writes.
+//! Opening reads the current file; the first save creates its durable identity.
+//! Address reads retain authorization through the pinned filesystem read.
 use super::*;
+use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
 use sakka_db::post_documents::{DocumentError, PostLocation};
 use serde::Deserialize;
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum ResolvedPost {
+    Record {
+        document: PostDocumentState,
+    },
+    File {
+        location: PostLocation,
+        document: DocumentDraft,
+        source_hash: String,
+        status: store::PostStatus,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FirstSaveRequest {
+    pub request_id: String,
+    pub expected_source_hash: String,
+    #[serde(default)]
+    pub kind: store::SaveKind,
+    pub edit_session: Option<String>,
+    pub document: DocumentDraft,
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct MoveDocumentRequest {
@@ -15,27 +46,62 @@ pub(crate) struct TombstoneRequest {
     pub expected_revision: String,
     pub request_id: String,
 }
-/// Resolve a managed UUID without adopting legacy content as a side effect of opening it.
+
 pub(crate) async fn resolve(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
-) -> Result<PrivateJson<Option<PostDocumentState>>, AuthoringError> {
+) -> Result<PrivateJson<ResolvedPost>, AuthoringError> {
     let location = PostLocation {
         space,
         category,
         slug,
     };
-    Ok(PrivateJson(
-        store::find_by_location(&state.pool, &reader(&user), &location).await?,
-    ))
+    if let Some(document) = store::find_by_location(&state.pool, &reader(&user), &location).await? {
+        return Ok(PrivateJson(ResolvedPost::Record { document }));
+    }
+    let guard = match store::select_source(&state.pool, &reader(&user), &location).await? {
+        store::SourceSelection::Saved(_) => return Err(DocumentError::Missing.into()),
+        store::SourceSelection::Legacy(guard) => guard,
+    };
+    let root = state.project_dir.clone();
+    let at = location.clone();
+    let bytes = tokio::spawn(async move {
+        let bytes = tokio::task::spawn_blocking(move || {
+            crate::api::post_documents::legacy_download::read_legacy_bytes(&root, &at)
+        })
+        .await
+        .map_err(|error| DocumentError::Storage(error.into()))??;
+        guard.finish().await?;
+        Ok::<_, DocumentError>(bytes)
+    })
+    .await
+    .map_err(|error| DocumentError::Storage(error.into()))?
+    .map_err(file_read_error)?;
+    let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
+    let len = raw.len();
+    let source_hash = store::source_hash(&raw);
+    let envelope = SourceEnvelope::parse(raw).map_err(|error| source_error(error, len))?;
+    let metadata = envelope.metadata();
+    let status = store::file_status(
+        metadata.draft,
+        metadata.publish_at.as_deref(),
+        chrono::Utc::now().timestamp(),
+    );
+    Ok(PrivateJson(ResolvedPost::File {
+        location,
+        document: envelope.draft(),
+        source_hash,
+        status,
+    }))
 }
-/// Only an explicit authenticated action freezes a legacy source and its ownership.
-pub(crate) async fn adopt(
+
+pub(crate) async fn first_save(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
+    Json(body): Json<FirstSaveRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let (user, sources) = crate::api::mutation::read_for_request(&state, user, &headers)
         .await
@@ -46,76 +112,68 @@ pub(crate) async fn adopt(
         slug,
     };
     location.validate().map_err(DocumentError::from)?;
-    if let Some(found) = store::find_by_location(&state.pool, &reader(&user), &location).await? {
-        return Ok(PrivateJson(found));
-    }
     store::check_legacy_access(&state.pool, &reader(&user), &location).await?;
-    let content = state.project_dir.join("content");
+    let project = state.project_dir.clone();
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "legacy-adoption-capture",
         &state.project_dir.to_string_lossy(),
     )
     .await;
-    let raw = tokio::task::spawn_blocking({
+    let bytes = tokio::task::spawn_blocking({
         let location = location.clone();
         let sources = sources.clone();
         move || {
             let _sources = sources;
-            read_legacy_source(content, &location)
+            crate::api::post_documents::legacy_download::read_legacy_bytes(&project, &location)
         }
     })
     .await
-    .map_err(|e| DocumentError::Storage(e.into()))??;
+    .map_err(|error| DocumentError::Storage(error.into()))?
+    .map_err(file_read_error)?;
+    let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
     Ok(PrivateJson(
-        store::adopt_legacy_post(
+        store::create_from_file(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
-            &location,
-            &raw,
-            chrono::Utc::now(),
+            store::CreateFromFileRequest {
+                location,
+                file_raw: raw,
+                expected_source_hash: body.expected_source_hash,
+                request_id: body.request_id,
+                document: body.document,
+                mode: store::SaveMode {
+                    kind: body.kind,
+                    edit_session: body.edit_session,
+                },
+            },
         )
         .await?,
     ))
 }
-/// The legacy source at `location`, refusing linked paths and oversized files.
-fn read_legacy_source(
-    mut path: std::path::PathBuf,
-    location: &PostLocation,
-) -> Result<String, DocumentError> {
-    for segment in [&location.space, &location.category] {
-        path.push(segment);
-        if std::fs::symlink_metadata(&path)
-            .map_err(|_| DocumentError::Missing)?
-            .file_type()
-            .is_symlink()
-        {
-            return Err(DocumentError::Invalid(
-                "Linked source paths cannot be adopted".into(),
-            ));
+
+fn file_read_error(error: DocumentError) -> DocumentError {
+    match error {
+        DocumentError::Limit => DocumentError::UnsupportedSource(
+            "This post is larger than the editor accepts (file over 8 MiB)".into(),
+        ),
+        other => other,
+    }
+}
+fn source_error(error: sakka_content::source_error::SourceError, raw_len: usize) -> DocumentError {
+    use sakka_content::source_error::SourceError;
+    DocumentError::UnsupportedSource(match error {
+        SourceError::Limit if raw_len > 8 * 1024 * 1024 => {
+            "This post is larger than the editor accepts (file over 8 MiB)".into()
         }
-    }
-    path.push(format!("{}.typ", location.slug));
-    if std::fs::symlink_metadata(&path)
-        .map_err(|_| DocumentError::Missing)?
-        .file_type()
-        .is_symlink()
-    {
-        return Err(DocumentError::Invalid(
-            "Linked source paths cannot be adopted".into(),
-        ));
-    }
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .map_err(|_| DocumentError::Missing)?
-        .take(8 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| DocumentError::Storage(e.into()))?;
-    if bytes.len() > 8 * 1024 * 1024 {
-        return Err(DocumentError::Limit);
-    }
-    String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)
+        SourceError::Limit => {
+            "This post is larger than the editor accepts (body over 4 MiB)".into()
+        }
+        SourceError::Invalid(message) if message == "Missing closing frontmatter delimiter" => {
+            "This post's settings block does not end with a line of exactly ---".into()
+        }
+        SourceError::Invalid(message) | SourceError::Missing(message) => message,
+    })
 }
 
 pub(crate) async fn move_document(

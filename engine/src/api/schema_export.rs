@@ -444,6 +444,10 @@ mod export {
                 serialized_schema::<sakka_db::post_documents::PostDocumentState>(),
             ),
             (
+                "resolved_post",
+                serialized_schema::<crate::api::post_documents::ResolvedPost>(),
+            ),
+            (
                 "post_status",
                 serialized_schema::<sakka_db::post_documents::PostStatus>(),
             ),

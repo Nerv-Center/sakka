@@ -155,10 +155,11 @@ async fn removing_a_legacy_baseline_closes_public_output_on_admission() {
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted =
-        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
-            .await
-            .unwrap();
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, &raw, None, a.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
+        .await
+        .unwrap();
     activate_generation(&p).await;
 
     enqueue_post_removal(
@@ -196,7 +197,8 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted = post_documents::adopt_legacy_post(&p, a.grant(), &old, &raw, chrono::Utc::now())
+    let post_id = crate::test_support::insert_baseline_head(&p, &old, &raw, None, a.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
         .await
         .unwrap();
     sqlx::query(crate::sq(

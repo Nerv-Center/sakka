@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createRecoveryStore, mergeRecoveryRecord, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
+import { createRecoveryStore, mergeRecoveryRecord, validateSaveFlight, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
 import type { SaveFlight } from './save-flight'
 import type { DocumentDraft } from './document-types'
 
@@ -35,6 +35,21 @@ function setup(storage = new Storage()) {
   recovery.setScope({ userId: 'alice', space: 'notes' })
   return { recovery, storage }
 }
+
+it('accepts a creation context for a file post', () => {
+  expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null,
+    creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } } })).not.toThrow()
+})
+it('rejects a file creation context without a slug or with extra keys', () => {
+  for (const creation of [
+    { category: 'journal', file: { sourceHash: 'abc' } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 'abc', extra: true } },
+    { category: 'journal', slug: 'story', file: { sourceHash: '' } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 'x'.repeat(129) } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 42 } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 'abc' }, extra: true },
+  ]) expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null, creation })).toThrow()
+})
 
 describe('whole-document recovery', () => {
   it('persists one exact versioned snapshot with no mutation leaks', async () => {

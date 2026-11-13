@@ -61,7 +61,7 @@ pub(crate) async fn download_source(
     Ok(response)
 }
 
-fn read_legacy_bytes(
+pub(super) fn read_legacy_bytes(
     project: &FilePath,
     location: &PostLocation,
 ) -> Result<Vec<u8>, DocumentError> {
@@ -96,6 +96,8 @@ fn read_legacy_bytes(
     if before.len() > MAX_SOURCE_BYTES as u64 {
         return Err(DocumentError::Limit);
     }
+    #[cfg(test)]
+    tests::pause_source_read(project)?;
     let mut bytes = Vec::with_capacity(before.len() as usize);
     (&mut file)
         .take(MAX_SOURCE_BYTES as u64 + 1)
@@ -312,3 +314,5 @@ fn open_child_file(
 #[cfg(test)]
 #[path = "legacy_download_tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::hold_source_read;

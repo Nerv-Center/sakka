@@ -28,9 +28,24 @@ it('updates only the captured saved revision with no editable-form reconstructio
   expect(fetch.mock.calls[0]![0]).toBe(`/api/post-documents/${ids.post}`)
   expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ expectedRevision: '9007199254740993', document, requestId: ids.request })
 })
-it('resolves unadopted documents without treating null as a missing transport response', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('null')))
-  await expect(resolvePostDocument('blog', 'journal', 'story')).resolves.toBeNull()
+it('resolve returns the file kind for a post without a record', async () => {
+  const file = { kind: 'file', location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(file))))
+  await expect(resolvePostDocument('blog', 'journal', 'story')).resolves.toEqual(file)
+})
+it('resolve of a missing post rejects', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'missing', error: 'Document not found' }), { status: 404 })))
+  await expect(resolvePostDocument('blog', 'journal', 'story')).rejects.toMatchObject({ status: 404 })
+})
+it('sends the first save of a file post to resolve with the source hash', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(postFixture())))
+  vi.stubGlobal('fetch', fetch)
+  const document = documentFixture()
+  await saveDocumentFlight('blog', { requestId: ids.request, target: { kind: 'draft', draftSessionId: ids.draft },
+    creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } }, expectedRevision: null, requested: { revision: 1, document } })
+  expect(fetch.mock.calls[0]![0]).toBe('/api/spaces/blog/post-documents/resolve/journal/story')
+  expect(fetch.mock.calls[0]![1].method).toBe('POST')
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ requestId: ids.request, expectedSourceHash: 'abc', document })
 })
 it('publishes the exact revision string and keeps errors with their stable code', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Changed', code: 'conflict' }), { status: 409 }))

@@ -315,6 +315,42 @@ pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
     }
 }
 
+/// Record an indexed file without changing its text before a fixture edits it.
+pub async fn post_from_file(
+    pool: &crate::Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+    location: &crate::post_documents::PostLocation,
+    raw: &str,
+) -> Result<crate::post_documents::PostDocumentState, crate::post_documents::DocumentError> {
+    use crate::post_documents::{CreateFromFileRequest, SaveMode, create_from_file, source_hash};
+    let document =
+        sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into())?.draft();
+    create_from_file(
+        pool,
+        actor,
+        CreateFromFileRequest {
+            location: location.clone(),
+            file_raw: raw.into(),
+            expected_source_hash: source_hash(raw),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            mode: SaveMode::default(),
+            document,
+        },
+    )
+    .await
+}
+
+/// Seed pre-existing baseline storage, keeping ownership separate from attribution.
+pub async fn insert_baseline_head(
+    pool: &crate::Pool,
+    location: &crate::post_documents::PostLocation,
+    raw: &str,
+    owner: Option<i64>,
+    created_by: i64,
+) -> String {
+    crate::post_documents::insert_baseline_fixture(pool, location, raw, owner, created_by).await
+}
+
 /// Open the authority transaction a request holds for a space write, presenting
 /// the global API token. Panics if the space is missing or hidden from that token.
 pub async fn space_write(

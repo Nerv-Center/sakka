@@ -234,7 +234,10 @@ export function validateSaveFlight(value: unknown): asserts value is SaveFlight 
 /** A first save names its category and, unless the server derives it from the title, its slug. */
 function validCreation(value: unknown): boolean {
   if (exact(value, ['category'])) return typeof value.category === 'string'
-  return exact(value, ['category', 'slug']) && typeof value.category === 'string' && typeof value.slug === 'string'
+  if (exact(value, ['category', 'slug'])) return typeof value.category === 'string' && typeof value.slug === 'string'
+  return exact(value, ['category', 'slug', 'file']) && typeof value.category === 'string' && typeof value.slug === 'string'
+    && exact(value.file, ['sourceHash']) && typeof value.file.sourceHash === 'string'
+    && value.file.sourceHash.length > 0 && value.file.sourceHash.length <= 128
 }
 function validTarget(value: unknown): value is SourceTarget {
   return (exact(value, ['kind', 'postId']) && value.kind === 'post' && validUuid(value.postId))

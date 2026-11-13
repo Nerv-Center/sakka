@@ -1,13 +1,61 @@
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, ref, shallowRef } from 'vue'
+import { defineComponent, h, isReactive, ref, shallowRef } from 'vue'
+import { resolvePostDocument } from '../../api/post-documents'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
 import EditorGateway from './EditorGateway.vue'
 vi.mock('../../api/client', () => ({ getSpace: async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' }), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }), onBeforeLogout: () => () => {} }) }))
-vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn(async () => postFixture()), adoptPostDocument: vi.fn() }))
+vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
+beforeEach(() => { vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
+
+it('opens a file post without creating a record and the editor is not remounted by the replace', async () => {
+  const file = { kind: 'file' as const, location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status }
+  vi.mocked(resolvePostDocument).mockResolvedValue(file)
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
+  let mounts = 0
+  const Stub = defineComponent({ props: ['file', 'initial', 'draftSessionId'], setup() { mounts++; return () => h('div', 'Editor') } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  const editor = wrapper.findComponent(Stub)
+  expect(editor.props('file')).toEqual({ location: file.location, document: file.document, sourceHash: 'abc' })
+  expect(isReactive(editor.props('file'))).toBe(false)
+  expect(isReactive(editor.props('file').document)).toBe(false)
+  expect(editor.props('initial')).toBeUndefined()
+  expect(router.currentRoute.value.query.draft).toMatch(/^[0-9a-f-]{36}$/)
+  expect(editor.props('draftSessionId')).toBe(router.currentRoute.value.query.draft)
+  expect(mounts).toBe(1)
+  expect(fetch).not.toHaveBeenCalled()
+  wrapper.unmount(); vi.unstubAllGlobals()
+})
+
+it('opens a recorded post as before', async () => {
+  const Stub = defineComponent({ props: ['file', 'initial'], setup() { return () => h('div') } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  expect(wrapper.findComponent(Stub).props('initial')).toEqual(postFixture())
+  expect(isReactive(wrapper.findComponent(Stub).props('initial').document)).toBe(false)
+  expect(wrapper.findComponent(Stub).props('file')).toBeUndefined()
+  wrapper.unmount()
+})
+
+it('returning to the post after opening another reloads it', async () => {
+  vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'file', location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status })
+  const Stub = defineComponent({ setup(_, { expose }) { expose({ canLeave: async () => true }); return () => h('div') } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  const firstPath = router.currentRoute.value.fullPath
+  await router.push('/write/blog/journal/another'); await flushPromises()
+  await router.push(firstPath); await flushPromises()
+  expect(resolvePostDocument).toHaveBeenCalledTimes(3)
+  expect(resolvePostDocument).toHaveBeenLastCalledWith('blog', 'journal', 'a-story')
+  wrapper.unmount()
+})
 it('internal route adoption and same-document moves retain the live source owner and history', async () => {
   const leave = vi.fn(async () => true), owners: ReturnType<typeof createSourceSession>[] = []
   const Stub = defineComponent({ name: 'ManagedPostEditor', emits: ['saved'], setup(_, { expose }) {

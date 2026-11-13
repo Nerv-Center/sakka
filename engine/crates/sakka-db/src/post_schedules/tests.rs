@@ -398,7 +398,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
         .await
         .unwrap();
     let raw = "---\r\ntitle = \"Legacy\" # retain\r\ndate = \"2026-10-27\"\r\npublish_at = \"2030-01-01T03:00:00.123456789+03:00\"\r\ncustom = 7\r\n---\r\nBody";
-    let adopted = post_documents::adopt_legacy_post(
+    let adopted = crate::test_support::post_from_file(
         &p,
         a.grant(),
         &post_documents::PostLocation {
@@ -406,13 +406,13 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
             ..s.location
         },
         raw,
-        now(),
     )
     .await
     .unwrap();
+    assert!(adopted.schedule.is_none());
     assert_eq!(
-        adopted.schedule.unwrap().due_at,
-        "2030-01-01T00:00:00.123456789Z"
+        adopted.status.scheduled_for.as_deref(),
+        Some("2030-01-01T03:00:00.123456789+03:00")
     );
     assert_eq!(
         post_documents::history(&p, &a.reader(), &adopted.post_id)
@@ -629,7 +629,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
             .is_none()
     );
     let raw = "---\ntitle = \"Private draft\"\ndate = \"2026-10-27\"\ndraft = true\npublish_at = \"2030-01-01T00:00:00Z\"\n---\nPrivate body";
-    let adopted = post_documents::adopt_legacy_post(
+    let adopted = crate::test_support::post_from_file(
         &p,
         a.grant(),
         &post_documents::PostLocation {
@@ -637,7 +637,6 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
             ..s.location
         },
         raw,
-        now(),
     )
     .await
     .unwrap();
@@ -723,7 +722,7 @@ async fn linked_public_post(
     )
     .await
     .unwrap();
-    let adopted = post_documents::adopt_legacy_post(p, a.grant(), &location, raw, now())
+    let adopted = crate::test_support::post_from_file(p, a.grant(), &location, raw)
         .await
         .unwrap();
     let reference = crate::content_references::owned(

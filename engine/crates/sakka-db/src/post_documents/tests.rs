@@ -1,5 +1,6 @@
 use super::*;
 mod address_tests;
+mod first_save_tests;
 use crate::test_support::{cleanup, pool, reject_write};
 use sakka_content::content::source_envelope::SourceEnvelope;
 const RAW: &str = "---\r\ntitle = \"Original\" # keep\r\ndate = \"2026-10-27\"\r\ncustom = 17\n[extra]\nvalue = \"untouched\"\r\n---\r\n\nHello\r\n";
@@ -188,7 +189,7 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
     cleanup(p).await;
 }
 #[tokio::test]
-async fn post_documents_adoption_freezes_baseline_and_null_owner() {
+async fn post_documents_first_save_keeps_null_owner_and_requires_a_reload() {
     let (p, a) = fixture().await;
     let loc = PostLocation {
         space: "news".into(),
@@ -196,7 +197,7 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
         slug: "legacy".into(),
     };
     assert!(matches!(
-        adopt_legacy_post(&p, a.grant(), &loc, RAW, chrono::Utc::now()).await,
+        crate::test_support::post_from_file(&p, a.grant(), &loc, RAW).await,
         Err(DocumentError::Denied)
     ));
     let id = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
@@ -206,7 +207,7 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
         .await
         .unwrap();
     let admin = crate::test_support::writer(&p, id).await;
-    let first = adopt_legacy_post(&p, admin.grant(), &loc, RAW, chrono::Utc::now())
+    let first = crate::test_support::post_from_file(&p, admin.grant(), &loc, RAW)
         .await
         .unwrap();
     let row: (Option<i64>, Option<i64>, Option<String>) = sqlx::query_as(
@@ -216,33 +217,26 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
     .await
     .unwrap();
     assert_eq!(row.0, None);
-    assert_eq!(row.1, Some(1));
-    assert!(row.2.is_some());
+    assert_eq!(row.1, None);
+    assert_eq!(row.2, None);
+    assert_eq!(first.published_revision.as_deref(), Some("1"));
+    assert_eq!(first.live_version, Some(1));
     let mut d = first.document.clone();
     d.metadata.draft = true;
     d.body = "Private".into();
     save_document(&p, admin.grant(), &first.post_id, "1", d, None)
         .await
         .unwrap();
-    assert_eq!(
-        adopt_legacy_post(
-            &p,
-            admin.grant(),
-            &loc,
-            "invalid changed file",
-            chrono::Utc::now()
-        )
-        .await
-        .unwrap()
-        .draft_revision,
-        "2"
-    );
+    assert!(matches!(
+        crate::test_support::post_from_file(&p, admin.grant(), &loc, RAW).await,
+        Err(DocumentError::Conflict)
+    ));
     let h = history(&p, &admin.reader(), &first.post_id).await.unwrap();
     assert_eq!(h[0].raw_post, RAW);
     cleanup(p).await;
 }
 #[tokio::test]
-async fn post_documents_scheduled_adoption_keeps_original_source_and_due_time() {
+async fn post_documents_first_save_keeps_original_source_and_due_time() {
     let (p, a) = fixture().await;
     sqlx::query("UPDATE users SET role='admin'")
         .execute(&p)
@@ -257,21 +251,13 @@ async fn post_documents_scheduled_adoption_keeps_original_source_and_due_time() 
         category: "articles".into(),
         slug: "future".into(),
     };
-    let first = adopt_legacy_post(
-        &p,
-        a.grant(),
-        &loc,
-        &raw,
-        chrono::DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
-            .unwrap()
-            .to_utc(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(first.schedule.as_ref().unwrap().saved_revision, "1");
+    let first = crate::test_support::post_from_file(&p, a.grant(), &loc, &raw)
+        .await
+        .unwrap();
+    assert!(first.schedule.is_none());
     assert_eq!(
-        first.schedule.as_ref().unwrap().due_at,
-        "2030-01-01T12:00:00.000000000Z"
+        first.status.scheduled_for.as_deref(),
+        Some("2030-01-01T12:00:00Z")
     );
     let baseline: Option<i64> =
         sqlx::query_scalar("SELECT legacy_baseline_revision FROM post_document_heads")
@@ -477,7 +463,7 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
     cleanup(p).await;
 }
 #[tokio::test]
-async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
+async fn post_documents_owner_policy_survives_index_removal_and_first_save() {
     let (p, a) = fixture().await;
     sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id) VALUES('news','articles','legacy','Legacy','2026-10-27',0,$1)")).bind(a.user_id).execute(&p).await.unwrap();
     let loc = PostLocation {
@@ -485,7 +471,7 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
         category: "articles".into(),
         slug: "legacy".into(),
     };
-    let first = adopt_legacy_post(&p, a.grant(), &loc, RAW, chrono::Utc::now())
+    let first = crate::test_support::post_from_file(&p, a.grant(), &loc, RAW)
         .await
         .unwrap();
     sqlx::query("DELETE FROM posts").execute(&p).await.unwrap();
@@ -500,14 +486,17 @@ async fn post_documents_owner_policy_survives_index_removal_and_adoption() {
         .await
         .unwrap();
     assert!(matches!(
-        adopt_legacy_post(
+        crate::test_support::post_from_file(
             &p,
             crate::test_support::writer(&p, other).await.grant(),
             &loc,
-            RAW,
-            chrono::Utc::now()
+            RAW
         )
         .await,
+        Err(DocumentError::Conflict)
+    ));
+    assert!(matches!(
+        get_document(&p, &DocumentReader::new(other), &first.post_id).await,
         Err(DocumentError::Denied)
     ));
     let mut cross = request();
@@ -616,15 +605,20 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
         ..created.location
     };
     assert!(matches!(
-        adopt_legacy_post(
+        create_from_file(
             &p,
             a.grant(),
-            &loc,
-            "---\ntitle = [\n---\nbody",
-            chrono::Utc::now()
+            CreateFromFileRequest {
+                location: loc,
+                file_raw: "---\ntitle = [\n---\nbody".into(),
+                expected_source_hash: source_hash("---\ntitle = [\n---\nbody"),
+                request_id: uuid::Uuid::new_v4().to_string(),
+                mode: SaveMode::default(),
+                document: created.document.clone()
+            }
         )
         .await,
-        Err(DocumentError::InvalidLegacy)
+        Err(DocumentError::UnsupportedSource(_))
     ));
     assert_eq!(count(&p).await, 1);
     for rev in ["0", "01", "-1", "9223372036854775808"] {
@@ -686,7 +680,7 @@ async fn post_documents_null_owner_does_not_grant_adopter_ownership() {
         category: "articles".into(),
         slug: "legacy".into(),
     };
-    let first = adopt_legacy_post(&p, a.grant(), &loc, RAW, chrono::Utc::now())
+    let first = crate::test_support::post_from_file(&p, a.grant(), &loc, RAW)
         .await
         .unwrap();
     sqlx::query("UPDATE users SET role='user'")
@@ -749,19 +743,16 @@ async fn post_documents_counter_overflow_and_noop_at_limit() {
     cleanup(p).await;
 }
 #[tokio::test]
-async fn post_documents_legacy_eligibility_at_due_time_and_private_draft_exclusion() {
+async fn post_documents_first_save_captures_due_private_and_draft_files() {
     let (p, a) = fixture().await;
     sqlx::query("UPDATE users SET role='admin'")
         .execute(&p)
         .await
         .unwrap();
-    let now = chrono::DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
-        .unwrap()
-        .to_utc();
-    for (index, added, eligible) in [
-        (0, "publish_at = \"2026-10-27T12:00:00Z\"\n", true),
-        (1, "draft = true\n", false),
-        (2, "visibility = \"private\"\n", false),
+    for (index, added) in [
+        (0, "publish_at = \"2026-10-27T12:00:00Z\"\n"),
+        (1, "draft = true\n"),
+        (2, "visibility = \"private\"\n"),
     ] {
         let raw = RAW.replacen("title =", &format!("{added}title ="), 1);
         let loc = PostLocation {
@@ -769,7 +760,7 @@ async fn post_documents_legacy_eligibility_at_due_time_and_private_draft_exclusi
             category: "articles".into(),
             slug: format!("legacy-{index}"),
         };
-        let state = adopt_legacy_post(&p, a.grant(), &loc, &raw, now)
+        let state = crate::test_support::post_from_file(&p, a.grant(), &loc, &raw)
             .await
             .unwrap();
         let baseline: Option<i64> = sqlx::query_scalar(crate::sq(
@@ -779,7 +770,9 @@ async fn post_documents_legacy_eligibility_at_due_time_and_private_draft_exclusi
         .fetch_one(&p)
         .await
         .unwrap();
-        assert_eq!(baseline.is_some(), eligible);
+        assert_eq!(baseline, None);
+        assert_eq!(state.live_version, Some(1));
+        assert_eq!(state.published_revision.as_deref(), Some("1"));
         assert!(state.schedule.is_none());
     }
     cleanup(p).await;

@@ -5,7 +5,7 @@ import { RecoveryError, validSavedRevision, validUuid, validateRecoveryRecord, v
 
 export type { SourceTarget } from './recovery'
 /** Without a slug the server derives one from the title and returns it in the location. */
-export type SaveCreationContext = { category: string; slug?: string }
+export type SaveCreationContext = { category: string; slug?: string; file?: { sourceHash: string } }
 export type SaveFlight = { creation?: SaveCreationContext; requestId: string; target: SourceTarget; requested: SourceSnapshot; expectedRevision: SavedRevision | null }
 export type PostLocation = { space: string; category: string; slug: string }
 export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevision; dueAt: string

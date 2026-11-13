@@ -258,7 +258,7 @@ async fn post_public_revision_changes_on_promotion_and_retirement_but_not_privat
     cleanup(p).await;
 }
 #[tokio::test]
-async fn post_public_revision_tracks_eligible_baselines_without_tracking_private_heads() {
+async fn post_public_revision_tracks_baselines_and_first_file_saves() {
     let (p, a, first) = fixture().await;
     sqlx::query("UPDATE users SET role='admin'")
         .execute(&p)
@@ -269,13 +269,13 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
         slug: "private-legacy".into(),
         ..first.location.clone()
     };
-    post_documents::adopt_legacy_post(&p, a.grant(), &private_location, RAW, chrono::Utc::now())
+    crate::test_support::post_from_file(&p, a.grant(), &private_location, RAW)
         .await
         .unwrap();
-    assert_eq!(
-        counter(&p).await,
-        initial,
-        "A private legacy capture has no public baseline"
+    let captured_file = counter(&p).await;
+    assert!(
+        captured_file > initial,
+        "Recording a file as a live source invalidates build inputs"
     );
     let public_location = PostLocation {
         slug: "public-legacy".into(),
@@ -284,18 +284,15 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted = post_documents::adopt_legacy_post(
-        &p,
-        a.grant(),
-        &public_location,
-        &raw,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &public_location, &raw, None, a.user_id)
+            .await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
+        .await
+        .unwrap();
     let captured = counter(&p).await;
     assert!(
-        captured > initial,
+        captured > captured_file,
         "Capturing an eligible public baseline must invalidate in-flight public builds"
     );
     assert!(crate::build_revision::guard(&p, initial).await.is_err());

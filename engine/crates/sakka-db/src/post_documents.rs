@@ -6,7 +6,9 @@ mod addresses;
 mod catalog;
 pub use addresses::MAX_ADDRESS_SUFFIX;
 mod contracts;
+mod first_save;
 pub(crate) use catalog::backfill as backfill_catalog;
+pub use first_save::{CreateFromFileRequest, create_from_file, source_hash};
 mod management;
 pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
 mod mutations;
@@ -31,8 +33,7 @@ mod storage;
 pub(crate) mod versions;
 pub use contracts::*;
 pub use mutations::{
-    adopt_legacy_post, create_document, move_document, restore_revision, save_document,
-    tombstone_document,
+    create_document, move_document, restore_revision, save_document, tombstone_document,
 };
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
@@ -44,7 +45,7 @@ use storage::*;
 pub(crate) use storage::{HeadScope, allocate_revision_in, lock_head, publish_form, publish_hash};
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
-/// Adoption rechecks the same policy again in its write transaction.
+/// The first save rechecks the same policy again in its write transaction.
 pub async fn check_legacy_access(
     pool: &Pool,
     actor: &DocumentReader,
@@ -179,6 +180,61 @@ pub async fn history_page(
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn insert_baseline_fixture(
+    pool: &Pool,
+    location: &PostLocation,
+    raw: &str,
+    owner: Option<i64>,
+    created_by: i64,
+) -> String {
+    let envelope = SourceEnvelope::parse(raw.into()).unwrap();
+    proofs::validate_legacy_bindings(&envelope.draft()).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let source_hash = source_hash(raw);
+    let head = Head {
+        post_id: uuid::Uuid::new_v4().to_string(),
+        space: location.space.clone(),
+        category: location.category.clone(),
+        slug: location.slug.clone(),
+        owner_id: owner,
+        draft_revision: 1,
+        revision_counter: 1,
+        published_revision: None,
+        legacy_baseline_revision: Some(1),
+        live_version: None,
+        base_version: None,
+        address_follows_title: false,
+        draft_publish_hash: Some(publish_hash(&envelope).unwrap()),
+        file_removed: false,
+        deleted_at: None,
+    };
+    let mut tx = begin_write(pool).await.unwrap();
+    crate::sidebars::lock_queue(&mut tx).await.unwrap();
+    mutations::insert_head(&mut tx, &head, now, Some(&source_hash))
+        .await
+        .unwrap();
+    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,1,$2,$3,$4,$5,$6,$7,$8)"))
+        .bind(&head.post_id).bind(&location.space).bind(&location.category).bind(&location.slug)
+        .bind(raw).bind(&source_hash).bind(created_by).bind(now).execute(&mut **tx).await.unwrap();
+    catalog::capture_in(
+        &mut tx,
+        &head.post_id,
+        1,
+        &source_hash,
+        envelope.metadata(),
+        envelope.content_type(),
+        now,
+    )
+    .await
+    .unwrap();
+    crate::publications::posts::reserve_route(&mut tx, &head.post_id, location)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    head.post_id
+}
 
 mod save_receipts;
 pub use save_receipts::save_document_once;

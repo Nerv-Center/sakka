@@ -226,7 +226,9 @@ pub(crate) use schedule::{cancel_schedule, schedule_post};
 mod preview_context_tests;
 
 mod resolve;
-pub(crate) use resolve::{adopt, move_document, resolve, tombstone};
+#[cfg(test)]
+pub(crate) use resolve::ResolvedPost;
+pub(crate) use resolve::{first_save, move_document, resolve, tombstone};
 mod proposals;
 pub(crate) use proposals::{accept_proposal, proposal, proposals};
 mod publish;

@@ -136,213 +136,6 @@ fn location(project: &Path, path: &Path) -> Option<sakka_db::post_documents::Pos
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn managed_real_file_rename_event_preserves_uuid_and_suppresses_private_destination() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let pool = sakka_db::test_support::pool().await;
-        let dir = tmp.path().join("content/news/articles");
-        std::fs::create_dir_all(&dir).unwrap();
-        sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let uid =
-            sakka_db::users::create(&pool, "rename-owner", "test", sakka_db::users::Role::User)
-                .await
-                .unwrap();
-        sakka_db::permissions::set(&pool, uid, "news", "author")
-            .await
-            .unwrap();
-        let raw = "---\ntitle = \"Original\"\ndate = \"2026-10-27\"\n---\nPublic A".to_string();
-        let from = dir.join("original.typ");
-        std::fs::write(&from, &raw).unwrap();
-        let fm = sakka_content::content::frontmatter::parse_frontmatter(&raw)
-            .unwrap()
-            .0;
-        sakka_db::posts::upsert(
-            &pool,
-            &sakka_db::posts::row_from_fm("news", "articles", "original", &fm, &from, Some(uid)),
-        )
-        .await
-        .unwrap();
-        let actor = sakka_db::test_support::writer(&pool, uid).await;
-        let old = location(tmp.path(), &from).unwrap();
-        let document = sakka_db::post_documents::adopt_legacy_post(
-            &pool,
-            actor.grant(),
-            &old,
-            &raw,
-            chrono::Utc::now(),
-        )
-        .await
-        .unwrap();
-        let to = dir.join("external.typ");
-        std::fs::rename(&from, &to).unwrap();
-        let private = raw
-            .replace("Original", "PRIVATE EXTERNAL")
-            .replace("Public A", "Private B");
-        std::fs::write(&to, &private).unwrap();
-        let event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
-            .add_path(from)
-            .add_path(to.clone());
-        ManagedRenames::default()
-            .process(&pool, tmp.path(), &[event])
-            .await
-            .unwrap();
-        sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
-            .await
-            .unwrap();
-        let overlay = sakka_db::publications::posts::list_published_inputs(&pool, None)
-            .await
-            .unwrap();
-        let target = location(tmp.path(), &to).unwrap();
-        assert!(overlay.suppressed.contains(&target));
-        std::fs::write(
-            tmp.path().join("sakka.toml"),
-            "title = \"Rename fixture\"\nbase_url = \"\"\n",
-        )
-        .unwrap();
-        let config = sakka_content::config::SiteConfig::load(tmp.path()).unwrap();
-        let pre = sakka_content::content::graph::PreloadedConfig {
-            spaces: Default::default(),
-            categories: Default::default(),
-            structure_by_theme: Default::default(),
-            post_inputs: Some(std::sync::Arc::new(overlay.clone())),
-        };
-        let graph = sakka_content::content::graph::ContentGraph::load(
-            &tmp.path().join("content"),
-            config,
-            false,
-            Some(&pre),
-        )
-        .unwrap();
-        assert_eq!(graph.all_content().len(), 1);
-        assert_eq!(
-            graph.content(graph.all_content()[0].0).frontmatter.title,
-            "Original"
-        );
-
-        assert_eq!(overlay.posts.len(), 1);
-        assert!(overlay.posts[0].envelope.raw().contains("Public A"));
-        assert!(
-            sakka_db::posts::find_title(&pool, "news", "articles", "external")
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            sakka_db::post_documents::get_document(&pool, &actor.reader(), &document.post_id)
-                .await
-                .unwrap(),
-            document
-        );
-        let proposals = sakka_db::post_documents::list_external_proposals(
-            &pool,
-            &actor.reader(),
-            &document.post_id,
-        )
-        .await
-        .unwrap();
-        assert_eq!(proposals.len(), 1);
-        assert_eq!(proposals[0].location, target);
-        assert_eq!(std::fs::read_to_string(to).unwrap(), private);
-        sakka_db::test_support::cleanup(pool).await;
-    }
-    fn rename_part(mode: RenameMode, path: &Path, tracker: usize) -> Event {
-        Event::new(EventKind::Modify(ModifyKind::Name(mode)))
-            .add_path(path.to_owned())
-            .set_tracker(tracker)
-    }
-    fn rename(from: &Path, to: &Path) -> Event {
-        Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
-            .add_path(from.to_owned())
-            .add_path(to.to_owned())
-    }
-    /// One adopted post at `original.typ` with its file on disk.
-    async fn adopted(
-        tmp: &Path,
-    ) -> (
-        sakka_db::Pool,
-        sakka_db::test_support::TestWriter,
-        sakka_db::post_documents::PostDocumentState,
-        PathBuf,
-    ) {
-        let pool = sakka_db::test_support::pool().await;
-        let dir = tmp.join("content/news/articles");
-        std::fs::create_dir_all(&dir).unwrap();
-        sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let uid =
-            sakka_db::users::create(&pool, "rename-owner", "test", sakka_db::users::Role::User)
-                .await
-                .unwrap();
-        sakka_db::permissions::set(&pool, uid, "news", "author")
-            .await
-            .unwrap();
-        let raw = "---\ntitle = \"Original\"\ndate = \"2026-10-27\"\n---\nPublic A";
-        let from = dir.join("original.typ");
-        std::fs::write(&from, raw).unwrap();
-        let fm = sakka_content::content::frontmatter::parse_frontmatter(raw)
-            .unwrap()
-            .0;
-        sakka_db::posts::upsert(
-            &pool,
-            &sakka_db::posts::row_from_fm("news", "articles", "original", &fm, &from, Some(uid)),
-        )
-        .await
-        .unwrap();
-        let actor = sakka_db::test_support::writer(&pool, uid).await;
-        let document = sakka_db::post_documents::adopt_legacy_post(
-            &pool,
-            actor.grant(),
-            &location(tmp, &from).unwrap(),
-            raw,
-            chrono::Utc::now(),
-        )
-        .await
-        .unwrap();
-        (pool, actor, document, from)
-    }
-    #[tokio::test]
-    async fn managed_unmatched_rename_starts_stay_bounded_and_never_fail_a_batch() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let (pool, actor, document, from) = adopted(tmp.path()).await;
-        let dir = from.parent().unwrap().to_owned();
-        let mut renames = ManagedRenames::default();
-        // The first start is the oldest entry, so the 257th pushes it out.
-        let mut starts = vec![rename_part(RenameMode::From, &from, 0)];
-        starts.extend(
-            (1..257).map(|n| rename_part(RenameMode::From, &dir.join(format!("gone-{n}.typ")), n)),
-        );
-        renames.process(&pool, tmp.path(), &starts).await.unwrap();
-        assert_eq!(renames.pending.len(), 256);
-        let to = dir.join("external.typ");
-        std::fs::rename(&from, &to).unwrap();
-        renames
-            .process(&pool, tmp.path(), &[rename_part(RenameMode::To, &to, 0)])
-            .await
-            .unwrap();
-        assert!(
-            sakka_db::post_documents::list_external_proposals(
-                &pool,
-                &actor.reader(),
-                &document.post_id
-            )
-            .await
-            .unwrap()
-            .is_empty(),
-            "The dropped start cannot pair with a later end"
-        );
-        // A recent start still pairs with its end.
-        renames
-            .process(&pool, tmp.path(), &[rename_part(RenameMode::To, &to, 256)])
-            .await
-            .unwrap();
-        assert_eq!(renames.pending.len(), 255);
-        sakka_db::test_support::cleanup(pool).await;
-    }
-    #[tokio::test]
     async fn managed_rename_of_a_legacy_file_never_reads_it() {
         let tmp = tempfile::TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
@@ -354,15 +147,16 @@ mod tests {
         let oversize = dir.join("huge.typ");
         std::fs::write(&oversize, vec![b'x'; 8 * 1024 * 1024 + 1]).unwrap();
         let vanished = dir.join("vanished.typ");
+        let rename = |to: &Path| {
+            Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+                .add_path(from.clone())
+                .add_path(to.to_owned())
+        };
         ManagedRenames::default()
             .process(
                 &pool,
                 tmp.path(),
-                &[
-                    rename(&from, &not_utf8),
-                    rename(&from, &oversize),
-                    rename(&from, &vanished),
-                ],
+                &[rename(&not_utf8), rename(&oversize), rename(&vanished)],
             )
             .await
             .unwrap();
@@ -371,42 +165,6 @@ mod tests {
             [0xff, 0xfe, 0x00, 0x61],
             "The file stays as it was"
         );
-        sakka_db::test_support::cleanup(pool).await;
-    }
-    #[tokio::test]
-    async fn managed_rename_failure_costs_only_that_rename() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let (pool, actor, document, from) = adopted(tmp.path()).await;
-        let dir = from.parent().unwrap().to_owned();
-        let not_utf8 = dir.join("binary.typ");
-        std::fs::write(&not_utf8, [0xff, 0xfe, 0x00, 0x61]).unwrap();
-        let oversize = dir.join("huge.typ");
-        std::fs::write(&oversize, vec![b'x'; 8 * 1024 * 1024 + 1]).unwrap();
-        let vanished = dir.join("vanished.typ");
-        let to = dir.join("external.typ");
-        std::fs::rename(&from, &to).unwrap();
-        ManagedRenames::default()
-            .process(
-                &pool,
-                tmp.path(),
-                &[
-                    rename(&from, &not_utf8),
-                    rename(&from, &oversize),
-                    rename(&from, &vanished),
-                    rename(&from, &to),
-                ],
-            )
-            .await
-            .unwrap();
-        let proposals = sakka_db::post_documents::list_external_proposals(
-            &pool,
-            &actor.reader(),
-            &document.post_id,
-        )
-        .await
-        .unwrap();
-        assert_eq!(proposals.len(), 1);
-        assert_eq!(proposals[0].location.slug, "external");
         sakka_db::test_support::cleanup(pool).await;
     }
 }

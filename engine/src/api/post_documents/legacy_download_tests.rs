@@ -6,6 +6,53 @@ use axum::{body::to_bytes, http::StatusCode};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+struct ReadGate {
+    started: tokio::sync::oneshot::Sender<std::thread::ThreadId>,
+    resume: std::sync::mpsc::Receiver<()>,
+}
+type ReadGateKey = (tokio::runtime::Id, std::path::PathBuf);
+static READ_GATES: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<ReadGateKey, ReadGate>>,
+> = std::sync::OnceLock::new();
+
+pub(crate) fn hold_source_read(
+    project: &std::path::Path,
+) -> (
+    tokio::sync::oneshot::Receiver<std::thread::ThreadId>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (started, reached) = tokio::sync::oneshot::channel();
+    let (resume, released) = std::sync::mpsc::channel();
+    let mut gates = READ_GATES.get_or_init(Default::default).lock().unwrap();
+    gates.retain(|_, gate| !gate.started.is_closed());
+    gates.insert(
+        (tokio::runtime::Handle::current().id(), project.into()),
+        ReadGate {
+            started,
+            resume: released,
+        },
+    );
+    (reached, resume)
+}
+
+pub(super) fn pause_source_read(project: &std::path::Path) -> Result<(), DocumentError> {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return Ok(());
+    };
+    let gate = READ_GATES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .remove(&(runtime.id(), project.into()));
+    if let Some(gate) = gate {
+        let _ = gate.started.send(std::thread::current().id());
+        gate.resume
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|error| DocumentError::Storage(error.into()))?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn exact_legacy_bytes_include_invalid_utf8_header_and_mixed_line_endings() {
     let tmp = TempDir::new().unwrap();
@@ -144,14 +191,13 @@ async fn managed_address_download_uses_saved_revision_not_mutable_mirror() {
         category: "general".into(),
         slug: "raw".into(),
     };
-    sakka_db::post_documents::adopt_legacy_post(
+    sakka_db::test_support::post_from_file(
         &state.pool,
         sakka_db::test_support::writer(&state.pool, owner)
             .await
             .grant(),
         &location,
         std::str::from_utf8(&original).unwrap(),
-        chrono::Utc::now(),
     )
     .await
     .unwrap();

@@ -255,7 +255,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         )
         .route(
             "/spaces/{space}/post-documents/resolve/{category}/{slug}",
-            get(crate::api::post_documents::resolve).post(crate::api::post_documents::adopt),
+            get(crate::api::post_documents::resolve).post(crate::api::post_documents::first_save),
         )
         .route(
             "/post-documents/{postId}/location",

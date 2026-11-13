@@ -48,15 +48,9 @@ async fn check_alias(
         category: category.into(),
         slug: slug.into(),
     };
-    sakka_db::post_documents::adopt_legacy_post(
-        &state.pool,
-        actor.grant(),
-        &location,
-        &raw,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
+    sakka_db::test_support::post_from_file(&state.pool, actor.grant(), &location, &raw)
+        .await
+        .unwrap();
     let private = raw
         .replace("Test Post", "PRIVATE EXTERNAL B")
         .replace("= Test", "PRIVATE BODY B");

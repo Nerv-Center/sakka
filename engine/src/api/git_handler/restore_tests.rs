@@ -403,15 +403,9 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
         category: "general".into(),
         slug: "original".into(),
     };
-    let doc = sakka_db::post_documents::adopt_legacy_post(
-        &state.pool,
-        actor.grant(),
-        &location,
-        &raw,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
+    let doc = sakka_db::test_support::post_from_file(&state.pool, actor.grant(), &location, &raw)
+        .await
+        .unwrap();
     let unique = format!("{raw}\nUNIQUE external source");
     std::fs::write(&path, &unique).unwrap();
     let result = restore_source::restore_snapshot(

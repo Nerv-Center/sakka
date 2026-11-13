@@ -4,7 +4,7 @@ use crate::api::rbac_http_test::seed_post_with_file;
 use sakka_db::build_revision::{guard, mark_published_in, public_pages_ready, read};
 
 #[tokio::test]
-async fn removing_an_adopted_public_post_closes_public_output_and_hides_it_from_readers() {
+async fn removing_a_first_saved_public_post_closes_public_output_and_hides_it_from_readers() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -22,13 +22,21 @@ async fn removing_an_adopted_public_post_closes_public_output_and_hides_it_from_
         "public",
     )
     .await;
+    let raw = std::fs::read_to_string(tmp.path().join("content/news/general/public.typ")).unwrap();
+    let document = sakka_content::content::source_envelope::SourceEnvelope::parse(raw.clone())
+        .unwrap()
+        .draft();
     let app = crate::api::router(state.clone());
     let adopted = app
         .clone()
         .oneshot(post_request(
             "/spaces/news/post-documents/resolve/general/public",
             Some(&token),
-            serde_json::json!({}),
+            serde_json::json!({
+                "requestId": uuid::Uuid::new_v4().to_string(),
+                "expectedSourceHash": sakka_db::post_documents::source_hash(&raw),
+                "document": document,
+            }),
         ))
         .await
         .unwrap();

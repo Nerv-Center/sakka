@@ -318,10 +318,11 @@ async fn post_publications_legacy_baseline_and_retirement_never_reopen_mutable_s
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted =
-        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
-            .await
-            .unwrap();
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, &raw, None, a.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
+        .await
+        .unwrap();
     let changed = raw.replace("Body A", "External B");
     assert_ne!(changed, raw);
     let overlay = list_published_inputs(&p, None).await.unwrap();

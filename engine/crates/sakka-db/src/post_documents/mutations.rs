@@ -1,8 +1,8 @@
-//! Atomic source mutations, draft indexing and lazy legacy capture.
+//! Atomic source mutations, draft indexing.
 //! Saves never publish source or write files.
 use super::*;
 use crate::post_documents::{allocate_revision_in, publish_hash};
-use proofs::{validate_bindings, validate_legacy_bindings};
+use proofs::validate_bindings;
 use storage::*;
 
 pub(super) async fn lock_key(tx: &mut Tx, key: &str) -> Result<(), DocumentError> {
@@ -157,7 +157,7 @@ pub async fn create_document(
     tx.commit().await?;
     Ok(result)
 }
-async fn insert_head(
+pub(super) async fn insert_head(
     tx: &mut Tx,
     h: &Head,
     now: i64,
@@ -251,95 +251,6 @@ pub(super) async fn advance(
     h.revision_counter = next;
     h.draft_publish_hash = Some(draft_publish_hash);
     Ok(())
-}
-/// Capture trusted engine-read legacy bytes once, preserving nullable index ownership.
-/// The injected clock controls public eligibility; no file is reopened here.
-pub async fn adopt_legacy_post(
-    pool: &Pool,
-    actor: GrantActor<'_>,
-    location: &PostLocation,
-    raw_post: &str,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<PostDocumentState, DocumentError> {
-    valid_location(location)?;
-    let mut tx = begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
-    let actor = WriteActor::hold(&mut tx, actor).await?;
-    lock_key(
-        &mut tx,
-        &format!(
-            "document-location:{}/{}/{}",
-            location.space, location.category, location.slug
-        ),
-    )
-    .await?;
-    authorize(&mut tx, actor.user_id(), location, None).await?;
-    if let Some(id) = find_id(&mut tx, location).await? {
-        let h = load_head(&mut tx, &id).await?;
-        authorize(&mut tx, actor.user_id(), location, Some(h.owner_id)).await?;
-        let result = state_at(&mut tx, &h, h.draft_revision).await?;
-        tx.commit().await?;
-        return Ok(result);
-    }
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3 FOR SHARE";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3";
-    let row: Option<(Option<i64>,)> = sqlx::query_as(sq(sql))
-        .bind(&location.space)
-        .bind(&location.category)
-        .bind(&location.slug)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let owner = row.and_then(|row| row.0);
-    authorize(&mut tx, actor.user_id(), location, Some(owner)).await?;
-    crate::publications::posts::assert_route_available(&mut tx, location, None).await?;
-    let envelope =
-        SourceEnvelope::parse(raw_post.into()).map_err(|_| DocumentError::InvalidLegacy)?;
-    let d = envelope.draft();
-    // Invalid dates are treated as already due by the existing content graph.
-    let future = d
-        .metadata
-        .publish_at
-        .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .filter(|due| *due > now);
-    let eligible = !d.metadata.draft
-        && matches!(d.metadata.visibility.as_str(), "public" | "unlisted")
-        && future.is_none();
-    let baseline = eligible.then(|| hash(envelope.raw().as_bytes()));
-    let h = Head {
-        post_id: uuid::Uuid::new_v4().to_string(),
-        space: location.space.clone(),
-        category: location.category.clone(),
-        slug: location.slug.clone(),
-        owner_id: owner,
-        draft_revision: 1,
-        revision_counter: 1,
-        published_revision: None,
-        legacy_baseline_revision: baseline.as_ref().map(|_| 1),
-        live_version: None,
-        base_version: None,
-        address_follows_title: false,
-        draft_publish_hash: Some(publish_hash(&envelope)?),
-        file_removed: false,
-        deleted_at: None,
-    };
-    insert_head(&mut tx, &h, now.timestamp(), baseline.as_deref()).await?;
-    // Captured source does not mint connection authority from unproved linked IDs.
-    validate_legacy_bindings(&d)?;
-    insert_revision(&mut tx, &h, 1, &envelope, &actor, now.timestamp()).await?;
-    if baseline.is_some() {
-        crate::publications::posts::reserve_route(&mut tx, &h.post_id, location).await?;
-    }
-    if !d.metadata.draft
-        && let Some(due) = future
-    {
-        sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state) VALUES($1,1,1,$2,$3,$4,$5,'waiting')")).bind(&h.post_id).bind(crate::post_schedules::canonical_due_at(&due.to_rfc3339())?).bind(actor.user_id()).bind(now.timestamp()).bind(uuid::Uuid::new_v4().to_string()).execute(&mut **tx).await?;
-    }
-    let result = state_at(&mut tx, &h, 1).await?;
-    tx.commit().await?;
-    Ok(result)
 }
 /// Restore this article's saved full envelope with its own historical snapshots.
 pub async fn restore_revision(

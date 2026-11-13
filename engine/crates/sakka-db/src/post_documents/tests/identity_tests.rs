@@ -21,7 +21,7 @@ async fn legacy(p: &crate::Pool, a: &crate::test_support::TestWriter) -> PostDoc
     check_legacy_access(p, &a.reader(), &request_location())
         .await
         .unwrap();
-    adopt_legacy_post(p, a.grant(), &request_location(), RAW, chrono::Utc::now())
+    crate::test_support::post_from_file(p, a.grant(), &request_location(), RAW)
         .await
         .unwrap()
 }

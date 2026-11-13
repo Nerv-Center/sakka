@@ -411,7 +411,9 @@ async fn purge_keeps_adopted_public_baseline_after_successful_removal() {
         category: "articles".into(),
         slug: "adopted-baseline".into(),
     };
-    let adopted = adopt_legacy_post(&p, owner.grant(), &location, RAW, chrono::Utc::now())
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, RAW, None, owner.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &owner.reader(), &post_id)
         .await
         .unwrap();
     assert!(adopted.published_revision.is_none());

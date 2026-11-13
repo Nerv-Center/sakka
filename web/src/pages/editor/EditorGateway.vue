@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, markRaw, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import { getMySpacePermission, getSettings, getSpace, listCategories, listSpaces } from '../../api/client'
-import { adoptPostDocument, resolvePostDocument, type PostDocumentState } from '../../api/post-documents'
+import { resolvePostDocument, type PostDocumentState } from '../../api/post-documents'
 import { useAuth } from '../../composables/useAuth'
 import { validUuid } from '../../editor/visual/recovery'
 import { toErrorMessage } from '../../utils/error'
@@ -12,6 +12,7 @@ import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
 
 const route = useRoute(), router = useRouter(), auth = useAuth()
 const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
+const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }>()
 const loading = ref(true), error = ref(''), draftSessionId = ref(''), category = ref(''), editorKey = ref(0)
 const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
 function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>) {
@@ -21,7 +22,7 @@ function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>)
 const scopeKey = computed(() => routeScope(route))
 let generation = 0, internalScope: string | undefined
 async function load() {
-  const epoch = ++generation; loading.value = true; error.value = ''; current.value = undefined; initial.value = undefined
+  const epoch = ++generation; loading.value = true; error.value = ''; current.value = undefined; initial.value = undefined; file.value = undefined
   try {
     const name = String(route.params.space ?? ''), space = name ? await getSpace(name) : (await listSpaces())[0]
     if (epoch !== generation) return
@@ -36,9 +37,19 @@ async function load() {
     const slug = String(route.params.slug ?? '')
     if (slug) {
       const resolved = await resolvePostDocument(space.slug, category.value, slug)
-      const state = resolved ?? await adoptPostDocument(space.slug, category.value, slug)
       if (epoch !== generation) return
-      initial.value = state; category.value = state.location.category; draftSessionId.value = ''
+      if (resolved.kind === 'record') {
+        initial.value = markRaw(resolved.document); category.value = resolved.document.location.category; draftSessionId.value = ''
+      } else {
+        file.value = markRaw({ location: resolved.location, document: markRaw(resolved.document), sourceHash: resolved.sourceHash })
+        category.value = resolved.location.category
+        const query = typeof route.query.draft === 'string' ? route.query.draft : ''
+        draftSessionId.value = validUuid(query) ? query : crypto.randomUUID()
+        if (query !== draftSessionId.value) {
+          await router.replace({ path: route.path, query: { ...route.query, draft: draftSessionId.value } })
+          if (epoch !== generation) return
+        }
+      }
     } else {
       const query = typeof route.query.draft === 'string' ? route.query.draft : ''
       draftSessionId.value = validUuid(query) ? query : crypto.randomUUID()
@@ -64,7 +75,7 @@ function saved(state: PostDocumentState) {
   }
   void router.replace({ path }).then(failure => { if (failure) internalScope = undefined }).catch(() => { internalScope = undefined })
 }
-function restored(state: PostDocumentState) { initial.value = state; editorKey.value++ }
+function restored(state: PostDocumentState) { initial.value = markRaw(state); editorKey.value++ }
 async function canLeave() { return await editor.value?.canLeave() ?? true }
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(async to => {
@@ -79,7 +90,7 @@ onBeforeUnmount(() => { generation++; stopLogout() })
 <template>
   <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
   <EditorDocument v-else-if="current?.space_type === 'notes' || current?.space_type === 'wiki'" />
-  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :draft-session-id="draftSessionId" :initial="initial" :lsp="lsp" @back="back" @saved="saved" @restored="restored" @attachments="router.push('/admin/media')" />
+  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" @attachments="router.push('/admin/media')" />
 </template>
 <style scoped>
 .gateway-state { min-height: 100dvh; padding: 48px; background: var(--admin-bg); color: var(--admin-fg); }

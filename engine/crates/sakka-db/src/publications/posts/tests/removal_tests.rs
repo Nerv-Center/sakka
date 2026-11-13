@@ -21,10 +21,12 @@ async fn removal_admission_keeps_a_legacy_baseline_row() {
         Some(a.user_id),
     );
     crate::posts::upsert(&p, &row).await.unwrap();
-    let adopted =
-        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
-            .await
-            .unwrap();
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, &raw, Some(a.user_id), a.user_id)
+            .await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
+        .await
+        .unwrap();
     let markers: (Option<i64>, Option<i64>) = sqlx::query_as(crate::sq(
         "SELECT live_version,legacy_baseline_revision FROM post_document_heads WHERE post_id=$1",
     ))

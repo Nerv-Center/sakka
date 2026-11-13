@@ -1,7 +1,7 @@
-//! Exercise adoption and legacy mutation rejection through the authenticated router.
+//! Exercise first save and legacy mutation rejection through the authenticated router.
 use super::*;
 #[tokio::test]
-async fn document_identity_http_resolve_adopt_move_tombstone_and_legacy_conflict() {
+async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_conflict() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -29,7 +29,8 @@ async fn document_identity_http_resolve_adopt_move_tombstone_and_legacy_conflict
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::OK);
-    assert_eq!(&to_bytes(r.into_body(), 4096).await.unwrap()[..], b"null");
+    let resolved = json_body(r).await;
+    assert_eq!(resolved["kind"], "file");
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads")
         .fetch_one(&state.pool)
         .await
@@ -37,7 +38,11 @@ async fn document_identity_http_resolve_adopt_move_tombstone_and_legacy_conflict
     assert_eq!(n, 0);
     let r = router
         .clone()
-        .oneshot(post_request(uri, Some(&token), serde_json::json!({})))
+        .oneshot(post_request(
+            uri,
+            Some(&token),
+            first_save_request(std::str::from_utf8(&original).unwrap()),
+        ))
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::OK);
@@ -153,7 +158,7 @@ async fn document_identity_http_resolve_adopt_move_tombstone_and_legacy_conflict
 }
 
 #[tokio::test]
-async fn managed_adoption_checks_owner_before_inspecting_private_source_limits() {
+async fn managed_first_save_checks_owner_before_inspecting_private_source_limits() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -195,17 +200,16 @@ async fn managed_adoption_checks_owner_before_inspecting_private_source_limits()
         .oneshot(post_request(
             "/spaces/news/post-documents/resolve/general/private",
             Some(&token),
-            serde_json::json!({}),
+            first_save_request(RAW),
         ))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
-/// Adoption reads the legacy source without holding the runtime thread.
-#[cfg(unix)]
+/// First save reads the legacy source without holding the runtime thread.
 #[tokio::test]
-async fn adoption_reads_the_legacy_source_off_the_runtime_thread() {
+async fn first_save_reads_the_legacy_source_off_the_runtime_thread() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -232,10 +236,29 @@ async fn adoption_reads_the_legacy_source_off_the_runtime_thread() {
     let request = crate::api::router(state).oneshot(post_request(
         "/spaces/news/post-documents/resolve/general/held",
         Some(&token),
-        serde_json::json!({}),
+        first_save_request(std::str::from_utf8(&original).unwrap()),
     ));
-    let response = crate::test_fifo::assert_reads_off_runtime(&source, &original, request)
+    let (started, resume) =
+        crate::api::post_documents::legacy_download::hold_source_read(tmp.path());
+    let runtime_thread = std::thread::current().id();
+    let response = tokio::spawn(request);
+    let read_thread = tokio::time::timeout(std::time::Duration::from_secs(5), started)
         .await
+        .unwrap()
         .unwrap();
+    assert_ne!(
+        read_thread, runtime_thread,
+        "the source read held the runtime thread"
+    );
+    resume.send(()).unwrap();
+    let response = response.await.unwrap().unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+fn first_save_request(raw: &str) -> serde_json::Value {
+    serde_json::json!({
+        "requestId": uuid::Uuid::new_v4().to_string(),
+        "expectedSourceHash": sakka_db::post_documents::source_hash(raw),
+        "document": sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into()).unwrap().draft(),
+    })
 }

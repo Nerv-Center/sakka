@@ -83,6 +83,34 @@ impl From<DocumentError> for AuthoringError {
                 Self::invalid("Invalid legacy source. Download the source to repair it.")
             }
             DocumentError::Invalid(message) => Self::invalid(message),
+            DocumentError::FileChanged => Self::new(
+                StatusCode::CONFLICT,
+                "file_changed",
+                "File changed. Reload before saving.",
+            ),
+            DocumentError::LiveChanged => {
+                Self::new(StatusCode::CONFLICT, "live_changed", "Live copy changed")
+            }
+            DocumentError::NotPublished => Self::new(
+                StatusCode::CONFLICT,
+                "not_published",
+                "Post is not published",
+            ),
+            DocumentError::PublishingInProgress => Self::new(
+                StatusCode::CONFLICT,
+                "publishing_in_progress",
+                "Publication is in progress",
+            ),
+            DocumentError::CrossSpaceMove => Self::new(
+                StatusCode::CONFLICT,
+                "cross_space_move",
+                "Cannot move a post across spaces",
+            ),
+            DocumentError::UnsupportedSource(message) => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "unsupported_source",
+                message,
+            ),
             DocumentError::Storage(_) => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "unavailable",

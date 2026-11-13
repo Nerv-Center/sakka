@@ -14,8 +14,8 @@ import { createCoordinates } from '../../editor/visual/source-coordinates'
 import { encodeTableInput } from '../../editor/visual/table-content'
 import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
-import type { EditRejected, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
-import type { PostDocumentState, SaveCreationContext } from '../../editor/visual/save-flight'
+import type { DocumentDraft, EditRejected, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
+import type { PostDocumentState, PostLocation, SaveCreationContext } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
 import { toErrorMessage } from '../../utils/error'
 import VisualDocument from './VisualDocument.vue'
@@ -28,13 +28,13 @@ import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 import TableImportDialog from './TableImportDialog.vue'
 
 const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[];
-  draftSessionId: string; initial?: PostDocumentState; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
+  draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
 const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState]; attachments: [] }>()
 const owner = shallowRef<VisualPostDocument>(), parser = shallowRef<ReturnType<typeof createDocumentProjection>>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
 const loading = ref(true), loadError = ref(''), feedback = ref(''), mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'settings' | 'versions' | 'publish' | 'schedule' | 'link' | 'preview' | 'tableSource'>(null)
-const customSlug = ref(props.initial?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.category), dueAt = ref(''), linkText = ref(''), linkUrl = ref('https://'), linkError = ref('')
+const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref(''), linkText = ref(''), linkUrl = ref('https://'), linkError = ref('')
 const tableError = ref(''), selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false)
 const theme = useAdminTheme()
 const document = computed(() => owner.value?.snapshot.value.document)
@@ -116,7 +116,10 @@ function importTable(value: { input: ParsedTable; provenance?: ImportProvenance 
   else tableError.value = 'This table could not be inserted here. Open Typst to choose an insertion point.'
 }
 function editMetadata(patch: Partial<PostEditableMetadata>) { owner.value?.editMetadata(patch, selection()) }
-function creation(): SaveCreationContext { return slug.value ? { category: category.value, slug: slug.value } : { category: category.value } }
+function creation(): SaveCreationContext {
+  if (props.file && !owner.value?.saved.value) return { category: category.value, slug: slug.value, file: { sourceHash: props.file.sourceHash } }
+  return slug.value ? { category: category.value, slug: slug.value } : { category: category.value }
+}
 function missingLocation(action: 'saving' | 'publishing') {
   return !document.value?.metadata.title.trim() ? `Enter an article title before ${action}.` : !category.value ? `Choose a category before ${action}.` : ''
 }
@@ -215,7 +218,7 @@ onMounted(async () => {
   try {
     const current = await useVisualPostDocument({ userId: props.userId, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
-      initial: props.initial, document: emptyArticle(props.author, props.visibility) })
+      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility) })
     if (!active) { await current.dispose(); return }
     owner.value = current
     const pending = current.pendingSave.value

@@ -398,10 +398,9 @@ async fn held_draft_preview_cannot_claim_a_session_after_password_change() {
     assert_eq!(f.count(SESSIONS).await, before);
 }
 
-/// Adoption reads no body, so the request is admitted as the auth middleware
-/// admitted it and the session is revoked before the handler runs.
+/// A request admitted by authentication must still recheck its revoked session.
 #[tokio::test]
-async fn admitted_adoption_cannot_commit_after_password_change() {
+async fn admitted_first_save_cannot_commit_after_password_change() {
     let f = Fixture::new("public", Role::User).await;
     seed_post_with_file(
         &f.state.pool,
@@ -418,7 +417,7 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
     let admitted = Router::new()
         .route(
             "/{space}/{category}/{slug}",
-            post(crate::api::post_documents::adopt),
+            post(crate::api::post_documents::first_save),
         )
         .layer(Extension(f.auth_user()))
         .with_state(f.state.clone());
@@ -428,7 +427,10 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
                 .method("POST")
                 .uri(format!("/{SPACE}/general/legacy"))
                 .header("cookie", format!("sakka_session={}", f.session))
-                .body(Body::empty())
+                .header("content-type", "application/json")
+                .body(Body::from(json!({
+                    "requestId": request_id(), "expectedSourceHash": "captured", "document": document("Legacy")
+                }).to_string()))
                 .unwrap(),
         )
         .await
@@ -442,7 +444,7 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
     assert_eq!(f.count(HEADS).await, 1);
 }
 
-/// Trash purge reads no body, so it is admitted the same way as adoption.
+/// Trash purge must recheck an admitted request after its session is revoked.
 #[tokio::test]
 async fn admitted_managed_purge_cannot_commit_after_password_change() {
     let f = Fixture::new("public", Role::Admin).await;
