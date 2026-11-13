@@ -37,7 +37,9 @@ pub async fn create_document(
                 )
             })?,
     };
-    valid_location(&location)?;
+    if !address_follows_title {
+        valid_location(&location)?;
+    }
     let request_hash =
         hash(&serde_json::to_vec(&request).map_err(|e| DocumentError::Storage(e.into()))?);
     let mut tx = begin_write(pool).await?;

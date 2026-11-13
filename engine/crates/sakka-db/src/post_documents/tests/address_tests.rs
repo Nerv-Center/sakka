@@ -330,6 +330,79 @@ async fn address_stops_following_after_publish_and_after_a_manual_move() {
 }
 
 #[tokio::test]
+async fn a_followed_title_with_a_reserved_name_takes_the_next_suffix() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), followed("M", Some("m")))
+        .await
+        .unwrap();
+    let mut document = first.document.clone();
+    document.metadata.title = "Con".into();
+    let result = save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        document,
+        Some("con".into()),
+    )
+    .await;
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(result.unwrap().location.slug, "con-2");
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn a_followed_title_too_long_for_an_address_keeps_the_address() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), followed("M", Some("m")))
+        .await
+        .unwrap();
+    let title = "a".repeat(300);
+    let mut document = first.document.clone();
+    document.metadata.title = title.clone();
+    let result = save_document(&p, a.grant(), &first.post_id, "1", document, Some(title)).await;
+    assert!(result.is_ok(), "{result:?}");
+    let saved = result.unwrap();
+    assert_eq!(saved.location, first.location);
+    assert_eq!(saved.document.metadata.title.len(), 300);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn a_followed_create_never_produces_an_address_over_the_limit() {
+    let (p, a) = fixture().await;
+    let base = "a".repeat(250);
+    legacy(&p, &base).await;
+    let mut tx = p.begin().await.unwrap();
+    let allocated =
+        crate::post_documents::addresses::free_address_in(&mut tx, "news", "articles", &base, None)
+            .await;
+    assert!(
+        matches!(
+            allocated,
+            Err(DocumentError::Invalid(_) | DocumentError::Limit)
+        ),
+        "allocator returned {} slug bytes",
+        allocated.as_ref().map_or(0, String::len)
+    );
+    tx.rollback().await.unwrap();
+    let result = create_document(&p, a.grant(), followed(&base, Some(&base))).await;
+    assert!(
+        matches!(
+            result,
+            Err(DocumentError::Invalid(_) | DocumentError::Limit)
+        ),
+        "{result:?}"
+    );
+    let heads: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads")
+        .fetch_one(&p)
+        .await
+        .unwrap();
+    assert_eq!(heads, 0);
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn a_title_with_every_suffix_taken_reports_the_limit() {
     let (p, a) = fixture().await;
     legacy(&p, "trip").await;
@@ -338,6 +411,24 @@ async fn a_title_with_every_suffix_taken_reports_the_limit() {
     }
     let result = create_document(&p, a.grant(), followed("Trip", Some("trip"))).await;
     assert!(matches!(result, Err(DocumentError::Limit)), "{result:?}");
+    let first = create_document(&p, a.grant(), followed("M", Some("m")))
+        .await
+        .unwrap();
+    let mut document = first.document.clone();
+    document.metadata.title = "Trip".into();
+    let result = save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        document,
+        Some("trip".into()),
+    )
+    .await;
+    assert!(result.is_ok(), "save with all suffixes taken: {result:?}");
+    let saved = result.unwrap();
+    assert_eq!(saved.location, first.location);
+    assert_eq!(saved.document.metadata.title, "Trip");
     cleanup(p).await;
 }
 

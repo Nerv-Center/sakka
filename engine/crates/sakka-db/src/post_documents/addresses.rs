@@ -15,29 +15,43 @@ pub(crate) async fn free_address_in(
     base: &str,
     owner: Option<&str>,
 ) -> Result<String, DocumentError> {
+    let mut location = PostLocation {
+        space: space.to_owned(),
+        category: category.to_owned(),
+        slug: base.to_owned(),
+    };
+    let base_validation = valid_location(&location);
+    let mut any_valid_candidate = false;
     for suffix in 1..=MAX_ADDRESS_SUFFIX {
-        let slug = if suffix == 1 {
+        location.slug = if suffix == 1 {
             base.to_owned()
         } else {
             format!("{base}-{suffix}")
         };
+        if valid_location(&location).is_err() {
+            continue;
+        }
+        any_valid_candidate = true;
         crate::post_documents::mutations::lock_key(
             tx,
-            &format!("document-location:{space}/{category}/{slug}"),
+            &format!("document-location:{space}/{category}/{}", location.slug),
         )
         .await?;
-        let managed = posts::managed_at_in(tx, space, category, &slug).await?;
+        let managed = posts::managed_at_in(tx, space, category, &location.slug).await?;
         let indexed: bool = sqlx::query_scalar(sq(
             "SELECT EXISTS(SELECT 1 FROM posts WHERE space=$1 AND category=$2 AND slug=$3)",
         ))
         .bind(space)
         .bind(category)
-        .bind(&slug)
+        .bind(&location.slug)
         .fetch_one(&mut **tx)
         .await?;
         if (!indexed && managed.is_none()) || (owner.is_some() && managed.as_deref() == owner) {
-            return Ok(slug);
+            return Ok(location.slug);
         }
+    }
+    if !any_valid_candidate {
+        base_validation?;
     }
     Err(DocumentError::Limit)
 }
@@ -95,13 +109,25 @@ pub(super) async fn follow_title_in(
         return Ok(());
     }
     let old = head.location();
-    let slug = free_address_in(tx, &head.space, &head.category, base, Some(&head.post_id)).await?;
+    let slug =
+        match free_address_in(tx, &head.space, &head.category, base, Some(&head.post_id)).await {
+            Ok(slug) => slug,
+            Err(error) if !error.is_database_failure() => return Ok(()),
+            Err(error) => return Err(error),
+        };
     let location = PostLocation {
         slug,
         ..old.clone()
     };
-    valid_location(&location)?;
-    crate::publications::posts::assert_route_available(tx, &location, Some(&head.post_id)).await?;
+    if let Err(error) =
+        crate::publications::posts::assert_route_available(tx, &location, Some(&head.post_id)).await
+    {
+        return if error.is_database_failure() {
+            Err(error)
+        } else {
+            Ok(())
+        };
+    }
     head.slug = location.slug;
     sqlx::query(sq(
         "UPDATE post_document_heads SET slug=$1,category_key=$2,slug_key=$3 WHERE post_id=$4",
