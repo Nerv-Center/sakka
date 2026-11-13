@@ -54,6 +54,9 @@ pub struct PostDocumentState {
     pub published_revision: Option<String>,
     pub document: DocumentDraft,
     pub schedule: Option<PostSchedule>,
+    pub status: crate::post_documents::PostStatus,
+    pub live_version: Option<i64>,
+    pub address_follows_title: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

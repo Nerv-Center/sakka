@@ -3,11 +3,21 @@
   "title": "PostDocumentState",
   "type": "object",
   "properties": {
+    "addressFollowsTitle": {
+      "type": "boolean"
+    },
     "document": {
       "$ref": "#/$defs/DocumentDraft"
     },
     "draftRevision": {
       "type": "string"
+    },
+    "liveVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
     },
     "location": {
       "$ref": "#/$defs/PostLocation"
@@ -30,6 +40,9 @@
           "type": "null"
         }
       ]
+    },
+    "status": {
+      "$ref": "#/$defs/PostStatus"
     }
   },
   "additionalProperties": false,
@@ -39,7 +52,10 @@
     "draftRevision",
     "publishedRevision",
     "document",
-    "schedule"
+    "schedule",
+    "status",
+    "liveVersion",
+    "addressFollowsTitle"
   ],
   "$defs": {
     "BindingResolution": {
@@ -99,6 +115,52 @@
       "required": [
         "raw",
         "bodySeparator"
+      ]
+    },
+    "LiveInfo": {
+      "type": "object",
+      "properties": {
+        "publishedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "publishedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "publishedAt",
+        "publishedBy"
+      ]
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
       ]
     },
     "PostEditableMetadata": {
@@ -252,6 +314,60 @@
         "blocked",
         "cancelled",
         "admitted"
+      ]
+    },
+    "PostState": {
+      "type": "string",
+      "enum": [
+        "published",
+        "draft",
+        "scheduled"
+      ]
+    },
+    "PostStatus": {
+      "type": "object",
+      "properties": {
+        "draftDiffers": {
+          "type": "boolean"
+        },
+        "draftSavedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "liveChanged": {
+          "type": "boolean"
+        },
+        "scheduledFor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/PostState"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "scheduledFor",
+        "draftDiffers",
+        "liveChanged",
+        "live",
+        "draftSavedAt"
       ]
     },
     "TableBindingV1": {

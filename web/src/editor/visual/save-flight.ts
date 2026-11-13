@@ -1,4 +1,5 @@
 import type { DocumentDraft, SavedRevision, SourceSession, SourceSnapshot } from './document-types'
+import type { PostStatus } from '../../api/generated/post_status.tb'
 import { RecoveryError, validSavedRevision, validUuid, validateRecoveryRecord, validateSaveFlight,
   type RecoveryKey, type RecoveryOutcome, type RecoveryRecord, type RecoveryStore, type SourceTarget } from './recovery'
 
@@ -10,7 +11,8 @@ export type PostLocation = { space: string; category: string; slug: string }
 export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevision; dueAt: string
   state: 'waiting' | 'admitted' | 'blocked' | 'cancelled'; operationId: string | null }
 export type PostDocumentState = { postId: string; location: PostLocation; draftRevision: SavedRevision
-  publishedRevision: SavedRevision | null; document: DocumentDraft; schedule: PostSchedule | null }
+  publishedRevision: SavedRevision | null; document: DocumentDraft; schedule: PostSchedule | null
+  status: PostStatus; liveVersion: number | null; addressFollowsTitle: boolean }
 export type SaveAck = { serverRevision: SavedRevision; localRevision: number; dirty: boolean }
 type FailureCode = 'busy' | 'unresolved' | 'no_flight' | 'invalid_request' | 'transport' | 'rejected' | 'conflict' | 'address_in_use' | 'signed_out' | 'invalid_response' | 'ack_conflict' | 'scope' | 'replay' | 'recovery'
 export type SaveResult =

@@ -20,6 +20,7 @@ import { Value } from "@sinclair/typebox/value";
 export type PostDocumentState = Static<typeof PostDocumentState>;
 export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
   {
+    addressFollowsTitle: Type.Boolean(),
     document: Type.Object(
       {
         body: Type.String({ description: "Exact raw Typst body." }),
@@ -158,6 +159,10 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       }
     ),
     draftRevision: Type.String(),
+    liveVersion: Type.Union([
+      Type.Number({ format: "int64" }),
+      Type.Null({ format: "int64" }),
+    ]),
     location: Type.Object(
       { category: Type.String(), slug: Type.String(), space: Type.String() },
       {
@@ -186,6 +191,40 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       ),
       Type.Null(),
     ]),
+    status: Type.Object(
+      {
+        draftDiffers: Type.Boolean(),
+        draftSavedAt: Type.Union([
+          Type.Number({ format: "int64" }),
+          Type.Null({ format: "int64" }),
+        ]),
+        live: Type.Union([
+          Type.Object(
+            {
+              publishedAt: Type.Number({ format: "int64" }),
+              publishedBy: Type.Union([
+                Type.Object(
+                  { id: Type.Number({ format: "int64" }), name: Type.String() },
+                  { additionalProperties: false }
+                ),
+                Type.Null(),
+              ]),
+              version: Type.Number({ format: "int64" }),
+            },
+            { additionalProperties: false }
+          ),
+          Type.Null(),
+        ]),
+        liveChanged: Type.Boolean(),
+        scheduledFor: Type.Union([Type.String(), Type.Null()]),
+        state: Type.Union([
+          Type.Literal("published"),
+          Type.Literal("draft"),
+          Type.Literal("scheduled"),
+        ]),
+      },
+      { additionalProperties: false }
+    ),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -385,6 +424,38 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
         additionalProperties: false,
         required: ["raw", "bodySeparator"],
       },
+      LiveInfo: {
+        type: "object",
+        properties: {
+          publishedAt: { type: "integer", format: "int64" },
+          publishedBy: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  id: { type: "integer", format: "int64" },
+                  name: { type: "string" },
+                },
+                additionalProperties: false,
+                required: ["id", "name"],
+              },
+              { type: "null" },
+            ],
+          },
+          version: { type: "integer", format: "int64" },
+        },
+        additionalProperties: false,
+        required: ["version", "publishedAt", "publishedBy"],
+      },
+      Person: {
+        type: "object",
+        properties: {
+          id: { type: "integer", format: "int64" },
+          name: { type: "string" },
+        },
+        additionalProperties: false,
+        required: ["id", "name"],
+      },
       PostEditableMetadata: {
         description: "Editable semantic fields matching the browser contract.",
         type: "object",
@@ -487,6 +558,54 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       PostScheduleState: {
         type: "string",
         enum: ["waiting", "blocked", "cancelled", "admitted"],
+      },
+      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostStatus: {
+        type: "object",
+        properties: {
+          draftDiffers: { type: "boolean" },
+          draftSavedAt: { type: ["integer", "null"], format: "int64" },
+          live: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  publishedAt: { type: "integer", format: "int64" },
+                  publishedBy: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          id: { type: "integer", format: "int64" },
+                          name: { type: "string" },
+                        },
+                        additionalProperties: false,
+                        required: ["id", "name"],
+                      },
+                      { type: "null" },
+                    ],
+                  },
+                  version: { type: "integer", format: "int64" },
+                },
+                additionalProperties: false,
+                required: ["version", "publishedAt", "publishedBy"],
+              },
+              { type: "null" },
+            ],
+          },
+          liveChanged: { type: "boolean" },
+          scheduledFor: { type: ["string", "null"] },
+          state: { type: "string", enum: ["published", "draft", "scheduled"] },
+        },
+        additionalProperties: false,
+        required: [
+          "state",
+          "scheduledFor",
+          "draftDiffers",
+          "liveChanged",
+          "live",
+          "draftSavedAt",
+        ],
       },
       TableBindingV1: {
         description:

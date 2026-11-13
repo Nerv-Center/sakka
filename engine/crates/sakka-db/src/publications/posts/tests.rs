@@ -638,7 +638,7 @@ mod revision_tests;
 
 mod removal_tests;
 
-mod public_output_tests;
+pub(crate) mod public_output_tests;
 
 #[tokio::test]
 async fn non_blog_space_answers_denied_from_publication() {

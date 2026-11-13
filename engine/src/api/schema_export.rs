@@ -444,6 +444,22 @@ mod export {
                 serialized_schema::<sakka_db::post_documents::PostDocumentState>(),
             ),
             (
+                "post_status",
+                serialized_schema::<sakka_db::post_documents::PostStatus>(),
+            ),
+            (
+                "post_state",
+                serialized_schema::<sakka_db::post_documents::PostState>(),
+            ),
+            (
+                "live_info",
+                serialized_schema::<sakka_db::post_documents::LiveInfo>(),
+            ),
+            (
+                "person",
+                serialized_schema::<sakka_db::post_documents::Person>(),
+            ),
+            (
                 "post_document_summary",
                 serialized_schema::<sakka_db::post_documents::PostDocumentSummary>(),
             ),

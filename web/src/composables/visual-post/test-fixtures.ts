@@ -7,7 +7,8 @@ export function documentFixture(body = 'Hello'): DocumentDraft {
     metadata: { title: 'Title', tags: [], summary: '', byline: '', draft: true, date: '', publishAt: null, visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
 }
 export function postFixture(document = documentFixture(), revision = '1'): PostDocumentState {
-  return { postId: ids.post, location: { space: 'blog', category: 'journal', slug: 'a-story' }, document, draftRevision: revision, publishedRevision: null, schedule: null }
+  return { postId: ids.post, location: { space: 'blog', category: 'journal', slug: 'a-story' }, document, draftRevision: revision, publishedRevision: null, schedule: null,
+    status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }
 }
 export function memoryStorage(): RecoveryStorage {
   const records = new Map<string, RecoveryRecord>()

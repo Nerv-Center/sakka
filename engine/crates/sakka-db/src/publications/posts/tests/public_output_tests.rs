@@ -3,7 +3,7 @@
 use super::*;
 use crate::build_revision::{guard, mark_published_in, public_pages_ready, read};
 
-async fn publish(
+pub(crate) async fn publish(
     p: &Pool,
     a: &crate::test_support::TestWriter,
     post: &str,

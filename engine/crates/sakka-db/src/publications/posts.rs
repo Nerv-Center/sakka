@@ -409,6 +409,32 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<(
     );
     crate::posts::index_published_in(tx, &input).await?;
     sqlx::query(sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(post_id) DO UPDATE SET revision=excluded.revision,input_json=excluded.input_json,operation_id=excluded.operation_id,generation=excluded.generation,space=excluded.space,category=excluded.category,slug=excluded.slug")).bind(&input.post_id).bind(op.revision).bind(&op.snapshot_json).bind(&op.id).bind(generation).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    let (by, note): (i64, Option<String>) = sqlx::query_as(sq(
+        "SELECT requested_by,note FROM post_publication_claims WHERE operation_id=$1",
+    ))
+    .bind(&op.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let draft = input.envelope.metadata().draft;
+    crate::post_documents::versions::record_version_in(
+        tx,
+        crate::post_documents::NewVersion {
+            post: &input.post_id,
+            revision: op.revision,
+            raw: input.envelope.raw(),
+            origin: if draft {
+                crate::post_documents::VersionOrigin::Unpublish
+            } else {
+                crate::post_documents::VersionOrigin::Editor
+            },
+            draft,
+            note: note.as_deref(),
+            by: Some(by),
+            now: chrono::Utc::now().timestamp(),
+            moves_base: true,
+        },
+    )
+    .await?;
     let changed = sqlx::query(sq(
         "UPDATE post_document_heads SET published_revision=$1 WHERE post_id=$2",
     ))
@@ -427,7 +453,7 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<(
     Ok(())
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 mod publication_reads;
 pub use publication_reads::published_post_ids;

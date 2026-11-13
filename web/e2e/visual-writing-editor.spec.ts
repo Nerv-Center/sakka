@@ -29,10 +29,10 @@ test.beforeEach(async ({ page }) => {
     if (url.pathname.endsWith('/preview-context')) { await route.fulfill({ json: { dependencyFingerprint: 'actual-fixture-context' } }); return }
     if (url.pathname.endsWith('/preview')) { await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: '<!doctype html><p>Compiled article</p>', diagnostics: [] } }); return }
     if (url.pathname.endsWith('/post-documents') && route.request().method() === 'POST') {
-      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: payload.slug }, draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null } }); return
+      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: payload.slug }, draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false } }); return
     }
     if (/\/post-documents\/[^/]+$/.test(url.pathname) && route.request().method() === 'PUT') {
-      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision: '2', publishedRevision: null, document: payload.document, schedule: null } }); return
+      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision: '2', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false } }); return
     }
     if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
     await route.fulfill({ json: [] })

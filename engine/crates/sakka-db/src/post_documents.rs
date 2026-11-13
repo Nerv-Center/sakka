@@ -24,7 +24,9 @@ pub use proposals::{
 };
 pub(crate) mod slots;
 mod source_access;
+pub(crate) mod status;
 mod storage;
+pub(crate) mod versions;
 pub use contracts::*;
 pub use mutations::{
     adopt_legacy_post, create_document, move_document, restore_revision, save_document,
@@ -32,6 +34,8 @@ pub use mutations::{
 };
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
+pub use status::{LiveInfo, Person, PostState, PostStatus, file_status};
+pub use versions::{NewVersion, VersionOrigin};
 
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;

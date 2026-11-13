@@ -16,9 +16,7 @@ pub(crate) struct Head {
     pub draft_revision: i64,
     pub revision_counter: i64,
     pub published_revision: Option<i64>,
-    #[allow(dead_code)]
     pub live_version: Option<i64>,
-    #[allow(dead_code)]
     pub base_version: Option<i64>,
     #[allow(dead_code)]
     pub address_follows_title: bool,
@@ -70,10 +68,9 @@ pub(super) fn hash(bytes: &[u8]) -> String {
         .collect()
 }
 pub(crate) fn publish_form(envelope: &SourceEnvelope) -> Result<SourceEnvelope, DocumentError> {
-    let mut document = envelope.draft();
-    document.metadata.draft = false;
-    document.metadata.publish_at = None;
-    envelope.apply(&document).map_err(Into::into)
+    envelope
+        .without_root_keys(&["draft", "publish_at"])
+        .map_err(Into::into)
 }
 pub(crate) fn publish_hash(envelope: &SourceEnvelope) -> Result<String, DocumentError> {
     Ok(hash(publish_form(envelope)?.raw().as_bytes()))
@@ -318,6 +315,9 @@ pub(super) async fn state_at(
         published_revision: h.published_revision.map(|n| n.to_string()),
         document,
         schedule,
+        status: crate::post_documents::status::status_in(tx, &h.post_id).await?,
+        live_version: h.live_version,
+        address_follows_title: h.address_follows_title,
     })
 }
 pub(super) async fn insert_revision(
