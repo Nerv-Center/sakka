@@ -75,29 +75,10 @@ pub(super) async fn restore_snapshot(
                 category: request.category.clone(),
                 slug: request.slug.clone(),
             };
-            match sakka_db::post_documents::record_file_edit_in(
-                &mut tx,
-                &location,
-                &raw,
-                Some(auth_user.id).filter(|id| *id != 0),
-                chrono::Utc::now().timestamp(),
-                sakka_db::post_documents::FileEditSource::Request,
+            crate::api::posts::managed::record_request_edit_in(
+                &mut tx, &location, &raw, &auth_user,
             )
-            .await
-            .map_err(crate::api::posts::managed::record_write_error)?
-            {
-                sakka_db::post_documents::FileEditOutcome::Recorded { .. }
-                | sakka_db::post_documents::FileEditOutcome::Unchanged => {}
-                sakka_db::post_documents::FileEditOutcome::Ignored(reason) => {
-                    return Err(ApiError::conflict(reason));
-                }
-                sakka_db::post_documents::FileEditOutcome::NoRecord
-                | sakka_db::post_documents::FileEditOutcome::Removed { .. } => {
-                    return Err(ApiError::conflict(
-                        "Managed post requires the document editor",
-                    ));
-                }
-            }
+            .await?;
         } else {
             sakka_db::posts::upsert_in(
                 &mut tx,

@@ -87,6 +87,36 @@ pub(super) async fn require_free_address(
     Ok(())
 }
 
+/// Record the live copy in the caller's transaction or refuse before any file is written.
+pub(crate) async fn record_request_edit_in(
+    tx: &mut sakka_db::Transaction<'_>,
+    location: &sakka_db::post_documents::PostLocation,
+    raw: &str,
+    user: &crate::api::auth::AuthUser,
+) -> Result<(), ApiError> {
+    match sakka_db::post_documents::record_file_edit_in(
+        tx,
+        location,
+        raw,
+        Some(user.id).filter(|id| *id != 0),
+        chrono::Utc::now().timestamp(),
+        sakka_db::post_documents::FileEditSource::Request,
+    )
+    .await
+    .map_err(record_write_error)?
+    {
+        sakka_db::post_documents::FileEditOutcome::Recorded { .. }
+        | sakka_db::post_documents::FileEditOutcome::Unchanged => Ok(()),
+        sakka_db::post_documents::FileEditOutcome::Ignored(reason) => {
+            Err(ApiError::conflict(reason))
+        }
+        sakka_db::post_documents::FileEditOutcome::NoRecord
+        | sakka_db::post_documents::FileEditOutcome::Removed { .. } => Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        )),
+    }
+}
+
 pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError) -> ApiError {
     use sakka_db::post_documents::DocumentError;
     match error {

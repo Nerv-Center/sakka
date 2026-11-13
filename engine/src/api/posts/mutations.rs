@@ -231,34 +231,13 @@ pub async fn create(
         .await?;
         operation.finish(tx.commit().await).await?;
 
-        // Record this user as a contributor for the newly-created post.
-        if auth_user.id != 0 {
-            let host = state.instance_host.as_deref().unwrap_or("");
-            let identity = crate::api::local_identity(&auth_user.username, host);
-            if let Err(e) = sakka_db::post_contributors::record_edit(
-                &state.pool,
-                &space,
-                &category,
-                &slug,
-                &identity,
-                Some(auth_user.id),
-                Some(&auth_user.username),
-                chrono::Utc::now().timestamp(),
-            )
-            .await
-            {
-                eprintln!("post_contributors write failed (create): {}", e);
-            }
-        }
-
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
+        record_contributor_and_audit(
+            &state,
+            &auth_user,
+            &space,
+            &category,
+            &slug,
             sakka_db::audit::actions::POST_CREATE,
-            Some("post"),
-            Some(&format!("{}/{}/{}", space, category, slug)),
-            None,
-            None,
         )
         .await;
 
@@ -466,43 +445,20 @@ pub async fn update(
             operation.move_path(&path, &new_path).await?;
             changes.push("slug");
             new_path
+        } else if record.is_some() {
+            let location = sakka_db::post_documents::PostLocation {
+                space: space.clone(),
+                category: category.clone(),
+                slug: slug.clone(),
+            };
+            managed::record_request_edit_in(&mut tx, &location, &content, &auth_user).await?;
+            path.clone()
         } else {
-            if record.is_some() {
-                let location = sakka_db::post_documents::PostLocation {
-                    space: space.clone(),
-                    category: category.clone(),
-                    slug: slug.clone(),
-                };
-                match sakka_db::post_documents::record_file_edit_in(
-                    &mut tx,
-                    &location,
-                    &content,
-                    Some(auth_user.id).filter(|id| *id != 0),
-                    chrono::Utc::now().timestamp(),
-                    sakka_db::post_documents::FileEditSource::Request,
-                )
-                .await
-                .map_err(managed::record_write_error)?
-                {
-                    sakka_db::post_documents::FileEditOutcome::Recorded { .. }
-                    | sakka_db::post_documents::FileEditOutcome::Unchanged => {}
-                    sakka_db::post_documents::FileEditOutcome::Ignored(reason) => {
-                        return Err(ApiError::conflict(reason));
-                    }
-                    sakka_db::post_documents::FileEditOutcome::NoRecord
-                    | sakka_db::post_documents::FileEditOutcome::Removed { .. } => {
-                        return Err(ApiError::conflict(
-                            "Managed post requires the document editor",
-                        ));
-                    }
-                }
-            } else {
-                sakka_db::posts::upsert_in(
-                    &mut tx,
-                    &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
-                )
-                .await?;
-            }
+            sakka_db::posts::upsert_in(
+                &mut tx,
+                &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+            )
+            .await?;
             path.clone()
         };
         operation.write(&final_path, content.as_bytes()).await?;
@@ -523,42 +479,20 @@ pub async fn update(
         }
         operation.finish(tx.commit().await).await?;
 
-        // Record this user as a contributor for the updated post.
-        // Use new_slug (post-rename) so the contributor row tracks where
-        // the post lives now, not where it lived before.
-        if auth_user.id != 0 {
-            let host = state.instance_host.as_deref().unwrap_or("");
-            let identity = crate::api::local_identity(&auth_user.username, host);
-            if let Err(e) = sakka_db::post_contributors::record_edit(
-                &state.pool,
-                &space,
-                &category,
-                &new_slug,
-                &identity,
-                Some(auth_user.id),
-                Some(&auth_user.username),
-                chrono::Utc::now().timestamp(),
-            )
-            .await
-            {
-                eprintln!("post_contributors write failed (update): {}", e);
-            }
-        }
-
         let audit_action = if is_publishing {
             sakka_db::audit::actions::POST_PUBLISH
         } else {
             sakka_db::audit::actions::POST_UPDATE
         };
-        let audit_id = format!("{}/{}/{}", space, category, new_slug);
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
+        // Use new_slug (post-rename) so the contributor row tracks where
+        // the post lives now, not where it lived before.
+        record_contributor_and_audit(
+            &state,
+            &auth_user,
+            &space,
+            &category,
+            &new_slug,
             audit_action,
-            Some("post"),
-            Some(&audit_id),
-            None,
-            None,
         )
         .await;
 
@@ -622,6 +556,49 @@ pub async fn update(
         Ok(Json(info))
     })
     .await
+}
+
+pub(super) async fn record_contributor_and_audit(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+    action: &'static str,
+) {
+    if user.id != 0 {
+        let identity = crate::api::local_identity(
+            &user.username,
+            state.instance_host.as_deref().unwrap_or(""),
+        );
+        if let Err(error) = sakka_db::post_contributors::record_edit(
+            &state.pool,
+            space,
+            category,
+            slug,
+            &identity,
+            Some(user.id),
+            Some(&user.username),
+            chrono::Utc::now().timestamp(),
+        )
+        .await
+        {
+            tracing::warn!(%error, space, category, slug, "post contributor write failed");
+        }
+    }
+    if let Err(error) = sakka_db::audit::log(
+        &state.pool,
+        Some(user.id).filter(|&id| id != 0),
+        action,
+        Some("post"),
+        Some(&format!("{space}/{category}/{slug}")),
+        None,
+        None,
+    )
+    .await
+    {
+        tracing::warn!(%error, space, category, slug, action, "post audit write failed");
+    }
 }
 
 pub(super) fn apply_update(

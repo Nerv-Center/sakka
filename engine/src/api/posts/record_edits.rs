@@ -101,38 +101,18 @@ pub(super) async fn save_draft(
             state.build_queue.build_background();
         }
     }
-    if user.id != 0 {
-        let host = state.instance_host.as_deref().unwrap_or("");
-        let identity = crate::api::local_identity(&user.username, host);
-        if let Err(error) = sakka_db::post_contributors::record_edit(
-            &state.pool,
-            &location.space,
-            &location.category,
-            &slug,
-            &identity,
-            Some(user.id),
-            Some(&user.username),
-            chrono::Utc::now().timestamp(),
-        )
-        .await
-        {
-            eprintln!("post_contributors write failed (update): {}", error);
-        }
-    }
     let audit_action = if is_publishing {
         sakka_db::audit::actions::POST_PUBLISH
     } else {
         sakka_db::audit::actions::POST_UPDATE
     };
-    let audit_id = format!("{}/{}/{}", location.space, location.category, slug);
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(user.id).filter(|&id| id != 0),
+    crate::api::posts::mutations::record_contributor_and_audit(
+        state,
+        user,
+        &location.space,
+        &location.category,
+        &slug,
         audit_action,
-        Some("post"),
-        Some(&audit_id),
-        None,
-        None,
     )
     .await;
     let path = state
