@@ -157,7 +157,7 @@ pub(super) async fn run(
         .map(drop),
         ManagedWrite::Restore => restore_revision(p, actor, post, "2", "1").await.map(drop),
         ManagedWrite::Tombstone => tombstone_document(p, actor, post, "2").await,
-        ManagedWrite::Purge => purge_retained_document(p, actor, post, "2").await,
+        ManagedWrite::Purge => purge_retained_document(p, actor, post, "2").await.map(drop),
         ManagedWrite::Publish => enqueue_post(p, actor, post, "2", &request_id)
             .await
             .map(drop),

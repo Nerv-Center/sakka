@@ -64,6 +64,11 @@ impl From<DocumentError> for AuthoringError {
                 "address_in_use",
                 "This address is already in use. Change the slug in Settings.",
             ),
+            DocumentError::InUse => Self::new(
+                StatusCode::CONFLICT,
+                "in_use",
+                "Other pages or menus link to this post. Remove those links first.",
+            ),
             DocumentError::Expired => Self::new(
                 StatusCode::CONFLICT,
                 "expired",

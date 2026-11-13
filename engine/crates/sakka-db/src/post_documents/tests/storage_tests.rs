@@ -13,10 +13,11 @@ async fn noop_restore_fills_a_missing_draft_publish_hash() {
     .execute(&p)
     .await
     .unwrap();
-    let restored = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
+    let (restored, operation) = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
         .await
         .unwrap();
     assert_eq!(restored.draft_revision, "1");
+    assert!(operation.is_none());
     let mut tx = crate::begin_write(&p).await.unwrap();
     let head = storage::load_head(&mut tx, &first.post_id).await.unwrap();
     assert_eq!(
@@ -84,10 +85,11 @@ async fn restoring_a_tombstone_then_saving_never_reuses_a_revision_number() {
         get_document(&p, &a.reader(), &first.post_id).await,
         Err(DocumentError::Missing)
     ));
-    let restored = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
+    let (restored, operation) = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
         .await
         .unwrap();
     assert_eq!(restored.draft_revision, "2");
+    assert!(operation.is_none());
     assert!(restored.document.metadata.draft);
     let mut document = restored.document;
     document.body = "Saved after restoration".into();

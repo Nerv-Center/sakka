@@ -37,7 +37,7 @@ pub(super) async fn require_legacy_write(
     category: &str,
     slug: &str,
 ) -> Result<(), ApiError> {
-    if authorized_record_address(state, user, space, category, slug)
+    if authorized_record(state, user, space, category, slug)
         .await?
         .is_some()
     {
@@ -55,11 +55,11 @@ pub(super) async fn require_record_address(
     category: &str,
     slug: &str,
 ) -> Result<(), ApiError> {
-    if let Some(location) = authorized_record_address(state, user, space, category, slug).await?
+    if let Some(document) = authorized_record(state, user, space, category, slug).await?
         && (
-            location.space.as_str(),
-            location.category.as_str(),
-            location.slug.as_str(),
+            document.location.space.as_str(),
+            document.location.category.as_str(),
+            document.location.slug.as_str(),
         ) != (space, category, slug)
     {
         return Err(ApiError::conflict(
@@ -69,13 +69,13 @@ pub(super) async fn require_record_address(
     Ok(())
 }
 
-async fn authorized_record_address(
+pub(super) async fn authorized_record(
     state: &AppState,
     user: &AuthUser,
     space: &str,
     category: &str,
     slug: &str,
-) -> Result<Option<PostLocation>, ApiError> {
+) -> Result<Option<sakka_db::post_documents::PostDocumentState>, ApiError> {
     validate_route(space, category, Some(slug))?;
     let id = {
         let mut conn = state.pool.acquire().await?;
@@ -97,7 +97,7 @@ async fn authorized_record_address(
             }
             other => ApiError::internal(other),
         })?;
-        return Ok(Some(document.location));
+        return Ok(Some(document));
     }
     Ok(None)
 }

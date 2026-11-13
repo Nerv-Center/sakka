@@ -2,7 +2,7 @@
 use super::*;
 
 #[tokio::test]
-async fn removal_admission_keeps_a_legacy_baseline_row() {
+async fn removal_admission_removes_a_legacy_baseline_row() {
     let (p, a, first) = fixture().await;
     let location = PostLocation {
         slug: "legacy".into(),
@@ -54,7 +54,7 @@ async fn removal_admission_keeps_a_legacy_baseline_row() {
     .fetch_optional(&p)
     .await
     .unwrap();
-    assert_eq!(row, Some(false));
+    assert_eq!(row, None);
     cleanup(p).await;
 }
 #[tokio::test]

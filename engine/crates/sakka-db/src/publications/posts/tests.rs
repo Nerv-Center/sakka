@@ -596,6 +596,7 @@ async fn post_publications_global_queue_capacity_rolls_back_new_resource_and_rou
 #[path = "revision_tests.rs"]
 mod revision_tests;
 
+mod record_delete_tests;
 mod removal_tests;
 mod unpublish_tests;
 

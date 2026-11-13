@@ -11,7 +11,7 @@ mod markup;
 mod og_images;
 mod pipeline;
 #[cfg(feature = "serve")]
-mod publications;
+pub(crate) mod publications;
 #[cfg(feature = "serve")]
 mod queue;
 mod render;

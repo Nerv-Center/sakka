@@ -296,7 +296,7 @@ pub(super) fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
         Err(e) => Err(e.into()),
     }
 }
-pub(super) fn checked_path(
+pub(crate) fn checked_path(
     project: &Path,
     location: &PostLocation,
     create: bool,

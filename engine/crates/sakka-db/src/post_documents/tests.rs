@@ -361,10 +361,11 @@ async fn post_documents_saved_body_metadata_unknown_toml_and_csv_are_one_revisio
         compile_inputs(&old).unwrap().data[0].bytes,
         input.data[0].bytes
     );
-    let restored = restore_revision(&p, a.grant(), &first.post_id, "2", "1")
+    let (restored, operation) = restore_revision(&p, a.grant(), &first.post_id, "2", "1")
         .await
         .unwrap();
     assert_eq!(restored.document, first.document);
+    assert!(operation.is_none());
     assert_eq!(restored.draft_revision, "3");
     cleanup(p).await;
 }

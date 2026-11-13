@@ -216,6 +216,30 @@ pub(crate) async fn enqueue_scheduled_in(
     )
     .await
 }
+pub(crate) async fn republish_in(
+    tx: &mut Tx<'_>,
+    actor: &WriteActor,
+    post: &str,
+    revision: i64,
+) -> Result<Operation, DocumentError> {
+    let now = crate::sidebars::lock_queue(tx).await?;
+    let (operation, _) = admit_in(
+        tx,
+        actor,
+        now,
+        post,
+        revision,
+        &uuid::Uuid::new_v4().to_string(),
+        Admission {
+            form: CaptureForm::Publish,
+            expected_live_version: None,
+            note: None,
+        },
+    )
+    .await?;
+    Ok(operation)
+}
+
 async fn admit_in(
     tx: &mut Tx<'_>,
     actor: &WriteActor,

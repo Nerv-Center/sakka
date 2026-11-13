@@ -28,7 +28,7 @@ pub use queries::{
     PostDocumentSummary, RevisionSummary, get_revision, list_documents, revision_metadata,
 };
 pub use queries::{RetainedDocumentSummary, list_retained_documents};
-pub use retained::{purge_retained_document, retained_source_locations};
+pub use retained::{PurgedPost, purge_retained_document, retained_source_locations};
 pub(crate) mod slots;
 mod source_access;
 pub(crate) mod status;

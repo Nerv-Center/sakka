@@ -203,16 +203,19 @@ pub(crate) async fn restore(
     headers: HeaderMap,
     Json(body): Json<RestoreRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    Ok(PrivateJson(
-        store::restore_revision(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            &post,
-            &body.expected_revision,
-            &body.revision,
-        )
-        .await?,
-    ))
+    let (document, operation) = store::restore_revision(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        &post,
+        &body.expected_revision,
+        &body.revision,
+    )
+    .await?;
+    if operation.is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
+    {
+        state.build_queue.build_background();
+    }
+    Ok(PrivateJson(document))
 }
 mod preview;
 pub(crate) use preview::{preview, preview_new};

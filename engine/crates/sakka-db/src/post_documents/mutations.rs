@@ -261,7 +261,7 @@ pub async fn restore_revision(
     post: &str,
     expected: &str,
     saved: &str,
-) -> Result<PostDocumentState, DocumentError> {
+) -> Result<(PostDocumentState, Option<crate::publications::Operation>), DocumentError> {
     valid_id(post)?;
     let expected = revision(expected)?;
     let saved = revision(saved)?;
@@ -277,6 +277,9 @@ pub async fn restore_revision(
     let current = envelope_at(&mut tx, post, expected).await?;
     let was_deleted = h.deleted_at.is_some();
     if was_deleted {
+        if crate::post_documents::file_edits::publishing_in(&mut tx, post).await? {
+            return Err(DocumentError::PublishingInProgress);
+        }
         lock_key(
             &mut tx,
             &format!(
@@ -313,10 +316,31 @@ pub async fn restore_revision(
         draft.metadata.publish_at = None;
         let private = restored.apply(&draft)?;
         advance(&mut tx, &mut h, expected, &private, &actor).await?;
-        crate::post_documents::addresses::index_draft_in(&mut tx, &h, &private).await?;
+        crate::posts::restore_row_in(
+            &mut **tx,
+            &crate::post_documents::addresses::draft_row(&h, &private)?,
+        )
+        .await
+        .map_err(DocumentError::Storage)?;
+        let mut operation = None;
+        if let Some(version) = h.live_version {
+            let revision: Option<i64> = sqlx::query_scalar(sq(
+                "SELECT revision FROM post_document_versions WHERE post_id=$1 AND version=$2 AND draft=FALSE",
+            ))
+            .bind(post)
+            .bind(version)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if let Some(revision) = revision {
+                operation = Some(
+                    crate::publications::posts::republish_in(&mut tx, &actor, post, revision)
+                        .await?,
+                );
+            }
+        }
         let result = state_at(&mut tx, &h, h.draft_revision).await?;
         tx.commit().await?;
-        return Ok(result);
+        return Ok((result, operation));
     }
     if current.raw() != restored.raw() {
         advance(&mut tx, &mut h, expected, &restored, &actor).await?;
@@ -325,7 +349,7 @@ pub async fn restore_revision(
     }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
-    Ok(result)
+    Ok((result, None))
 }
 /// Retain deleted identity/history and cancel waiting schedules; no public route mutation.
 pub async fn tombstone_document(

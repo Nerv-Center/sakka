@@ -209,6 +209,58 @@ pub async fn delete(
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+    if let Some(document) =
+        managed::authorized_record(&state, &auth_user, &space, &category, &slug).await?
+    {
+        if (
+            document.location.space.as_str(),
+            document.location.category.as_str(),
+            document.location.slug.as_str(),
+        ) != (space.as_str(), category.as_str(), slug.as_str())
+        {
+            return Err(ApiError::conflict(
+                "Managed post requires the document editor",
+            ));
+        }
+        let presenting_hash = crate::api::presented_credential_hash(&headers, state.is_https);
+        let actor = if auth_user.id == 0 {
+            sakka_db::grant_authority::GrantActor::GlobalToken
+        } else {
+            sakka_db::grant_authority::GrantActor::Personal {
+                user_id: auth_user.id,
+                presenting_hash: presenting_hash.as_deref().ok_or_else(|| {
+                    ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials)
+                })?,
+            }
+        };
+        let operation = sakka_db::publications::posts::enqueue_post_removal(
+            &state.pool,
+            actor,
+            &document.post_id,
+            &document.draft_revision,
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await
+        .map_err(|error| match error {
+            DocumentError::CredentialRevoked => {
+                ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials)
+            }
+            DocumentError::Denied => ApiError::forbidden("Post author access required"),
+            DocumentError::Missing => ApiError::not_found("Post not found"),
+            DocumentError::InUse => ApiError::conflict(
+                "Other pages or menus link to this post. Remove those links first.",
+            ),
+            DocumentError::Conflict => ApiError::conflict("Post changed. Reload and try again."),
+            other => ApiError::service_unavailable(other),
+        })?;
+        if matches!(operation.status.as_str(), "queued" | "building") {
+            state.build_queue.build_background();
+        }
+        return Ok(Json(DeletedName { deleted: slug }));
+    }
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;

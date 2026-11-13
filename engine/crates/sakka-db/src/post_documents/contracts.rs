@@ -102,6 +102,8 @@ pub enum DocumentError {
     /// A first save names an address another post already uses. Unlike
     /// `Conflict`, the request can succeed once the author picks another slug.
     AddressInUse,
+    /// Pages or menus still link to this post, so it cannot be deleted.
+    InUse,
     Invalid(String),
     InvalidLegacy,
     Limit,
@@ -143,6 +145,7 @@ impl std::fmt::Display for DocumentError {
             Self::CrossSpaceMove => "Cannot move a post across spaces",
             Self::UnsupportedSource(message) => message,
             Self::AddressInUse => "Address already in use",
+            Self::InUse => "Other pages or menus link to this post. Remove those links first.",
             Self::Invalid(s) => s,
             Self::InvalidLegacy => "Invalid legacy source",
             Self::Limit => "Document limit exceeded",

@@ -11,7 +11,7 @@ pub(super) mod commits;
 mod exports;
 pub(super) mod file_edits;
 pub(super) mod owned_exports;
-pub(super) mod post_exports;
+pub(crate) mod post_exports;
 
 pub(in crate::builder) fn mutation_error(error: crate::api::ApiError) -> anyhow::Error {
     anyhow::anyhow!("Source coordination failed (HTTP {})", error.status())

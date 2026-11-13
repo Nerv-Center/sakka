@@ -56,7 +56,10 @@ pub(crate) async fn free_address_in(
     Err(DocumentError::Limit)
 }
 
-fn draft_row(head: &Head, envelope: &SourceEnvelope) -> Result<posts::PostRow, DocumentError> {
+pub(crate) fn draft_row(
+    head: &Head,
+    envelope: &SourceEnvelope,
+) -> Result<posts::PostRow, DocumentError> {
     let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(envelope.raw())
         .map_err(|error| DocumentError::Storage(error.into()))?;
     let mut row = posts::row_from_fm(

@@ -363,35 +363,7 @@ pub async fn destroy_route(
         validate_slug(&location.category)?;
         validate_slug(&location.slug)?;
     }
-    let project_dir = state.project_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        for location in locations {
-            for root in ["content", ".trash"] {
-                let path = project_dir
-                    .join(root)
-                    .join(&location.space)
-                    .join(&location.category)
-                    .join(format!("{}.typ", location.slug));
-                match std::fs::symlink_metadata(&path) {
-                    Ok(_) => {
-                        return Err(ApiError::conflict(format!(
-                            "External source still exists at {}/{}/{}",
-                            location.space, location.category, location.slug
-                        )));
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(_) => {
-                        return Err(ApiError::service_unavailable(
-                            "Cannot verify source absence",
-                        ));
-                    }
-                }
-            }
-        }
-        Ok(())
-    })
-    .await??;
-    sakka_db::post_documents::purge_retained_document(
+    let purged = sakka_db::post_documents::purge_retained_document(
         &state.pool,
         sakka_db::grant_authority::GrantActor::Personal {
             user_id: auth_user.id,
@@ -402,6 +374,39 @@ pub async fn destroy_route(
     )
     .await
     .map_err(managed_trash_error)?;
+    let project_dir = state.project_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        for location in locations {
+            let space = location.space.as_str();
+            let category = location.category.as_str();
+            let slug = location.slug.as_str();
+            let path = match crate::builder::publications::post_exports::checked_path(
+                &project_dir, &location, false,
+            ) {
+                Ok(path) => path,
+                Err(error) => {
+                    tracing::warn!(space, category, slug, %error, "Permanent delete could not check the source path");
+                    continue;
+                }
+            };
+            let raw = match std::fs::read_to_string(&path) {
+                Ok(raw) => raw,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    tracing::warn!(space, category, slug, %error, "Permanent delete could not read the source file");
+                    continue;
+                }
+            };
+            if purged.known_hashes.contains(&sakka_db::post_documents::source_hash(&raw)) {
+                if let Err(error) = std::fs::remove_file(&path) {
+                    tracing::warn!(space, category, slug, %error, "Permanent delete could not remove the source file");
+                }
+            } else {
+                tracing::warn!(space, category, slug, "Permanent delete kept a file with text this post never had");
+            }
+        }
+    })
+    .await?;
     Ok(Json(DeletedName { deleted: slug }))
 }
 

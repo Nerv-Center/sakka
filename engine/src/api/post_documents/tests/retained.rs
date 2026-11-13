@@ -163,7 +163,7 @@ async fn retained_managed_source_and_bundle_exports_are_owner_scoped_after_delet
 }
 
 #[tokio::test]
-async fn managed_trash_purge_uses_exact_id_and_never_removes_external_source() {
+async fn managed_trash_purge_uses_exact_id_and_removes_known_source() {
     let (tmp, state, token, doc) = fixture(true).await;
     let router = crate::api::router(state.clone());
     let uri = format!(
@@ -183,14 +183,9 @@ async fn managed_trash_purge_uses_exact_id_and_never_removes_external_source() {
     std::fs::write(&source, RAW).unwrap();
     assert_eq!(
         router.clone().oneshot(delete()).await.unwrap().status(),
-        StatusCode::CONFLICT
-    );
-    assert_eq!(std::fs::read_to_string(&source).unwrap(), RAW);
-    std::fs::remove_file(&source).unwrap();
-    assert_eq!(
-        router.clone().oneshot(delete()).await.unwrap().status(),
         StatusCode::OK
     );
+    assert!(!source.exists());
     let list = router
         .oneshot(get_request("/trash", Some(&token)))
         .await

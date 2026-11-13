@@ -64,7 +64,16 @@ pub async fn remove_in(
     state: ReferenceState,
 ) -> Result<()> {
     super::managed::guard_legacy_in(conn, space, category, slug).await?;
+    remove_row_in(conn, space, category, slug, state).await
+}
 
+pub(crate) async fn remove_row_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    state: ReferenceState,
+) -> Result<()> {
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -96,6 +105,11 @@ pub async fn restore(pool: &Pool, row: &PostRow) -> Result<()> {
 }
 
 pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+    restore_row_in(conn, row).await
+}
+
+pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     let exists: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
@@ -117,7 +131,7 @@ pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     {
         references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
     }
-    upsert_in(&mut *conn, row).await?;
+    upsert_index_in(&mut *conn, row).await?;
     Ok(())
 }
 

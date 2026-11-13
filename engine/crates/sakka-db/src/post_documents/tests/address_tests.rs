@@ -123,7 +123,7 @@ async fn tombstoning_a_never_published_post_removes_its_draft_row_and_restore_br
         .await
         .unwrap();
     assert!(crate::posts::list_all(&p, 100, 0).await.unwrap().is_empty());
-    let restored = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
+    let (restored, _) = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
         .await
         .unwrap();
     assert_eq!(restored.post_id, first.post_id);
@@ -591,7 +591,7 @@ async fn an_unchanged_save_after_a_restore_keeps_the_address_of_its_revision() {
         .unwrap();
     let beta = save_title(&p, &a, &first, "Beta", Some("beta")).await;
     assert_eq!(beta.location.slug, "beta");
-    let restored = restore_revision(&p, a.grant(), &first.post_id, &beta.draft_revision, "1")
+    let (restored, _) = restore_revision(&p, a.grant(), &first.post_id, &beta.draft_revision, "1")
         .await
         .unwrap();
     assert_eq!(restored.document.metadata.title, "Alpha");

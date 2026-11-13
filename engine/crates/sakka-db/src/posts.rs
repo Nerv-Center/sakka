@@ -76,7 +76,7 @@ pub use mutations::{
 pub use mutations::{
     forget_trashed_in, relocate_in, remove_in, restore_in, update_file_mtime_in, upsert_in,
 };
-pub(crate) use mutations::{relocate_row_in, upsert_index_in};
+pub(crate) use mutations::{relocate_row_in, remove_row_in, restore_row_in, upsert_index_in};
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(crate::sq(

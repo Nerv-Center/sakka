@@ -69,16 +69,6 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::CONFLICT);
-    let r = router
-        .clone()
-        .oneshot(req(
-            "DELETE",
-            "/spaces/news/general/posts/original",
-            serde_json::json!({}),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(r.status(), StatusCode::CONFLICT);
     assert_eq!(std::fs::read(&source).unwrap(), original);
     let r = router
         .clone()
