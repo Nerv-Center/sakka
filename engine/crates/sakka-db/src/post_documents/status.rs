@@ -1,8 +1,8 @@
-//! Current live state, draft differences and publisher identity for authorized reads.
+//! Revision-specific draft status with current live state and publisher identity.
 //! File status needs no record; this module neither authorizes callers nor writes data.
 use crate::content_references::Connection;
-use crate::post_documents::DocumentError;
-use crate::post_documents::storage::{HEAD_COLUMNS, Head};
+use crate::post_documents::storage::{HEAD_COLUMNS, Head, schedule_at};
+use crate::post_documents::{DocumentError, PostSchedule, PostScheduleState};
 use crate::sq;
 use sakka_content::content::source_envelope::SourceEnvelope;
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,7 @@ struct StoredLive {
     person_name: Option<String>,
 }
 
+#[allow(dead_code)]
 pub(crate) async fn status_in(
     conn: &mut Connection,
     post: &str,
@@ -85,25 +86,45 @@ pub(crate) async fn status_in(
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(DocumentError::Missing)?;
-    let mut status = file_status(true, None, chrono::Utc::now().timestamp());
+    let schedule = schedule_at(conn, post).await?;
+    status_for(
+        conn,
+        &head,
+        head.draft_revision,
+        schedule.as_ref(),
+        chrono::Utc::now().timestamp(),
+    )
+    .await
+}
+
+pub(crate) async fn status_for(
+    conn: &mut Connection,
+    head: &Head,
+    revision: i64,
+    schedule: Option<&PostSchedule>,
+    now: i64,
+) -> Result<PostStatus, DocumentError> {
+    let post = &head.post_id;
+    let mut status = file_status(true, None, now);
     if let Some(version) = head.live_version {
         let live: StoredLive = sqlx::query_as(sq("SELECT v.version,v.draft,v.raw_post,v.publish_hash,v.published_at,u.id AS person_id,COALESCE(u.display_name,u.username) AS person_name FROM post_document_versions v LEFT JOIN users u ON u.id=v.published_by WHERE v.post_id=$1 AND v.version=$2"))
             .bind(post).bind(version).fetch_optional(&mut *conn).await?
             .ok_or(DocumentError::Missing)?;
         let envelope = SourceEnvelope::parse(live.raw_post)?;
-        status = file_status(
-            live.draft,
-            envelope.metadata().publish_at.as_deref(),
-            chrono::Utc::now().timestamp(),
-        );
-        let draft_hash = match head.draft_publish_hash {
-            Some(hash) => hash,
+        status = file_status(live.draft, envelope.metadata().publish_at.as_deref(), now);
+        let cached_hash = if revision == head.draft_revision {
+            head.draft_publish_hash.as_ref()
+        } else {
+            None
+        };
+        let draft_hash = match cached_hash {
+            Some(hash) => hash.clone(),
             None => {
                 let raw: String = sqlx::query_scalar(sq(
                     "SELECT raw_post FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
                 ))
                 .bind(post)
-                .bind(head.draft_revision)
+                .bind(revision)
                 .fetch_one(&mut *conn)
                 .await?;
                 crate::post_documents::publish_hash(&SourceEnvelope::parse(raw)?)?
@@ -120,21 +141,19 @@ pub(crate) async fn status_in(
                 .map(|(id, name)| Person { id, name }),
         });
     }
-    let due: Option<String> = sqlx::query_scalar(sq(
-        "SELECT due_at FROM post_document_schedules WHERE post_id=$1 AND state='waiting'",
-    ))
-    .bind(post)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if let Some(due) = due {
+    if let Some(schedule) = schedule.filter(|s| s.state == PostScheduleState::Waiting) {
         status.state = PostState::Scheduled;
-        status.scheduled_for = Some(due);
+        status.scheduled_for = Some(schedule.due_at.clone());
     }
-    status.draft_saved_at = sqlx::query_scalar(sq(
-        "SELECT saved_at FROM post_document_draft_slots WHERE post_id=$1 ORDER BY slot DESC LIMIT 1",
-    ))
-    .bind(post)
-    .fetch_optional(&mut *conn)
-    .await?;
+    status.draft_saved_at = Some(
+        sqlx::query_scalar(sq(
+            "SELECT created_at FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
+        ))
+        .bind(post)
+        .bind(revision)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(DocumentError::Missing)?,
+    );
     Ok(status)
 }

@@ -1,6 +1,7 @@
 //! Transaction-local identity, authorization and immutable source helpers.
 //! Revision allocation survives pruning; publication transforms do not write files.
 use super::*;
+use crate::content_references::Connection;
 use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
 pub(super) type Tx = sqlx::Transaction<'static, Db>;
@@ -290,24 +291,37 @@ pub(super) async fn envelope_at(
     }
     SourceEnvelope::parse(raw).map_err(Into::into)
 }
+pub(super) async fn schedule_at(
+    conn: &mut Connection,
+    post: &str,
+) -> Result<Option<PostSchedule>, DocumentError> {
+    let row:Option<(i64,i64,String,String,Option<String>)>=sqlx::query_as(sq("SELECT version,saved_revision,due_at,state,operation_id FROM post_document_schedules WHERE post_id=$1")).bind(post).fetch_optional(&mut *conn).await?;
+    row.map(|(version, saved_revision, due_at, state, operation_id)| {
+        Ok::<PostSchedule, DocumentError>(PostSchedule {
+            version: version.to_string(),
+            saved_revision: saved_revision.to_string(),
+            due_at,
+            state: PostScheduleState::try_from(state.as_str())?,
+            operation_id,
+        })
+    })
+    .transpose()
+}
 pub(super) async fn state_at(
     tx: &mut Tx,
     h: &Head,
     rev: i64,
 ) -> Result<PostDocumentState, DocumentError> {
     let document = envelope_at(tx, &h.post_id, rev).await?.draft();
-    let row:Option<(i64,i64,String,String,Option<String>)>=sqlx::query_as(sq("SELECT version,saved_revision,due_at,state,operation_id FROM post_document_schedules WHERE post_id=$1")).bind(&h.post_id).fetch_optional(&mut **tx).await?;
-    let schedule = row
-        .map(|(version, saved_revision, due_at, state, operation_id)| {
-            Ok::<PostSchedule, DocumentError>(PostSchedule {
-                version: version.to_string(),
-                saved_revision: saved_revision.to_string(),
-                due_at,
-                state: PostScheduleState::try_from(state.as_str())?,
-                operation_id,
-            })
-        })
-        .transpose()?;
+    let schedule = schedule_at(tx, &h.post_id).await?;
+    let status = crate::post_documents::status::status_for(
+        tx,
+        h,
+        rev,
+        schedule.as_ref(),
+        chrono::Utc::now().timestamp(),
+    )
+    .await?;
     Ok(PostDocumentState {
         post_id: h.post_id.clone(),
         location: h.location(),
@@ -315,7 +329,7 @@ pub(super) async fn state_at(
         published_revision: h.published_revision.map(|n| n.to_string()),
         document,
         schedule,
-        status: crate::post_documents::status::status_in(tx, &h.post_id).await?,
+        status,
         live_version: h.live_version,
         address_follows_title: h.address_follows_title,
     })

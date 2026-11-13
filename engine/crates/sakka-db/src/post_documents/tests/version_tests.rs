@@ -15,6 +15,82 @@ fn status(state: &PostDocumentState) -> Value {
 }
 
 #[tokio::test]
+async fn a_replayed_create_answers_with_its_first_status() {
+    let (p, a) = fixture().await;
+    let request = request();
+    let first = create_document(&p, a.grant(), request.clone())
+        .await
+        .unwrap();
+    let mut document = first.document.clone();
+    document.body = "Later private text".into();
+    save_document(&p, a.grant(), &first.post_id, "1", document)
+        .await
+        .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE post_document_draft_slots SET saved_at=saved_at+100 WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+
+    let replayed = create_document(&p, a.grant(), request).await.unwrap();
+    assert_eq!(replayed.status, first.status);
+    assert_eq!(replayed, first);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn a_replayed_save_answers_with_its_first_status() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let request = uuid::Uuid::new_v4().to_string();
+    let mut document_a = first.document.clone();
+    document_a.metadata.draft = true;
+    let saved = save_document_once(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &request,
+        document_a.clone(),
+        SaveMode::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved.draft_revision, "2");
+    assert!(!saved.status.draft_differs);
+    let mut document_b = saved.document.clone();
+    document_b.body = "Later private text".into();
+    let later = save_document(&p, a.grant(), &first.post_id, "2", document_b)
+        .await
+        .unwrap();
+    assert!(later.status.draft_differs);
+    sqlx::query(crate::sq(
+        "UPDATE post_document_draft_slots SET saved_at=saved_at+100 WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+
+    let replayed = save_document_once(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &request,
+        document_a,
+        SaveMode::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(replayed.status, saved.status);
+    assert_eq!(replayed, saved);
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn publishing_records_a_version_with_the_publisher() {
     let (p, a) = fixture().await;
     let state = published(&p, &a).await;
@@ -65,8 +141,13 @@ async fn status_is_published_with_no_changes_right_after_publish() {
         json!({"id": a.user_id, "name": "owner"})
     );
     assert!(s["live"]["publishedAt"].as_i64().unwrap() > 0);
-    let saved: i64 = sqlx::query_scalar(crate::sq("SELECT saved_at FROM post_document_draft_slots WHERE post_id=$1 ORDER BY slot DESC LIMIT 1"))
-        .bind(&state.post_id).fetch_one(&p).await.unwrap();
+    let saved: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT created_at FROM post_document_revisions WHERE post_id=$1 AND revision=1",
+    ))
+    .bind(&state.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
     assert_eq!(s["draftSavedAt"], saved);
     crate::users::set_display_name(&p, a.user_id, Some("An Author"))
         .await
@@ -155,6 +236,18 @@ async fn never_published_post_is_a_draft_and_scheduled_post_is_scheduled() {
         status(&state)["scheduledFor"],
         "2099-01-01T00:00:00.000000000Z"
     );
+    let mut tx = p.begin().await.unwrap();
+    let head = storage::load_head(&mut tx, &state.post_id).await.unwrap();
+    let unscheduled = crate::post_documents::status::status_for(&mut tx, &head, 1, None, 0)
+        .await
+        .unwrap();
+    assert_eq!(unscheduled.state, PostState::Draft);
+    assert!(unscheduled.scheduled_for.is_none());
+    let current = crate::post_documents::status::status_in(&mut tx, &state.post_id)
+        .await
+        .unwrap();
+    assert_eq!(current, state.status);
+    tx.commit().await.unwrap();
     cleanup(p).await;
 }
 
