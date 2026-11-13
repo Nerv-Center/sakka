@@ -282,6 +282,31 @@ impl SourceEnvelope {
         }
         Ok(updated)
     }
+    /// Remove named root assignments, including their comments and line endings.
+    pub fn without_root_keys(&self, keys: &[&str]) -> Result<Self, SourceError> {
+        let original = &self.raw[self.header.clone()];
+        let parsed = toml_edit::Document::parse(original)
+            .map_err(|_| invalid("Invalid TOML frontmatter"))?;
+        let mut ranges = Vec::new();
+        for key in keys {
+            if let Some((key, item)) = parsed.get_key_value(key) {
+                let value = item
+                    .as_value()
+                    .ok_or_else(|| invalid("Root key has an unsupported TOML layout"))?;
+                ranges.push(root_key_line(original, key, value)?);
+            }
+        }
+        ranges.sort_by_key(|range| range.start);
+        ranges.dedup();
+        let mut raw = self.raw.clone();
+        for range in ranges.into_iter().rev() {
+            raw.replace_range(
+                self.header.start + range.start..self.header.start + range.end,
+                "",
+            );
+        }
+        Self::parse(raw)
+    }
     /// Exact complete source file, including original delimiters and separators.
     pub fn raw(&self) -> &str {
         &self.raw
@@ -377,10 +402,7 @@ fn patch_root_value(
             if let Some(value) = value {
                 patches.push((span, value.to_string()));
             } else {
-                let key_span = parsed_key
-                    .span()
-                    .ok_or_else(|| invalid("Missing source key span"))?;
-                patches.push((key_span.start..span.end, String::new()));
+                patches.push((root_key_line(parsed.raw(), parsed_key, old)?, String::new()));
             }
         } else if key == "table_sources" && item.is_array_of_tables() {
             collect_table_removals(item, patches)?;
@@ -394,6 +416,24 @@ fn patch_root_value(
         inserted.push_str(&format!("{key} = {value}{ending}"));
     }
     Ok(())
+}
+
+fn root_key_line(
+    original: &str,
+    key: &toml_edit::Key,
+    value: &toml_edit::Value,
+) -> Result<std::ops::Range<usize>, SourceError> {
+    let key = key
+        .span()
+        .ok_or_else(|| invalid("Missing source key span"))?;
+    let value = value
+        .span()
+        .ok_or_else(|| invalid("Missing source value span"))?;
+    let start = original[..key.start]
+        .rfind(['\r', '\n'])
+        .map_or(0, |at| at + 1);
+    let (_, end) = line_end(original, value.end);
+    Ok(start..end)
 }
 
 fn collect_table_removals(

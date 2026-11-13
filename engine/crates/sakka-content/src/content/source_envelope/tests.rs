@@ -83,6 +83,58 @@ fn source_envelope_add_remove_known_keys_keeps_custom_tables() {
     d.metadata.publish_at = None;
     assert_eq!(updated.apply(&d).unwrap().draft().metadata.publish_at, None);
 }
+
+#[test]
+fn clearing_an_optional_field_removes_its_line() {
+    for ending in ["\n", "\r\n"] {
+        let original = format!(
+            "---{ending}title = 'Kept' # title{ending}date = '2026-11-13'{ending}---{ending}Body\n"
+        );
+        let envelope = SourceEnvelope::parse(original.clone()).unwrap();
+        let mut document = envelope.draft();
+        document.metadata.publish_at = Some("2099-01-01T00:00:00Z".into());
+        let scheduled = envelope.apply(&document).unwrap();
+        assert!(scheduled.raw().contains("publish_at"));
+        let mut document = scheduled.draft();
+        document.metadata.publish_at = None;
+        assert_eq!(scheduled.apply(&document).unwrap().raw(), original);
+    }
+}
+
+#[test]
+fn without_root_keys_removes_whole_lines() {
+    for ending in ["\n", "\r\n"] {
+        let raw = format!(
+            "---{ending}# keep{ending}title = 'Kept'{ending}date = '2026-11-13'{ending}  draft = true # note{ending}publish_at = '2099-01-01T00:00:00Z' # time{ending}[custom]{ending}draft = true{ending}---{ending}Body\n"
+        );
+        let expected = format!(
+            "---{ending}# keep{ending}title = 'Kept'{ending}date = '2026-11-13'{ending}[custom]{ending}draft = true{ending}---{ending}Body\n"
+        );
+        let envelope = SourceEnvelope::parse(raw).unwrap();
+        let removed = envelope
+            .without_root_keys(&["draft", "publish_at", "draft"])
+            .unwrap();
+        assert_eq!(removed.raw(), expected);
+        assert!(!removed.metadata().draft);
+        assert!(removed.metadata().publish_at.is_none());
+        assert_eq!(
+            removed
+                .without_root_keys(&["draft", "publish_at"])
+                .unwrap()
+                .raw(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn root_key_line_includes_a_final_comment_without_a_line_ending() {
+    let raw = "title = 'Kept'\n  draft = true # final comment";
+    let parsed = toml_edit::Document::parse(raw).unwrap();
+    let (key, item) = parsed.get_key_value("draft").unwrap();
+    let range = root_key_line(raw, key, item.as_value().unwrap()).unwrap();
+    assert_eq!(&raw[range], "  draft = true # final comment");
+}
 #[test]
 fn source_envelope_expected_header_base_is_required() {
     let e = SourceEnvelope::parse(raw()).unwrap();
@@ -278,7 +330,8 @@ fn source_envelope_tables_array_and_legacy_parent_alias_keep_unrelated_bytes() {
     draft.metadata.parent_slug = None;
     draft.table_sources[0] = binding("new\n");
     let updated = envelope.apply(&draft).unwrap();
-    assert!(updated.raw().contains("# keep parent comment"));
+    assert!(!updated.raw().contains("# keep parent comment"));
+    assert!(updated.raw().contains("refs = ['a']\r\ncustom.z = 'z'"));
     assert!(
         updated
             .raw()
