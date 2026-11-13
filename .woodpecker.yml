@@ -6,7 +6,8 @@
 #   Rust-side changes:  Rust tests and cargo audits (paths under variables)
 #   Tags only:          parser and frontend builds; then all checks and binary
 #                       builds side by side; then the browser suite beside the
-#                       engine binaries' unit tests; then sign and release
+#                       engine binaries' unit tests; then sign; then release
+#                       beside the Tinymist upload
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -261,8 +262,10 @@ steps:
       CARGO_BUILD_JOBS: default
     commands: &tinymist_commands
       - apt-get update -qq && apt-get install -yqq python3 git
-      - python3 -W error -m unittest discover -s scripts -p 'test_tinymist.py'
-      - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64
+      - python3 -W error -m unittest discover -s scripts -p 'test_tinymist*.py'
+      # Downloads the build pinned in scripts/tinymist/prebuilt.json when the
+      # Tinymist inputs still match it; builds from source otherwise.
+      - python3 scripts/_tinymist_prebuilt.py install dist/tinymist-sakka-linux-x86_64
       - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64 --check
     # Tinymist does not read web/dist; this keeps it in the other builds' stage.
     depends_on: [build-web]
@@ -362,6 +365,23 @@ steps:
         - dist/checksums-sha256.txt
         - dist/checksums-sha256.txt.minisig
       title: "${CI_COMMIT_TAG}"
+    depends_on: [sign]
+
+  # Uploads a Tinymist that build-tinymist built from source to Codeberg's
+  # package registry and prints its pin. Committing that pin to
+  # scripts/tinymist/prebuilt.json lets later tags download it instead of
+  # building it for about 25 minutes. codeberg_package_token needs only
+  # package write access.
+  publish-tinymist:
+    image: alpine
+    when:
+      - event: tag
+    environment:
+      CODEBERG_PACKAGE_TOKEN:
+        from_secret: codeberg_package_token
+    commands:
+      - apk add --no-cache python3
+      - python3 scripts/_tinymist_prebuilt.py publish dist/tinymist-sakka-linux-x86_64
     depends_on: [sign]
 
   # ── Publish container image ───────────────────────────────────────────────
