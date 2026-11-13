@@ -79,6 +79,9 @@ pub struct PostEntry {
     pub info: PostInfo,
     pub space: String,
     pub category: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "sakka_db::post_documents::PostStatus")]
+    pub status: Option<sakka_db::post_documents::PostStatus>,
 }
 
 #[derive(Deserialize, Default)]
@@ -152,6 +155,11 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
     fn from(row: sakka_db::posts::PostRow) -> Self {
         let tags: Vec<String> = serde_json::from_str(&row.tags).unwrap_or_default();
         PostEntry {
+            status: Some(sakka_db::post_documents::file_status(
+                row.draft,
+                row.publish_at.as_deref(),
+                chrono::Utc::now().timestamp(),
+            )),
             info: PostInfo {
                 slug: row.slug,
                 title: row.title,

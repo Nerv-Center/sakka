@@ -236,7 +236,7 @@ mod export {
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),
             ("post_info", schema_for_root::<PostInfo>()),
-            ("post_entry", schema_for_root::<PostEntry>()),
+            ("post_entry", serialized_schema::<PostEntry>()),
             ("backlink_ref", schema_for_root::<BacklinkRef>()),
             (
                 "contributors_response",

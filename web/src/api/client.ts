@@ -4,7 +4,7 @@ export { heroPreview } from './hero-preview'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
-  PostEntry, PostInfo, CreatePost, UpdatePost, BacklinkRef,
+  PostInfo, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
   TrashedPost,
   MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
@@ -75,7 +75,7 @@ import {
   DeletedName as DeletedNameSchema,
   DeletedFlag as DeletedFlagSchema,
   DeletedId as DeletedIdSchema,
-  PostEntry as PostEntrySchema,
+  PostEntry as PostEntrySchema, type PostEntry,
   PostInfo as PostInfoSchema,
   BacklinkRef as BacklinkRefSchema,
   ContributorsResponse as ContributorsResponseSchema,

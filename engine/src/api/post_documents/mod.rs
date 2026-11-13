@@ -77,26 +77,37 @@ pub(crate) async fn create(
     Json(body): Json<CreateRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
-    Ok(PrivateJson(
-        store::create_document(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            store::CreateDocumentRequest {
-                mode: store::SaveMode {
-                    kind: body.kind.into(),
-                    edit_session: body.edit_session,
-                },
-                space,
-                request_id: body.request_id,
-                draft_session_id: body.draft_session_id,
-                category: body.category,
-                slug: body.slug.filter(|slug| !slug.is_empty()),
-                title_slug,
-                document: body.document,
+    let explicit = matches!(body.kind, SaveKindJson::Explicit);
+    let document = store::create_document(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        store::CreateDocumentRequest {
+            mode: store::SaveMode {
+                kind: body.kind.into(),
+                edit_session: body.edit_session,
             },
+            space,
+            request_id: body.request_id,
+            draft_session_id: body.draft_session_id,
+            category: body.category,
+            slug: body.slug.filter(|slug| !slug.is_empty()),
+            title_slug,
+            document: body.document,
+        },
+    )
+    .await?;
+    if explicit {
+        let location = &document.location;
+        crate::api::posts::record_contributor(
+            &state,
+            &user,
+            &location.space,
+            &location.category,
+            &location.slug,
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(PrivateJson(document))
 }
 /// The slug a first save without one gets, transliterated the same way as the
 /// legacy create path so titles in any script produce an address.
@@ -127,22 +138,33 @@ pub(crate) async fn save(
     Json(body): Json<SaveRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let title_slug = title_slug(&body.document.metadata.title).ok();
-    Ok(PrivateJson(
-        store::save_document_once(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            &post,
-            &body.expected_revision,
-            &body.request_id,
-            body.document,
-            store::SaveMode {
-                kind: body.kind.into(),
-                edit_session: body.edit_session,
-            },
-            title_slug,
+    let explicit = matches!(body.kind, SaveKindJson::Explicit);
+    let document = store::save_document_once(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        &post,
+        &body.expected_revision,
+        &body.request_id,
+        body.document,
+        store::SaveMode {
+            kind: body.kind.into(),
+            edit_session: body.edit_session,
+        },
+        title_slug,
+    )
+    .await?;
+    if explicit {
+        let location = &document.location;
+        crate::api::posts::record_contributor(
+            &state,
+            &user,
+            &location.space,
+            &location.category,
+            &location.slug,
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(PrivateJson(document))
 }
 pub(crate) async fn list(
     State(state): State<Arc<AppState>>,

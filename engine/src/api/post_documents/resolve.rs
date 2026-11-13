@@ -133,25 +133,36 @@ pub(crate) async fn first_save(
     .map_err(|error| DocumentError::Storage(error.into()))?
     .map_err(file_read_error)?;
     let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
-    Ok(PrivateJson(
-        store::create_from_file(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            store::CreateFromFileRequest {
-                draft_session_id: body.draft_session_id,
-                location,
-                file_raw: raw,
-                expected_source_hash: body.expected_source_hash,
-                request_id: body.request_id,
-                document: body.document,
-                mode: store::SaveMode {
-                    kind: body.kind,
-                    edit_session: body.edit_session,
-                },
+    let explicit = body.kind == store::SaveKind::Explicit;
+    let document = store::create_from_file(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        store::CreateFromFileRequest {
+            draft_session_id: body.draft_session_id,
+            location,
+            file_raw: raw,
+            expected_source_hash: body.expected_source_hash,
+            request_id: body.request_id,
+            document: body.document,
+            mode: store::SaveMode {
+                kind: body.kind,
+                edit_session: body.edit_session,
             },
+        },
+    )
+    .await?;
+    if explicit {
+        let location = &document.location;
+        crate::api::posts::record_contributor(
+            &state,
+            &user,
+            &location.space,
+            &location.category,
+            &location.slug,
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(PrivateJson(document))
 }
 
 fn file_read_error(error: DocumentError) -> DocumentError {

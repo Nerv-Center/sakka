@@ -197,6 +197,11 @@ pub(crate) async fn move_post_core(
     }
     state.build_queue.build_background();
     Ok(Ok(PostEntry {
+        status: Some(sakka_db::post_documents::file_status(
+            fm.draft,
+            fm.publish_at.as_deref(),
+            chrono::Utc::now().timestamp(),
+        )),
         info: post_info(to.slug.clone(), &fm),
         space: to.space.clone(),
         category: to.category.clone(),

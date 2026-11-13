@@ -14,7 +14,7 @@ pub(super) const METADATA_COLUMNS: &str = "c.post_id AS catalog_post_id,c.revisi
  c.authored_date AS catalog_date,c.date_sort_seconds AS catalog_date_sort_seconds,c.date_sort_nanos AS catalog_date_sort_nanos,
  r.source_hash AS canonical_source_hash";
 
-fn corrupt() -> DocumentError {
+pub(super) fn corrupt() -> DocumentError {
     DocumentError::Storage(anyhow::anyhow!(
         "Private post metadata is missing, stale or corrupt"
     ))

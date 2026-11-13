@@ -101,6 +101,45 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
         publish_at: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         slug: Type.String(),
         space: Type.String(),
+        status: Type.Optional(
+          Type.Object(
+            {
+              draftDiffers: Type.Boolean(),
+              draftSavedAt: Type.Union([
+                Type.Number({ format: "int64" }),
+                Type.Null({ format: "int64" }),
+              ]),
+              live: Type.Union([
+                Type.Object(
+                  {
+                    publishedAt: Type.Number({ format: "int64" }),
+                    publishedBy: Type.Union([
+                      Type.Object(
+                        {
+                          id: Type.Number({ format: "int64" }),
+                          name: Type.String(),
+                        },
+                        { additionalProperties: false }
+                      ),
+                      Type.Null(),
+                    ]),
+                    version: Type.Number({ format: "int64" }),
+                  },
+                  { additionalProperties: false }
+                ),
+                Type.Null(),
+              ]),
+              liveChanged: Type.Boolean(),
+              scheduledFor: Type.Union([Type.String(), Type.Null()]),
+              state: Type.Union([
+                Type.Literal("published"),
+                Type.Literal("draft"),
+                Type.Literal("scheduled"),
+              ]),
+            },
+            { additionalProperties: false }
+          )
+        ),
         sticky: Type.Boolean(),
         summary: Type.Union([Type.String(), Type.Null()]),
         tags: Type.Array(Type.String()),
@@ -303,6 +342,29 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
         },
         required: ["name", "label", "field_type"],
       },
+      LiveInfo: {
+        type: "object",
+        properties: {
+          publishedAt: { type: "integer", format: "int64" },
+          publishedBy: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  id: { type: "integer", format: "int64" },
+                  name: { type: "string" },
+                },
+                additionalProperties: false,
+                required: ["id", "name"],
+              },
+              { type: "null" },
+            ],
+          },
+          version: { type: "integer", format: "int64" },
+        },
+        additionalProperties: false,
+        required: ["version", "publishedAt", "publishedBy"],
+      },
       ManagedSnippet: {
         type: "object",
         properties: {
@@ -327,6 +389,15 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           "sort_order",
           "placement",
         ],
+      },
+      Person: {
+        type: "object",
+        properties: {
+          id: { type: "integer", format: "int64" },
+          name: { type: "string" },
+        },
+        additionalProperties: false,
+        required: ["id", "name"],
       },
       PostEntry: {
         type: "object",
@@ -381,6 +452,56 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           publish_at: { type: ["string", "null"] },
           slug: { type: "string" },
           space: { type: "string" },
+          status: {
+            type: "object",
+            properties: {
+              draftDiffers: { type: "boolean" },
+              draftSavedAt: { type: ["integer", "null"], format: "int64" },
+              live: {
+                anyOf: [
+                  {
+                    type: "object",
+                    properties: {
+                      publishedAt: { type: "integer", format: "int64" },
+                      publishedBy: {
+                        anyOf: [
+                          {
+                            type: "object",
+                            properties: {
+                              id: { type: "integer", format: "int64" },
+                              name: { type: "string" },
+                            },
+                            additionalProperties: false,
+                            required: ["id", "name"],
+                          },
+                          { type: "null" },
+                        ],
+                      },
+                      version: { type: "integer", format: "int64" },
+                    },
+                    additionalProperties: false,
+                    required: ["version", "publishedAt", "publishedBy"],
+                  },
+                  { type: "null" },
+                ],
+              },
+              liveChanged: { type: "boolean" },
+              scheduledFor: { type: ["string", "null"] },
+              state: {
+                type: "string",
+                enum: ["published", "draft", "scheduled"],
+              },
+            },
+            additionalProperties: false,
+            required: [
+              "state",
+              "scheduledFor",
+              "draftDiffers",
+              "liveChanged",
+              "live",
+              "draftSavedAt",
+            ],
+          },
           sticky: { type: "boolean" },
           summary: { type: ["string", "null"] },
           tags: { type: "array", items: { type: "string" } },
@@ -404,6 +525,54 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           "sticky",
           "space",
           "category",
+        ],
+      },
+      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostStatus: {
+        type: "object",
+        properties: {
+          draftDiffers: { type: "boolean" },
+          draftSavedAt: { type: ["integer", "null"], format: "int64" },
+          live: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  publishedAt: { type: "integer", format: "int64" },
+                  publishedBy: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          id: { type: "integer", format: "int64" },
+                          name: { type: "string" },
+                        },
+                        additionalProperties: false,
+                        required: ["id", "name"],
+                      },
+                      { type: "null" },
+                    ],
+                  },
+                  version: { type: "integer", format: "int64" },
+                },
+                additionalProperties: false,
+                required: ["version", "publishedAt", "publishedBy"],
+              },
+              { type: "null" },
+            ],
+          },
+          liveChanged: { type: "boolean" },
+          scheduledFor: { type: ["string", "null"] },
+          state: { type: "string", enum: ["published", "draft", "scheduled"] },
+        },
+        additionalProperties: false,
+        required: [
+          "state",
+          "scheduledFor",
+          "draftDiffers",
+          "liveChanged",
+          "live",
+          "draftSavedAt",
         ],
       },
       PostVisibility: {

@@ -15,6 +15,7 @@ export type EncodingRecipe = import('./generated').EncodingCatalog['templates'][
 export type PostVisibility = import('./generated').PostInfo['visibility']
 import type {
   UserInfo,
+  PostStatus,
   InvitationListResponse as GenInvitationList,
   UserProfileResponse as GenUserProfile,
 } from './generated'
@@ -162,6 +163,7 @@ export interface ContributorsResponse {
 export interface PostEntry extends PostInfo {
   space: string
   category: string
+  status?: PostStatus
 }
 
 // NOTE: PostFull is re-exported from ./generated (the flat generated type).

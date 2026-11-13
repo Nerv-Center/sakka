@@ -1,7 +1,7 @@
-//! Revision-specific draft status with current live state and publisher identity.
+//! Shared record status from live metadata, draft identity and waiting schedules.
 //! File status needs no record; this module neither authorizes callers nor writes data.
 use crate::content_references::Connection;
-use crate::post_documents::storage::{HEAD_COLUMNS, Head, schedule_at};
+use crate::post_documents::storage::Head;
 use crate::post_documents::{DocumentError, PostSchedule, PostScheduleState};
 use crate::sq;
 use sakka_content::content::source_envelope::SourceEnvelope;
@@ -63,6 +63,44 @@ pub fn file_status(draft: bool, publish_at: Option<&str>, now: i64) -> PostStatu
     }
 }
 
+pub(crate) struct LiveStatusInput<'a> {
+    pub version: i64,
+    pub draft: bool,
+    pub publish_at: Option<&'a str>,
+    pub publish_hash: &'a str,
+    pub published_at: i64,
+    pub published_by: Option<Person>,
+}
+
+pub(crate) struct StatusInput<'a> {
+    pub live: Option<LiveStatusInput<'a>>,
+    pub draft_publish_hash: Option<&'a str>,
+    pub live_version: Option<i64>,
+    pub base_version: Option<i64>,
+    pub waiting_due_at: Option<&'a str>,
+    pub draft_saved_at: Option<i64>,
+}
+
+pub(crate) fn status_from(input: StatusInput<'_>, now: i64) -> PostStatus {
+    let mut status = file_status(true, None, now);
+    if let Some(live) = input.live {
+        status = file_status(live.draft, live.publish_at, now);
+        status.draft_differs = input.draft_publish_hash != Some(live.publish_hash);
+        status.live_changed = status.draft_differs && input.live_version != input.base_version;
+        status.live = Some(LiveInfo {
+            version: live.version,
+            published_at: live.published_at,
+            published_by: live.published_by,
+        });
+    }
+    if let Some(due) = input.waiting_due_at {
+        status.state = PostState::Scheduled;
+        status.scheduled_for = Some(due.to_owned());
+    }
+    status.draft_saved_at = input.draft_saved_at;
+    status
+}
+
 #[derive(sqlx::FromRow)]
 struct StoredLive {
     version: i64,
@@ -74,29 +112,6 @@ struct StoredLive {
     person_name: Option<String>,
 }
 
-#[allow(dead_code)]
-pub(crate) async fn status_in(
-    conn: &mut Connection,
-    post: &str,
-) -> Result<PostStatus, DocumentError> {
-    let head: Head = sqlx::query_as(sq(&format!(
-        "SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE post_id=$1"
-    )))
-    .bind(post)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or(DocumentError::Missing)?;
-    let schedule = schedule_at(conn, post).await?;
-    status_for(
-        conn,
-        &head,
-        head.draft_revision,
-        schedule.as_ref(),
-        chrono::Utc::now().timestamp(),
-    )
-    .await
-}
-
 pub(crate) async fn status_for(
     conn: &mut Connection,
     head: &Head,
@@ -105,19 +120,20 @@ pub(crate) async fn status_for(
     now: i64,
 ) -> Result<PostStatus, DocumentError> {
     let post = &head.post_id;
-    let mut status = file_status(true, None, now);
-    if let Some(version) = head.live_version {
-        let live: StoredLive = sqlx::query_as(sq("SELECT v.version,v.draft,v.raw_post,v.publish_hash,v.published_at,u.id AS person_id,COALESCE(u.display_name,u.username) AS person_name FROM post_document_versions v LEFT JOIN users u ON u.id=v.published_by WHERE v.post_id=$1 AND v.version=$2"))
+    let stored_live: StoredLive;
+    let live_envelope;
+    let draft_hash;
+    let live = if let Some(version) = head.live_version {
+        stored_live = sqlx::query_as(sq("SELECT v.version,v.draft,v.raw_post,v.publish_hash,v.published_at,u.id AS person_id,COALESCE(u.display_name,u.username) AS person_name FROM post_document_versions v LEFT JOIN users u ON u.id=v.published_by WHERE v.post_id=$1 AND v.version=$2"))
             .bind(post).bind(version).fetch_optional(&mut *conn).await?
             .ok_or(DocumentError::Missing)?;
-        let envelope = SourceEnvelope::parse(live.raw_post)?;
-        status = file_status(live.draft, envelope.metadata().publish_at.as_deref(), now);
+        live_envelope = SourceEnvelope::parse(stored_live.raw_post)?;
         let cached_hash = if revision == head.draft_revision {
             head.draft_publish_hash.as_ref()
         } else {
             None
         };
-        let draft_hash = match cached_hash {
+        draft_hash = Some(match cached_hash {
             Some(hash) => hash.clone(),
             None => {
                 let raw: String = sqlx::query_scalar(sq(
@@ -129,23 +145,23 @@ pub(crate) async fn status_for(
                 .await?;
                 crate::post_documents::publish_hash(&SourceEnvelope::parse(raw)?)?
             }
-        };
-        status.draft_differs = draft_hash != live.publish_hash;
-        status.live_changed = status.draft_differs && head.live_version != head.base_version;
-        status.live = Some(LiveInfo {
-            version: live.version,
-            published_at: live.published_at,
-            published_by: live
-                .person_id
-                .zip(live.person_name)
-                .map(|(id, name)| Person { id, name }),
         });
-    }
-    if let Some(schedule) = schedule.filter(|s| s.state == PostScheduleState::Waiting) {
-        status.state = PostState::Scheduled;
-        status.scheduled_for = Some(schedule.due_at.clone());
-    }
-    status.draft_saved_at = Some(
+        Some(LiveStatusInput {
+            version: stored_live.version,
+            draft: stored_live.draft,
+            publish_at: live_envelope.metadata().publish_at.as_deref(),
+            publish_hash: &stored_live.publish_hash,
+            published_at: stored_live.published_at,
+            published_by: stored_live
+                .person_id
+                .zip(stored_live.person_name)
+                .map(|(id, name)| Person { id, name }),
+        })
+    } else {
+        draft_hash = None;
+        None
+    };
+    let draft_saved_at = Some(
         sqlx::query_scalar(sq(
             "SELECT created_at FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
         ))
@@ -155,5 +171,17 @@ pub(crate) async fn status_for(
         .await?
         .ok_or(DocumentError::Missing)?,
     );
-    Ok(status)
+    Ok(status_from(
+        StatusInput {
+            live,
+            draft_publish_hash: draft_hash.as_deref(),
+            live_version: head.live_version,
+            base_version: head.base_version,
+            waiting_due_at: schedule
+                .filter(|s| s.state == PostScheduleState::Waiting)
+                .map(|s| s.due_at.as_str()),
+            draft_saved_at,
+        },
+        now,
+    ))
 }

@@ -45,12 +45,10 @@ export const PostEntry = /* @__PURE__ */ (() => (Type.Object(
               identity: Type.String(),
               is_local: Type.Boolean(),
               last_seen: Type.Number({ format: "int64" }),
-              user_id: Type.Optional(
-                Type.Union([
-                  Type.Number({ format: "int64" }),
-                  Type.Null({ format: "int64" }),
-                ])
-              ),
+              user_id: Type.Union([
+                Type.Number({ format: "int64" }),
+                Type.Null({ format: "int64" }),
+              ]),
             },
             {
               description:
@@ -85,8 +83,47 @@ export const PostEntry = /* @__PURE__ */ (() => (Type.Object(
     publish_at: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     slug: Type.String(),
     space: Type.String(),
+    status: Type.Optional(
+      Type.Object(
+        {
+          draftDiffers: Type.Boolean(),
+          draftSavedAt: Type.Union([
+            Type.Number({ format: "int64" }),
+            Type.Null({ format: "int64" }),
+          ]),
+          live: Type.Union([
+            Type.Object(
+              {
+                publishedAt: Type.Number({ format: "int64" }),
+                publishedBy: Type.Union([
+                  Type.Object(
+                    {
+                      id: Type.Number({ format: "int64" }),
+                      name: Type.String(),
+                    },
+                    { additionalProperties: false }
+                  ),
+                  Type.Null(),
+                ]),
+                version: Type.Number({ format: "int64" }),
+              },
+              { additionalProperties: false }
+            ),
+            Type.Null(),
+          ]),
+          liveChanged: Type.Boolean(),
+          scheduledFor: Type.Union([Type.String(), Type.Null()]),
+          state: Type.Union([
+            Type.Literal("published"),
+            Type.Literal("draft"),
+            Type.Literal("scheduled"),
+          ]),
+        },
+        { additionalProperties: false }
+      )
+    ),
     sticky: Type.Boolean(),
-    summary: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    summary: Type.Union([Type.String(), Type.Null()]),
     tags: Type.Array(Type.String()),
     title: Type.String(),
     visibility: Type.Union(
@@ -118,10 +155,91 @@ export const PostEntry = /* @__PURE__ */ (() => (Type.Object(
         },
         required: [
           "identity",
+          "user_id",
           "display_name",
           "edit_count",
           "last_seen",
           "is_local",
+        ],
+      },
+      LiveInfo: {
+        type: "object",
+        properties: {
+          publishedAt: { type: "integer", format: "int64" },
+          publishedBy: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  id: { type: "integer", format: "int64" },
+                  name: { type: "string" },
+                },
+                additionalProperties: false,
+                required: ["id", "name"],
+              },
+              { type: "null" },
+            ],
+          },
+          version: { type: "integer", format: "int64" },
+        },
+        additionalProperties: false,
+        required: ["version", "publishedAt", "publishedBy"],
+      },
+      Person: {
+        type: "object",
+        properties: {
+          id: { type: "integer", format: "int64" },
+          name: { type: "string" },
+        },
+        additionalProperties: false,
+        required: ["id", "name"],
+      },
+      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostStatus: {
+        type: "object",
+        properties: {
+          draftDiffers: { type: "boolean" },
+          draftSavedAt: { type: ["integer", "null"], format: "int64" },
+          live: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  publishedAt: { type: "integer", format: "int64" },
+                  publishedBy: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          id: { type: "integer", format: "int64" },
+                          name: { type: "string" },
+                        },
+                        additionalProperties: false,
+                        required: ["id", "name"],
+                      },
+                      { type: "null" },
+                    ],
+                  },
+                  version: { type: "integer", format: "int64" },
+                },
+                additionalProperties: false,
+                required: ["version", "publishedAt", "publishedBy"],
+              },
+              { type: "null" },
+            ],
+          },
+          liveChanged: { type: "boolean" },
+          scheduledFor: { type: ["string", "null"] },
+          state: { type: "string", enum: ["published", "draft", "scheduled"] },
+        },
+        additionalProperties: false,
+        required: [
+          "state",
+          "scheduledFor",
+          "draftDiffers",
+          "liveChanged",
+          "live",
+          "draftSavedAt",
         ],
       },
       PostVisibility: {

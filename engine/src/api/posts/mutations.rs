@@ -566,6 +566,29 @@ pub(super) async fn record_contributor_and_audit(
     slug: &str,
     action: &'static str,
 ) {
+    record_contributor(state, user, space, category, slug).await;
+    if let Err(error) = sakka_db::audit::log(
+        &state.pool,
+        Some(user.id).filter(|&id| id != 0),
+        action,
+        Some("post"),
+        Some(&format!("{space}/{category}/{slug}")),
+        None,
+        None,
+    )
+    .await
+    {
+        tracing::warn!(%error, space, category, slug, action, "post audit write failed");
+    }
+}
+
+pub(crate) async fn record_contributor(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) {
     if user.id != 0 {
         let identity = crate::api::local_identity(
             &user.username,
@@ -585,19 +608,6 @@ pub(super) async fn record_contributor_and_audit(
         {
             tracing::warn!(%error, space, category, slug, "post contributor write failed");
         }
-    }
-    if let Err(error) = sakka_db::audit::log(
-        &state.pool,
-        Some(user.id).filter(|&id| id != 0),
-        action,
-        Some("post"),
-        Some(&format!("{space}/{category}/{slug}")),
-        None,
-        None,
-    )
-    .await
-    {
-        tracing::warn!(%error, space, category, slug, action, "post audit write failed");
     }
 }
 

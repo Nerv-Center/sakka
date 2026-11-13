@@ -1,6 +1,7 @@
-//! Protected legacy/private inventory; authorization and pagination precede projection.
+//! Authorized draft inventory with live metadata and status, paged before projection.
 //! Ordinary list requests select metadata only and never open source or table snapshots.
 use super::*;
+use crate::post_documents::status::{LiveStatusInput, StatusInput, status_from};
 use sqlx::{FromRow, Row};
 mod sql;
 
@@ -8,7 +9,10 @@ pub struct ManagedPostSummary {
     pub location: PostLocation,
     pub metadata: sakka_content::content::source_envelope::PostEditableMetadata,
     pub content_type: String,
-    pub saved_at: i64,
+    pub status: PostStatus,
+    pub live_title: Option<String>,
+    pub live_visibility: Option<String>,
+    pub modified: Option<i64>,
 }
 pub enum ManagementPost {
     Legacy(crate::posts::PostRow),
@@ -32,6 +36,7 @@ pub async fn list_management_posts(
         .bind(offset)
         .fetch_all(pool)
         .await?;
+    let now = chrono::Utc::now().timestamp();
     rows.into_iter()
         .map(|row| {
             let managed: i32 = row.try_get("is_managed")?;
@@ -43,6 +48,45 @@ pub async fn list_management_posts(
                 let post: String = row.try_get("managed_post_id")?;
                 let revision: i64 = row.try_get("managed_revision")?;
                 let metadata = catalog::metadata_from_row(&row, &post, revision)?;
+                let live_version: Option<i64> = row.try_get("status_live_version")?;
+                let base_version: Option<i64> = row.try_get("status_base_version")?;
+                let draft_hash: Option<String> = row.try_get("status_draft_hash")?;
+                let live_hash: Option<String> = row.try_get("status_live_hash")?;
+                let live_publish_at: Option<String> = row.try_get("live_publish_at")?;
+                let due_at: Option<String> = row.try_get("status_due_at")?;
+                let live = if let Some(version) = live_version {
+                    if row
+                        .try_get::<Option<i64>, _>("status_version_found")?
+                        .is_none()
+                    {
+                        return Err(catalog::corrupt());
+                    }
+                    let person_id: Option<i64> = row.try_get("status_publisher_id")?;
+                    let person_name: Option<String> = row.try_get("status_publisher_name")?;
+                    Some(LiveStatusInput {
+                        version,
+                        draft: row.try_get("status_live_draft")?,
+                        publish_at: live_publish_at.as_deref(),
+                        publish_hash: live_hash.as_deref().ok_or_else(catalog::corrupt)?,
+                        published_at: row.try_get("status_published_at")?,
+                        published_by: person_id
+                            .zip(person_name)
+                            .map(|(id, name)| Person { id, name }),
+                    })
+                } else {
+                    None
+                };
+                let status = status_from(
+                    StatusInput {
+                        live,
+                        draft_publish_hash: draft_hash.as_deref(),
+                        live_version,
+                        base_version,
+                        waiting_due_at: due_at.as_deref(),
+                        draft_saved_at: row.try_get("status_draft_saved_at")?,
+                    },
+                    now,
+                );
                 Ok(ManagementPost::Managed(ManagedPostSummary {
                     location: PostLocation {
                         space: row.try_get("space")?,
@@ -51,7 +95,18 @@ pub async fn list_management_posts(
                     },
                     metadata,
                     content_type: row.try_get("catalog_content_type")?,
-                    saved_at: row.try_get("catalog_saved_at")?,
+                    status,
+                    live_title: if live_version.is_some() {
+                        row.try_get("live_title")?
+                    } else {
+                        None
+                    },
+                    live_visibility: if live_version.is_some() {
+                        row.try_get("live_visibility")?
+                    } else {
+                        None
+                    },
+                    modified: row.try_get("newest_slot_saved_at")?,
                 }))
             }
         })

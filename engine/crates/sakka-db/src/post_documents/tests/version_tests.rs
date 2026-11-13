@@ -245,10 +245,6 @@ async fn never_published_post_is_a_draft_and_scheduled_post_is_scheduled() {
         .unwrap();
     assert_eq!(unscheduled.state, PostState::Draft);
     assert!(unscheduled.scheduled_for.is_none());
-    let current = crate::post_documents::status::status_in(&mut tx, &state.post_id)
-        .await
-        .unwrap();
-    assert_eq!(current, state.status);
     tx.commit().await.unwrap();
     cleanup(p).await;
 }
