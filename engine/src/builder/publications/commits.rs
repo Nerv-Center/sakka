@@ -22,7 +22,13 @@ pub(in crate::builder) async fn commit_succeeded(
         };
         let location = &post.location;
         let address = format!("{}/{}/{}", location.space, location.category, location.slug);
-        let file = format!("content/{address}.typ");
+        let mut files = vec![format!("content/{address}.typ")];
+        if let Some(previous) = &post.previous_location {
+            files.push(format!(
+                "content/{}/{}/{}.typ",
+                previous.space, previous.category, previous.slug
+            ));
+        }
         let verb = match post.action {
             PostAction::Publish => "Publish",
             PostAction::Unpublish => "Unpublish",
@@ -42,8 +48,6 @@ pub(in crate::builder) async fn commit_succeeded(
             message.push_str("\n\n");
             message.push_str(note);
         }
-        commits
-            .commit_to_codename(codename, vec![file], message)
-            .await;
+        commits.commit_to_codename(codename, files, message).await;
     }
 }

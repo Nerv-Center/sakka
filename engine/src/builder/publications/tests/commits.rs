@@ -78,6 +78,78 @@ async fn a_successful_publish_commits_the_file_once() {
 }
 
 #[tokio::test]
+async fn a_publish_that_moves_the_address_removes_the_old_file_from_the_mirror() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = super::posts::fixture(project).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let queue = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    let (op, overlay) = super::posts::captured(&pool, &actor, &first).await;
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    assert_eq!(succeeded[0].previous_location, None);
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    assert!(
+        project
+            .join(".repos/mirror/news/articles/entry.typ")
+            .exists()
+    );
+    drop(next);
+
+    let mut location = first.location.clone();
+    location.slug = "moved".into();
+    let moved = sakka_db::post_documents::move_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        location,
+    )
+    .await
+    .unwrap();
+    let (op, overlay) = super::posts::captured(&pool, &actor, &moved).await;
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    assert_eq!(succeeded[0].location.slug, "moved");
+    assert_eq!(succeeded[0].previous_location, Some(first.location));
+    assert!(!project.join("content/news/articles/entry.typ").exists());
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    assert!(
+        !project
+            .join(".repos/mirror/news/articles/entry.typ")
+            .exists()
+    );
+    assert_eq!(
+        std::fs::read(project.join(".repos/mirror/news/articles/moved.typ")).unwrap(),
+        std::fs::read(project.join("content/news/articles/moved.typ")).unwrap()
+    );
+    let history =
+        sakka_git::codename_file_history(project, "mirror", "news/articles/moved.typ", 10).unwrap();
+    assert!(
+        history[0]
+            .message
+            .starts_with("Publish news/articles/moved")
+    );
+}
+
+#[tokio::test]
 async fn a_space_without_git_makes_no_commit() {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path();

@@ -427,6 +427,19 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
         "Post exports are not finalized for this input"
     );
     crate::posts::index_published_in(tx, &input).await?;
+    let previous: Option<(String, String, String)> = sqlx::query_as(sq(
+        "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&input.post_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let previous_location = previous
+        .map(|(space, category, slug)| PostLocation {
+            space,
+            category,
+            slug,
+        })
+        .filter(|location| location != &input.location);
     sqlx::query(sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(post_id) DO UPDATE SET revision=excluded.revision,input_json=excluded.input_json,operation_id=excluded.operation_id,generation=excluded.generation,space=excluded.space,category=excluded.category,slug=excluded.slug")).bind(&input.post_id).bind(op.revision).bind(&op.snapshot_json).bind(&op.id).bind(generation).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
     let (by, note): (i64, Option<String>) = sqlx::query_as(sq(
         "SELECT requested_by,note FROM post_publication_claims WHERE operation_id=$1",
@@ -473,6 +486,7 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
         title: input.envelope.metadata().title.clone(),
         post_id: input.post_id,
         location: input.location,
+        previous_location,
         action: if draft {
             PostAction::Unpublish
         } else {

@@ -237,6 +237,7 @@ pub(super) async fn promote_removal(
             category,
             slug,
         },
+        previous_location: None,
         action: PostAction::Remove,
         title,
         note,

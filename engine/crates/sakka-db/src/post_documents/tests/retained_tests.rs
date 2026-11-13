@@ -287,6 +287,7 @@ async fn succeed_reports_what_it_published_and_removed() {
         Some(SucceededPost {
             post_id: first.post_id.clone(),
             location: first.location.clone(),
+            previous_location: None,
             action: PostAction::Publish,
             title,
             note: Some("Fixed a typo".into()),
@@ -328,6 +329,7 @@ async fn succeed_reports_what_it_published_and_removed() {
         Some(SucceededPost {
             post_id: first.post_id,
             location: first.location,
+            previous_location: None,
             action: PostAction::Remove,
             title: "Revision 2".into(),
             note: None,

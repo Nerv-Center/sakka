@@ -32,6 +32,8 @@ pub struct SucceededPost {
     pub post_id: String,
     /// Address of the source file affected by the publication.
     pub location: PostLocation,
+    /// The published address this publication replaced, when it differs.
+    pub previous_location: Option<PostLocation>,
     /// Change made to the live source.
     pub action: PostAction,
     /// Title captured by the published or removed revision.
