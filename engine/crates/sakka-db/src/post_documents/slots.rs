@@ -160,8 +160,15 @@ pub(crate) async fn record_slot_in(
     };
     if kept {
         keep_in(tx, post, slot).await?;
-        sqlx::query(sq("UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND state='waiting'"))
-            .bind(revision).bind(post).execute(&mut **tx).await?;
+        #[cfg(feature = "postgres")]
+        let schedule_sql = "UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND state='waiting' AND post_id IN (SELECT post_id FROM post_document_schedules WHERE post_id=$2 AND state='waiting' FOR UPDATE SKIP LOCKED)";
+        #[cfg(feature = "sqlite")]
+        let schedule_sql = "UPDATE post_document_schedules SET saved_revision=$1 WHERE post_id=$2 AND state='waiting'";
+        sqlx::query(sq(schedule_sql))
+            .bind(revision)
+            .bind(post)
+            .execute(&mut **tx)
+            .await?;
     }
     trim_in(tx, post).await?;
     prune_in(tx, post, now).await?;
