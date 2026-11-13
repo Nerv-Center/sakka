@@ -119,7 +119,7 @@ steps:
     environment: *cargo_network
     commands:
       - cargo fetch --locked
-      - cargo install cargo-deny cargo-audit --locked
+      - cargo install cargo-deny@0.20.2 cargo-audit@0.23.0 --locked
       - sh scripts/cargo-vet/install.sh
       - cargo deny check
       - cargo audit
