@@ -2,6 +2,49 @@
 //! These checks exercise private saves without publishing files.
 use super::*;
 
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn pruning_finds_receipts_and_schedule_requests_by_index() {
+    use crate::post_documents::slots::{
+        DELETE_EXPIRED_CREATION_RECEIPTS, DELETE_EXPIRED_SCHEDULE_REQUESTS,
+    };
+    let p = pool().await;
+    let mut uses_expected_indexes = true;
+    let mut scans_receipt_tables = false;
+    for (statement, index, table) in [
+        (
+            DELETE_EXPIRED_CREATION_RECEIPTS,
+            "post_document_creation_receipt_revision",
+            "post_document_creation_receipts",
+        ),
+        (
+            DELETE_EXPIRED_SCHEDULE_REQUESTS,
+            "post_schedule_request_revision",
+            "post_schedule_requests",
+        ),
+    ] {
+        let explain = format!("EXPLAIN QUERY PLAN {statement}");
+        let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(crate::sq(&explain))
+            .bind("post-for-query-plan")
+            .bind(0i64)
+            .fetch_all(&p)
+            .await
+            .unwrap();
+        let details = rows
+            .into_iter()
+            .map(|row| row.3)
+            .collect::<Vec<_>>()
+            .join("\n");
+        eprintln!("{table} pruning plan:\n{details}");
+        uses_expected_indexes &= details.contains(&format!("USING INDEX {index}"))
+            || details.contains(&format!("USING COVERING INDEX {index}"));
+        scans_receipt_tables |= details.contains(&format!("SCAN {table}"));
+    }
+    assert!(uses_expected_indexes);
+    assert!(!scans_receipt_tables);
+    cleanup(p).await;
+}
+
 fn mode(kind: SaveKind, session: Option<&str>) -> SaveMode {
     SaveMode {
         kind,

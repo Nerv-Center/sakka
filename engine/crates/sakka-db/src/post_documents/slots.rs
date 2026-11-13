@@ -5,6 +5,8 @@ use crate::post_documents::{DocumentError, DocumentReader, SaveKind, SaveMode};
 use crate::{Pool, sq};
 
 pub const MAX_DRAFT_SLOTS: i64 = 5;
+pub(super) const DELETE_EXPIRED_CREATION_RECEIPTS: &str = "DELETE FROM post_document_creation_receipts WHERE post_id=$1 AND revision IN (SELECT revision FROM post_document_revisions WHERE post_id=$1 AND created_at<$2)";
+pub(super) const DELETE_EXPIRED_SCHEDULE_REQUESTS: &str = "DELETE FROM post_schedule_requests WHERE post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_document_schedules s WHERE s.post_id=$1 AND s.request_id=post_schedule_requests.request_id) AND saved_revision IN (SELECT revision FROM post_document_revisions WHERE post_id=$1 AND created_at<$2)";
 
 #[derive(
     Clone,
@@ -232,10 +234,16 @@ pub(crate) async fn prune_in(tx: &mut Tx, post: &str, now: i64) -> Result<(), Do
     .bind(cutoff)
     .execute(&mut **tx)
     .await?;
-    sqlx::query(sq("DELETE FROM post_document_creation_receipts WHERE post_id=$1 AND revision IN (SELECT revision FROM post_document_revisions WHERE post_id=$1 AND created_at<$2)"))
-        .bind(post).bind(cutoff).execute(&mut **tx).await?;
-    sqlx::query(sq("DELETE FROM post_schedule_requests WHERE post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_document_schedules s WHERE s.post_id=$1 AND s.request_id=post_schedule_requests.request_id) AND saved_revision IN (SELECT revision FROM post_document_revisions WHERE post_id=$1 AND created_at<$2)"))
-        .bind(post).bind(cutoff).execute(&mut **tx).await?;
+    sqlx::query(sq(DELETE_EXPIRED_CREATION_RECEIPTS))
+        .bind(post)
+        .bind(cutoff)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(sq(DELETE_EXPIRED_SCHEDULE_REQUESTS))
+        .bind(post)
+        .bind(cutoff)
+        .execute(&mut **tx)
+        .await?;
     // Each session waits for its last answer before saving again, so save receipts do not pin old automatic text and cascade away with its revision.
     let unreferenced = "SELECT r.revision FROM post_document_revisions r WHERE r.post_id=$1
         AND NOT EXISTS(SELECT 1 FROM post_document_draft_slots s WHERE s.post_id=r.post_id AND s.revision=r.revision)
@@ -246,19 +254,28 @@ pub(crate) async fn prune_in(tx: &mut Tx, post: &str, now: i64) -> Result<(), Do
         AND NOT EXISTS(SELECT 1 FROM post_schedule_requests s WHERE s.post_id=r.post_id AND s.saved_revision=r.revision)
         AND NOT EXISTS(SELECT 1 FROM post_document_creation_receipts c WHERE c.post_id=r.post_id AND c.revision=r.revision)
         AND NOT EXISTS(SELECT 1 FROM publication_operations o JOIN post_publication_resources p ON p.id=o.resource_id WHERE o.resource_kind='post' AND p.post_id=r.post_id AND o.revision=r.revision AND o.status IN ('queued','building'))";
-    let proofs = format!(
-        "DELETE FROM post_document_binding_proofs WHERE post_id=$1 AND revision IN ({unreferenced})"
-    );
-    sqlx::query(sq(&proofs))
+    let revisions: Vec<i64> = sqlx::query_scalar(sq(unreferenced))
         .bind(post)
+        .fetch_all(&mut **tx)
+        .await?;
+    if revisions.is_empty() {
+        return Ok(());
+    }
+    for revision in revisions {
+        sqlx::query(sq(
+            "DELETE FROM post_document_binding_proofs WHERE post_id=$1 AND revision=$2",
+        ))
+        .bind(post)
+        .bind(revision)
         .execute(&mut **tx)
         .await?;
-    let revisions = format!(
-        "DELETE FROM post_document_revisions WHERE post_id=$1 AND revision IN ({unreferenced})"
-    );
-    sqlx::query(sq(&revisions))
+        sqlx::query(sq(
+            "DELETE FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
+        ))
         .bind(post)
+        .bind(revision)
         .execute(&mut **tx)
         .await?;
+    }
     Ok(())
 }

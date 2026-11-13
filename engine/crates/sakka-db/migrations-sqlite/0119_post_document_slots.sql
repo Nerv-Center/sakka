@@ -18,6 +18,8 @@ CREATE TABLE post_document_draft_slots (
  FOREIGN KEY(post_id,revision) REFERENCES post_document_revisions(post_id,revision)
 );
 CREATE INDEX post_document_draft_slot_revision ON post_document_draft_slots(post_id,revision);
+CREATE INDEX post_document_creation_receipt_revision ON post_document_creation_receipts(post_id,revision);
+CREATE INDEX post_schedule_request_revision ON post_schedule_requests(post_id,saved_revision);
 
 CREATE TABLE post_document_versions (
  post_id TEXT NOT NULL REFERENCES post_document_heads(post_id),
