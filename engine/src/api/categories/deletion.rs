@@ -155,6 +155,10 @@ pub async fn delete(
             let mut row = sakka_db::posts::read_move_row_in(&mut tx, &from).await?;
             row.space = destination_space.into();
             row.category = destination_category.into();
+            if state.project_dir.join("content").join(destination_space).join(destination_category)
+                .join(format!("{post}.typ")).exists() {
+                return Err(ApiError::conflict(format!("Post '{post}' already exists in target category")));
+            }
             sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post, &row).await
                 .map_err(|error| relocate_error(error, &post))?;
             if chosen { moved_to_target += 1; } else { moved_to_general += 1; }

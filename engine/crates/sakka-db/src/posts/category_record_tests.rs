@@ -130,7 +130,7 @@ async fn trash(p: &Pool, a: &TestWriter, first: &PostDocumentState) {
 async fn renaming_a_category_moves_its_drafts_and_live_copies() {
     let (p, a, first) = fixture().await;
     let draft = create(&p, &a, "draft").await;
-    sqlx::query(sq("INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES('news','ARTICLES','former',$1,'articles','former'),('news','stories','held',$1,'stories','held')"))
+    sqlx::query(sq("INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES('news','ARTICLES','entry',$1,'articles','entry'),('news','stories','held',$1,'stories','held')"))
         .bind(&first.post_id).execute(&p).await.unwrap();
     sqlx::query(sq("INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES('news','articles','held',$1,'articles','held')"))
         .bind(&draft.post_id).execute(&p).await.unwrap();
@@ -205,7 +205,6 @@ async fn renaming_a_category_moves_its_drafts_and_live_copies() {
         reservations,
         vec![
             ("stories".into(), "entry".into()),
-            ("stories".into(), "former".into()),
             ("stories".into(), "held".into())
         ]
     );
@@ -464,5 +463,69 @@ async fn moving_category_posts_to_another_space_refuses_records() {
         .await
         .unwrap();
     assert_eq!(count, 0);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn renaming_a_category_leaves_the_reservation_of_a_post_that_moved_away() {
+    let (p, a, _) = fixture().await;
+    let first = create(&p, &a, "about").await;
+    publish(&p, &a, &first.post_id, &first.draft_revision, "about-first").await;
+    // An unfinished export still holds the former public address.
+    let retained = list_published_inputs(&p, None).await.unwrap();
+    let mut receipt = p.begin().await.unwrap();
+    crate::post_exports::record_in(
+        &mut receipt,
+        "retained-about",
+        &retained,
+        &retained
+            .posts
+            .iter()
+            .map(|input| input.post_id.clone())
+            .collect(),
+    )
+    .await
+    .unwrap();
+    receipt.commit().await.unwrap();
+    let mut tx = references::begin_write(&p).await.unwrap();
+    let mut row = crate::posts::read_move_row_in(&mut tx, &first.location)
+        .await
+        .unwrap();
+    row.slug = "about-us".into();
+    crate::posts::relocate_in(&mut tx, "news", "articles", "about", &row)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    publish(&p, &a, &first.post_id, &first.draft_revision, "about-moved").await;
+    let before: Vec<String> = sqlx::query_scalar(sq("SELECT slug FROM post_route_reservations WHERE post_id=$1 AND category='articles' ORDER BY slug"))
+        .bind(&first.post_id).fetch_all(&p).await.unwrap();
+    assert_eq!(before, vec!["about", "about-us"]);
+    crate::categories::rename(&p, "news", "articles", "stories")
+        .await
+        .unwrap();
+    let reservations: Vec<(String, String)> = sqlx::query_as(sq(
+        "SELECT category,slug FROM post_route_reservations WHERE post_id=$1 ORDER BY category,slug",
+    ))
+    .bind(&first.post_id)
+    .fetch_all(&p)
+    .await
+    .unwrap();
+    assert_eq!(
+        reservations,
+        vec![
+            ("articles".into(), "about".into()),
+            ("stories".into(), "about-us".into())
+        ],
+        "a reservation followed a different address than its post"
+    );
+    assert_head(&p, &first.post_id, "stories").await;
+    let source: (String, String) = sqlx::query_as(sq(
+        "SELECT category,slug FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(source, ("stories".into(), "about-us".into()));
     cleanup(p).await;
 }

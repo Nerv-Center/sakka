@@ -269,8 +269,18 @@ pub async fn carry_category_records_in(
         }
     }
     for (category, slug, post) in reservations {
-        let held = managed_at_in(conn, space, to, &slug).await?;
-        if held.is_none() || held.as_deref() == Some(post.as_str()) {
+        let owns_destination: bool = sqlx::query_scalar(sq(
+            "WITH destination AS (SELECT $1 AS post_id,$2 AS space,$3 AS category,$4 AS slug)
+ SELECT EXISTS(SELECT 1 FROM post_document_heads h CROSS JOIN destination d WHERE h.post_id=d.post_id AND h.space=d.space AND h.category=d.category AND h.slug=d.slug)
+ OR EXISTS(SELECT 1 FROM post_published_sources s CROSS JOIN destination d WHERE s.post_id=d.post_id AND s.space=d.space AND s.category=d.category AND s.slug=d.slug)",
+        ))
+        .bind(&post)
+        .bind(space)
+        .bind(to)
+        .bind(&slug)
+        .fetch_one(&mut *conn)
+        .await?;
+        if owns_destination {
             sqlx::query(sq(
                 "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(space,category,slug) DO NOTHING",
             )).bind(space).bind(to).bind(&slug).bind(&post).bind(portable_key(to)).bind(portable_key(&slug)).execute(&mut *conn).await?;

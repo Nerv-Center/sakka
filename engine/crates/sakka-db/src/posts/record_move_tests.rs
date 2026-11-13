@@ -221,6 +221,87 @@ async fn moving_a_published_record_keeps_shares_contributors_children_and_refere
 }
 
 #[tokio::test]
+async fn relocating_onto_a_legacy_posts_row_is_address_in_use() {
+    let (p, a, first) = fixture().await;
+    let draft = post_documents::create_document(
+        &p,
+        a.grant(),
+        CreateDocumentRequest {
+            mode: post_documents::SaveMode::default(),
+            space: "news".into(),
+            category: "articles".into(),
+            slug: Some("draft".into()),
+            title_slug: None,
+            request_id: uuid::Uuid::new_v4().to_string(),
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            document: first.document.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(draft.published_revision.is_none());
+    assert!(draft.live_version.is_none());
+    let raw = "---\ntitle='Legacy'\ndate='2026-11-13'\n---\nLegacy body";
+    let fm = sakka_content::content::frontmatter::parse_frontmatter(raw)
+        .unwrap()
+        .0;
+    crate::posts::upsert(
+        &p,
+        &crate::posts::row_from_fm(
+            "news",
+            "articles",
+            "legacy",
+            &fm,
+            std::path::Path::new(""),
+            Some(a.user_id),
+        ),
+    )
+    .await
+    .unwrap();
+    let snapshot = "SELECT category,slug,title,draft,CAST(tags AS TEXT),author_id,file_mtime,visibility FROM posts WHERE space='news' ORDER BY category,slug";
+    let before: Vec<(
+        String,
+        String,
+        String,
+        bool,
+        String,
+        Option<i64>,
+        i64,
+        String,
+    )> = sqlx::query_as(snapshot).fetch_all(&p).await.unwrap();
+    let to = PostLocation {
+        slug: "legacy".into(),
+        ..draft.location.clone()
+    };
+    let error = relocate(&p, &draft.location, &to).await.unwrap_err();
+    assert!(
+        matches!(
+            error.downcast_ref::<DocumentError>(),
+            Some(DocumentError::AddressInUse)
+        ),
+        "wrong relocation refusal: {error:?}"
+    );
+    assert_eq!(
+        post_documents::get_document(&p, &a.reader(), &draft.post_id)
+            .await
+            .unwrap(),
+        draft
+    );
+    let after: Vec<(
+        String,
+        String,
+        String,
+        bool,
+        String,
+        Option<i64>,
+        i64,
+        String,
+    )> = sqlx::query_as(snapshot).fetch_all(&p).await.unwrap();
+    assert_eq!(after, before);
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn moving_while_a_publication_is_building_is_refused() {
     let (p, a, first) = fixture().await;
     let before = source(&p, &first.post_id).await;

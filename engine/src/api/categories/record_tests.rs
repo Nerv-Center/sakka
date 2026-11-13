@@ -19,6 +19,14 @@ async fn fixture(
     tmp: &TempDir,
     published: bool,
 ) -> (Arc<AppState>, i64, String, PostDocumentState) {
+    fixture_with_slug(tmp, published, "entry").await
+}
+
+async fn fixture_with_slug(
+    tmp: &TempDir,
+    published: bool,
+    slug: &str,
+) -> (Arc<AppState>, i64, String, PostDocumentState) {
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
     sqlx::query("INSERT INTO categories(space,slug,name) VALUES('news','articles','Articles')")
@@ -37,7 +45,7 @@ async fn fixture(
             mode: post_documents::SaveMode::default(),
             space: "news".into(),
             category: "articles".into(),
-            slug: Some("entry".into()),
+            slug: Some(slug.into()),
             title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -71,7 +79,12 @@ async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState)
     let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
     finish_operation(state, &op, Some(&input)).await;
     std::fs::write(
-        state.project_dir.join("content/news/articles/entry.typ"),
+        state
+            .project_dir
+            .join("content")
+            .join(&first.location.space)
+            .join(&first.location.category)
+            .join(format!("{}.typ", first.location.slug)),
         input.envelope.raw(),
     )
     .unwrap();
@@ -378,4 +391,241 @@ async fn renaming_a_category_while_a_post_is_publishing_is_409() {
         original
     );
     assert!(!tmp.path().join("content/news/stories").exists());
+}
+
+#[tokio::test]
+async fn renaming_a_category_with_a_damaged_published_copy_is_500() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _, token, first) = fixture(&tmp, true).await;
+    sqlx::query("UPDATE post_published_sources SET input_json='{}' WHERE post_id=$1")
+        .bind(&first.post_id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let before: (String, String, String, String) = sqlx::query_as(
+        "SELECT space,category,slug,input_json FROM post_published_sources WHERE post_id=$1",
+    )
+    .bind(&first.post_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    let original = std::fs::read(tmp.path().join("content/news/articles/entry.typ")).unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request(
+            "PUT",
+            &token,
+            serde_json::json!({"name":"Stories"}),
+        ))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["error"], "Internal server error");
+    assert!(
+        sakka_db::categories::exists(&state.pool, "news", "articles")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !sakka_db::categories::exists(&state.pool, "news", "stories")
+            .await
+            .unwrap()
+    );
+    assert_address(&state, &first, "articles", false).await;
+    let after: (String, String, String, String) = sqlx::query_as(
+        "SELECT space,category,slug,input_json FROM post_published_sources WHERE post_id=$1",
+    )
+    .bind(&first.post_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(after, before);
+    assert_eq!(
+        std::fs::read(tmp.path().join("content/news/articles/entry.typ")).unwrap(),
+        original
+    );
+    assert!(!tmp.path().join("content/news/stories").exists());
+}
+
+#[tokio::test]
+async fn deleting_a_category_does_not_reserve_a_legacy_posts_address_in_general() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture_with_slug(&tmp, true, "about").await;
+    // An unfinished export still holds the former public address.
+    let retained = sakka_db::publications::posts::list_published_inputs(&state.pool, None)
+        .await
+        .unwrap();
+    let mut receipt = state.pool.begin().await.unwrap();
+    sakka_db::post_exports::record_in(
+        &mut receipt,
+        "retained-about",
+        &retained,
+        &retained
+            .posts
+            .iter()
+            .map(|input| input.post_id.clone())
+            .collect(),
+    )
+    .await
+    .unwrap();
+    receipt.commit().await.unwrap();
+    let from = first.location.clone();
+    let mut tx = sakka_db::content_references::begin_write(&state.pool)
+        .await
+        .unwrap();
+    let mut row = sakka_db::posts::read_move_row_in(&mut tx, &from)
+        .await
+        .unwrap();
+    row.slug = "about-us".into();
+    sakka_db::posts::relocate_in(&mut tx, &from.space, &from.category, &from.slug, &row)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    std::fs::rename(
+        tmp.path().join("content/news/articles/about.typ"),
+        tmp.path().join("content/news/articles/about-us.typ"),
+    )
+    .unwrap();
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    let moved = post_documents::get_document(&state.pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    publish_record(&state, owner, &moved).await;
+    let old: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_route_reservations WHERE space='news' AND category='articles' AND slug='about' AND post_id=$1")
+        .bind(&first.post_id).fetch_one(&state.pool).await.unwrap();
+    assert_eq!(old, 1);
+    let raw = "---\ntitle='Legacy'\ndate='2026-11-13'\n---\nLegacy body";
+    let path = tmp.path().join("content/news/general/about.typ");
+    std::fs::write(&path, raw).unwrap();
+    let fm = sakka_content::content::frontmatter::parse_frontmatter(raw)
+        .unwrap()
+        .0;
+    sakka_db::posts::upsert(
+        &state.pool,
+        &sakka_db::posts::row_from_fm("news", "general", "about", &fm, &path, None),
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let claims: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_route_reservations WHERE space='news' AND category='general' AND slug='about'")
+        .fetch_one(&state.pool).await.unwrap();
+    assert_eq!(
+        claims, 0,
+        "category delete reserved the legacy post's address"
+    );
+    let response = crate::api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/spaces/news/general/posts/about")
+                .header("content-type", "application/json")
+                .header("cookie", format!("sakka_session={token}"))
+                .body(Body::from(
+                    serde_json::json!({"title":"Updated legacy"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let edited = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        sakka_content::content::frontmatter::parse_frontmatter(&edited)
+            .unwrap()
+            .0
+            .title,
+        "Updated legacy"
+    );
+    let category: String =
+        sqlx::query_scalar("SELECT category FROM post_document_heads WHERE post_id=$1")
+            .bind(&first.post_id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(category, "general");
+}
+
+async fn refuse_draft_collision(indexed: bool) {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture_with_slug(&tmp, false, "about").await;
+    assert!(first.published_revision.is_none());
+    assert!(!tmp.path().join("content/news/articles/about.typ").exists());
+    let raw = "---\ntitle='Legacy'\ndate='2026-11-13'\n---\nLegacy body";
+    let path = tmp.path().join("content/news/general/about.typ");
+    std::fs::write(&path, raw).unwrap();
+    if indexed {
+        let fm = sakka_content::content::frontmatter::parse_frontmatter(raw)
+            .unwrap()
+            .0;
+        sakka_db::posts::upsert(
+            &state.pool,
+            &sakka_db::posts::row_from_fm("news", "general", "about", &fm, &path, None),
+        )
+        .await
+        .unwrap();
+    }
+    let before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE space='news' AND category='general' AND slug='about'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(before, i64::from(indexed));
+    let response = crate::api::router(state.clone())
+        .oneshot(request("DELETE", &token, serde_json::json!({})))
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = json(response).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"],
+        "Post 'about' already exists in target category"
+    );
+    assert!(
+        sakka_db::categories::exists(&state.pool, "news", "articles")
+            .await
+            .unwrap()
+    );
+    let head: (String, String) =
+        sqlx::query_as("SELECT category,slug FROM post_document_heads WHERE post_id=$1")
+            .bind(&first.post_id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(head, ("articles".into(), "about".into()));
+    let row: (String, String) =
+        sqlx::query_as("SELECT category,slug FROM posts WHERE space='news' AND author_id=$1")
+            .bind(owner)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(row, ("articles".into(), "about".into()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+    let after: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE space='news' AND category='general' AND slug='about'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn deleting_a_category_refuses_when_general_has_the_draft_only_records_slug() {
+    refuse_draft_collision(true).await;
+}
+
+#[tokio::test]
+async fn deleting_a_category_refuses_when_general_has_an_unindexed_file_with_the_slug() {
+    refuse_draft_collision(false).await;
 }

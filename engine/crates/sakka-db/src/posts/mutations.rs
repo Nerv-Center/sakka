@@ -210,6 +210,19 @@ pub async fn relocate_in(
             crate::post_documents::DocumentError::AddressInUse,
         ));
     }
+    if row.space != space || row.category != category || row.slug != slug {
+        let occupied: i64 = sqlx::query_scalar(sq(
+            "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind(&row.space)
+        .bind(&row.category)
+        .bind(&row.slug)
+        .fetch_one(&mut *conn)
+        .await?;
+        if occupied != 0 {
+            return Err(anyhow::Error::new(DocumentError::AddressInUse));
+        }
+    }
     crate::posts::managed::carry_record_in(
         conn,
         &crate::post_documents::PostLocation {
@@ -297,16 +310,18 @@ pub(crate) async fn rename_category_in(
     super::managed::guard_category_in(conn, space, old).await?;
     super::managed::carry_category_records_in(conn, space, old, new)
         .await
-        .map_err(|error| {
-            sqlx::Error::Protocol(match error {
-                DocumentError::PublishingInProgress => {
-                    "A post in this category is being published. Try again in a moment.".into()
-                }
-                DocumentError::AddressInUse => {
-                    "A post already exists at one of the new addresses".into()
-                }
-                error => error.to_string(),
-            })
+        .map_err(|error| match error {
+            DocumentError::PublishingInProgress => sqlx::Error::Protocol(
+                "A post in this category is being published. Try again in a moment.".into(),
+            ),
+            DocumentError::AddressInUse => {
+                sqlx::Error::Protocol("A post already exists at one of the new addresses".into())
+            }
+            DocumentError::Storage(error) => match error.downcast::<sqlx::Error>() {
+                Ok(error) => error,
+                Err(error) => sqlx::Error::Decode(error.into()),
+            },
+            other => sqlx::Error::Decode(anyhow::Error::new(other).into()),
         })?;
     let result = sqlx::query(sq(
         "UPDATE posts SET category=$1,history_start_oid=NULL WHERE space=$2 AND category=$3",
