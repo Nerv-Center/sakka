@@ -301,6 +301,25 @@ upstream tests were inspected, not executed; this is not a live QUIC or
 whole-crate certification. The existing 0.11.16 baseline is still an exemption.
 """
 
+[[audits.quinn-proto]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.11.18 -> 0.11.19"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+A received MAX_STREAM_DATA frame on a bidirectional stream now validates the
+stream ID against the peer's stream limit, and implicit stream opening refuses
+indices above that limit. An Initial packet whose peer-provided token leaves no
+room for a CRYPTO or CONNECTION_CLOSE frame now closes the connection with
+PROTOCOL_VIOLATION; ACK frames reserve room for CONNECTION_CLOSE and the size
+subtraction saturates. Initial padding and the loss-probe clamp use the
+configured minimum MTU, capped by the path MTU, instead of a fixed 1200 bytes.
+A failed TLS session start removes the connection ID it had just issued. The
+manifest changes only the version. No new dependency, feature, build script or
+unsafe code. Upstream tests were read, not run. No Sakka build compiles this
+crate: it is an optional reqwest dependency that no enabled feature selects.
+"""
+
 [[audits.rtoolbox]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
