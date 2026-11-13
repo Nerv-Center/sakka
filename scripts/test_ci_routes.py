@@ -28,7 +28,7 @@ class RoutingTests(unittest.TestCase):
         original = yaml.safe_load((ROOT/'.woodpecker.yml').read_text())
         normal = {'build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist',
                   'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins', 'test-browser', 'sign', 'release',
-                  'publish-tinymist', 'publish-image'}
+                  'publish-prebuilt', 'publish-image'}
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
         cases = [('tag', 'main', '', normal, True),
                  ('push', 'main', '', {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web',

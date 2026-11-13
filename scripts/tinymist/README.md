@@ -26,14 +26,15 @@ Bookworm stage and copies only the verified executable into AlmaLinux.
 Browser CI builds and checks it with the same helper. Container builds need
 the same build allowance and free-space reserve as a native build.
 
-Tag CI reuses one build for each set of inputs. `scripts/_tinymist_prebuilt.py
-install` hashes `scripts/_tinymist.py`, these patches, the Rust toolchain, the
-C library and the Rust flags. When the hash equals the key in `prebuilt.json`,
-it downloads that build from the `tinymist-sakka` generic package of the
-Codeberg user `0xdev` and installs it only if its SHA-256 equals the pinned
-one. Otherwise it builds from source, and the tag's `publish-tinymist` step
-uploads the build and prints its pin. After any of those inputs changes,
-commit the pin that the next tag's `publish-tinymist` prints.
+Tag CI reuses one build for each set of inputs. `scripts/_prebuilt.py install
+tinymist-sakka` hashes `scripts/_tinymist.py`, these patches, the Rust
+toolchain, the C library and the Rust flags. When the hash equals the key
+pinned in `scripts/prebuilt.json`, it downloads that build from the
+`tinymist-sakka` generic package of the Codeberg user `0xdev` and installs it
+only if its SHA-256 equals the pinned one. Otherwise it builds from source, and
+the tag's `publish-prebuilt` step uploads the build and prints the command that
+pins it. After any of those inputs changes, run the command that the next
+tag's `publish-prebuilt` prints and commit `scripts/prebuilt.json`.
 
 The build preserves upstream's default feature set. Sakka's LSP bridge
 continues to reject export, browser-preview and debugger commands; those

@@ -74,20 +74,21 @@ class ReleaseOrderTests(unittest.TestCase):
                           {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64',
                            'build-sbom'},
                           {'test-browser', 'test-engine-bins', 'test-engine-postgres-bins'},
-                          {'sign'}, {'release', 'publish-tinymist'}, {'publish-image'}],
+                          {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
-    def test_only_the_tinymist_upload_gets_the_package_token(self):
+    def test_only_the_upload_step_gets_the_package_token(self):
         # The upload runs after every check and the token reaches no other step.
-        self.assertEqual([('sign', False)], dependencies(self.steps['publish-tinymist']))
-        self.assertEqual([{'event': 'tag'}], self.steps['publish-tinymist']['when'])
+        self.assertEqual([('sign', False)], dependencies(self.steps['publish-prebuilt']))
+        self.assertEqual([{'event': 'tag'}], self.steps['publish-prebuilt']['when'])
         holders = [name for name, step in self.steps.items() if 'codeberg_package_token' in repr(step)]
-        self.assertEqual(['publish-tinymist'], holders)
+        self.assertEqual(['publish-prebuilt'], holders)
         for name in ('build-tinymist', 'build-existing-tinymist'):
             with self.subTest(step=name):
-                commands = self.steps[name]['commands']
-                self.assertIn('python3 scripts/_tinymist_prebuilt.py install dist/tinymist-sakka-linux-x86_64', commands)
-                self.assertIn("python3 -W error -m unittest discover -s scripts -p 'test_tinymist*.py'", commands)
+                self.assertIn('python3 scripts/_prebuilt.py install tinymist-sakka dist/tinymist-sakka-linux-x86_64',
+                              self.steps[name]['commands'])
+        self.assertIn("python3 -W error -m unittest discover -s scripts -p 'test_prebuilt.py'",
+                      self.steps['test-engine']['commands'])
 
     def test_push_starts_its_checks_together(self):
         self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
