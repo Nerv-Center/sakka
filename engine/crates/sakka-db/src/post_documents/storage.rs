@@ -346,6 +346,7 @@ pub(super) async fn state_at(
         address_follows_title: h.address_follows_title,
     })
 }
+/// Insert a revision that becomes the head's draft revision and point the catalog at it.
 pub(super) async fn insert_revision(
     tx: &mut Tx<'_>,
     h: &Head,
@@ -363,8 +364,29 @@ pub(super) async fn insert_revision(
         actor.user_id(),
         now,
     )
+    .await?;
+    capture_draft_in(tx, &h.post_id, rev, envelope, now).await
+}
+/// Point the catalog at a revision that has just become the head's draft revision.
+pub(super) async fn capture_draft_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    rev: i64,
+    envelope: &SourceEnvelope,
+    now: i64,
+) -> Result<(), DocumentError> {
+    catalog::capture_in(
+        tx,
+        post,
+        rev,
+        &hash(envelope.raw().as_bytes()),
+        envelope.metadata(),
+        envelope.content_type(),
+        now,
+    )
     .await
 }
+/// Insert an immutable revision and its binding proofs; the head and its catalog row are unchanged.
 pub(crate) async fn insert_revision_at(
     tx: &mut Tx<'_>,
     post: &str,
@@ -377,16 +399,6 @@ pub(crate) async fn insert_revision_at(
     valid_location(location)?;
     let source_hash = hash(envelope.raw().as_bytes());
     sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(post).bind(rev).bind(&location.space).bind(&location.category).bind(&location.slug).bind(envelope.raw()).bind(&source_hash).bind(created_by).bind(now).execute(&mut **tx).await.map_err(write_error)?;
-    catalog::capture_in(
-        tx,
-        post,
-        rev,
-        &source_hash,
-        envelope.metadata(),
-        envelope.content_type(),
-        now,
-    )
-    .await?;
     for binding in &envelope.draft().table_sources {
         if binding.resolution == sakka_content::content::table_sources::BindingResolution::Linked {
             sqlx::query(sq("INSERT INTO post_document_binding_proofs(post_id,revision,binding_id,connection_id,connection_revision,snapshot_id,snapshot_hash,fetched_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(post).bind(rev).bind(&binding.id).bind(&binding.connection_id).bind(&binding.connection_revision).bind(&binding.snapshot.id).bind(&binding.snapshot.sha256).bind(&binding.snapshot.fetched_at).execute(&mut **tx).await?;

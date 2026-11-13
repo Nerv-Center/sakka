@@ -51,6 +51,69 @@ async fn outside_edit(p: &Pool, state: &PostDocumentState) {
 }
 
 #[tokio::test]
+async fn unpublish_keeps_the_post_listed_with_its_draft() {
+    let (p, a, first) = fixture().await;
+    let published = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    promote(&p, &published).await;
+    let mut draft = first.document.clone();
+    draft.metadata.title = "Draft title".into();
+    let saved = post_documents::save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        draft,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(saved.status.draft_differs);
+    let op = enqueue_unpublish(
+        &p,
+        a.grant(),
+        &first.post_id,
+        1,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    promote(&p, &op).await;
+    let rows =
+        post_documents::list_management_posts(&p, &a.reader(), Some(&first.location.space), 100, 0)
+            .await;
+    assert!(
+        rows.is_ok(),
+        "the inventory must keep the draft metadata: {:?}",
+        rows.as_ref().err()
+    );
+    let title = rows
+        .unwrap()
+        .into_iter()
+        .find_map(|row| match row {
+            post_documents::ManagementPost::Managed(summary)
+                if summary.location == first.location =>
+            {
+                Some(summary.metadata.title)
+            }
+            _ => None,
+        })
+        .expect("the inventory must contain the managed post");
+    assert_eq!(title, "Draft title");
+    let after = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
+    assert_eq!(after.draft_revision, saved.draft_revision);
+    assert_eq!(after.status.state, PostState::Draft);
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn unpublish_takes_the_post_off_the_site_and_keeps_the_draft() {
     let (p, a, first) = fixture().await;
     publish(&p, &a, &first.post_id, "1", "initial").await;

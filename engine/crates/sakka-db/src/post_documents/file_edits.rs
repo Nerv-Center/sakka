@@ -208,6 +208,7 @@ pub async fn record_file_edit_in(
         slots::add_server_slot_in(tx, post, rev, false, editor, now).await?;
         sqlx::query(sq("UPDATE post_document_heads SET draft_revision=$1,draft_publish_hash=$2 WHERE post_id=$3"))
             .bind(rev).bind(publish_hash(&input.envelope)?).bind(post).execute(&mut **tx).await?;
+        storage::capture_draft_in(tx, post, rev, &input.envelope, now).await?;
     }
     index_in(tx, &input).await?;
     if was_public && !publicly_readable(&input.envelope.frontmatter()?) {

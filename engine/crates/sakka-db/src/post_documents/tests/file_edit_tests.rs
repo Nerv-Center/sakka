@@ -37,6 +37,121 @@ fn changed(input: &PublishedPostInput, body: &str) -> String {
     input.envelope.apply(&draft).unwrap().raw().into()
 }
 
+async fn listed_title(p: &Pool, reader: &DocumentReader, location: &PostLocation) -> String {
+    let rows = list_management_posts(p, reader, Some(&location.space), 100, 0).await;
+    assert!(
+        rows.is_ok(),
+        "the inventory must keep the draft metadata: {:?}",
+        rows.as_ref().err()
+    );
+    rows.unwrap()
+        .into_iter()
+        .find_map(|row| match row {
+            ManagementPost::Managed(summary) if summary.location == *location => {
+                Some(summary.metadata.title)
+            }
+            _ => None,
+        })
+        .expect("the inventory must contain the managed post")
+}
+
+#[tokio::test]
+async fn a_recorded_removal_keeps_the_post_listed_with_its_draft() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let mut draft = first.document.clone();
+    draft.metadata.title = "Draft title".into();
+    let saved = save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        draft,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(saved.status.draft_differs);
+    assert!(matches!(
+        record_file_removal(&p, &first.location).await.unwrap(),
+        FileEditOutcome::Removed { .. }
+    ));
+    assert_eq!(
+        listed_title(&p, &a.reader(), &first.location).await,
+        "Draft title"
+    );
+    let after = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
+    assert_eq!(after.draft_revision, saved.draft_revision);
+    assert_eq!(after.document, saved.document);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn an_outside_edit_that_leaves_the_draft_keeps_the_post_listed_with_its_draft() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    let input = live(&p, &first.post_id).await;
+    let mut draft = first.document.clone();
+    draft.metadata.title = "Draft title".into();
+    let saved = save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        draft,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(saved.status.draft_differs);
+    let mut outside = input.envelope.draft();
+    outside.metadata.title = "Edited live".into();
+    let raw = input.envelope.apply(&outside).unwrap();
+    assert!(matches!(
+        record_file_edit(&p, &input.location, raw.raw(), None)
+            .await
+            .unwrap(),
+        FileEditOutcome::Recorded {
+            draft_followed: false,
+            ..
+        }
+    ));
+    let after = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
+    assert_eq!(after.draft_revision, saved.draft_revision);
+    assert_eq!(
+        listed_title(&p, &a.reader(), &first.location).await,
+        "Draft title"
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn an_outside_edit_that_moves_the_draft_moves_the_listed_title() {
+    let (p, a) = fixture().await;
+    let first = published(&p, &a).await;
+    assert!(!first.status.draft_differs);
+    let input = live(&p, &first.post_id).await;
+    let mut outside = input.envelope.draft();
+    outside.metadata.title = "Edited live".into();
+    let raw = input.envelope.apply(&outside).unwrap();
+    assert!(matches!(
+        record_file_edit(&p, &input.location, raw.raw(), None)
+            .await
+            .unwrap(),
+        FileEditOutcome::Recorded {
+            draft_followed: true,
+            ..
+        }
+    ));
+    let after = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
+    assert_ne!(after.draft_revision, first.draft_revision);
+    assert_eq!(
+        listed_title(&p, &a.reader(), &first.location).await,
+        "Edited live"
+    );
+    cleanup(p).await;
+}
+
 async fn exported_a_then_watched_b(
     p: &Pool,
     a: &crate::test_support::TestWriter,
