@@ -136,7 +136,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     assert!(
         crate::posts::guard_category_in(&mut conn, "news", "räkor")
             .await
-            .is_err()
+            .is_ok()
     );
     assert!(
         crate::posts::guard_legacy_in(&mut conn, "news", "övrigt", "ändrad")

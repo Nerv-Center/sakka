@@ -135,6 +135,11 @@ pub async fn delete_in(
     slug: &str,
 ) -> Result<(), sqlx::Error> {
     crate::posts::guard_category_in(conn, space, slug).await?;
+    if crate::posts::category_has_heads_in(conn, space, slug).await? {
+        return Err(sqlx::Error::Protocol(
+            "Move this category's posts before deleting it".into(),
+        ));
+    }
     if let Some(record) = crate::content_references::owned(
         &mut *conn,
         "category",
@@ -172,6 +177,14 @@ pub async fn rename(
     rename_in(&mut tx, space, old_slug, new_slug).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Refusals from `rename_in` that a person can act on.
+pub fn rename_conflict_message(error: &sqlx::Error) -> Option<&str> {
+    match error {
+        sqlx::Error::Protocol(message) => Some(message),
+        _ => None,
+    }
 }
 
 pub async fn rename_in(

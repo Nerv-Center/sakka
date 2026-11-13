@@ -332,7 +332,14 @@ pub async fn update(
             if new_dir.exists() {
                 return Err(ApiError::conflict("A category already occupies that URL"));
             }
-            sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug).await?;
+            sakka_db::categories::rename_in(&mut tx, &space, &slug, &new_slug)
+                .await
+                .map_err(
+                    |error| match sakka_db::categories::rename_conflict_message(&error) {
+                        Some(message) => ApiError::conflict(message),
+                        None => ApiError::from(error),
+                    },
+                )?;
         }
         row.slug = new_slug.clone();
         sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
@@ -395,6 +402,8 @@ pub async fn update(
 }
 
 mod deletion;
+#[cfg(test)]
+mod record_tests;
 pub use deletion::delete;
 
 #[cfg(test)]

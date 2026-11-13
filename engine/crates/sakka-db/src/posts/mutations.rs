@@ -2,6 +2,7 @@
 
 use super::PostRow;
 use crate::content_references::{self as references, Connection, ReferenceState};
+use crate::post_documents::DocumentError;
 use crate::{Pool, sq};
 use anyhow::{Context, Result, ensure};
 
@@ -294,7 +295,19 @@ pub(crate) async fn rename_category_in(
     new: &str,
 ) -> Result<u64, sqlx::Error> {
     super::managed::guard_category_in(conn, space, old).await?;
-    super::managed::guard_category_in(conn, space, new).await?;
+    super::managed::carry_category_records_in(conn, space, old, new)
+        .await
+        .map_err(|error| {
+            sqlx::Error::Protocol(match error {
+                DocumentError::PublishingInProgress => {
+                    "A post in this category is being published. Try again in a moment.".into()
+                }
+                DocumentError::AddressInUse => {
+                    "A post already exists at one of the new addresses".into()
+                }
+                error => error.to_string(),
+            })
+        })?;
     let result = sqlx::query(sq(
         "UPDATE posts SET category=$1,history_start_oid=NULL WHERE space=$2 AND category=$3",
     ))
@@ -336,7 +349,16 @@ pub async fn move_category_posts(
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     super::managed::guard_category_in(&mut tx, from_space, from_cat).await?;
-    super::managed::guard_category_in(&mut tx, to_space, to_cat).await?;
+    if from_space != to_space
+        && super::managed::category_has_heads_in(&mut tx, from_space, from_cat).await?
+    {
+        return Err(anyhow::Error::new(DocumentError::CrossSpaceMove));
+    }
+    if from_space == to_space {
+        super::managed::carry_category_records_in(&mut tx, from_space, from_cat, to_cat)
+            .await
+            .map_err(anyhow::Error::new)?;
+    }
     if from_space != to_space
         && references::at_address(&mut *tx, "space", "", "", from_space)
             .await?

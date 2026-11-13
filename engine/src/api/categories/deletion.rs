@@ -1,5 +1,6 @@
 //! Relocate category posts and generated directories under one recovery owner.
 use crate::api::categories::*;
+use sakka_db::post_documents::{DocumentError, PostLocation};
 use std::{
     collections::HashSet,
     path::{Path as FsPath, PathBuf},
@@ -94,6 +95,7 @@ pub async fn delete(
         })
         .await??;
         let config_bytes = scan.config_bytes;
+        let scanned: HashSet<String> = scan.posts.iter().map(|post| post.slug.clone()).collect();
         let mut posts = observe_posts(scan.posts);
         loop {
             let (post, remaining) =
@@ -113,13 +115,24 @@ pub async fn delete(
                 && !sakka_content::content::graph::is_future_publish_at(&fm);
             let old =
                 sakka_db::posts::row_from_fm(&space, &slug, &post.slug, &fm, &post.path, None);
-            sakka_db::posts::upsert_in(&mut tx, &old).await?;
+            if sakka_db::posts::managed_at_in(&mut tx, &space, &slug, &post.slug).await?.is_some() {
+                let from = PostLocation { space: space.clone(), category: slug.clone(), slug: post.slug.clone() };
+                if sakka_db::posts::read_move_file_state_in(&mut tx, &from).await?.is_none() {
+                    return Err(ApiError::conflict(format!("Move or remove '{}.typ' before deleting this category", post.slug)));
+                }
+                if destination_space != space {
+                    return Err(ApiError::conflict(format!("Post '{}' cannot move to another space", post.slug)));
+                }
+            } else {
+                sakka_db::posts::upsert_in(&mut tx, &old).await?;
+            }
             let new = sakka_db::posts::PostRow {
                 space: destination_space.into(),
                 category: destination_category.into(),
                 ..old
             };
-            sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post.slug, &new).await?;
+            sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post.slug, &new).await
+                .map_err(|error| relocate_error(error, &post.slug))?;
             moves.push((post.path, post.destination));
             if post.chosen {
                 moved_to_target += 1;
@@ -127,6 +140,31 @@ pub async fn delete(
                 moved_to_general += 1;
             }
         }
+        let active = sakka_db::posts::active_heads_in_category_in(&mut tx, &space, &slug).await?;
+        for post in active.into_iter().filter(|post| !scanned.contains(post)) {
+            let chosen = selected.contains(post.as_str());
+            let (destination_space, destination_category) = if chosen {
+                (target_space, target_category)
+            } else {
+                (space.as_str(), "general")
+            };
+            if destination_space != space {
+                return Err(ApiError::conflict(format!("Post '{post}' cannot move to another space")));
+            }
+            let from = PostLocation { space: space.clone(), category: slug.clone(), slug: post.clone() };
+            let mut row = sakka_db::posts::read_move_row_in(&mut tx, &from).await?;
+            row.space = destination_space.into();
+            row.category = destination_category.into();
+            sakka_db::posts::relocate_in(&mut tx, &space, &slug, &post, &row).await
+                .map_err(|error| relocate_error(error, &post))?;
+            if chosen { moved_to_target += 1; } else { moved_to_general += 1; }
+        }
+        sakka_db::posts::carry_category_records_in(&mut tx, &space, &slug, "general").await
+            .map_err(|error| match error {
+                DocumentError::PublishingInProgress => ApiError::conflict("A post in this category is being published. Try again in a moment."),
+                DocumentError::AddressInUse => ApiError::conflict("A post in Trash has the same address as a post in general. Delete it permanently from Trash first."),
+                error => ApiError::from(anyhow::Error::new(error)),
+            })?;
         sakka_db::categories::delete_in(&mut tx, &space, &slug).await?;
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
@@ -175,6 +213,19 @@ pub async fn delete(
         }))
     })
     .await
+}
+
+fn relocate_error(error: anyhow::Error, slug: &str) -> ApiError {
+    match error.downcast::<DocumentError>() {
+        Ok(DocumentError::PublishingInProgress) => {
+            ApiError::conflict("A post in this category is being published. Try again in a moment.")
+        }
+        Ok(DocumentError::AddressInUse) => {
+            ApiError::conflict(format!("Post '{slug}' already exists in target category"))
+        }
+        Ok(error) => ApiError::from(anyhow::Error::new(error)),
+        Err(error) => ApiError::from(error),
+    }
 }
 
 /// The category's legacy paths, checked before any of its rows change.
