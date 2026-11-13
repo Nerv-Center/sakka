@@ -38,30 +38,6 @@ async fn legacy_baseline_fixture() -> (Pool, crate::test_support::TestWriter, Po
 }
 
 #[tokio::test]
-async fn moving_a_legacy_baseline_keeps_its_published_row() {
-    let (p, a, adopted) = legacy_baseline_fixture().await;
-    let before = crate::build_revision::read(&p).await.unwrap();
-    move_document(
-        &p,
-        a.grant(),
-        &adopted.post_id,
-        "1",
-        PostLocation {
-            slug: "moved".into(),
-            ..adopted.location
-        },
-    )
-    .await
-    .unwrap();
-    let rows = crate::posts::list_all(&p, 100, 0).await.unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].slug, "legacy");
-    assert!(!rows[0].draft);
-    assert_eq!(crate::build_revision::read(&p).await.unwrap(), before);
-    cleanup(p).await;
-}
-
-#[tokio::test]
 async fn tombstoning_a_legacy_baseline_keeps_its_published_row() {
     let (p, a, adopted) = legacy_baseline_fixture().await;
     let before = crate::build_revision::read(&p).await.unwrap();
@@ -122,9 +98,10 @@ async fn a_manual_move_takes_the_draft_row_along() {
         slug: "chosen".into(),
         ..first.location.clone()
     };
-    let moved = move_document(&p, a.grant(), &first.post_id, "1", location.clone())
+    crate::test_support::move_record(&p, &first.post_id, &location)
         .await
         .unwrap();
+    let moved = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
     assert_eq!(moved.location, location);
     assert!(!moved.address_follows_title);
     let rows = crate::posts::list_all(&p, 100, 0).await.unwrap();
@@ -386,18 +363,17 @@ async fn address_stops_following_after_publish_and_after_a_manual_move() {
         .await
         .unwrap();
     assert!(first.address_follows_title);
-    let moved = move_document(
+    crate::test_support::move_record(
         &p,
-        a.grant(),
         &first.post_id,
-        "1",
-        PostLocation {
+        &PostLocation {
             slug: "chosen".into(),
             ..first.location.clone()
         },
     )
     .await
     .unwrap();
+    let moved = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
     assert!(!moved.address_follows_title);
     let saved = save_title(&p, &a, &moved, "New title", Some("new-title")).await;
     assert_eq!(saved.location.slug, "chosen");

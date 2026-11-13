@@ -323,18 +323,19 @@ async fn post_schedules_move_keeps_capture_and_tombstone_cancels_waiting() {
     schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
-    let moved = post_documents::move_document(
+    crate::test_support::move_record(
         &p,
-        a.grant(),
         &s.post_id,
-        "1",
-        post_documents::PostLocation {
+        &post_documents::PostLocation {
             slug: "moved".into(),
             ..s.location.clone()
         },
     )
     .await
     .unwrap();
+    let moved = post_documents::get_document(&p, &a.reader(), &s.post_id)
+        .await
+        .unwrap();
     assert_eq!(moved.schedule.unwrap().saved_revision, "1");
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     let json: String = sqlx::query_scalar(
@@ -344,7 +345,7 @@ async fn post_schedules_move_keeps_capture_and_tombstone_cancels_waiting() {
     .await
     .unwrap();
     let input: PublishedPostInput = serde_json::from_str(&json).unwrap();
-    assert_eq!(input.location, s.location);
+    assert_eq!(input.location, moved.location);
     let (b, t) = seed(&p, "deleted").await;
     schedule_post(&p, b.grant(), &t.post_id, req("2026-10-27T12:00:00Z"))
         .await

@@ -235,46 +235,6 @@ async fn a_missing_file_unpublishes_once() {
 }
 
 #[tokio::test]
-async fn a_file_edit_of_a_moved_draft_leaves_the_draft_alone() {
-    let (p, a) = fixture().await;
-    let first = published(&p, &a).await;
-    let input = live(&p, &first.post_id).await;
-    let moved = move_document(
-        &p,
-        a.grant(),
-        &first.post_id,
-        &first.draft_revision,
-        PostLocation {
-            slug: "moved".into(),
-            ..first.location.clone()
-        },
-    )
-    .await
-    .unwrap();
-    let raw = changed(&input, "Edited at published address");
-    assert!(matches!(
-        record_file_edit(&p, &input.location, &raw, None)
-            .await
-            .unwrap(),
-        FileEditOutcome::Recorded {
-            draft_followed: false,
-            ..
-        }
-    ));
-    let after = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
-    assert_eq!(after.location, moved.location);
-    assert_eq!(after.draft_revision, moved.draft_revision);
-    assert_eq!(after.document, moved.document);
-    assert_eq!(
-        record_file_edit(&p, &moved.location, &raw, None)
-            .await
-            .unwrap(),
-        FileEditOutcome::NoRecord
-    );
-    cleanup(p).await;
-}
-
-#[tokio::test]
 async fn a_file_with_new_linked_tables_is_ignored() {
     use sakka_content::content::table_sources::BindingResolution;
     let (p, a) = fixture().await;

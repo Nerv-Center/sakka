@@ -186,20 +186,32 @@ pub(crate) async fn move_document(
     Json(body): Json<MoveDocumentRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
     let current = store::get_document(&state.pool, &reader(&user), &post).await?;
+    if current.draft_revision != body.expected_revision {
+        return Err(DocumentError::Conflict.into());
+    }
     let location = PostLocation {
-        space: current.location.space,
+        space: current.location.space.clone(),
         category: body.category,
         slug: body.slug,
     };
-    Ok(PrivateJson(
-        store::move_document(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            &post,
-            &body.expected_revision,
-            location,
+    if location == current.location {
+        return Ok(PrivateJson(current));
+    }
+    let (move_state, move_user) = (state.clone(), user.clone());
+    crate::api::mutation::run(state.clone(), move |operation| async move {
+        crate::api::posts::move_post_core(
+            &move_state,
+            &operation,
+            &move_user,
+            &headers,
+            &current.location,
+            &location,
         )
-        .await?,
+        .await
+    })
+    .await??;
+    Ok(PrivateJson(
+        store::get_document(&state.pool, &reader(&user), &post).await?,
     ))
 }
 pub(crate) async fn tombstone(

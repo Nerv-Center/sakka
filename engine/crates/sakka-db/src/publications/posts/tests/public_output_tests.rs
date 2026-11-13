@@ -207,18 +207,19 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     .execute(&p)
     .await
     .unwrap();
-    let moved = post_documents::move_document(
+    crate::test_support::move_record(
         &p,
-        a.grant(),
         &adopted.post_id,
-        &adopted.draft_revision,
-        PostLocation {
+        &PostLocation {
             slug: "moved".into(),
             ..first.location.clone()
         },
     )
     .await
     .unwrap();
+    let moved = post_documents::get_document(&p, &a.reader(), &adopted.post_id)
+        .await
+        .unwrap();
     let mut private = moved.document.clone();
     private.metadata.visibility = "private".into();
     let saved = post_documents::save_document(

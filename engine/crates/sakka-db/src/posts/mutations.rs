@@ -179,9 +179,29 @@ pub async fn relocate_in(
     slug: &str,
     row: &PostRow,
 ) -> Result<()> {
-    super::managed::guard_legacy_in(conn, space, category, slug).await?;
-    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
-
+    let record = crate::posts::managed::managed_at_in(conn, space, category, slug).await?;
+    let target =
+        crate::posts::managed::managed_at_in(conn, &row.space, &row.category, &row.slug).await?;
+    if target.is_some() && target != record {
+        return Err(anyhow::Error::new(
+            crate::post_documents::DocumentError::AddressInUse,
+        ));
+    }
+    crate::posts::managed::carry_record_in(
+        conn,
+        &crate::post_documents::PostLocation {
+            space: space.into(),
+            category: category.into(),
+            slug: slug.into(),
+        },
+        &crate::post_documents::PostLocation {
+            space: row.space.clone(),
+            category: row.category.clone(),
+            slug: row.slug.clone(),
+        },
+    )
+    .await
+    .map_err(anyhow::Error::new)?;
     relocate_row_in(conn, space, category, slug, row).await
 }
 

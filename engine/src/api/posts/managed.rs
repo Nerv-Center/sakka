@@ -37,13 +37,52 @@ pub(super) async fn require_legacy_write(
     category: &str,
     slug: &str,
 ) -> Result<(), ApiError> {
+    if authorized_record_address(state, user, space, category, slug)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) async fn require_record_address(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<(), ApiError> {
+    if let Some(location) = authorized_record_address(state, user, space, category, slug).await?
+        && (
+            location.space.as_str(),
+            location.category.as_str(),
+            location.slug.as_str(),
+        ) != (space, category, slug)
+    {
+        return Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        ));
+    }
+    Ok(())
+}
+
+async fn authorized_record_address(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<PostLocation>, ApiError> {
     validate_route(space, category, Some(slug))?;
     let id = {
         let mut conn = state.pool.acquire().await?;
         sakka_db::posts::managed_at_in(&mut conn, space, category, slug).await?
     };
     if let Some(id) = id {
-        sakka_db::post_documents::get_document(
+        let document = sakka_db::post_documents::get_document(
             &state.pool,
             &sakka_db::post_documents::DocumentReader::new(user.id),
             &id,
@@ -58,11 +97,9 @@ pub(super) async fn require_legacy_write(
             }
             other => ApiError::internal(other),
         })?;
-        return Err(ApiError::conflict(
-            "Managed post requires the document editor",
-        ));
+        return Ok(Some(document.location));
     }
-    Ok(())
+    Ok(None)
 }
 pub(super) fn public_source(
     overlay: &PublishedInputOverlay,

@@ -47,28 +47,6 @@ async fn location_create_refuses_names_the_renderer_rejects() {
     cleanup(p).await;
 }
 #[tokio::test]
-async fn location_move_refuses_names_the_renderer_rejects() {
-    let (p, a) = fixture().await;
-    let first = create_document(&p, a.grant(), request()).await.unwrap();
-    for slug in refused_slugs() {
-        let result = move_document(&p, a.grant(), &first.post_id, "1", at(&slug)).await;
-        assert!(
-            matches!(result, Err(DocumentError::Invalid(_))),
-            "{slug}: {result:?}"
-        );
-    }
-    assert_eq!(
-        get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
-        first,
-        "A refused move leaves the head unchanged"
-    );
-    let moved = move_document(&p, a.grant(), &first.post_id, "1", at(&"s".repeat(251)))
-        .await
-        .unwrap();
-    assert_eq!(moved.location.slug.len(), 251);
-    cleanup(p).await;
-}
-#[tokio::test]
 async fn location_adoption_refusal_leaves_the_post_legacy() {
     let (p, a) = fixture().await;
     let fm = sakka_content::content::frontmatter::parse_frontmatter(RAW)
@@ -139,7 +117,7 @@ async fn location_restore_cannot_reactivate_a_tombstone_at_a_stored_bad_name() {
     cleanup(p).await;
 }
 #[tokio::test]
-async fn location_stored_bad_name_stays_readable_and_can_move_out() {
+async fn location_stored_bad_name_stays_readable() {
     let (p, a) = fixture().await;
     let post = stored_at(&p, &a, "a:b").await;
     let found = find_by_location(&p, &a.reader(), &at("a:b"))
@@ -157,9 +135,5 @@ async fn location_stored_bad_name_stays_readable_and_can_move_out() {
             .unwrap(),
         vec![at("a:b")]
     );
-    let moved = move_document(&p, a.grant(), &post, "1", at("fixed"))
-        .await
-        .unwrap();
-    assert_eq!(moved.location, at("fixed"));
     cleanup(p).await;
 }

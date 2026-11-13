@@ -33,6 +33,7 @@ pub(crate) use management::private_inventory_response;
 mod mutations;
 pub use mutations::{create, update};
 mod lifecycle;
+pub(crate) use lifecycle::move_post_core;
 mod mirror_head;
 #[cfg(test)]
 use lifecycle::MovePost;

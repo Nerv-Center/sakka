@@ -107,12 +107,10 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         Some(first.post_id.as_str())
     );
     drop(conn);
-    move_document(
+    crate::test_support::move_record(
         &pool,
-        actor.grant(),
         &first.post_id,
-        "1",
-        PostLocation {
+        &PostLocation {
             space: "news".into(),
             category: "ÖVRIGT".into(),
             slug: "ÄNDRAD".into(),

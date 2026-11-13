@@ -119,3 +119,17 @@ impl From<DocumentError> for AuthoringError {
         }
     }
 }
+impl From<crate::api::ApiError> for AuthoringError {
+    fn from(error: crate::api::ApiError) -> Self {
+        let mut mapped = match error.status() {
+            StatusCode::UNAUTHORIZED => Self::credential_revoked(),
+            StatusCode::FORBIDDEN => Self::new(StatusCode::FORBIDDEN, "denied", ""),
+            StatusCode::NOT_FOUND => Self::new(StatusCode::NOT_FOUND, "missing", ""),
+            StatusCode::CONFLICT => Self::new(StatusCode::CONFLICT, "conflict", ""),
+            StatusCode::BAD_REQUEST => Self::invalid(""),
+            _ => Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", ""),
+        };
+        mapped.message = error.1;
+        mapped
+    }
+}

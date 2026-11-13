@@ -79,16 +79,6 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::CONFLICT);
-    let r = router
-        .clone()
-        .oneshot(post_request(
-            "/spaces/news/general/posts/original/move",
-            Some(&token),
-            serde_json::json!({"target_space":"news","target_category":"other"}),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(r.status(), StatusCode::CONFLICT);
     assert_eq!(std::fs::read(&source).unwrap(), original);
     let r = router
         .clone()
@@ -103,9 +93,11 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
     let moved: serde_json::Value =
         serde_json::from_slice(&to_bytes(r.into_body(), 16 * 1024 * 1024).await.unwrap()).unwrap();
     assert_eq!(moved["postId"], id);
-    assert_eq!(moved["draftRevision"], "2");
-    let removal_request =
-        serde_json::json!({"expectedRevision":"2","requestId":uuid::Uuid::new_v4().to_string()});
+    assert_eq!(moved["draftRevision"], adopted["draftRevision"]);
+    let moved_source = tmp.path().join("content/news/general/renamed.typ");
+    assert!(!source.exists());
+    assert_eq!(std::fs::read(&moved_source).unwrap(), original);
+    let removal_request = serde_json::json!({"expectedRevision":moved["draftRevision"],"requestId":uuid::Uuid::new_v4().to_string()});
     let r = router
         .clone()
         .oneshot(req(
@@ -154,7 +146,7 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
-    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert_eq!(std::fs::read(&moved_source).unwrap(), original);
 }
 
 #[tokio::test]

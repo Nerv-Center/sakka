@@ -58,7 +58,10 @@ mod mutations;
 mod portable;
 pub(crate) use date_order::backfill as backfill_date_order;
 pub(crate) use managed::{guard_category_in, index_published_in};
-pub use managed::{guard_legacy_in, managed_at_in};
+pub use managed::{
+    guard_legacy_in, managed_at_in, read_move_draft_source_in, read_move_file_state_in,
+    read_move_row_in,
+};
 pub(crate) use portable::backfill as backfill_portable_keys;
 #[cfg(test)]
 mod date_order_tests;
@@ -852,6 +855,8 @@ pub async fn cascade_category_rename(
     Ok(())
 }
 
+#[cfg(test)]
+mod record_move_tests;
 #[cfg(test)]
 mod row_tests;
 #[cfg(test)]

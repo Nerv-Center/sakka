@@ -223,6 +223,31 @@ pub async fn seed(pool: &crate::Pool) {
     crate::content_references::backfill(pool).await.unwrap();
 }
 
+/// Move database identity in fixtures that do not exercise filesystem operations.
+pub async fn move_record(
+    pool: &crate::Pool,
+    post: &str,
+    to: &crate::post_documents::PostLocation,
+) -> anyhow::Result<()> {
+    let from: (String, String, String) = sqlx::query_as(crate::sq(
+        "SELECT space,category,slug FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(pool)
+    .await?;
+    let mut row: crate::posts::PostRow = sqlx::query_as(crate::sq(
+        "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&from.0)
+    .bind(&from.1)
+    .bind(&from.2)
+    .fetch_one(pool)
+    .await?;
+    row.category = to.category.clone();
+    row.slug = to.slug.clone();
+    crate::posts::relocate(pool, &from.0, &from.1, &from.2, &row).await
+}
+
 /// Reject a write inside the database so callers must exercise rollback paths.
 pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
     create_rejection(pool, table, event, None).await;

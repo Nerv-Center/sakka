@@ -12,7 +12,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
         category: "drafts".into(),
         slug: "moved".into(),
     };
-    let moved = move_document(&p, a.grant(), &first.post_id, "1", location.clone())
+    crate::test_support::move_record(&p, &first.post_id, &location)
         .await
         .unwrap();
     let inventory = rows(&p, &a, Some("news")).await.unwrap();
@@ -22,7 +22,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
     };
     assert_eq!(summary.location, location);
     assert_eq!(summary.metadata.title, "Original private");
-    tombstone_document(&p, a.grant(), &first.post_id, &moved.draft_revision)
+    tombstone_document(&p, a.grant(), &first.post_id, &first.draft_revision)
         .await
         .unwrap();
     assert!(rows(&p, &a, None).await.unwrap().is_empty());

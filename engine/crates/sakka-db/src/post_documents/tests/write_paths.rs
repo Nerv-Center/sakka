@@ -10,7 +10,6 @@ pub(super) enum ManagedWrite {
     Save,
     SaveOnce,
     Restore,
-    Move,
     Tombstone,
     Purge,
     Publish,
@@ -19,11 +18,10 @@ pub(super) enum ManagedWrite {
     Removal,
 }
 
-pub(super) const ALL_WRITES: [ManagedWrite; 10] = [
+pub(super) const ALL_WRITES: [ManagedWrite; 9] = [
     ManagedWrite::Save,
     ManagedWrite::SaveOnce,
     ManagedWrite::Restore,
-    ManagedWrite::Move,
     ManagedWrite::Tombstone,
     ManagedWrite::Purge,
     ManagedWrite::Publish,
@@ -158,14 +156,6 @@ pub(super) async fn run(
         .await
         .map(drop),
         ManagedWrite::Restore => restore_revision(p, actor, post, "2", "1").await.map(drop),
-        ManagedWrite::Move => {
-            let location = PostLocation {
-                space: "news".into(),
-                category: "moved".into(),
-                slug: post.into(),
-            };
-            move_document(p, actor, post, "2", location).await.map(drop)
-        }
         ManagedWrite::Tombstone => tombstone_document(p, actor, post, "2").await,
         ManagedWrite::Purge => purge_retained_document(p, actor, post, "2").await,
         ManagedWrite::Publish => enqueue_post(p, actor, post, "2", &request_id)

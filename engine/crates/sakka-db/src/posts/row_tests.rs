@@ -19,10 +19,10 @@ async fn legacy_relocate_into_a_managed_address_is_still_refused() {
     let error = relocate_in(&mut tx, "news", "articles", "legacy", &row)
         .await
         .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Managed post requires the document editor"
-    );
+    assert!(matches!(
+        error.downcast_ref::<crate::post_documents::DocumentError>(),
+        Some(crate::post_documents::DocumentError::AddressInUse)
+    ));
     tx.rollback().await.unwrap();
     assert_eq!(list_all(&pool, 10, 0).await.unwrap()[0].slug, "legacy");
     crate::test_support::cleanup(pool).await;

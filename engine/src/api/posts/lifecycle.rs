@@ -1,5 +1,6 @@
 //! Move, trash and restore-safe source mutations with retained content identities.
 use crate::api::posts::*;
+use sakka_db::post_documents::{DocumentError, PostLocation};
 
 #[derive(Deserialize)]
 pub struct MovePost {
@@ -15,150 +16,193 @@ pub async fn move_post(
     Json(payload): Json<MovePost>,
 ) -> Result<Json<PostEntry>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        validate_slug(&space)?;
-        validate_slug(&category)?;
-        validate_slug(&slug)?;
-        managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
-        validate_slug(&payload.target_space)?;
-        validate_slug(&payload.target_category)?;
-
-        let author_id =
-            sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
-        require_owner_or_admin(&auth_user, author_id)?;
-        require_space_write(&state.pool, &auth_user, &space).await?;
-        require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
-        let mut tx = crate::api::begin_content_write_for_spaces(
-            &state.pool,
-            &headers,
-            state.is_https,
+        move_post_core(
+            &state,
+            &operation,
             &auth_user,
-            &space,
-            Some(&payload.target_space),
-            Some((&category, &slug)),
+            &headers,
+            &PostLocation {
+                space,
+                category,
+                slug: slug.clone(),
+            },
+            &PostLocation {
+                space: payload.target_space,
+                category: payload.target_category,
+                slug,
+            },
         )
-        .await?;
-        let author_id =
-            sakka_db::posts::find_author_id_in(&mut tx, &space, &category, &slug).await?;
-        let target_space = sakka_db::spaces::get_in(&mut tx, &payload.target_space).await?;
-        let moves_to_private_space = target_space
-            .as_ref()
-            .is_some_and(|row| !row.visibility.is_readable_without_role());
-        let target_codename = target_space.and_then(|row| row.git_remote);
+        .await
+    })
+    .await?
+    .map(Json)
+    .map_err(|error| ApiError::conflict(error.to_string()))
+}
 
-        let content_dir = state.project_dir.join("content");
-        let src_path = content_dir
-            .join(&space)
-            .join(&category)
-            .join(format!("{}.typ", slug));
-
-        if !src_path.exists() {
+pub(crate) async fn move_post_core(
+    state: &AppState,
+    operation: &crate::mutation_store::operation::Operation,
+    user: &AuthUser,
+    headers: &HeaderMap,
+    from: &PostLocation,
+    to: &PostLocation,
+) -> Result<Result<PostEntry, DocumentError>, ApiError> {
+    for part in [
+        &from.space,
+        &from.category,
+        &from.slug,
+        &to.space,
+        &to.category,
+        &to.slug,
+    ] {
+        validate_slug(part)?;
+    }
+    to.route_key()
+        .map_err(|_| ApiError::bad_request("Invalid document location"))?;
+    managed::require_record_address(state, user, &from.space, &from.category, &from.slug).await?;
+    let author_id =
+        sakka_db::posts::find_author_id(&state.pool, &from.space, &from.category, &from.slug)
+            .await?;
+    require_owner_or_admin(user, author_id)?;
+    require_space_write(&state.pool, user, &from.space).await?;
+    require_space_write(&state.pool, user, &to.space).await?;
+    let mut tx = crate::api::begin_content_write_for_spaces(
+        &state.pool,
+        headers,
+        state.is_https,
+        user,
+        &from.space,
+        Some(&to.space),
+        Some((&from.category, &from.slug)),
+    )
+    .await?;
+    let author_id =
+        sakka_db::posts::find_author_id_in(&mut tx, &from.space, &from.category, &from.slug)
+            .await?;
+    let target_space = sakka_db::spaces::get_in(&mut tx, &to.space).await?;
+    let moves_to_private_space = target_space
+        .as_ref()
+        .is_some_and(|row| !row.visibility.is_readable_without_role());
+    let target_codename = target_space.and_then(|row| row.git_remote);
+    let content_dir = state.project_dir.join("content");
+    let src_path = content_dir
+        .join(&from.space)
+        .join(&from.category)
+        .join(format!("{}.typ", from.slug));
+    let has_file = src_path.exists();
+    if !has_file {
+        let head = sakka_db::posts::read_move_file_state_in(&mut tx, from).await?;
+        if !head.is_some_and(|(live, removed)| live.is_none() || removed) {
             return Err(ApiError::not_found(format!(
                 "Post not found: {}/{}/{}",
-                space, category, slug
+                from.space, from.category, from.slug
             )));
         }
-
-        let target_dir = content_dir
-            .join(&payload.target_space)
-            .join(&payload.target_category);
-        if !target_dir.exists() {
-            return Err(ApiError::not_found(format!(
-                "Target category '{}/{}' not found",
-                payload.target_space, payload.target_category
-            )));
-        }
-
-        let dest_path = target_dir.join(format!("{}.typ", slug));
-        if dest_path.exists() {
-            return Err(ApiError::conflict(format!(
-                "Post '{}' already exists in {}/{}",
-                slug, payload.target_space, payload.target_category
-            )));
-        }
-
-        // Read frontmatter before moving (we need it for the response)
+    }
+    let target_dir = content_dir.join(&to.space).join(&to.category);
+    if has_file && !target_dir.exists() {
+        return Err(ApiError::not_found(format!(
+            "Target category '{}/{}' not found",
+            to.space, to.category
+        )));
+    }
+    let dest_path = target_dir.join(format!("{}.typ", to.slug));
+    if dest_path.exists() {
+        return Err(ApiError::conflict(format!(
+            "Post '{}' already exists in {}/{}",
+            to.slug, to.space, to.category
+        )));
+    }
+    let (fm, row) = if has_file {
         let raw = tokio::fs::read_to_string(&src_path).await?;
         let (fm, _) = parse_frontmatter(&raw)?;
-        let loses_public_readability = moves_to_private_space
-            && !fm.draft
-            && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::graph::is_future_publish_at(&fm);
-
-        sakka_db::posts::relocate_in(
-            &mut tx,
-            &space,
-            &category,
-            &slug,
-            &sakka_db::posts::row_from_fm(
-                &payload.target_space,
-                &payload.target_category,
-                &slug,
-                &fm,
-                &src_path,
-                author_id,
-            ),
-        )
-        .await?;
-        if loses_public_readability {
-            sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+        let row = sakka_db::posts::row_from_fm(
+            &to.space,
+            &to.category,
+            &to.slug,
+            &fm,
+            &src_path,
+            author_id,
+        );
+        (fm, row)
+    } else {
+        let mut row = sakka_db::posts::read_move_row_in(&mut tx, from).await?;
+        row.space = to.space.clone();
+        row.category = to.category.clone();
+        row.slug = to.slug.clone();
+        let raw = sakka_db::posts::read_move_draft_source_in(&mut tx, from).await?;
+        (parse_frontmatter(&raw)?.0, row)
+    };
+    let loses_public_readability = moves_to_private_space
+        && !fm.draft
+        && fm.visibility.is_readable_without_grant()
+        && !sakka_content::content::graph::is_future_publish_at(&fm);
+    if let Err(error) =
+        sakka_db::posts::relocate_in(&mut tx, &from.space, &from.category, &from.slug, &row).await
+    {
+        match error.downcast::<DocumentError>() {
+            Ok(
+                refusal @ (DocumentError::AddressInUse
+                | DocumentError::CrossSpaceMove
+                | DocumentError::PublishingInProgress
+                | DocumentError::Conflict),
+            ) => return Ok(Err(refusal)),
+            Ok(error) => return Err(ApiError::from(anyhow::Error::new(error))),
+            Err(error) => return Err(ApiError::from(error)),
         }
-        operation
-            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
-            .await?;
+    }
+    if loses_public_readability {
+        sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+    }
+    operation
+        .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+        .await?;
+    if has_file {
         operation.move_path(&src_path, &dest_path).await?;
-        operation.finish(tx.commit().await).await?;
-
+    }
+    operation.finish(tx.commit().await).await?;
+    if has_file {
         let target_head_before =
             crate::api::posts::mirror_head::before(&state.project_dir, target_codename.as_deref())
                 .await;
-
-        // Commit removal from source space and addition to target space
-        let old_rel = format!("content/{}/{}/{}.typ", space, category, slug);
-        let new_rel = format!(
-            "content/{}/{}/{}.typ",
-            payload.target_space, payload.target_category, slug
-        );
+        let old_rel = format!("content/{}/{}/{}.typ", from.space, from.category, from.slug);
+        let new_rel = format!("content/{}/{}/{}.typ", to.space, to.category, to.slug);
         let msg = format!(
             "Move {}/{}/{} to {}/{}/{}",
-            space, category, slug, payload.target_space, payload.target_category, slug
+            from.space, from.category, from.slug, to.space, to.category, to.slug
         );
-        crate::api::commit_for_space(&state, &space, vec![old_rel], msg.clone()).await;
-        crate::api::commit_for_space(&state, &payload.target_space, vec![new_rel], msg).await;
-
+        crate::api::commit_for_space(state, &from.space, vec![old_rel], msg.clone()).await;
+        crate::api::commit_for_space(state, &to.space, vec![new_rel], msg).await;
         if let Some(codename) = target_codename.as_deref()
             && let Some(author_id) = author_id
         {
-            let repo_rel = format!(
-                "{}/{}/{}.typ",
-                payload.target_space, payload.target_category, slug
-            );
-            let project_dir = &state.project_dir;
-            let before = target_head_before.as_ref();
-            if let Some(head_after) =
-                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before)
-                    .await
+            let repo_rel = format!("{}/{}/{}.typ", to.space, to.category, to.slug);
+            if let Some(head_after) = crate::api::posts::mirror_head::after(
+                &state.project_dir,
+                codename,
+                &repo_rel,
+                target_head_before.as_ref(),
+            )
+            .await
             {
                 sakka_db::posts::record_history_start(
                     &state.pool,
-                    &payload.target_space,
-                    &payload.target_category,
-                    &slug,
+                    &to.space,
+                    &to.category,
+                    &to.slug,
                     &head_after,
                     author_id,
                 )
                 .await?;
             }
         }
-
-        state.build_queue.build_background();
-
-        Ok(Json(PostEntry {
-            info: post_info(slug, &fm),
-            space: payload.target_space,
-            category: payload.target_category,
-        }))
-    })
-    .await
+    }
+    state.build_queue.build_background();
+    Ok(Ok(PostEntry {
+        info: post_info(to.slug.clone(), &fm),
+        space: to.space.clone(),
+        category: to.category.clone(),
+    }))
 }
 
 pub async fn delete(

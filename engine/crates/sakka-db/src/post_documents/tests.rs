@@ -513,20 +513,19 @@ async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
     let (p, a) = fixture().await;
     let r = request();
     let first = create_document(&p, a.grant(), r.clone()).await.unwrap();
-    let moved = move_document(
+    crate::test_support::move_record(
         &p,
-        a.grant(),
         &first.post_id,
-        "1",
-        PostLocation {
+        &PostLocation {
             slug: "renamed".into(),
             ..first.location.clone()
         },
     )
     .await
     .unwrap();
+    let moved = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
     assert_eq!(first.post_id, moved.post_id);
-    assert_eq!(moved.draft_revision, "2");
+    assert_eq!(moved.draft_revision, first.draft_revision);
     assert_eq!(
         history(&p, &a.reader(), &first.post_id).await.unwrap()[0].location,
         first.location
@@ -538,7 +537,7 @@ async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
             .unwrap()
             .is_none()
     );
-    tombstone_document(&p, a.grant(), &first.post_id, "2")
+    tombstone_document(&p, a.grant(), &first.post_id, &moved.draft_revision)
         .await
         .unwrap();
     assert!(matches!(
@@ -549,7 +548,7 @@ async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
     r.slug = Some("renamed".into());
     let recreated = create_document(&p, a.grant(), r).await.unwrap();
     assert_ne!(recreated.post_id, first.post_id);
-    assert_eq!(count(&p).await, 3);
+    assert_eq!(count(&p).await, 2);
     cleanup(p).await;
 }
 #[tokio::test]

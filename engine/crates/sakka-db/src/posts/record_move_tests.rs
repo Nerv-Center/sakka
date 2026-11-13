@@ -1,0 +1,387 @@
+//! Record relocation preserves address-bound identity and publication inputs.
+//! These database checks use export receipts without writing source files.
+use crate::content_references::{self as references, ReferenceState};
+use crate::post_documents::{
+    self, CreateDocumentRequest, DocumentError, PostDocumentState, PostLocation,
+};
+use crate::posts::{PostRow, relocate_in};
+use crate::publications::posts::{enqueue_post, tests::public_output_tests::publish};
+use crate::test_support::{TestWriter, cleanup};
+use crate::{Pool, sq};
+use sakka_content::content::{
+    published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
+};
+use sakka_content::navigation::routes::portable_key;
+
+async fn fixture() -> (Pool, TestWriter, PostDocumentState) {
+    let p = crate::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News'),('other','Other')")
+        .execute(&p)
+        .await
+        .unwrap();
+    let a = crate::test_support::writer(
+        &p,
+        crate::users::create(&p, "author", "test", crate::users::Role::User)
+            .await
+            .unwrap(),
+    )
+    .await;
+    crate::permissions::set(&p, a.user_id, "news", "author")
+        .await
+        .unwrap();
+    let first = post_documents::create_document(
+        &p,
+        a.grant(),
+        CreateDocumentRequest {
+            mode: post_documents::SaveMode::default(),
+            space: "news".into(),
+            category: "articles".into(),
+            slug: Some("entry".into()),
+            title_slug: None,
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            document: SourceEnvelope::parse(
+                "---\ntitle='Entry'\ndate='2026-11-13'\n---\nBody".into(),
+            )
+            .unwrap()
+            .draft(),
+        },
+    )
+    .await
+    .unwrap();
+    publish(&p, &a, &first.post_id, &first.draft_revision, "first").await;
+    (p, a, first)
+}
+
+fn destination(first: &PostDocumentState) -> PostLocation {
+    PostLocation {
+        category: "features".into(),
+        slug: "moved".into(),
+        ..first.location.clone()
+    }
+}
+
+async fn row_at(p: &Pool, at: &PostLocation) -> Option<PostRow> {
+    sqlx::query_as(sq(
+        "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&at.space)
+    .bind(&at.category)
+    .bind(&at.slug)
+    .fetch_optional(p)
+    .await
+    .unwrap()
+}
+
+async fn relocate(p: &Pool, from: &PostLocation, to: &PostLocation) -> anyhow::Result<()> {
+    let mut row = row_at(p, from).await.unwrap();
+    row.space = to.space.clone();
+    row.category = to.category.clone();
+    row.slug = to.slug.clone();
+    let mut tx = references::begin_write(p).await.unwrap();
+    let result = relocate_in(&mut tx, &from.space, &from.category, &from.slug, &row).await;
+    if result.is_ok() {
+        tx.commit().await.unwrap();
+    } else {
+        tx.rollback().await.unwrap();
+    }
+    result
+}
+
+async fn source(p: &Pool, post: &str) -> (String, String, String, String) {
+    sqlx::query_as(sq(
+        "SELECT space,category,slug,input_json FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(p)
+    .await
+    .unwrap()
+}
+
+async fn share(p: &Pool, a: &TestWriter, at: &PostLocation) {
+    sqlx::query(sq(
+        "INSERT INTO post_shares(space_slug,category_slug,post_slug,user_id) VALUES($1,$2,$3,$4)",
+    ))
+    .bind(&at.space)
+    .bind(&at.category)
+    .bind(&at.slug)
+    .bind(a.user_id)
+    .execute(p)
+    .await
+    .unwrap();
+}
+
+async fn share_at(p: &Pool, at: &PostLocation) -> i64 {
+    sqlx::query_scalar(sq("SELECT COUNT(*) FROM post_shares WHERE space_slug=$1 AND category_slug=$2 AND post_slug=$3"))
+        .bind(&at.space).bind(&at.category).bind(&at.slug).fetch_one(p).await.unwrap()
+}
+
+#[tokio::test]
+async fn moving_a_published_record_keeps_shares_contributors_children_and_references() {
+    let (p, a, first) = fixture().await;
+    let to = destination(&first);
+    share(&p, &a, &first.location).await;
+    sqlx::query(sq("INSERT INTO post_contributors(space,category,slug,identity,user_id,first_seen,last_seen) VALUES('news','articles','entry','author',$1,0,0)"))
+        .bind(a.user_id).execute(&p).await.unwrap();
+    sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime,parent_category,parent_slug) VALUES('news','articles','child','Child','2026-11-13',0,'articles','entry')")
+        .execute(&p).await.unwrap();
+    let mut tx = references::begin_write(&p).await.unwrap();
+    references::ensure_owned(&mut tx, "post", "news", "articles", "entry")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let before = references::owned(
+        &p,
+        "post",
+        "news",
+        "articles",
+        "entry",
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let result = relocate(&p, &first.location, &to).await;
+    assert!(result.is_ok(), "record relocation failed: {result:?}");
+    assert_eq!(share_at(&p, &to).await, 1);
+    let contributor: (String, String, String) =
+        sqlx::query_as("SELECT space,category,slug FROM post_contributors WHERE identity='author'")
+            .fetch_one(&p)
+            .await
+            .unwrap();
+    assert_eq!(
+        contributor,
+        (to.space.clone(), to.category.clone(), to.slug.clone())
+    );
+    let parent: (String, String) =
+        sqlx::query_as("SELECT parent_category,parent_slug FROM posts WHERE slug='child'")
+            .fetch_one(&p)
+            .await
+            .unwrap();
+    assert_eq!(parent, (to.category.clone(), to.slug.clone()));
+    let after = references::owned(
+        &p,
+        "post",
+        &to.space,
+        &to.category,
+        &to.slug,
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(after.key, before.key);
+    assert!(
+        references::owned(
+            &p,
+            "post",
+            "news",
+            "articles",
+            "entry",
+            ReferenceState::Active
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let head: (String,String,String,String,String,bool) = sqlx::query_as(sq("SELECT space,category,slug,category_key,slug_key,address_follows_title FROM post_document_heads WHERE post_id=$1"))
+        .bind(&first.post_id).fetch_one(&p).await.unwrap();
+    assert_eq!(
+        head,
+        (
+            to.space.clone(),
+            to.category.clone(),
+            to.slug.clone(),
+            portable_key(&to.category),
+            portable_key(&to.slug),
+            false
+        )
+    );
+    let live = source(&p, &first.post_id).await;
+    assert_eq!(
+        (&live.0, &live.1, &live.2),
+        (&to.space, &to.category, &to.slug)
+    );
+    let input: PublishedPostInput = serde_json::from_str(&live.3).unwrap();
+    assert_eq!(input.location, to);
+    input.validate().unwrap();
+    let reservations: Vec<(String, String)> = sqlx::query_as(sq(
+        "SELECT category,slug FROM post_route_reservations WHERE post_id=$1 ORDER BY category,slug",
+    ))
+    .bind(&first.post_id)
+    .fetch_all(&p)
+    .await
+    .unwrap();
+    assert!(reservations.contains(&(to.category.clone(), to.slug.clone())));
+    assert!(reservations.contains(&(first.location.category.clone(), first.location.slug.clone())));
+    assert!(row_at(&p, &first.location).await.is_none());
+    assert!(row_at(&p, &to).await.is_some());
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn moving_while_a_publication_is_building_is_refused() {
+    let (p, a, first) = fixture().await;
+    let before = source(&p, &first.post_id).await;
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    crate::publications::start(&p, &op.id, "building")
+        .await
+        .unwrap();
+    let error = relocate(&p, &first.location, &destination(&first))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            error.downcast_ref::<DocumentError>(),
+            Some(DocumentError::PublishingInProgress)
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        post_documents::get_document(&p, &a.reader(), &first.post_id)
+            .await
+            .unwrap()
+            .location,
+        first.location
+    );
+    assert_eq!(source(&p, &first.post_id).await, before);
+    assert!(row_at(&p, &first.location).await.is_some());
+    assert!(row_at(&p, &destination(&first)).await.is_none());
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn moving_a_record_to_another_space_is_refused() {
+    let (p, a, first) = fixture().await;
+    let to = PostLocation {
+        space: "other".into(),
+        ..destination(&first)
+    };
+    let error = relocate(&p, &first.location, &to).await.unwrap_err();
+    assert!(
+        matches!(
+            error.downcast_ref::<DocumentError>(),
+            Some(DocumentError::CrossSpaceMove)
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        post_documents::get_document(&p, &a.reader(), &first.post_id)
+            .await
+            .unwrap()
+            .location,
+        first.location
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publishing_after_a_move_uses_the_new_address() {
+    let (p, a, first) = fixture().await;
+    let to = destination(&first);
+    let result = relocate(&p, &first.location, &to).await;
+    assert!(result.is_ok(), "record relocation failed: {result:?}");
+    let current = post_documents::get_document(&p, &a.reader(), &first.post_id)
+        .await
+        .unwrap();
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &current.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    assert_eq!(input.location, to);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publishing_never_deletes_the_posts_row_of_another_address() {
+    let (p, a, first) = fixture().await;
+    let other = PostLocation {
+        slug: "other".into(),
+        ..first.location.clone()
+    };
+    sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('news','articles','other','Other','2026-11-13',0)")
+        .execute(&p).await.unwrap();
+    share(&p, &a, &other).await;
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "again")
+        .await
+        .unwrap();
+    let overlay = crate::publications::posts::list_published_inputs(&p, Some(&input))
+        .await
+        .unwrap();
+    let mut tx = p.begin().await.unwrap();
+    crate::post_exports::record_in(
+        &mut tx,
+        "again",
+        &overlay,
+        &std::collections::BTreeSet::from([first.post_id.clone()]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    crate::post_exports::finish(&p, "again").await.unwrap();
+    sqlx::query(sq(
+        "UPDATE post_published_sources SET slug='other' WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+    crate::publications::succeed(&p, &op.id).await.unwrap();
+    assert!(
+        row_at(&p, &other).await.is_some(),
+        "publication deleted the unrelated posts row"
+    );
+    assert_eq!(share_at(&p, &other).await, 1);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publishing_a_record_whose_row_was_left_at_its_old_address_moves_the_row() {
+    let (p, a, first) = fixture().await;
+    share(&p, &a, &first.location).await;
+    let to = PostLocation {
+        slug: "moved".into(),
+        ..first.location.clone()
+    };
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET slug='moved',slug_key=$1 WHERE post_id=$2",
+    ))
+    .bind(portable_key("moved"))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+    publish(&p, &a, &first.post_id, &first.draft_revision, "again").await;
+    assert!(
+        row_at(&p, &to).await.is_some(),
+        "publication did not move the posts row to the head address"
+    );
+    assert!(row_at(&p, &first.location).await.is_none());
+    assert_eq!(share_at(&p, &to).await, 1);
+    cleanup(p).await;
+}
