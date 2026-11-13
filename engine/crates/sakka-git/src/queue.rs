@@ -22,6 +22,7 @@ pub enum CommitTarget {
 /// A commit queue that coalesces rapid commits within a short window.
 /// Instead of 4 parallel saves → 4 git commits, they become 1 commit
 /// with combined messages. Routes commits to root repo or codename repos.
+#[derive(Clone)]
 pub struct CommitQueue {
     tx: mpsc::UnboundedSender<CommitRequest>,
     /// Notified after each flush — callers can await this to know their

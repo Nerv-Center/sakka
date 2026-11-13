@@ -400,12 +400,6 @@ pub(super) async fn build_in_generation(
     // preview compilations and other spawn_blocking tasks aren't starved.
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
-    let public_spaces = preloaded
-        .spaces
-        .iter()
-        .filter(|(_, space)| space.visibility.is_readable_without_role())
-        .map(|(slug, _)| slug.clone())
-        .collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let capture = sources.clone();
     std::thread::Builder::new()
@@ -481,7 +475,6 @@ pub(super) async fn build_in_generation(
         &pool,
         &post_inputs,
         active_post.as_deref(),
-        &public_spaces,
     )
     .await?;
     let post_plan = crate::builder::publications::post_exports::plan(

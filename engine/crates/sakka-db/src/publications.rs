@@ -3,6 +3,7 @@
 
 use crate::{Db, Pool};
 use anyhow::{Result, ensure};
+use sakka_content::content::published_inputs::PostLocation;
 use sakka_content::publication_operation::{PublicationOperation, PublicationStatus};
 mod dependencies;
 mod owned;
@@ -12,6 +13,32 @@ pub(crate) use owned::{enqueue_space_navigation_in, enqueue_space_page_in};
 pub use owned::{latest_space_navigation, latest_space_page};
 pub(crate) use portals::enqueue_portal_in;
 pub use portals::latest_portal;
+
+/// The source-file action completed by a post publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PostAction {
+    /// Make the captured revision live.
+    Publish,
+    /// Replace the live copy with a draft-marked revision.
+    Unpublish,
+    /// Remove the live source file.
+    Remove,
+}
+
+/// Captured identity and message details for a completed post publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SucceededPost {
+    /// Stable identity independent of the source address.
+    pub post_id: String,
+    /// Address of the source file affected by the publication.
+    pub location: PostLocation,
+    /// Change made to the live source.
+    pub action: PostAction,
+    /// Title captured by the published or removed revision.
+    pub title: String,
+    /// Optional publication note captured at admission.
+    pub note: Option<String>,
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Operation {
@@ -219,24 +246,24 @@ pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
 
 /// Finalize the immutable request, never today's draft. The output generation
 /// must already be active and the caller must still own its writer lock.
-pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
+pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let op: Operation = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1"))
         .bind(id).fetch_one(&mut *tx).await?;
     if op.resource_kind == "post" && op.status == "succeeded" {
         tx.commit().await?;
-        return Ok(());
+        return Ok(None);
     }
     ensure!(op.status == "building", "Publication was not building");
     if op.resource_kind == "post" {
-        posts::promote(&mut tx, &op).await?;
+        let succeeded = posts::promote(&mut tx, &op).await?;
         sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
             .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
         posts::reconcile_routes(&mut tx).await?;
         tx.commit().await?;
         prune(pool).await?;
-        return Ok(());
+        return Ok(Some(succeeded));
     }
     let sql = match op.resource_kind.as_str() {
         "page" => "UPDATE page_drafts SET published_json=$1,published_revision=$2 WHERE page_id=$3",
@@ -274,7 +301,7 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
     }
     tx.commit().await?;
     prune(pool).await?;
-    Ok(())
+    Ok(None)
 }
 
 /// Only fixed, non-sensitive diagnostic messages belong in public status.

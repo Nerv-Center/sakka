@@ -376,6 +376,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         pool.clone(),
         Duration::from_millis(10),
     );
+    build_queue.set_commits(commit_queue.clone());
     // Started with the `sakka.toml` the settings tests write (`admin_state`),
     // the same base URL as `public_base_url` below.
     let startup_settings = {

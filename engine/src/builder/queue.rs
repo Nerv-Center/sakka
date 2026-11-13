@@ -6,7 +6,7 @@ use crate::builder::{BuildOperation, jobs::Jobs};
 use crate::builder::{pipeline, publications};
 use anyhow::Result;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::oneshot;
 
 type Completion = std::result::Result<BuildReport, String>;
@@ -55,6 +55,7 @@ pub struct BuildQueue {
     output_dir: PathBuf,
     pool: sakka_db::Pool,
     requests: Mutex<Requests>,
+    commits: OnceLock<sakka_git::CommitQueue>,
 }
 
 impl BuildQueue {
@@ -64,7 +65,13 @@ impl BuildQueue {
             output_dir,
             pool,
             requests: Mutex::new(Requests::default()),
+            commits: OnceLock::new(),
         })
+    }
+
+    /// Attach the source commit queue once; later calls retain the first queue.
+    pub fn set_commits(&self, commits: sakka_git::CommitQueue) {
+        let _ = self.commits.set(commits);
     }
 
     fn request(self: &Arc<Self>) -> oneshot::Receiver<Completion> {
@@ -148,14 +155,22 @@ impl BuildQueue {
                 requests.jobs.building(through);
                 through
             };
+            let mut succeeded = Vec::new();
             let result = match generation {
                 Ok(generation) => {
-                    publications::build(self.project_dir.clone(), generation, self.pool.clone())
-                        .await
+                    publications::build(
+                        self.project_dir.clone(),
+                        generation,
+                        self.pool.clone(),
+                        &mut succeeded,
+                    )
+                    .await
                 }
                 Err(error) => Err(error),
             }
             .map_err(|error| format!("{error:#}"));
+            publications::commits::commit_succeeded(self.commits.get(), &self.pool, &succeeded)
+                .await;
             // Accepted jobs from a previous process have no in-memory waiter.
             // Drain them too, without opening a second concurrent worker.
             let queued = if began {

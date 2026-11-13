@@ -251,6 +251,92 @@ async fn retained_restore_survives_already_admitted_removal_finalization() {
 }
 
 #[tokio::test]
+async fn succeed_reports_what_it_published_and_removed() {
+    use crate::publications::{PostAction, SucceededPost};
+
+    let (p, a) = fixture().await;
+    let req = request();
+    let title = req.document.metadata.title.clone();
+    let first = create_document(&p, a.grant(), req).await.unwrap();
+    let op = crate::publications::posts::enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "reported-publish")
+        .await
+        .unwrap();
+    let overlay = crate::publications::posts::list_published_inputs(&p, Some(&input))
+        .await
+        .unwrap();
+    finish_generation(&p, "reported-publish", &overlay).await;
+    sqlx::query(crate::sq(
+        "UPDATE post_publication_claims SET note='Fixed a typo' WHERE operation_id=$1",
+    ))
+    .bind(&op.id)
+    .execute(&p)
+    .await
+    .unwrap();
+    assert_eq!(
+        crate::publications::succeed(&p, &op.id).await.unwrap(),
+        Some(SucceededPost {
+            post_id: first.post_id.clone(),
+            location: first.location.clone(),
+            action: PostAction::Publish,
+            title,
+            note: Some("Fixed a typo".into()),
+        })
+    );
+    assert_eq!(
+        crate::publications::succeed(&p, &op.id).await.unwrap(),
+        None
+    );
+
+    let mut private = first.document.clone();
+    private.metadata.title = "Revision 2".into();
+    private.body = "PRIVATE B".into();
+    save_document(&p, a.grant(), &first.post_id, "1", private, None)
+        .await
+        .unwrap();
+    let removal = crate::publications::posts::enqueue_post_removal(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "2",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    restore_revision(&p, a.grant(), &first.post_id, "2", "1")
+        .await
+        .unwrap();
+    crate::publications::start(&p, &removal.id, "reported-removal")
+        .await
+        .unwrap();
+    let mut overlay = crate::publications::posts::list_published_inputs(&p, None)
+        .await
+        .unwrap();
+    overlay.posts.retain(|post| post.post_id != first.post_id);
+    finish_generation(&p, "reported-removal", &overlay).await;
+    assert_eq!(
+        crate::publications::succeed(&p, &removal.id).await.unwrap(),
+        Some(SucceededPost {
+            post_id: first.post_id,
+            location: first.location,
+            action: PostAction::Remove,
+            title: "Revision 2".into(),
+            note: None,
+        })
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn purge_needs_admin_and_rejects_live_or_publication_references() {
     let (p, owner) = fixture().await;
     let first = create_document(&p, owner.grant(), request()).await.unwrap();

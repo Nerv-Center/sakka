@@ -1,0 +1,165 @@
+//! Exercise publication commits against temporary source files and real Git mirrors.
+use super::*;
+use crate::builder::publications::commits::commit_succeeded;
+use sakka_content::content::published_inputs::PublishedInputOverlay;
+use sakka_db::publications::PostAction;
+use std::{path::Path, time::Duration};
+
+async fn activate(
+    project: &Path,
+    pool: &sakka_db::Pool,
+    op: &Operation,
+    overlay: &PublishedInputOverlay,
+) {
+    let generation = BuildGeneration::begin(&project.join("public")).unwrap();
+    publications::start(pool, &op.id, generation.id())
+        .await
+        .unwrap();
+    super::posts::record(pool, generation.id(), overlay).await;
+    std::fs::write(generation.path().join("index.html"), "Accepted").unwrap();
+    generation.publish().unwrap();
+}
+
+#[tokio::test]
+async fn a_successful_publish_commits_the_file_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = super::posts::fixture(project).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (op, overlay) = super::posts::captured(&pool, &actor, &first).await;
+    sqlx::query("UPDATE post_publication_claims SET note='  Fixed a typo  ' WHERE operation_id=$1")
+        .bind(&op.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    assert_eq!(succeeded[0].action, PostAction::Publish);
+    assert_eq!(succeeded[0].title, "Captured A");
+    let queue = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    let history =
+        sakka_git::codename_file_history(project, "mirror", "news/articles/entry.typ", 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert!(
+        history[0]
+            .message
+            .starts_with("Publish news/articles/entry: Captured A")
+    );
+    assert_eq!(history[0].note.as_deref(), Some("Fixed a typo"));
+    assert_eq!(
+        sakka_git::codename_file_at_version(
+            project,
+            "mirror",
+            &history[0].full_id,
+            "news/articles/entry.typ"
+        )
+        .unwrap()
+        .unwrap(),
+        std::fs::read_to_string(project.join("content/news/articles/entry.typ")).unwrap()
+    );
+    drop(next);
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut replay = Vec::new();
+    reconcile(&pool, &next, project, &mut replay).await.unwrap();
+    assert!(replay.is_empty());
+}
+
+#[tokio::test]
+async fn a_space_without_git_makes_no_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = super::posts::fixture(project).await;
+    let (op, overlay) = super::posts::captured(&pool, &actor, &first).await;
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    let queue = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    assert!(!project.join(".repos").exists());
+}
+
+#[tokio::test]
+async fn a_failing_commit_does_not_fail_the_publication() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = super::posts::fixture(project).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (op, overlay) = super::posts::captured(&pool, &actor, &first).await;
+    activate(project, &pool, &op, &overlay).await;
+    std::fs::write(project.join(".repos"), "").unwrap();
+    let queue = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let next = BuildGeneration::begin(&project.join("public")).unwrap();
+        let mut succeeded = Vec::new();
+        reconcile(&pool, &next, project, &mut succeeded)
+            .await
+            .unwrap();
+        assert_eq!(succeeded.len(), 1);
+        commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+    assert!(project.join(".repos").is_file());
+}
+
+#[tokio::test]
+async fn a_failing_build_still_commits_a_publication_it_recovered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = super::posts::fixture(project).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (op, overlay) = super::posts::captured(&pool, &actor, &first).await;
+    activate(project, &pool, &op, &overlay).await;
+    let commits = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    let queue =
+        crate::builder::BuildQueue::new(project.to_path_buf(), project.join("public"), pool);
+    queue.set_commits(commits);
+    assert!(queue.build().await.is_err());
+    let history =
+        sakka_git::codename_file_history(project, "mirror", "news/articles/entry.typ", 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert!(history[0].message.starts_with("Publish "));
+}

@@ -2,6 +2,7 @@ use super::*;
 use sakka_content::page_document::{PageDocument, PageDraft};
 use sakka_db::publications::Operation;
 
+mod commits;
 mod owned;
 mod posts;
 
@@ -35,7 +36,9 @@ async fn restart_after_activation_finalizes_before_next_build_reads() {
     generation.publish().unwrap();
     assert!(sakka_db::pages::list_full(&pool).await.unwrap().is_empty());
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         sakka_db::pages::list_full(&pool).await.unwrap()[0].title,
         "Requested"
@@ -57,7 +60,9 @@ async fn restart_before_activation_preserves_published_snapshot_and_queued_work(
     let op = request(&pool).await;
     let output = tmp.path().join("public");
     let generation = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &generation, tmp.path()).await.unwrap();
+    reconcile(&pool, &generation, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         publications::get(&pool, &op.id)
             .await
@@ -72,7 +77,9 @@ async fn restart_before_activation_preserves_published_snapshot_and_queued_work(
     std::fs::write(generation.path().join("index.html"), "Incomplete").unwrap();
     drop(generation);
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert!(sakka_db::pages::list_full(&pool).await.unwrap().is_empty());
     assert_eq!(
         publications::get(&pool, &op.id)
@@ -104,7 +111,7 @@ async fn reconcile_reads_the_active_manifest_off_the_runtime_thread() {
     let contents = std::fs::read(&manifest).unwrap();
     let request = {
         let (pool, project) = (pool.clone(), tmp.path().to_path_buf());
-        async move { reconcile(&pool, &next, &project).await }
+        async move { reconcile(&pool, &next, &project, &mut Vec::new()).await }
     };
     crate::test_fifo::assert_reads_off_runtime(&manifest, &contents, request)
         .await
@@ -175,7 +182,9 @@ async fn portal_restart_finalizes_export_only_for_the_activated_revision() {
     std::fs::write(generation.path().join("index.html"), "Published").unwrap();
     generation.publish().unwrap();
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     let exported: PageDocument = serde_json::from_str(
         &std::fs::read_to_string(tmp.path().join("content/news/_portal.json")).unwrap(),
     )
@@ -206,7 +215,9 @@ async fn portal_restart_finalizes_export_only_for_the_activated_revision() {
         .unwrap();
     drop(stage);
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     let exported: PageDocument = serde_json::from_str(
         &std::fs::read_to_string(tmp.path().join("content/news/_portal.json")).unwrap(),
     )
@@ -240,7 +251,11 @@ async fn portal_export_failure_after_activation_is_retried_without_promoting_lat
     std::fs::write(generation.path().join("index.html"), "Published").unwrap();
     generation.publish().unwrap();
     let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-    assert!(reconcile(&pool, &next, tmp.path()).await.is_err());
+    assert!(
+        reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+            .await
+            .is_err()
+    );
     assert_eq!(
         publications::get(&pool, &op.id)
             .await
@@ -256,7 +271,9 @@ async fn portal_export_failure_after_activation_is_retried_without_promoting_lat
             .is_empty()
     );
     std::fs::remove_dir(owner.join("_portal.json")).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         publications::get(&pool, &op.id)
             .await

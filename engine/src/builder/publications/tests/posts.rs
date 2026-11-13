@@ -20,7 +20,11 @@ async fn failed_post_export_commit_restores_files_and_receipt_state() {
     let next = BuildGeneration::begin(&output).unwrap();
     let mirror = tmp.path().join("content/news/articles/entry.typ");
     crate::mutation_store::test_support::fail_file_commits(&pool).await;
-    assert!(reconcile(&pool, &next, tmp.path()).await.is_err());
+    assert!(
+        reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+            .await
+            .is_err()
+    );
     assert!(!mirror.exists());
     assert!(
         !sakka_db::post_exports::get(&pool, &id)
@@ -33,7 +37,9 @@ async fn failed_post_export_commit_restores_files_and_receipt_state() {
         .execute(&pool)
         .await
         .unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(mirror).unwrap(),
         overlay.posts[0].envelope.raw()
@@ -46,7 +52,7 @@ async fn failed_post_export_commit_restores_files_and_receipt_state() {
             .finalized
     );
 }
-async fn fixture(
+pub(super) async fn fixture(
     project: &std::path::Path,
 ) -> (
     sakka_db::Pool,
@@ -113,7 +119,7 @@ async fn fixture(
     .unwrap();
     (pool, actor, state)
 }
-async fn captured(
+pub(super) async fn captured(
     pool: &sakka_db::Pool,
     actor: &sakka_db::test_support::TestWriter,
     state: &PostDocumentState,
@@ -135,7 +141,11 @@ async fn captured(
         .unwrap();
     (op, overlay)
 }
-async fn record(pool: &sakka_db::Pool, generation: &str, overlay: &PublishedInputOverlay) {
+pub(super) async fn record(
+    pool: &sakka_db::Pool,
+    generation: &str,
+    overlay: &PublishedInputOverlay,
+) {
     let mut tx = pool.begin().await.unwrap();
     sakka_db::post_exports::record_in(
         &mut tx,
@@ -177,7 +187,9 @@ async fn activated_post_capture_recovers_without_reading_new_private_head() {
     std::fs::write(generation.path().join("index.html"), "Captured A").unwrap();
     generation.publish().unwrap();
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(&mirror).unwrap(),
         overlay.posts[0].envelope.raw()
@@ -194,7 +206,9 @@ async fn activated_post_capture_recovers_without_reading_new_private_head() {
             .posts,
         overlay.posts
     );
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     sakka_db::test_support::cleanup(pool).await;
 }
 #[tokio::test]
@@ -209,7 +223,9 @@ async fn interrupted_post_before_activation_abandons_receipt_and_does_not_export
     record(&pool, &id, &overlay).await;
     drop(generation);
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert!(
         sakka_db::post_exports::get(&pool, &id)
             .await
@@ -242,7 +258,11 @@ async fn activated_post_external_mirror_conflict_retains_evidence_and_pending_op
     let mirror = tmp.path().join("content/news/articles/entry.typ");
     std::fs::write(&mirror, "external user bytes").unwrap();
     let next = BuildGeneration::begin(&output).unwrap();
-    assert!(reconcile(&pool, &next, tmp.path()).await.is_err());
+    assert!(
+        reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+            .await
+            .is_err()
+    );
     assert_eq!(
         std::fs::read_to_string(&mirror).unwrap(),
         "external user bytes"
@@ -285,9 +305,14 @@ async fn managed_post_unrelated_build_renders_captured_source_metadata_and_csv_o
     let output = tmp.path().join("public");
     for _ in 0..2 {
         let generation = BuildGeneration::begin(&output).unwrap();
-        build(tmp.path().to_owned(), generation, pool.clone())
-            .await
-            .unwrap();
+        build(
+            tmp.path().to_owned(),
+            generation,
+            pool.clone(),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
         let public = crate::publication::Snapshot::open(&output).unwrap();
         let page =
             std::fs::read_to_string(public.path().join("blogs/news/articles/entry/index.html"))
@@ -380,7 +405,9 @@ async fn panic_after_post_activation_never_abandons_its_receipt() {
     );
     drop(writer);
     let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         publications::get(&pool, &op.id)
             .await
@@ -393,7 +420,7 @@ async fn panic_after_post_activation_never_abandons_its_receipt() {
 }
 
 #[tokio::test]
-async fn private_post_or_space_removes_only_previous_public_mirror_after_activation() {
+async fn private_post_or_space_keeps_source_mirror_out_of_public_output() {
     for private_space in [false, true] {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -409,6 +436,7 @@ async fn private_post_or_space_removes_only_previous_public_mirror_after_activat
             tmp.path().to_owned(),
             BuildGeneration::begin(&output).unwrap(),
             pool.clone(),
+            &mut Vec::new(),
         )
         .await
         .unwrap();
@@ -444,10 +472,17 @@ async fn private_post_or_space_removes_only_previous_public_mirror_after_activat
             tmp.path().to_owned(),
             BuildGeneration::begin(&output).unwrap(),
             pool.clone(),
+            &mut Vec::new(),
         )
         .await
         .unwrap();
-        assert!(!mirror.exists());
+        let sources = publications::posts::list_published_inputs(&pool, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&mirror).unwrap(),
+            sources.posts[0].envelope.raw()
+        );
         let public = crate::publication::Snapshot::open(&output).unwrap();
         assert!(
             !public
@@ -475,6 +510,7 @@ async fn managed_removal_closes_public_a_on_admission_and_never_publishes_privat
         tmp.path().to_owned(),
         BuildGeneration::begin(&output).unwrap(),
         pool.clone(),
+        &mut Vec::new(),
     )
     .await
     .unwrap();
@@ -530,6 +566,7 @@ async fn managed_removal_closes_public_a_on_admission_and_never_publishes_privat
         tmp.path().to_owned(),
         BuildGeneration::begin(&output).unwrap(),
         pool.clone(),
+        &mut Vec::new(),
     )
     .await
     .unwrap();
@@ -587,6 +624,7 @@ async fn managed_removal_recovers_activated_export_cleanup_after_restart() {
         tmp.path().to_owned(),
         BuildGeneration::begin(&output).unwrap(),
         pool.clone(),
+        &mut Vec::new(),
     )
     .await
     .unwrap();
@@ -612,7 +650,9 @@ async fn managed_removal_recovers_activated_export_cleanup_after_restart() {
     generation.publish().unwrap();
     assert!(tmp.path().join("content/news/articles/entry.typ").exists());
     let next = BuildGeneration::begin(&output).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert!(!tmp.path().join("content/news/articles/entry.typ").exists());
     assert!(
         publications::posts::list_published_inputs(&pool, None)
@@ -648,9 +688,14 @@ async fn managed_and_legacy_case_alias_routes_fail_before_activation() {
     std::fs::write(&legacy, raw).unwrap();
     let generation = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
     let probe = generation.activation_probe();
-    let error = build(tmp.path().to_owned(), generation, pool.clone())
-        .await
-        .unwrap_err();
+    let error = build(
+        tmp.path().to_owned(),
+        generation,
+        pool.clone(),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
     assert!(error.to_string().contains("conflict"), "{error:#}");
     assert!(probe.active_id().unwrap().is_none());
     assert_eq!(std::fs::read_to_string(legacy).unwrap(), raw);

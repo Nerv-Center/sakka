@@ -1,5 +1,6 @@
 //! Captured removal takes a post out of public reach on admission and retains its source history.
 use super::*;
+use crate::publications::{PostAction, SucceededPost};
 use serde::{Deserialize, Serialize};
 const RETAINED_ROUTES: &str = "SELECT space,category,slug FROM post_route_reservations WHERE post_id=$1 UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,7 +171,7 @@ pub(super) async fn promote_removal(
     tx: &mut Tx<'_>,
     op: &Operation,
     input: &PostRemovalInput,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<SucceededPost> {
     anyhow::ensure!(
         input.version == 1 && input.revision == op.revision.to_string(),
         "Invalid removal capture"
@@ -205,6 +206,41 @@ pub(super) async fn promote_removal(
             && !receipt.exported_post_ids.contains(&input.post_id),
         "Removal exports are not finalized"
     );
+    let (space, category, slug, note): (String, String, String, Option<String>) = sqlx::query_as(
+        sq("SELECT space,category,slug,note FROM post_publication_claims WHERE operation_id=$1"),
+    )
+    .bind(&op.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let published: Option<(String, String, String)> = sqlx::query_as(sq(
+        "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&input.post_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (space, category, slug) = published.unwrap_or((space, category, slug));
+    let raw: Option<String> = sqlx::query_scalar(sq(
+        "SELECT raw_post FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
+    ))
+    .bind(&input.post_id)
+    .bind(op.revision)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let title = raw
+        .and_then(|raw| SourceEnvelope::parse(raw).ok())
+        .map(|envelope| envelope.metadata().title.clone())
+        .unwrap_or_default();
+    let succeeded = SucceededPost {
+        post_id: input.post_id.clone(),
+        location: PostLocation {
+            space,
+            category,
+            slug,
+        },
+        action: PostAction::Remove,
+        title,
+        note,
+    };
     let routes: Vec<(String, String, String)> = sqlx::query_as(sq(RETAINED_ROUTES))
         .bind(&input.post_id)
         .bind(&input.post_id)
@@ -222,7 +258,7 @@ pub(super) async fn promote_removal(
         delete_index_row(tx, (space, category, slug)).await?;
     }
     sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(&input.post_id).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
-    Ok(())
+    Ok(succeeded)
 }
 
 /// Read this identity's captured publication status under current authoring access.

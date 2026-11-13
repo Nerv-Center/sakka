@@ -238,9 +238,15 @@ pub fn run(
         source_refresh::refresh(project_dir.clone(), pool.clone(), startup_gate).await
             .map_err(|error| anyhow::anyhow!("Cannot refresh startup sources ({})", error.status()))?;
         // Startup and later rebuilds share the same public-only input policy.
+        let commit_queue = crate::source_git::queue(
+            project_dir.clone(),
+            pool.clone(),
+            std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
+        );
         let build_queue = crate::builder::BuildQueue::new(
             project_dir.clone(), output_dir.clone(), pool.clone(),
         );
+        build_queue.set_commits(commit_queue.clone());
         tracing::info!("Building site...");
         match build_queue.build().await {
             Ok(report) => {
@@ -534,11 +540,7 @@ pub fn run(
             firewall_cache: Arc::new(tokio::sync::RwLock::new(
                 db::firewall::FirewallSnapshot::empty()
             )),
-            commit_queue: crate::source_git::queue(
-                project_dir.clone(),
-                pool.clone(),
-                std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
-            ),
+            commit_queue,
             build_queue,
             baitai_events: tokio::sync::broadcast::channel(256).0,
         });

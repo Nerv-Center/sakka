@@ -1,9 +1,8 @@
 //! Exact managed source mirrors from activated generation receipts. Filesystem
 //! bytes never select public input; unknown edits are preserved as conflicts.
 use anyhow::{Context, Result, ensure};
-use sakka_content::content::{
-    post_visibility::PostVisibility,
-    published_inputs::{PostLocation, PublishedInputOverlay, PublishedPostInput},
+use sakka_content::content::published_inputs::{
+    PostLocation, PublishedInputOverlay, PublishedPostInput,
 };
 use sakka_db::post_exports::PostExportReceipt;
 use sha2::{Digest, Sha256};
@@ -19,16 +18,12 @@ pub(in crate::builder) async fn exported_ids(
     pool: &sakka_db::Pool,
     overlay: &PublishedInputOverlay,
     active_post: Option<&str>,
-    public_spaces: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>> {
     let published = sakka_db::publications::posts::published_post_ids(pool).await?;
     let mut selected = BTreeSet::new();
     for input in &overlay.posts {
         let fm = input.envelope.frontmatter()?;
-        if public_spaces.contains(&input.location.space)
-            && fm.visibility != PostVisibility::Private
-            && !fm.draft
-            && fm.deleted_at.is_none()
+        if fm.deleted_at.is_none()
             && (active_post == Some(input.post_id.as_str()) || published.contains(&input.post_id))
         {
             selected.insert(input.post_id.clone());
@@ -148,11 +143,6 @@ fn prepare(
     for id in exported {
         let index = *inputs.get(id).context("Exported post input is missing")?;
         let input = &overlay.posts[index];
-        let fm = input.envelope.frontmatter()?;
-        ensure!(
-            fm.visibility != PostVisibility::Private && !fm.draft && fm.deleted_at.is_none(),
-            "Private post cannot be exported"
-        );
         if exportable_key(&input.location).is_some() {
             desired.insert(input.location.clone(), index);
         }

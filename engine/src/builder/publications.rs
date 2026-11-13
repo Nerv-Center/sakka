@@ -7,6 +7,7 @@ use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_db::publications;
 use std::path::PathBuf;
+pub(super) mod commits;
 mod exports;
 pub(super) mod owned_exports;
 pub(super) mod post_exports;
@@ -40,6 +41,7 @@ pub(super) async fn reconcile(
     pool: &sakka_db::Pool,
     generation: &BuildGeneration,
     project: &std::path::Path,
+    succeeded: &mut Vec<publications::SucceededPost>,
 ) -> Result<()> {
     let probe = generation.activation_probe();
     let active = tokio::task::spawn_blocking(move || probe.active_id()).await??;
@@ -101,7 +103,9 @@ pub(super) async fn reconcile(
     .await?;
     for op in operations {
         if op.generation.is_some() && op.generation == active {
-            publications::succeed(pool, &op.id).await?;
+            if let Some(post) = publications::succeed(pool, &op.id).await? {
+                succeeded.push(post);
+            }
         } else {
             publications::terminal(
                 pool,
@@ -135,11 +139,12 @@ pub(super) async fn build(
     project: PathBuf,
     generation: BuildGeneration,
     pool: sakka_db::Pool,
+    succeeded: &mut Vec<publications::SucceededPost>,
 ) -> Result<BuildReport> {
     let writer = generation.keep_writer();
     let activation_probe = generation.activation_probe();
     let generation_id = generation.id().to_owned();
-    reconcile(&pool, &generation, &project).await?;
+    reconcile(&pool, &generation, &project, succeeded).await?;
     let op = match publications::next_queued_id(&pool).await? {
         Some(id) => publications::get(&pool, &id).await?,
         None => None,
@@ -222,7 +227,9 @@ pub(super) async fn build(
                     },
                 )
                 .await?;
-                publications::succeed(&pool, &op.id).await?;
+                if let Some(post) = publications::succeed(&pool, &op.id).await? {
+                    succeeded.push(post);
+                }
             }
             Err(error) => {
                 tracing::error!(operation = %op.id, "Publication build failed: {error:#}");

@@ -2,6 +2,7 @@
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_head};
+use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
     frontmatter::Frontmatter,
@@ -395,7 +396,7 @@ pub async fn list_published_inputs(
     tx.commit().await?;
     Ok(overlay)
 }
-pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<()> {
+pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<SucceededPost> {
     let value: serde_json::Value = serde_json::from_str(&op.snapshot_json)?;
     if value.get("kind").is_some() {
         let input: PostRemovalInput = serde_json::from_value(value)?;
@@ -468,7 +469,17 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<(
         .bind(&input.post_id)
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    Ok(SucceededPost {
+        title: input.envelope.metadata().title.clone(),
+        post_id: input.post_id,
+        location: input.location,
+        action: if draft {
+            PostAction::Unpublish
+        } else {
+            PostAction::Publish
+        },
+        note,
+    })
 }
 #[cfg(test)]
 pub(crate) mod tests;
