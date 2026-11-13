@@ -441,6 +441,39 @@ async fn managed_claims_are_taken_and_the_last_suffix_is_available() {
 }
 
 #[tokio::test]
+async fn an_unchanged_save_after_a_restore_keeps_the_address_of_its_revision() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), followed("Alpha", Some("alpha")))
+        .await
+        .unwrap();
+    let beta = save_title(&p, &a, &first, "Beta", Some("beta")).await;
+    assert_eq!(beta.location.slug, "beta");
+    let restored = restore_revision(&p, a.grant(), &first.post_id, &beta.draft_revision, "1")
+        .await
+        .unwrap();
+    assert_eq!(restored.document.metadata.title, "Alpha");
+    let saved = save_title(&p, &a, &restored, "Alpha", Some("alpha")).await;
+    assert_eq!(saved.draft_revision, restored.draft_revision);
+    let location: (String, String, String) = sqlx::query_as(crate::sq(
+        "SELECT space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
+    ))
+    .bind(&saved.post_id)
+    .bind(saved.draft_revision.parse::<i64>().unwrap())
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(
+        saved.location,
+        PostLocation {
+            space: location.0,
+            category: location.1,
+            slug: location.2
+        }
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn failed_revision_write_rolls_back_the_followed_move_and_index() {
     let (p, a) = fixture().await;
     let first = create_document(&p, a.grant(), followed("M", Some("m")))

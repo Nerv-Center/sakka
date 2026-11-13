@@ -212,8 +212,8 @@ pub(super) async fn save_authorized_in(
     let next = base.apply(&document)?;
     validate_bindings(tx, actor, &head.space, &post, None, &next.draft()).await?;
     mode.validate()?;
-    crate::post_documents::addresses::follow_title_in(tx, head, &next, title_slug).await?;
     if next.raw() != base.raw() {
+        crate::post_documents::addresses::follow_title_in(tx, head, &next, title_slug).await?;
         advance(tx, head, expected, &next, actor).await?;
     } else {
         record_publish_hash_in(tx, head, &next).await?;
