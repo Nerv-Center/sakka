@@ -158,6 +158,12 @@ async fn admit_in(
         {
             return Err(DocumentError::Conflict);
         }
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+        ))
+        .bind(post)
+        .execute(&mut **tx)
+        .await?;
         return Ok((op, false));
     }
     let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
@@ -165,6 +171,12 @@ async fn admit_in(
         if op.revision != expected {
             return Err(DocumentError::Conflict);
         }
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+        ))
+        .bind(post)
+        .execute(&mut **tx)
+        .await?;
         return Ok((op, false));
     }
     let count: i64 = sqlx::query_scalar(
@@ -215,6 +227,12 @@ async fn admit_in(
             })?;
         withdraw_public_source(tx, post).await?;
     }
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+    ))
+    .bind(post)
+    .execute(&mut **tx)
+    .await?;
     Ok((op, true))
 }
 /// Decode only the operation's immutable capture, never a draft head or file.

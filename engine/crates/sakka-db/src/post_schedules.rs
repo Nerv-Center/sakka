@@ -220,6 +220,12 @@ pub async fn schedule_post(
         operation_id: None,
     };
     sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state,operation_id) VALUES($1,$2,$3,$4,$5,$6,$7,'waiting',NULL) ON CONFLICT(post_id) DO UPDATE SET version=excluded.version,saved_revision=excluded.saved_revision,due_at=excluded.due_at,requested_by=excluded.requested_by,requested_at=excluded.requested_at,request_id=excluded.request_id,state='waiting',operation_id=NULL")).bind(post).bind(next).bind(saved).bind(&due).bind(actor.user_id()).bind(Utc::now().timestamp()).bind(&request.request_id).execute(&mut **tx).await?;
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+    ))
+    .bind(post)
+    .execute(&mut **tx)
+    .await?;
     let json = serde_json::to_string(&result).map_err(|e| DocumentError::Storage(e.into()))?;
     sqlx::query(sq("INSERT INTO post_schedule_requests(request_id,post_id,actor_id,saved_revision,expected_version,due_at,result_json) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&request.request_id).bind(post).bind(actor.user_id()).bind(saved).bind(expected).bind(due).bind(json).execute(&mut **tx).await?;
     crate::post_documents::slots::keep_slot_in(&mut tx, post, saved).await?;

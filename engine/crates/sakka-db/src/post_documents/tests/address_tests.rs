@@ -218,6 +218,77 @@ async fn typed_address_that_is_taken_reports_address_in_use() {
     cleanup(p).await;
 }
 
+async fn assert_address_is_m(p: &Pool, state: &PostDocumentState) {
+    assert_eq!(state.location.slug, "m");
+    assert!(!state.address_follows_title);
+    let rows = crate::posts::list_all(p, 100, 0).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].slug, "m");
+    assert!(rows[0].draft);
+}
+
+#[tokio::test]
+async fn the_address_stops_following_once_publishing_is_requested() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), followed("M", Some("m")))
+        .await
+        .unwrap();
+    let op = crate::publications::posts::enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let saved = save_title(&p, &a, &first, "My trip", Some("my-trip")).await;
+    assert_address_is_m(&p, &saved).await;
+    let route: String = sqlx::query_scalar(crate::sq(
+        "SELECT slug FROM post_route_reservations WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(route, "m");
+    crate::publications::terminal(&p, &op.id, "failed", "Failed build")
+        .await
+        .unwrap();
+    let saved = save_title(&p, &a, &saved, "Later trip", Some("later-trip")).await;
+    assert_address_is_m(&p, &saved).await;
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn the_address_stops_following_once_a_schedule_is_set() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), followed("M", Some("m")))
+        .await
+        .unwrap();
+    let schedule = crate::post_schedules::schedule_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        crate::post_schedules::ScheduleRequest {
+            expected_revision: "1".into(),
+            expected_schedule_version: None,
+            due_at: "2030-01-01T00:00:00Z".into(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    let saved = save_title(&p, &a, &first, "My trip", Some("my-trip")).await;
+    assert_address_is_m(&p, &saved).await;
+    crate::post_schedules::cancel_schedule(&p, a.grant(), &first.post_id, &schedule.version)
+        .await
+        .unwrap();
+    let saved = save_title(&p, &a, &saved, "Later trip", Some("later-trip")).await;
+    assert_address_is_m(&p, &saved).await;
+    cleanup(p).await;
+}
+
 #[tokio::test]
 async fn address_stops_following_after_publish_and_after_a_manual_move() {
     let (p, a) = fixture().await;
