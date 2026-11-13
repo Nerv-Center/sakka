@@ -141,6 +141,15 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual(['if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi'],
                          [command for command in self.steps['test-web']['commands'] if 'pnpm run build' in command])
 
+    def test_release_builds_compile_only_the_shipped_package(self):
+        # The release ships the sakka binary; the workspace also holds the
+        # baitai and baitai-hub binaries.
+        for build in ('build-amd64', 'build-arm64'):
+            with self.subTest(step=build):
+                commands = [command for command in self.steps[build]['commands'] if command.startswith('cargo build')]
+                self.assertEqual(1, len(commands))
+                self.assertIn(' -p sakka ', commands[0])
+
     def test_release_builds_do_not_share_a_cargo_target_directory(self):
         outputs = {'build-amd64': 'release/sakka dist/sakka-linux-x86_64',
                    'build-arm64': 'aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64'}
