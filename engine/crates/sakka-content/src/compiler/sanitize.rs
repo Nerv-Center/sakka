@@ -205,6 +205,58 @@ mod tests {
         }
     }
 
+    // Ammonia before 4.1.9 kept an element from the other foreign namespace
+    // directly under a kept MathML text integration point or SVG
+    // foreignObject once its <svg> or <math> parent was removed
+    // (RUSTSEC-2026-0533). Parsing the output again puts that element in a
+    // different namespace from the one the sanitizer checked.
+
+    #[test]
+    fn dependency_mathml_text_integration_points_reject_svg_children() {
+        for point in ["mi", "mo", "mn", "ms", "mtext"] {
+            let tags = ["math", point, "iframe"];
+            let mut builder = Builder::new();
+            builder.add_tags(&tags);
+            let html = format!("<math><{point}><svg><iframe>text</iframe></svg></{point}></math>");
+            assert_eq!(
+                builder.clean(&html).to_string(),
+                format!("<math><{point}></{point}></math>"),
+                "{point}"
+            );
+        }
+    }
+
+    #[test]
+    fn dependency_foreign_object_rejects_mathml_children() {
+        let mut builder = Builder::new();
+        builder.add_tags(&["svg", "foreignObject", "iframe"]);
+        let html = "<svg><foreignObject><math><iframe>text</iframe></math></foreignObject></svg>";
+        assert_eq!(
+            builder.clean(html).to_string(),
+            "<svg><foreignObject></foreignObject></svg>"
+        );
+    }
+
+    #[test]
+    fn math_and_foreign_object_remain_outside_the_site_allowlist() {
+        // The site keeps <svg> and <iframe> but no MathML element and no
+        // foreignObject, so no kept element can be the integration point
+        // that RUSTSEC-2026-0533 needs. Content nested in the removed
+        // elements is dropped with them.
+        for point in ["mi", "mo", "mn", "ms", "mtext"] {
+            let html = format!("<math><{point}><svg><iframe>text</iframe></svg></{point}></math>");
+            assert_eq!(sanitize_html(&html), "", "{point}");
+        }
+        for nested in [
+            "<math><iframe>text</iframe></math>",
+            "<math><mi><iframe>text</iframe></mi></math>",
+            "<iframe>text</iframe>",
+        ] {
+            let html = format!("<svg><foreignObject>{nested}</foreignObject></svg>");
+            assert_eq!(sanitize_html(&html), "<svg></svg>", "{nested}");
+        }
+    }
+
     // ── Dangerous content stripped ───────────────────────────────────
 
     #[test]

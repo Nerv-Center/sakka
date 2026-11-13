@@ -52,6 +52,21 @@ inline CSS is not certified as a sandbox. The full upstream suite was not run,
 and the historical baseline remains an exemption rather than a whole-crate audit.
 """
 
+[[audits.ammonia]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "4.1.8 -> 4.1.9"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+The only production change is in the namespace check: a MathML text integration
+point now accepts an SVG child only if it is <svg>, and SVG foreignObject
+accepts a MathML child only if it is <math>. Other children of those elements
+are removed. The manifest changes only the version; the packaged lockfile and
+changelog also differ. No new dependency, feature, build script or unsafe code.
+Reviewed the two added upstream tests; the upstream suite was not run. Sakka's
+regressions fail on 4.1.8 and pass on 4.1.9.
+"""
+
 [[audits.aws-lc-rs]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
