@@ -320,6 +320,23 @@ unsafe code. Upstream tests were read, not run. No Sakka build compiles this
 crate: it is an optional reqwest dependency that no enabled feature selects.
 """
 
+[[audits.quinn-udp]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.5.15 -> 0.5.16"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+The only production change is in the single-message receive loop used on
+OpenBSD, NetBSD, Solaris/illumos and Apple systems without the fast path. The
+message header is prepared again before every recvmsg call, and the truncation
+flag is checked only after a successful read, so a failed read no longer retries
+on a flag left from the previous datagram. The existing unsafe recvmsg call is
+unchanged. The manifest changes only the version; build.rs is unchanged. No new
+dependency or feature. Reviewed the two added upstream tests; they were not run.
+No Sakka build compiles this crate: it is an optional reqwest dependency that
+no enabled feature selects.
+"""
+
 [[audits.rtoolbox]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
