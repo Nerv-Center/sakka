@@ -143,6 +143,110 @@ async fn publish_without_render(
 }
 
 #[tokio::test]
+async fn a_file_holding_an_unfinished_export_is_unchanged() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let before = version_rows(&pool, &first.post_id).await.len();
+    assert_eq!(before, 1);
+    let mut document = first.document.clone();
+    document.body = "Pending export text".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    let (op, overlay) = posts::captured(&pool, &actor, &saved).await;
+    let captured = overlay
+        .posts
+        .iter()
+        .find(|input| input.post_id == first.post_id)
+        .unwrap();
+    let generation = uuid::Uuid::new_v4().to_string();
+    sakka_db::publications::start(&pool, &op.id, &generation)
+        .await
+        .unwrap();
+    posts::record(&pool, &generation, &overlay).await;
+    sakka_db::publications::terminal(&pool, &op.id, "failed", "test")
+        .await
+        .unwrap();
+    let finalized: bool = sqlx::query_scalar(sakka_db::sq(
+        "SELECT finalized FROM post_export_generations WHERE generation=$1",
+    ))
+    .bind(&generation)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!finalized);
+    assert_eq!(
+        sakka_db::publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+    fs::write(path(tmp.path()), captured.envelope.raw()).unwrap();
+    assert_eq!(record_changed_files(&pool, tmp.path()).await.unwrap(), 0);
+    assert_eq!(version_rows(&pool, &first.post_id).await.len(), before);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn an_outside_edit_while_a_publish_is_queued_keeps_the_publish() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let mut document = first.document.clone();
+    document.metadata.visibility = "private".into();
+    document.body = "Editor text".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    let op = enqueue_post(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &saved.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    edit(&path(tmp.path()), "Outside text");
+    build(tmp.path(), &pool).await;
+    build(tmp.path(), &pool).await;
+    let versions = version_rows(&pool, &first.post_id).await;
+    let newest = versions.last().unwrap();
+    assert_eq!(fs::read_to_string(path(tmp.path())).unwrap(), newest.1);
+    assert!(newest.1.contains("Editor text"));
+    assert!(
+        versions[..versions.len() - 1]
+            .iter()
+            .any(|version| version.1.contains("Outside text") && version.2 == "file")
+    );
+    assert_eq!(page(tmp.path(), "entry").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        sakka_db::publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn an_oversized_file_does_not_fail_the_export() {
     let (tmp, pool, actor, first) = fixture().await;
     publish_without_render(tmp.path(), &pool, &actor, &first).await;

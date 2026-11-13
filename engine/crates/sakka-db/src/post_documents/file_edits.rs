@@ -132,17 +132,9 @@ pub async fn record_file_edit_in(
             return Ok(FileEditOutcome::Unchanged);
         }
     }
-    let active: Option<String> =
-        sqlx::query_scalar("SELECT active_generation FROM post_export_state WHERE id=1")
-            .fetch_one(&mut **tx)
-            .await?;
-    if let Some(active) = active
-        && let Some(receipt) = crate::post_exports::get_in(tx, &active)
-            .await
-            .map_err(DocumentError::Storage)?
-        && receipt.overlay.posts.iter().any(|input| {
-            input.post_id == *post && storage::hash(input.envelope.raw().as_bytes()) == hash
-        })
+    if crate::post_exports::contains_source_in(&mut **tx, post, raw)
+        .await
+        .map_err(DocumentError::Storage)?
     {
         return Ok(FileEditOutcome::Unchanged);
     }
