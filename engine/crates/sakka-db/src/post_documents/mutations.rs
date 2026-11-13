@@ -103,7 +103,7 @@ pub async fn create_document(
         live_version: None,
         base_version: None,
         address_follows_title: false,
-        draft_publish_hash: None,
+        draft_publish_hash: Some(publish_hash(&envelope)?),
         file_removed: false,
         deleted_at: None,
     };
@@ -118,13 +118,6 @@ pub async fn create_document(
     )
     .await?;
     insert_revision(&mut tx, &h, 1, &envelope, &actor, now).await?;
-    sqlx::query(sq(
-        "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
-    ))
-    .bind(publish_hash(&envelope)?)
-    .bind(&h.post_id)
-    .execute(&mut **tx)
-    .await?;
     sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,1)")).bind(actor.user_id()).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&h.post_id).execute(&mut **tx).await.map_err(write_error)?;
     let result = state_at(&mut tx, &h, 1).await?;
     tx.commit().await?;
@@ -136,7 +129,7 @@ async fn insert_head(
     now: i64,
     baseline: Option<&str>,
 ) -> Result<(), DocumentError> {
-    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at,legacy_baseline_revision,legacy_baseline_hash,category_key,slug_key) VALUES($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11)")).bind(&h.post_id).bind(&h.space).bind(&h.category).bind(&h.slug).bind(h.owner_id).bind(h.revision_counter).bind(now).bind(baseline.map(|_|1i64)).bind(baseline).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).execute(&mut **tx).await.map_err(write_error)?;
+    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at,legacy_baseline_revision,legacy_baseline_hash,category_key,slug_key,draft_publish_hash) VALUES($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11,$12)")).bind(&h.post_id).bind(&h.space).bind(&h.category).bind(&h.slug).bind(h.owner_id).bind(h.revision_counter).bind(now).bind(baseline.map(|_|1i64)).bind(baseline).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).bind(&h.draft_publish_hash).execute(&mut **tx).await.map_err(write_error)?;
     Ok(())
 }
 /// CAS applies body, metadata and snapshots as one immutable source revision.
@@ -177,15 +170,7 @@ pub(super) async fn save_authorized_in(
     if next.raw() != base.raw() {
         advance(tx, head, expected, &next, actor).await?;
     } else {
-        let draft_publish_hash = publish_hash(&next)?;
-        sqlx::query(sq(
-            "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
-        ))
-        .bind(&draft_publish_hash)
-        .bind(&post)
-        .execute(&mut **tx)
-        .await?;
-        head.draft_publish_hash = Some(draft_publish_hash);
+        record_publish_hash_in(tx, head, &next).await?;
     }
     state_at(tx, head, head.draft_revision).await
 }
@@ -276,7 +261,7 @@ pub async fn adopt_legacy_post(
         live_version: None,
         base_version: None,
         address_follows_title: false,
-        draft_publish_hash: None,
+        draft_publish_hash: Some(publish_hash(&envelope)?),
         file_removed: false,
         deleted_at: None,
     };
@@ -284,13 +269,6 @@ pub async fn adopt_legacy_post(
     // Captured source does not mint connection authority from unproved linked IDs.
     validate_legacy_bindings(&d)?;
     insert_revision(&mut tx, &h, 1, &envelope, &actor, now.timestamp()).await?;
-    sqlx::query(sq(
-        "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
-    ))
-    .bind(publish_hash(&envelope)?)
-    .bind(&h.post_id)
-    .execute(&mut **tx)
-    .await?;
     if baseline.is_some() {
         crate::publications::posts::reserve_route(&mut tx, &h.post_id, location).await?;
     }
@@ -397,6 +375,8 @@ pub async fn move_document(
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
+    } else {
+        record_publish_hash_in(&mut tx, &mut h, &restored).await?;
     if h.location() != location {
         lock_key(
             &mut tx,

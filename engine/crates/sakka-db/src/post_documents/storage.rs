@@ -4,6 +4,8 @@ use super::*;
 use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
 pub(super) type Tx = sqlx::Transaction<'static, Db>;
+pub(super) const HEAD_COLUMNS: &str = "post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at";
+pub(super) const JOINED_HEAD_COLUMNS: &str = "h.post_id,h.space,h.category,h.slug,h.owner_id,h.draft_revision,h.revision_counter,h.published_revision,h.live_version,h.base_version,h.address_follows_title,h.draft_publish_hash,h.file_removed,h.deleted_at";
 #[derive(sqlx::FromRow)]
 pub(crate) struct Head {
     pub post_id: String,
@@ -75,6 +77,24 @@ pub(crate) fn publish_form(envelope: &SourceEnvelope) -> Result<SourceEnvelope, 
 }
 pub(crate) fn publish_hash(envelope: &SourceEnvelope) -> Result<String, DocumentError> {
     Ok(hash(publish_form(envelope)?.raw().as_bytes()))
+}
+pub(super) async fn record_publish_hash_in(
+    tx: &mut Tx,
+    head: &mut Head,
+    envelope: &SourceEnvelope,
+) -> Result<(), DocumentError> {
+    let hash = publish_hash(envelope)?;
+    if head.draft_publish_hash.as_ref() != Some(&hash) {
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
+        ))
+        .bind(&hash)
+        .bind(&head.post_id)
+        .execute(&mut **tx)
+        .await?;
+        head.draft_publish_hash = Some(hash);
+    }
+    Ok(())
 }
 /// Allocate inside the caller's write transaction, independently of retained rows.
 pub(crate) async fn allocate_revision_in(tx: &mut Tx, post: &str) -> Result<i64, DocumentError> {
@@ -231,12 +251,12 @@ async fn read_head(
     post: &str,
     lock: bool,
 ) -> Result<Head, DocumentError> {
-    let sql = "SELECT post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at FROM post_document_heads WHERE post_id=$1";
+    let sql = format!("SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE post_id=$1");
     #[cfg(feature = "postgres")]
     let sql = if lock {
         format!("{sql} FOR UPDATE")
     } else {
-        sql.into()
+        sql
     };
     #[cfg(feature = "sqlite")]
     let _ = lock;

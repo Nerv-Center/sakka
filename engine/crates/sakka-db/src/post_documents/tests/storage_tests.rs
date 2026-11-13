@@ -3,6 +3,31 @@
 use super::*;
 
 #[tokio::test]
+async fn noop_restore_fills_a_missing_draft_publish_hash() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE post_document_heads SET draft_publish_hash=NULL WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+    let restored = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
+        .await
+        .unwrap();
+    assert_eq!(restored.draft_revision, "1");
+    let mut tx = crate::begin_write(&p).await.unwrap();
+    let head = storage::load_head(&mut tx, &first.post_id).await.unwrap();
+    assert_eq!(
+        head.draft_publish_hash,
+        Some(storage::publish_hash(&SourceEnvelope::parse(RAW.into()).unwrap()).unwrap())
+    );
+    tx.commit().await.unwrap();
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn revision_numbers_never_repeat_after_the_newest_revision_is_pruned() {
     let (p, a) = fixture().await;
     let first = create_document(&p, a.grant(), request()).await.unwrap();

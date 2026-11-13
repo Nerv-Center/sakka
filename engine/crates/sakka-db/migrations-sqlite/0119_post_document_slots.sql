@@ -1,3 +1,4 @@
+-- Retain bounded draft slots and published versions with durable revision identities.
 ALTER TABLE post_document_heads ADD COLUMN revision_counter BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE post_document_heads ADD COLUMN live_version BIGINT;
 ALTER TABLE post_document_heads ADD COLUMN base_version BIGINT;
@@ -28,7 +29,7 @@ CREATE TABLE post_document_versions (
  PRIMARY KEY(post_id,version),
  FOREIGN KEY(post_id,revision) REFERENCES post_document_revisions(post_id,revision)
 );
-ALTER TABLE post_publication_claims ADD COLUMN note TEXT;
+ALTER TABLE post_publication_claims ADD COLUMN note TEXT CHECK(note IS NULL OR length(note) <= 500);
 
 CREATE TABLE post_published_sources_next (
  post_id TEXT PRIMARY KEY REFERENCES post_document_heads(post_id), revision BIGINT NOT NULL,
