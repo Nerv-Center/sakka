@@ -25,7 +25,7 @@ async fn fixture(role: &str) -> (TempDir, std::sync::Arc<crate::serve::AppState>
 }
 
 fn body() -> serde_json::Value {
-    serde_json::json!({"requestId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": "captured", "document": sakka_content::content::source_envelope::SourceEnvelope::parse(RAW.into()).unwrap().draft()})
+    serde_json::json!({"requestId": uuid::Uuid::new_v4().to_string(), "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": "captured", "document": sakka_content::content::source_envelope::SourceEnvelope::parse(RAW.into()).unwrap().draft()})
 }
 const URI: &str = "/spaces/news/post-documents/resolve/general/file";
 
@@ -156,7 +156,7 @@ async fn first_save_of_a_private_post_keeps_it_readable_to_its_readers() {
         .draft();
     document.body = "Unsaved-to-site edit".into();
     let saved = router.clone().oneshot(post_request(URI, Some(&token), serde_json::json!({
-        "requestId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(&raw), "document": document,
+        "requestId": uuid::Uuid::new_v4().to_string(), "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(&raw), "document": document,
     }))).await.unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
     let after = router

@@ -45,7 +45,7 @@ it('sends the first save of a file post to resolve with the source hash', async 
     creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } }, expectedRevision: null, requested: { revision: 1, document } })
   expect(fetch.mock.calls[0]![0]).toBe('/api/spaces/blog/post-documents/resolve/journal/story')
   expect(fetch.mock.calls[0]![1].method).toBe('POST')
-  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ requestId: ids.request, expectedSourceHash: 'abc', document })
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ requestId: ids.request, draftSessionId: ids.draft, expectedSourceHash: 'abc', document })
 })
 it('publishes the exact revision string and keeps errors with their stable code', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Changed', code: 'conflict' }), { status: 409 }))

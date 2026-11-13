@@ -117,7 +117,7 @@ function importTable(value: { input: ParsedTable; provenance?: ImportProvenance 
 }
 function editMetadata(patch: Partial<PostEditableMetadata>) { owner.value?.editMetadata(patch, selection()) }
 function creation(): SaveCreationContext {
-  if (props.file && !owner.value?.saved.value) return { category: category.value, slug: slug.value, file: { sourceHash: props.file.sourceHash } }
+  if (props.file && !owner.value?.saved.value) return { category: props.file.location.category, slug: props.file.location.slug, file: { sourceHash: props.file.sourceHash } }
   return slug.value ? { category: category.value, slug: slug.value } : { category: category.value }
 }
 function missingLocation(action: 'saving' | 'publishing') {
@@ -147,13 +147,14 @@ async function publish() {
 async function applySettings(value: { slug: string; category: string; metadata: Partial<PostEditableMetadata> }) {
   if (!owner.value) return
   editMetadata(value.metadata)
-  const saved = owner.value.saved.value
-  if (saved && (saved.location.slug !== value.slug || saved.location.category !== value.category)) {
+  const location = owner.value.saved.value?.location ?? props.file?.location
+  if (location && (location.slug !== value.slug || location.category !== value.category)) {
     operationBusy.value = true
     try {
       if (owner.value.pendingSave.value || owner.value.conflict.value) throw new Error('Resolve the pending save before moving the article.')
-      if (owner.value.dirty.value) { const result = await owner.value.save(creation()); if (result?.kind !== 'saved') return }
-      const result = await movePostDocument(saved.postId, owner.value.saved.value!.draftRevision, value.category, value.slug)
+      if (!owner.value.saved.value || owner.value.dirty.value) { const result = await owner.value.save(creation()); if (result?.kind !== 'saved') return }
+      const saved = owner.value.saved.value!
+      const result = await movePostDocument(saved.postId, saved.draftRevision, value.category, value.slug)
       if (!active) return
       if (!await owner.value.resolveConflict(result)) throw new Error('Article moved. Reopen it to load the saved location.')
       emit('saved', result)

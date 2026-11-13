@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type Rout
 import { getMySpacePermission, getSettings, getSpace, listCategories, listSpaces } from '../../api/client'
 import { resolvePostDocument, type PostDocumentState } from '../../api/post-documents'
 import { useAuth } from '../../composables/useAuth'
-import { validUuid } from '../../editor/visual/recovery'
+import { fileDraftSession, validUuid } from '../../editor/visual/recovery'
 import { toErrorMessage } from '../../utils/error'
 import type { CategoryInfo, SpaceInfo } from '../../api/types'
 import EditorDocument from './EditorDocument.vue'
@@ -43,12 +43,8 @@ async function load() {
       } else {
         file.value = markRaw({ location: resolved.location, document: markRaw(resolved.document), sourceHash: resolved.sourceHash })
         category.value = resolved.location.category
-        const query = typeof route.query.draft === 'string' ? route.query.draft : ''
-        draftSessionId.value = validUuid(query) ? query : crypto.randomUUID()
-        if (query !== draftSessionId.value) {
-          await router.replace({ path: route.path, query: { ...route.query, draft: draftSessionId.value } })
-          if (epoch !== generation) return
-        }
+        draftSessionId.value = await fileDraftSession(String(auth.user.value?.id ?? ''), resolved.location)
+        if (epoch !== generation) return
       }
     } else {
       const query = typeof route.query.draft === 'string' ? route.query.draft : ''

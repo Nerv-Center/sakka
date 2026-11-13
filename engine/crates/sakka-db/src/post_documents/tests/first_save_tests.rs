@@ -45,6 +45,7 @@ async fn first_save(
         p,
         a.grant(),
         CreateFromFileRequest {
+            draft_session_id: request_id.into(),
             location: location(),
             file_raw: raw.into(),
             expected_source_hash: expected.into(),

@@ -21,7 +21,7 @@ export async function saveDocumentFlight(space: string, flight: SaveFlight): Pro
     if (!flight.creation) throw new Error('The pending save has no captured article location.')
     if (flight.creation.file) {
       return request(`${spacePath(space)}/resolve/${segment(flight.creation.category)}/${segment(flight.creation.slug!)}`,
-        json('POST', { requestId: flight.requestId, expectedSourceHash: flight.creation.file.sourceHash, document: flight.requested.document }), PostDocumentState)
+        json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId, expectedSourceHash: flight.creation.file.sourceHash, document: flight.requested.document }), PostDocumentState)
     }
     return request(spacePath(space), json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId,
       ...flight.creation, document: flight.requested.document }), PostDocumentState)

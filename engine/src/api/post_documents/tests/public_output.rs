@@ -34,7 +34,7 @@ async fn removing_a_first_saved_public_post_closes_public_output_and_hides_it_fr
             Some(&token),
             serde_json::json!({
                 "requestId": uuid::Uuid::new_v4().to_string(),
-                "expectedSourceHash": sakka_db::post_documents::source_hash(&raw),
+                "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(&raw),
                 "document": document,
             }),
         ))

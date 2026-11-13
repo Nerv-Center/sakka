@@ -27,6 +27,7 @@ pub(crate) enum ResolvedPost {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct FirstSaveRequest {
     pub request_id: String,
+    pub draft_session_id: String,
     pub expected_source_hash: String,
     #[serde(default)]
     pub kind: store::SaveKind,
@@ -137,6 +138,7 @@ pub(crate) async fn first_save(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             store::CreateFromFileRequest {
+                draft_session_id: body.draft_session_id,
                 location,
                 file_raw: raw,
                 expected_source_hash: body.expected_source_hash,

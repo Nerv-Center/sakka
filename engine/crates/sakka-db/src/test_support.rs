@@ -329,6 +329,7 @@ pub async fn post_from_file(
         pool,
         actor,
         CreateFromFileRequest {
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
             location: location.clone(),
             file_raw: raw.into(),
             expected_source_hash: source_hash(raw),

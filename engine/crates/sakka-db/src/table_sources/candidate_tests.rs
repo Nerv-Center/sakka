@@ -149,6 +149,57 @@ async fn candidates_create_adopts_session_and_receipt_atomically() {
     cleanup(p).await;
 }
 #[tokio::test]
+async fn candidates_first_save_from_a_file_adopts_its_draft_session() {
+    let (p, a) = fixture().await;
+    let candidate = fetch(&p, a, request()).await;
+    let mut request = create(&candidate);
+    let raw = "---\ntitle = \"Draft\"\ndate = \"2026-10-27\"\n---\nBody";
+    let location = crate::post_documents::PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "file".into(),
+    };
+    sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id) VALUES('news','articles','file','Draft','2026-10-27',0,$1)"))
+        .bind(a).execute(&p).await.unwrap();
+    request.document.body =
+        format!("#table(columns: 2, ..csv(\"/sakka-data/{BIND}.csv\").flatten())");
+    let target: (Option<String>, Option<String>) = sqlx::query_as(crate::sq(
+        "SELECT post_id,draft_session_id FROM table_source_candidates WHERE id=$1",
+    ))
+    .bind(&candidate.snapshot.id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(target, (None, Some(request.draft_session_id.clone())));
+    let actor = acting(&p, a).await;
+    let result = crate::post_documents::create_from_file(
+        &p,
+        actor.grant(),
+        crate::post_documents::CreateFromFileRequest {
+            draft_session_id: request.draft_session_id.clone(),
+            location,
+            file_raw: raw.into(),
+            expected_source_hash: crate::post_documents::source_hash(raw),
+            request_id: request.request_id,
+            mode: request.mode,
+            document: request.document.clone(),
+        },
+    )
+    .await;
+    assert!(
+        result.is_ok(),
+        "first save should adopt its draft session: {result:?}"
+    );
+    let saved = result.unwrap();
+    assert_eq!(saved.document.body, request.document.body);
+    assert_eq!(saved.document.table_sources, vec![binding(&candidate)]);
+    let adopted: Option<String> = sqlx::query_scalar(crate::sq("SELECT adopted_post_id FROM authoring_sessions WHERE owner_id=$1 AND space_slug='news' AND draft_session_id=$2"))
+        .bind(a).bind(&request.draft_session_id).fetch_one(&p).await.unwrap();
+    assert_eq!(adopted, Some(saved.post_id));
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn candidates_issue_rechecks_config_and_access_after_fetch() {
     for mode in 0..4 {
         let (p, a) = fixture().await;

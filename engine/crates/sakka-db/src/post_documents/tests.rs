@@ -609,6 +609,7 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
             &p,
             a.grant(),
             CreateFromFileRequest {
+                draft_session_id: uuid::Uuid::new_v4().to_string(),
                 location: loc,
                 file_raw: "---\ntitle = [\n---\nbody".into(),
                 expected_source_hash: source_hash("---\ntitle = [\n---\nbody"),

@@ -5,6 +5,7 @@ import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-fli
 import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
 import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import ManagedPostEditor from './ManagedPostEditor.vue'
+import { movePostDocument } from '../../api/post-documents'
 
 const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
@@ -17,6 +18,11 @@ vi.mock('../../api/post-documents', async importOriginal => ({
   ...await importOriginal<typeof import('../../api/post-documents')>(),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   deletePostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
+  movePostDocument: vi.fn(async (postId: string, revision: string, category: string, slug: string) => {
+    const saved = postFixture()
+    if (postId !== saved.postId || revision !== saved.draftRevision) throw new Error('Document changed')
+    return { ...saved, draftRevision: '2', location: { space: 'blog', category, slug } }
+  }),
 }))
 vi.mock('../../composables/visual-post/projection', () => ({
   createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
@@ -36,16 +42,32 @@ const surface = (name: string) => defineComponent({ name, inheritAttrs: false, s
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
 const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor'), ManagedEditorDialog: dialog }
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
-async function mountEditor(initial?: PostDocumentState) {
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
+async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
-    categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}) }, global: { stubs } })
+    categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs } })
   wrappers.push(wrapper)
   await flushPromises()
   const owner = (wrapper.vm as unknown as { owner: VisualPostDocument }).owner
   return { wrapper, owner }
 }
 function notice(wrapper: VueWrapper) { return wrapper.find('.editor-notice').exists() ? wrapper.find('.editor-notice').text() : '' }
+
+it("changing a file post's address first saves it at its file address, then moves it", async () => {
+  const flights: SaveFlight[] = []
+  const file = markRaw({ location: { space: 'blog', category: 'journal', slug: 'story' }, document: postFixture().document, sourceHash: 'captured' })
+  const saved = { ...postFixture(file.document), location: file.location, draftRevision: '1' }
+  hoisted.transport = async flight => { flights.push(flight); expect(movePostDocument).not.toHaveBeenCalled(); return saved }
+  const { wrapper, owner } = await mountEditor(undefined, file)
+  expect(owner.dirty.value).toBe(false)
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('apply', { category: 'notes', slug: 'story', metadata: {} })
+  await flushPromises()
+  expect(flights).toHaveLength(1)
+  expect(flights[0]!.creation).toEqual({ category: 'journal', slug: 'story', file: { sourceHash: 'captured' } })
+  expect(movePostDocument).toHaveBeenCalledExactlyOnceWith(saved.postId, saved.draftRevision, 'notes', 'story')
+  expect(owner.saved.value?.location).toEqual({ space: 'blog', category: 'notes', slug: 'story' })
+})
 async function clickSave(wrapper: VueWrapper) {
   await wrapper.findAll('button').find(button => button.text() === 'Save draft')!.trigger('click')
   await flushPromises()

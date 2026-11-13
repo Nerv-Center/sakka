@@ -429,7 +429,7 @@ async fn admitted_first_save_cannot_commit_after_password_change() {
                 .header("cookie", format!("sakka_session={}", f.session))
                 .header("content-type", "application/json")
                 .body(Body::from(json!({
-                    "requestId": request_id(), "expectedSourceHash": "captured", "document": document("Legacy")
+                    "requestId": request_id(), "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": "captured", "document": document("Legacy")
                 }).to_string()))
                 .unwrap(),
         )

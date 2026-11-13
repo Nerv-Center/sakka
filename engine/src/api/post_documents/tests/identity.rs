@@ -258,7 +258,7 @@ async fn first_save_reads_the_legacy_source_off_the_runtime_thread() {
 fn first_save_request(raw: &str) -> serde_json::Value {
     serde_json::json!({
         "requestId": uuid::Uuid::new_v4().to_string(),
-        "expectedSourceHash": sakka_db::post_documents::source_hash(raw),
+        "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(raw),
         "document": sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into()).unwrap().draft(),
     })
 }

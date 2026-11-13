@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createRecoveryStore, mergeRecoveryRecord, validateSaveFlight, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
+import { createRecoveryStore, fileDraftSession, mergeRecoveryRecord, validUuid, validateSaveFlight, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
 import type { SaveFlight } from './save-flight'
 import type { DocumentDraft } from './document-types'
 
@@ -39,6 +39,22 @@ function setup(storage = new Storage()) {
 it('accepts a creation context for a file post', () => {
   expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null,
     creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } } })).not.toThrow()
+})
+it("a file post's draft session depends only on the user and the address", async () => {
+  expect(fileDraftSession).toBeTypeOf('function')
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = await fileDraftSession('7', location)
+  expect(first).toBe('9525fdf2-be74-85b4-9902-b4f7ef0a599d')
+  expect(await fileDraftSession('7', location)).toBe(first)
+  const changed = await Promise.all([
+    fileDraftSession('8', location),
+    fileDraftSession('7', { ...location, space: 'other' }),
+    fileDraftSession('7', { ...location, category: 'other' }),
+    fileDraftSession('7', { ...location, slug: 'other' }),
+  ])
+  for (const id of changed) expect(id).not.toBe(first)
+  expect(new Set([first, ...changed]).size).toBe(5)
+  for (const id of [first, ...changed]) expect(validUuid(id)).toBe(true)
 })
 it('rejects a file creation context without a slug or with extra keys', () => {
   for (const creation of [

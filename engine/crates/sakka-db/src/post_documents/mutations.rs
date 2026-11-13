@@ -188,6 +188,7 @@ pub async fn save_document(
         expected,
         document,
         &SaveMode::default(),
+        None,
         title_slug.as_deref(),
     )
     .await?;
@@ -202,6 +203,7 @@ pub(super) async fn save_authorized_in(
     expected: i64,
     document: DocumentDraft,
     mode: &SaveMode,
+    draft_session: Option<&str>,
     title_slug: Option<&str>,
 ) -> Result<PostDocumentState, DocumentError> {
     if expected != head.draft_revision {
@@ -213,7 +215,7 @@ pub(super) async fn save_authorized_in(
         return Err(DocumentError::Conflict);
     }
     let next = base.apply(&document)?;
-    validate_bindings(tx, actor, &head.space, &post, None, &next.draft()).await?;
+    validate_bindings(tx, actor, &head.space, &post, draft_session, &next.draft()).await?;
     mode.validate()?;
     if next.raw() != base.raw() {
         crate::post_documents::addresses::follow_title_in(tx, head, &next, title_slug).await?;

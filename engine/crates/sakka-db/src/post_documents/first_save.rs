@@ -22,6 +22,7 @@ pub struct CreateFromFileRequest {
     pub file_raw: String,
     pub expected_source_hash: String,
     pub request_id: String,
+    pub draft_session_id: String,
     pub mode: SaveMode,
     pub document: DocumentDraft,
 }
@@ -37,6 +38,7 @@ pub async fn create_from_file(
 ) -> Result<PostDocumentState, DocumentError> {
     valid_location(&request.location)?;
     valid_id(&request.request_id)?;
+    valid_id(&request.draft_session_id)?;
     let request_hash =
         hash(&serde_json::to_vec(&request).map_err(|error| DocumentError::Storage(error.into()))?);
     let location = &request.location;
@@ -189,6 +191,7 @@ pub async fn create_from_file(
         1,
         request.document,
         &request.mode,
+        Some(&request.draft_session_id),
         None,
     )
     .await?;

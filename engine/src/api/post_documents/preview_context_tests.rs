@@ -46,7 +46,7 @@ async fn first_save_captures_only_recovered_legacy_source() {
     let raw = "---\ntitle = 'Recovered'\ndate = '2026-11-11'\n---\nRecovered body";
     let payload = serde_json::json!({
         "requestId": uuid::Uuid::new_v4().to_string(),
-        "expectedSourceHash": sakka_db::post_documents::source_hash(raw),
+        "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(raw),
         "document": sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into()).unwrap().draft(),
     });
     let reading = tokio::spawn(crate::api::router(state).oneshot(post_request(

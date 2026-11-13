@@ -1,5 +1,5 @@
 import type { SourceSnapshot, SavedRevision } from './document-types'
-import type { SaveFlight } from './save-flight'
+import type { PostLocation, SaveFlight } from './save-flight'
 import { createSourceSession } from './source-session'
 
 export type SourceTarget = { kind: 'post'; postId: string } | { kind: 'draft'; draftSessionId: string }
@@ -194,6 +194,15 @@ export function validSavedRevision(value: unknown): value is SavedRevision {
 }
 export function validUuid(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+}
+export async function fileDraftSession(userId: string, location: PostLocation): Promise<string> {
+  const input = JSON.stringify(['sakka-file-draft', userId, location.space, location.category, location.slug])
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
+  const bytes = new Uint8Array(digest).slice(0, 16)
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 function validateKey(key: RecoveryKey): void {
   if (!key || typeof key.userId !== 'string' || key.userId.length === 0 || key.userId.length > 256

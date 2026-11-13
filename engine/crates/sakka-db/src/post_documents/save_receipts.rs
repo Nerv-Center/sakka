@@ -58,6 +58,7 @@ pub async fn save_document_once(
         expected,
         document,
         &mode,
+        None,
         title_slug.as_deref(),
     )
     .await?;
