@@ -11,6 +11,7 @@ pub use draft_actions::discard_draft;
 mod file_edits;
 mod first_save;
 pub(crate) use catalog::backfill as backfill_catalog;
+pub(crate) use file_edits::publishing_in;
 pub use file_edits::{
     FileEditOutcome, live_locations, record_file_edit, record_file_edit_in, record_file_removal,
     removed_file_ids,

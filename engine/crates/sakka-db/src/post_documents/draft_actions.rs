@@ -7,7 +7,7 @@ use crate::post_documents::slots::{add_server_slot_in, follow_schedule_in};
 use crate::post_documents::storage::{
     envelope_at, lock_writable_head, record_publish_hash_in, revision, state_at, valid_id,
 };
-use crate::post_documents::{DocumentError, HeadScope, PostDocumentState};
+use crate::post_documents::{DocumentError, HeadScope, PostDocumentState, publishing_in};
 use crate::{Pool, begin_write, sq};
 use sakka_content::content::source_envelope::SourceEnvelope;
 
@@ -26,6 +26,9 @@ pub async fn discard_draft(
     let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
+    }
+    if publishing_in(&mut tx, post).await? {
+        return Err(DocumentError::PublishingInProgress);
     }
     let version = h.live_version.ok_or(DocumentError::NotPublished)?;
     let raw: String = sqlx::query_scalar(sq(

@@ -22,13 +22,28 @@ pub struct PublishOptions<'a> {
 }
 
 pub fn normalize_note(note: Option<&str>) -> Result<Option<String>, DocumentError> {
-    let note = note.map(str::trim).filter(|note| !note.is_empty());
-    if note.is_some_and(|note| note.chars().count() > 500) {
+    let Some(note) = note else {
+        return Ok(None);
+    };
+    let note = note.replace("\r\n", "\n");
+    let note = note.trim();
+    if note
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(DocumentError::Invalid(
+            "The note can only contain text, tabs and line breaks.".into(),
+        ));
+    }
+    if note.is_empty() {
+        return Ok(None);
+    }
+    if note.chars().count() > 500 {
         return Err(DocumentError::Invalid(
             "The note can be at most 500 characters.".into(),
         ));
     }
-    Ok(note.map(str::to_owned))
+    Ok(Some(note.to_owned()))
 }
 
 pub(crate) enum CaptureForm {
@@ -201,7 +216,7 @@ pub(crate) async fn enqueue_scheduled_in(
     )
     .await
 }
-pub(crate) async fn admit_in(
+async fn admit_in(
     tx: &mut Tx<'_>,
     actor: &WriteActor,
     now: i64,

@@ -198,6 +198,14 @@ async fn discard_returns_the_draft_to_the_live_copy() {
     assert_eq!(raw_draft(&p, &after).await, live(&p, &first.post_id).await);
     assert!(!after.status.draft_differs);
     assert!(!after.status.live_changed);
+    let (base_version, live_version): (Option<i64>, Option<i64>) = sqlx::query_as(crate::sq(
+        "SELECT base_version,live_version FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(base_version, live_version);
     let kept: bool = sqlx::query_scalar(crate::sq("SELECT kept FROM post_document_draft_slots WHERE post_id=$1 AND revision=$2 ORDER BY slot DESC LIMIT 1"))
         .bind(&first.post_id).bind(after.draft_revision.parse::<i64>().unwrap()).fetch_one(&p).await.unwrap();
     assert!(kept);
@@ -287,4 +295,129 @@ async fn publish_note_is_stored_on_the_version() {
         assert_eq!(stored.as_deref(), expected);
         cleanup(p).await;
     }
+}
+
+#[tokio::test]
+async fn discard_while_a_publish_is_queued_is_refused() {
+    let (p, a, first) = fixture().await;
+    publish(&p, &a, &first.post_id, "1", "initial").await;
+    let saved = save_b(&p, &a, &first).await;
+    let queued = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &saved.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued.status, "queued");
+    let result = discard_draft(&p, a.grant(), &first.post_id, &saved.draft_revision).await;
+    assert!(
+        matches!(result, Err(DocumentError::PublishingInProgress)),
+        "expected PublishingInProgress, got {:?}",
+        result.map(|_| ())
+    );
+    let after = get_document(&p, &a.reader(), &first.post_id).await.unwrap();
+    assert_eq!(after.draft_revision, saved.draft_revision);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn unpublish_while_a_publish_is_queued_answers_publishing_in_progress() {
+    let (p, a, first) = fixture().await;
+    publish(&p, &a, &first.post_id, "1", "initial").await;
+    let saved = save_b(&p, &a, &first).await;
+    let queued = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &saved.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(queued.status, "queued");
+    let result = enqueue_unpublish(
+        &p,
+        a.grant(),
+        &first.post_id,
+        1,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await;
+    assert!(
+        matches!(result, Err(DocumentError::PublishingInProgress)),
+        "expected PublishingInProgress, got {:?}",
+        result.map(|_| ())
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn an_unpublish_reusing_a_publish_request_id_is_refused() {
+    let (p, a, first) = fixture().await;
+    let request = uuid::Uuid::new_v4().to_string();
+    let op = enqueue_post(&p, a.grant(), &first.post_id, "1", &request)
+        .await
+        .unwrap();
+    promote(&p, &op).await;
+    let result = enqueue_unpublish(&p, a.grant(), &first.post_id, 1, &request).await;
+    assert!(
+        matches!(result, Err(DocumentError::Conflict)),
+        "expected Conflict, got {:?}",
+        result.map(|_| ())
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publish_note_with_a_control_character_is_refused() {
+    let (p, a, first) = fixture().await;
+    let result = enqueue_post_with(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+        PublishOptions {
+            note: Some("Fixed\u{0}date"),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        matches!(result, Err(DocumentError::Invalid(_))),
+        "expected Invalid, got {:?}",
+        result.map(|_| ())
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publish_note_normalizes_crlf_line_breaks() {
+    let (p, a, first) = fixture().await;
+    let op = enqueue_post_with(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+        PublishOptions {
+            note: Some("Line one\r\nLine two"),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    promote(&p, &op).await;
+    let note: Option<String> = sqlx::query_scalar(crate::sq(
+        "SELECT note FROM post_document_versions WHERE post_id=$1 AND version=1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(note.as_deref(), Some("Line one\nLine two"));
+    cleanup(p).await;
 }

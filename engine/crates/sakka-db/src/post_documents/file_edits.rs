@@ -207,6 +207,13 @@ pub async fn record_file_edit_in(
     })
 }
 
+pub(crate) async fn publishing_in(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+    let pending: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=$1 AND o.status IN ('queued','building')",
+    )).bind(post).fetch_one(&mut **tx).await?;
+    Ok(pending != 0)
+}
+
 pub(crate) async fn record_file_removal_in(
     tx: &mut Tx<'_>,
     location: &PostLocation,
@@ -219,10 +226,7 @@ pub(crate) async fn record_file_removal_in(
     if head.file_removed {
         return Ok(FileEditOutcome::Unchanged);
     }
-    let pending: i64 = sqlx::query_scalar(sq(
-        "SELECT COUNT(*) FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=$1 AND o.status IN ('queued','building')",
-    )).bind(post).fetch_one(&mut **tx).await?;
-    if pending != 0 {
+    if publishing_in(tx, post).await? {
         return Ok(FileEditOutcome::Unchanged);
     }
     let raw: String = sqlx::query_scalar(sq(

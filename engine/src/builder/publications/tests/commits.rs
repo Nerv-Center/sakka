@@ -282,11 +282,6 @@ async fn publish_note_becomes_the_commit_body() {
         sakka_git::codename_file_history(project, "mirror", "news/articles/entry.typ", 10).unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].note.as_deref(), Some("Fixed the date"));
-    assert!(
-        history[0]
-            .message
-            .starts_with("Publish news/articles/entry: ")
-    );
     assert_eq!(
         history[0].message,
         "Publish news/articles/entry: Captured A"

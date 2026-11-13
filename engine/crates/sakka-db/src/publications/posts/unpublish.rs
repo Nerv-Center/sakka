@@ -3,11 +3,14 @@
 use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::{
     DocumentError, HeadScope, PostLocation, allocate_revision_in, insert_revision_at, lock_head,
+    publishing_in,
 };
 use crate::publications::Operation;
 use crate::publications::posts::{Admission, CaptureForm, admit_in, id};
 use crate::{Pool, begin_write, sq};
-use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_content::content::{
+    published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
+};
 
 pub async fn enqueue_unpublish(
     pool: &Pool,
@@ -21,13 +24,18 @@ pub async fn enqueue_unpublish(
     let mut tx = begin_write(pool).await?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let previous: Option<i64> = sqlx::query_scalar(sq(
-        "SELECT revision FROM publication_operations WHERE request_id=$1",
+    let previous: Option<(i64, String)> = sqlx::query_as(sq(
+        "SELECT revision,snapshot_json FROM publication_operations WHERE request_id=$1",
     ))
     .bind(request)
     .fetch_optional(&mut **tx)
     .await?;
-    if let Some(revision) = previous {
+    if let Some((revision, snapshot)) = previous {
+        let input: PublishedPostInput =
+            serde_json::from_str(&snapshot).map_err(|_| DocumentError::Conflict)?;
+        if !input.envelope.metadata().draft || input.post_id != post {
+            return Err(DocumentError::Conflict);
+        }
         let (operation, _) = admit_in(
             &mut tx,
             &actor,
@@ -62,6 +70,9 @@ pub async fn enqueue_unpublish(
     }
     if version != expected_live_version {
         return Err(DocumentError::LiveChanged);
+    }
+    if publishing_in(&mut tx, post).await? {
+        return Err(DocumentError::PublishingInProgress);
     }
     let live = SourceEnvelope::parse(raw)?;
     let mut draft = live.draft();
