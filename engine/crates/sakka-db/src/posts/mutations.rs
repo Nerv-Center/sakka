@@ -182,6 +182,16 @@ pub async fn relocate_in(
     super::managed::guard_legacy_in(conn, space, category, slug).await?;
     super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
 
+    relocate_row_in(conn, space, category, slug, row).await
+}
+
+pub(crate) async fn relocate_row_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    row: &PostRow,
+) -> Result<()> {
     references::ensure_owned(&mut *conn, "post", space, category, slug).await?;
     let record = references::owned(
         &mut *conn,
