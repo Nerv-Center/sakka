@@ -146,12 +146,16 @@ steps:
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
   # The PostgreSQL backend: sakka-db and the engine against the postgres
-  # service, with the same isolation passes as test-engine.
+  # service, with the same isolation passes as test-engine. It builds with
+  # other features than test-engine, which runs at the same time, so it has its
+  # own target directory: in a shared one each step waits for the other's
+  # build lock, and both write target/debug/examples/compiler_probe.
   test-engine-postgres:
     image: rust:1.94-bookworm
     when: *rust_changes
     environment:
       <<: *cargo_network
+      CARGO_TARGET_DIR: target/postgres
       SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
@@ -189,8 +193,9 @@ steps:
   # ── Release builds (tags) ──────────────────────────────────────────────
   # Each build has its own Cargo target directory, because a cross build locks
   # the host's release directory as well as its target's, and the other build
-  # would wait for that lock. test-engine uses the default target/, and
-  # scripts/_tinymist.py sets its own directory under target/tools/.
+  # would wait for that lock. test-engine uses the default target/,
+  # test-engine-postgres target/postgres, and scripts/_tinymist.py sets its own
+  # directory under target/tools/.
 
   build-amd64:
     image: rust:1.94-bookworm

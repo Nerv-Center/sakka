@@ -102,6 +102,17 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertNotIn('target', directories)
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
 
+    def test_engine_test_steps_do_not_share_a_cargo_target_directory(self):
+        # The two steps run side by side. In one directory each waits for the
+        # other's build lock, and the second probe build replaces the first's
+        # target/debug/examples/compiler_probe.
+        postgres = self.steps['test-engine-postgres']['environment'].get('CARGO_TARGET_DIR')
+        self.assertIsNotNone(postgres)
+        self.assertNotIn(postgres.rstrip('/'), {'target', 'target/debug'})
+        self.assertNotIn(postgres, {self.steps[build]['environment']['CARGO_TARGET_DIR']
+                                    for build in ('build-amd64', 'build-arm64')})
+        self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
+
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
