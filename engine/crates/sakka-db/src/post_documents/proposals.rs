@@ -129,7 +129,7 @@ pub async fn list_external_proposals(
         .collect())
 }
 async fn read_in(
-    tx: &mut storage::Tx,
+    tx: &mut storage::Tx<'_>,
     post: &str,
     source_hash: &str,
 ) -> Result<ExternalProposal, DocumentError> {

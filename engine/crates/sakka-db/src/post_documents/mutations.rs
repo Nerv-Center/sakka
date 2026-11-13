@@ -5,7 +5,7 @@ use crate::post_documents::{allocate_revision_in, publish_hash};
 use proofs::validate_bindings;
 use storage::*;
 
-pub(super) async fn lock_key(tx: &mut Tx, key: &str) -> Result<(), DocumentError> {
+pub(super) async fn lock_key(tx: &mut Tx<'_>, key: &str) -> Result<(), DocumentError> {
     #[cfg(feature = "postgres")]
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(key)
@@ -158,7 +158,7 @@ pub async fn create_document(
     Ok(result)
 }
 pub(super) async fn insert_head(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     h: &Head,
     now: i64,
     baseline: Option<&str>,
@@ -197,7 +197,7 @@ pub async fn save_document(
 }
 /// Apply a save with an already locked and freshly authorized head in the caller's transaction.
 pub(super) async fn save_authorized_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: &WriteActor,
     head: &mut Head,
     expected: i64,
@@ -236,7 +236,7 @@ pub(super) async fn save_authorized_in(
     state_at(tx, head, head.draft_revision).await
 }
 pub(super) async fn advance(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     h: &mut Head,
     expected: i64,
     envelope: &SourceEnvelope,

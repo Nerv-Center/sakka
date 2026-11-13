@@ -33,7 +33,7 @@ fn metadata_hash(
 }
 /// Called only after inserting the canonical revision, in that same write transaction.
 pub(super) async fn capture_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
     source_hash: &str,

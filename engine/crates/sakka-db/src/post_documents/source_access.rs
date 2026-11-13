@@ -166,7 +166,7 @@ pub async fn select_source(
     Ok(SourceSelection::Legacy(LegacySourceGuard { tx }))
 }
 
-async fn saved_bytes(tx: &mut storage::Tx, head: &Head) -> Result<Vec<u8>, DocumentError> {
+async fn saved_bytes(tx: &mut storage::Tx<'_>, head: &Head) -> Result<Vec<u8>, DocumentError> {
     let row: Option<(String, String)> = sqlx::query_as(sq(
         "SELECT raw_post,source_hash FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
     ))

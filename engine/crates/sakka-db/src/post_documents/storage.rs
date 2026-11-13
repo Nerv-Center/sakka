@@ -4,7 +4,7 @@ use super::*;
 use crate::content_references::Connection;
 use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
-pub(super) type Tx = sqlx::Transaction<'static, Db>;
+pub(super) type Tx<'a> = sqlx::Transaction<'a, Db>;
 pub(super) const HEAD_COLUMNS: &str = "post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,legacy_baseline_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at";
 pub(super) const JOINED_HEAD_COLUMNS: &str = "h.post_id,h.space,h.category,h.slug,h.owner_id,h.draft_revision,h.revision_counter,h.published_revision,h.legacy_baseline_revision,h.live_version,h.base_version,h.address_follows_title,h.draft_publish_hash,h.file_removed,h.deleted_at";
 #[derive(sqlx::FromRow)]
@@ -81,7 +81,7 @@ pub(crate) fn publish_hash(envelope: &SourceEnvelope) -> Result<String, Document
     Ok(hash(publish_form(envelope)?.raw().as_bytes()))
 }
 pub(super) async fn record_publish_hash_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     head: &mut Head,
     envelope: &SourceEnvelope,
 ) -> Result<(), DocumentError> {
@@ -99,7 +99,7 @@ pub(super) async fn record_publish_hash_in(
     Ok(())
 }
 /// Allocate inside the caller's write transaction, independently of retained rows.
-pub(crate) async fn allocate_revision_in(tx: &mut Tx, post: &str) -> Result<i64, DocumentError> {
+pub(crate) async fn allocate_revision_in(tx: &mut Tx<'_>, post: &str) -> Result<i64, DocumentError> {
     let next = sqlx::query_scalar(sq(
         "UPDATE post_document_heads SET revision_counter=revision_counter+1 WHERE post_id=$1 AND revision_counter<$2 RETURNING revision_counter",
     ))
@@ -165,7 +165,7 @@ pub(super) fn write_error(e: sqlx::Error) -> DocumentError {
     }
 }
 pub(super) async fn authorize(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     user_id: i64,
     location: &PostLocation,
     owner: Option<Option<i64>>,
@@ -230,7 +230,7 @@ pub(crate) async fn lock_head(
 }
 /// [`lock_head`] with the document store's answers for the grant it took.
 pub(super) async fn lock_writable_head(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: &WriteActor,
     post: &str,
     scope: HeadScope,
@@ -239,13 +239,13 @@ pub(super) async fn lock_writable_head(
     check_grant(&grant, actor.user_id(), Some(head.owner_id))?;
     Ok(head)
 }
-pub(super) async fn load_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+pub(super) async fn load_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, DocumentError> {
     let head = load_retained_head(tx, post).await?;
     HeadScope::Active.check(&head)?;
     Ok(head)
 }
 /// Retained source reads still authorize against the current owner and space.
-pub(super) async fn load_retained_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+pub(super) async fn load_retained_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, DocumentError> {
     read_head(tx, post, false).await
 }
 async fn read_head(
@@ -270,13 +270,13 @@ async fn read_head(
     Ok(head)
 }
 pub(super) async fn find_id(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     l: &PostLocation,
 ) -> Result<Option<String>, DocumentError> {
     Ok(sqlx::query_scalar(sq("SELECT post_id FROM post_document_heads WHERE space=$1 AND category=$2 AND slug=$3 AND deleted_at IS NULL")).bind(&l.space).bind(&l.category).bind(&l.slug).fetch_optional(&mut **tx).await?)
 }
 pub(super) async fn envelope_at(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
 ) -> Result<SourceEnvelope, DocumentError> {
@@ -312,7 +312,7 @@ pub(super) async fn schedule_at(
     .transpose()
 }
 pub(super) async fn state_at(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     h: &Head,
     rev: i64,
 ) -> Result<PostDocumentState, DocumentError> {
@@ -339,7 +339,7 @@ pub(super) async fn state_at(
     })
 }
 pub(super) async fn insert_revision(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     h: &Head,
     rev: i64,
     envelope: &SourceEnvelope,

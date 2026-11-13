@@ -6,7 +6,7 @@ use sakka_content::content::table_sources::{
     BindingResolution, CanonicalTable, TableBindingV1, TableSnapshotV1,
 };
 use serde::{Deserialize, Serialize};
-type Tx = sqlx::Transaction<'static, Db>;
+type Tx<'a> = sqlx::Transaction<'a, Db>;
 const TTL: i64 = 24 * 60 * 60;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -146,7 +146,7 @@ fn timestamp(now: i64) -> Result<String, CandidateError> {
         .ok_or(CandidateError::Invalid("Invalid timestamp"))?
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
 }
-async fn lock(tx: &mut Tx, key: &str) -> Result<(), CandidateError> {
+async fn lock(tx: &mut Tx<'_>, key: &str) -> Result<(), CandidateError> {
     #[cfg(feature = "postgres")]
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(key)
@@ -157,7 +157,7 @@ async fn lock(tx: &mut Tx, key: &str) -> Result<(), CandidateError> {
     Ok(())
 }
 async fn membership(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: i64,
     space: &str,
 ) -> Result<crate::grant_authority::SpaceGrant, CandidateError> {
@@ -171,7 +171,7 @@ async fn membership(
     Ok(grant)
 }
 async fn claim(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: i64,
     space: &str,
     session: &str,
@@ -192,7 +192,7 @@ async fn claim(
     Ok(())
 }
 async fn target(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: i64,
     space: &str,
     t: &SourceTarget,
@@ -236,7 +236,7 @@ async fn target(
     }
 }
 async fn config(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     space: &str,
     id: &str,
     expected: &str,
@@ -284,7 +284,7 @@ fn validate_request(r: &SnapshotRequest) -> Result<(), CandidateError> {
     Ok(())
 }
 async fn starting(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: i64,
     space: &str,
     connection: &str,
@@ -445,7 +445,7 @@ struct RetainedSources {
     source_reads: usize,
 }
 async fn retained(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     b: &TableBindingV1,
     sources: &mut RetainedSources,
@@ -495,7 +495,7 @@ async fn retained(
     Ok(sources.revisions[&key].iter().any(|old| old == b))
 }
 async fn check_bindings(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: i64,
     space: &str,
     target: &SourceTarget,
@@ -588,7 +588,7 @@ pub async fn validate_preview(
 }
 /// Source writes call this directly so validation and draft-session adoption roll back together.
 pub(crate) async fn validate_bindings(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: i64,
     space: &str,
     post: &str,

@@ -2,7 +2,7 @@
 use super::*;
 use storage::Tx;
 pub(super) async fn validate_bindings(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: &WriteActor,
     space: &str,
     post: &str,

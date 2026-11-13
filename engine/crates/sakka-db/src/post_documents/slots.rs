@@ -70,7 +70,7 @@ pub async fn list_slots(
 }
 
 async fn insert_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
     session: Option<&str>,
@@ -93,7 +93,7 @@ async fn insert_in(
     Ok(slot)
 }
 
-async fn keep_in(tx: &mut Tx, post: &str, slot: i64) -> Result<(), DocumentError> {
+async fn keep_in(tx: &mut Tx<'_>, post: &str, slot: i64) -> Result<(), DocumentError> {
     sqlx::query(sq(
         "UPDATE post_document_draft_slots SET kept=(slot=$1) WHERE post_id=$2",
     ))
@@ -104,7 +104,7 @@ async fn keep_in(tx: &mut Tx, post: &str, slot: i64) -> Result<(), DocumentError
     Ok(())
 }
 
-async fn trim_in(tx: &mut Tx, post: &str) -> Result<(), DocumentError> {
+async fn trim_in(tx: &mut Tx<'_>, post: &str) -> Result<(), DocumentError> {
     loop {
         let count: i64 = sqlx::query_scalar(sq(
             "SELECT COUNT(*) FROM post_document_draft_slots WHERE post_id=$1",
@@ -131,7 +131,7 @@ async fn trim_in(tx: &mut Tx, post: &str) -> Result<(), DocumentError> {
 }
 
 pub(crate) async fn record_slot_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
     mode: &SaveMode,
@@ -178,7 +178,7 @@ pub(crate) async fn record_slot_in(
 }
 
 pub(crate) async fn add_server_slot_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
     kept: bool,
@@ -195,7 +195,7 @@ pub(crate) async fn add_server_slot_in(
 }
 
 pub(crate) async fn keep_slot_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
 ) -> Result<(), DocumentError> {
@@ -225,7 +225,7 @@ pub(crate) async fn keep_slot_in(
     Ok(())
 }
 
-pub(crate) async fn prune_in(tx: &mut Tx, post: &str, now: i64) -> Result<(), DocumentError> {
+pub(crate) async fn prune_in(tx: &mut Tx<'_>, post: &str, now: i64) -> Result<(), DocumentError> {
     let cutoff = now.saturating_sub(86_400);
     sqlx::query(sq(
         "DELETE FROM post_document_save_receipts WHERE post_id=$1 AND created_at<$2",

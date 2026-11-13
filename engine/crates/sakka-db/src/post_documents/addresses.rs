@@ -9,7 +9,7 @@ use sakka_content::navigation::routes::portable_key;
 pub const MAX_ADDRESS_SUFFIX: u32 = 100;
 
 pub(crate) async fn free_address_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     space: &str,
     category: &str,
     base: &str,
@@ -72,7 +72,7 @@ fn draft_row(head: &Head, envelope: &SourceEnvelope) -> Result<posts::PostRow, D
 }
 
 pub(crate) async fn index_draft_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     head: &Head,
     envelope: &SourceEnvelope,
 ) -> Result<(), DocumentError> {
@@ -85,7 +85,7 @@ pub(crate) async fn index_draft_in(
 }
 
 pub(super) async fn follow_title_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     head: &mut Head,
     envelope: &SourceEnvelope,
     title_slug: Option<&str>,
