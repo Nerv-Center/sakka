@@ -102,6 +102,12 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertNotIn('target', directories)
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
 
+    def test_tinymist_builds_use_every_cpu(self):
+        # scripts/_tinymist.py builds with four jobs unless CARGO_BUILD_JOBS is set.
+        for name in ('build-tinymist', 'build-existing-tinymist'):
+            with self.subTest(step=name):
+                self.assertEqual('default', self.steps[name]['environment']['CARGO_BUILD_JOBS'])
+
     def test_engine_test_steps_do_not_share_a_cargo_target_directory(self):
         # The two steps run side by side. In one directory each waits for the
         # other's build lock, and the second probe build replaces the first's

@@ -218,7 +218,10 @@ steps:
     image: rust:1.94-bookworm
     when:
       - event: tag
-    environment: *cargo_network
+    environment: &tinymist_environment
+      <<: *cargo_network
+      # scripts/_tinymist.py builds with four jobs unless this is set.
+      CARGO_BUILD_JOBS: default
     commands: &tinymist_commands
       - apt-get update -qq && apt-get install -yqq python3 git
       - python3 -W error -m unittest discover -s scripts -p 'test_tinymist.py'
@@ -366,7 +369,7 @@ steps:
     when:
       - event: manual
         branch: main
-    environment: *cargo_network
+    environment: *tinymist_environment
     commands: *tinymist_commands
     depends_on: [prepare-existing-release]
 

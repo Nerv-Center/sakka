@@ -8,6 +8,7 @@ installer is executed and the upstream Tinymist executable is left alone.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
@@ -107,6 +108,20 @@ def install_verified(candidate: Path, destination: Path) -> None:
 BUILD_SPACE = 5 * 1024**3
 
 
+def cargo_environment(work: Path, base: Mapping[str, str], toolchain: str) -> dict[str, str]:
+    """Environment for the upstream Cargo commands: warnings denied, and four
+    jobs unless the caller sets CARGO_BUILD_JOBS (CI sets "default")."""
+    env = dict(base)
+    env.update(RUSTUP_TOOLCHAIN=toolchain, CARGO_TARGET_DIR=str(work / "target"),
+               SAKKA_TINYMIST_OFFLINE="1", SAKKA_TINYMIST_SOURCE_REVISION=TINYMIST_COMMIT)
+    env.setdefault("CARGO_BUILD_JOBS", "4")
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        env["CARGO_ENCODED_RUSTFLAGS"] += "\x1f-Dwarnings"
+    else:
+        env["RUSTFLAGS"] = f"{env.get('RUSTFLAGS', '')} -Dwarnings".strip()
+    return env
+
+
 def build(work: Path, output: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(work).free < BUILD_SPACE:
@@ -136,13 +151,7 @@ def build(work: Path, output: Path) -> None:
     # checkout, whose rust-toolchain.toml would silently install another one.
     toolchain = subprocess.run(["rustup", "show", "active-toolchain"], cwd=ROOT,
                                check=True, capture_output=True, text=True).stdout.split()[0]
-    env.update(RUSTUP_TOOLCHAIN=toolchain, CARGO_TARGET_DIR=str(work / "target"),
-               CARGO_BUILD_JOBS="4", SAKKA_TINYMIST_OFFLINE="1",
-               SAKKA_TINYMIST_SOURCE_REVISION=TINYMIST_COMMIT)
-    if "CARGO_ENCODED_RUSTFLAGS" in env:
-        env["CARGO_ENCODED_RUSTFLAGS"] += "\x1f-Dwarnings"
-    else:
-        env["RUSTFLAGS"] = f"{env.get('RUSTFLAGS', '')} -Dwarnings".strip()
+    env = cargo_environment(work, env, toolchain)
     host = subprocess.run(["rustc", "-vV"], env=env, check=True, capture_output=True, text=True)
     triple = next(line.removeprefix("host: ") for line in host.stdout.splitlines() if line.startswith("host: "))
     env["CARGO_BUILD_TARGET"] = triple
