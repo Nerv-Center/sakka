@@ -5,8 +5,8 @@
 #                       frontend build
 #   Rust-side changes:  Rust tests and cargo audits (paths under variables)
 #   Tags only:          parser and frontend builds; then all checks and binary
-#                       builds side by side; then full browser suite, sign and
-#                       release
+#                       builds side by side; then the browser suite beside the
+#                       engine binaries' unit tests; then sign and release
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -137,7 +137,7 @@ steps:
       - python3 -W error -m unittest discover -s scripts -p 'test_test_*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_cargo_vet.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_pre_push.py'
-      - python3 scripts/_tests.py engine
+      - python3 scripts/_tests.py engine --no-bin-tests
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
       - cargo test --workspace --locked export_ -- --ignored
@@ -153,15 +153,39 @@ steps:
   test-engine-postgres:
     image: rust:1.94-bookworm
     when: *rust_changes
-    environment:
+    environment: &postgres_tests
       <<: *cargo_network
       CARGO_TARGET_DIR: target/postgres
       SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - python3 scripts/_tests.py postgres
+      - python3 scripts/_tests.py postgres --no-bin-tests
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+
+  # The binaries' unit tests, mostly sakka's own, take most of the engine test
+  # time. test-engine and test-engine-postgres build them and run every other
+  # test; these two steps run them from the same target directory one stage
+  # later, beside test-browser, which would otherwise wait for both engine
+  # steps. A failed first part skips its second part.
+
+  test-engine-bins:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests
+    depends_on: [test-engine]
+
+  test-engine-postgres-bins:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests
+    depends_on: [test-engine-postgres]
 
 
   test-web:
@@ -314,7 +338,8 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, test-engine, test-engine-postgres, test-web, build-amd64, build-arm64, build-sbom, test-browser]
+    depends_on: [audit-deps, test-engine, test-engine-postgres, test-engine-bins, test-engine-postgres-bins, test-web,
+                 build-amd64, build-arm64, build-sbom, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

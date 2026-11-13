@@ -11,10 +11,17 @@ Usage:
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
 database; `all` does not include it.
 
+engine and postgres can run in two parts. --no-bin-tests builds every test
+and runs all except the unit tests of binary targets; --bin-tests then runs
+only those, which are mostly sakka's own and take most of the time. CI runs
+the second part in a later stage, beside the browser tests.
+
 Exit code 1 if any scope failed, 0 if everything passed.
 """
 from __future__ import annotations
 
+import argparse
+import json
 import os
 import subprocess
 import sys
@@ -46,6 +53,15 @@ ISOLATED_FILTERS = (
 POSTGRES_DATABASE = ("-p", "sakka-db", "--no-default-features", "--features", "postgres,test-support")
 POSTGRES_ENGINE = ("-p", "sakka", "--no-default-features", "--features", "serve,postgres")
 
+ENGINE = ("--workspace",)
+ENGINE_PROBE = ("-p", "sakka")
+# The unit tests of binary targets, run by --bin-tests.
+BIN_TESTS = ("--bins",)
+# Every other test target, run by --no-bin-tests. The sakka package has no
+# library, and Cargo refuses --lib and --doc for such a package.
+ENGINE_OTHER_TESTS = (("--lib", "--test", "*"), ("--doc",))
+POSTGRES_ENGINE_OTHER_TESTS = (("--test", "*"),)
+
 
 def select_workers() -> int:
     try:
@@ -57,7 +73,7 @@ def select_workers() -> int:
     return threads
 
 
-def run_rust_tests(threads: int, selection: tuple[str, ...] = ("--workspace",)) -> int:
+def run_rust_tests(threads: int, selection: tuple[str, ...]) -> int:
     command = ["cargo", "test", *selection, "--locked", "--"]
     skipped = [argument for name in ISOLATED_FILTERS for argument in ("--skip", name)]
     print(f"Running independent Rust tests ({threads} workers)...", flush=True)
@@ -70,27 +86,85 @@ def run_rust_tests(threads: int, selection: tuple[str, ...] = ("--workspace",)) 
     return result.returncode
 
 
-def run_postgres_tests(threads: int) -> int:
-    print("Running database tests on PostgreSQL...", flush=True)
-    result = subprocess.run(
-        ["cargo", "test", *POSTGRES_DATABASE, "--locked", "--", f"--test-threads={threads}"], cwd=REPO_ROOT,
-    )
+def test_executables(command: list[str]) -> set[str] | None:
+    """Build the command's tests without running them; None if the build failed."""
+    result = subprocess.run([*command, "--no-run", "--message-format=json-render-diagnostics"],
+                            cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        return None
+    executables = set()
+    for line in result.stdout.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        if message.get("reason") == "compiler-artifact" and message.get("executable") \
+                and message.get("profile", {}).get("test"):
+            executables.add(message["executable"])
+    return executables
+
+
+def run_other_tests(threads: int, selection: tuple[str, ...], others: tuple[tuple[str, ...], ...]) -> int:
+    """Build every test of the selection and run all except the binaries' unit tests."""
+    # Each part names its targets, so a new kind of test target, such as an
+    # example with `test = true`, would run in neither part. Refuse that.
+    command = ["cargo", "test", *selection, "--locked"]
+    everything = test_executables(command)
+    if everything is None:
+        return 1
+    covered: set[str] = set()
+    for targets in (*others, BIN_TESTS):
+        if "--doc" in targets:
+            continue  # Doc tests are compiled when they run.
+        executables = test_executables([*command, *targets])
+        if executables is None:
+            return 1
+        covered |= executables
+    if everything - covered:
+        print("These test targets run in neither --no-bin-tests nor --bin-tests:",
+              *sorted(everything - covered), sep="\n  ", file=sys.stderr)
+        return 1
+    for targets in others:
+        returncode = run_rust_tests(threads, (*selection, *targets))
+        if returncode != 0:
+            return returncode
+    return 0
+
+
+def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str, ...],
+                     others: tuple[tuple[str, ...], ...], part: str) -> int:
+    print("Preparing native compiler isolation tests...", flush=True)
+    result = subprocess.run(["cargo", "build", *probe, "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT)
     if result.returncode != 0:
         return result.returncode
-    print("Preparing native compiler isolation tests...")
-    result = subprocess.run(
-        ["cargo", "build", *POSTGRES_ENGINE, "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
-    )
-    if result.returncode != 0:
-        return result.returncode
-    return run_rust_tests(threads, POSTGRES_ENGINE)
+    if part == "others":
+        return run_other_tests(threads, selection, others)
+    if part == "bins":
+        return run_rust_tests(threads, (*selection, *BIN_TESTS))
+    return run_rust_tests(threads, selection)
+
+
+def run_postgres_tests(threads: int, part: str) -> int:
+    if part != "bins":
+        print("Running database tests on PostgreSQL...", flush=True)
+        result = subprocess.run(
+            ["cargo", "test", *POSTGRES_DATABASE, "--locked", "--", f"--test-threads={threads}"], cwd=REPO_ROOT,
+        )
+        if result.returncode != 0:
+            return result.returncode
+    return run_engine_tests(threads, POSTGRES_ENGINE, POSTGRES_ENGINE, POSTGRES_ENGINE_OTHER_TESTS, part)
 
 
 def main() -> None:
-    scope = sys.argv[1] if len(sys.argv) > 1 else "all"
-    if scope not in ("all", "engine", "web", "postgres"):
-        print("usage: _tests.py [all|engine|web|postgres]", file=sys.stderr)
-        sys.exit(2)
+    parser = argparse.ArgumentParser(description="Run sakka test suites.")
+    parser.add_argument("scope", nargs="?", default="all", choices=("all", "engine", "web", "postgres"))
+    part = parser.add_mutually_exclusive_group()
+    part.add_argument("--no-bin-tests", dest="part", action="store_const", const="others",
+                      help="build every test; run all except the unit tests of binary targets")
+    part.add_argument("--bin-tests", dest="part", action="store_const", const="bins",
+                      help="run only the unit tests of binary targets")
+    parser.set_defaults(part="all")
+    args = parser.parse_args()
+    scope = args.scope
+    if args.part != "all" and scope not in ("engine", "postgres"):
+        parser.error("--no-bin-tests and --bin-tests apply to the engine and postgres scopes")
 
     failed: list[str] = []
 
@@ -98,22 +172,14 @@ def main() -> None:
         if not os.environ.get("SAKKA_TEST_DATABASE_URL"):
             print("SAKKA_TEST_DATABASE_URL must name a disposable PostgreSQL database", file=sys.stderr)
             sys.exit(2)
-        if run_postgres_tests(select_workers()) != 0:
+        if run_postgres_tests(select_workers(), args.part) != 0:
             failed.append("postgres")
         else:
             print("PostgreSQL tests passed.")
 
     if scope in ("all", "engine"):
         threads = select_workers()
-        print("Preparing native compiler isolation tests...")
-        result = subprocess.run(
-            ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
-        )
-        if result.returncode == 0:
-            returncode = run_rust_tests(threads)
-        else:
-            returncode = result.returncode
-        if returncode != 0:
+        if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part) != 0:
             failed.append("engine")
         else:
             print("Rust tests passed.")

@@ -63,7 +63,7 @@ class ReleaseOrderTests(unittest.TestCase):
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
         for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
-                      'build-amd64', 'build-arm64', 'build-sbom'):
+                      'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
                 self.assertNotEqual('ignore', self.steps[check].get('failure'))
@@ -73,12 +73,29 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([{'build-editor-syntax'}, {'build-web'},
                           {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64',
                            'build-sbom'},
-                          {'test-browser'}, {'sign'}, {'release'}, {'publish-image'}],
+                          {'test-browser', 'test-engine-bins', 'test-engine-postgres-bins'},
+                          {'sign'}, {'release'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'}],
+        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
+                          {'test-engine-bins', 'test-engine-postgres-bins'}],
                          stages(self.config, 'push'))
+
+    def test_engine_binary_tests_run_after_the_rest_in_the_same_target_directory(self):
+        # The first part builds every test and runs all but the binaries' unit
+        # tests; the second runs those from the same build one stage later.
+        for first, second, scope in (('test-engine', 'test-engine-bins', 'engine'),
+                                     ('test-engine-postgres', 'test-engine-postgres-bins', 'postgres')):
+            with self.subTest(step=second):
+                self.assertIn(f'python3 scripts/_tests.py {scope} --no-bin-tests', self.steps[first]['commands'])
+                self.assertEqual(['python3 scripts/_tests.py ' + scope + ' --bin-tests'],
+                                 [command for command in self.steps[second]['commands'] if '_tests.py' in command])
+                self.assertEqual([(first, False)], dependencies(self.steps[second]))
+                self.assertEqual(self.steps[first]['when'], self.steps[second]['when'])
+                for name in ('CARGO_TARGET_DIR', 'SAKKA_TEST_DATABASE_URL'):
+                    self.assertEqual(self.steps[first].get('environment', {}).get(name),
+                                     self.steps[second].get('environment', {}).get(name))
 
     def test_frontend_steps_wait_for_the_parser_assets(self):
         for step in ('build-web', 'test-web'):
@@ -184,12 +201,13 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             f"postgres://{environment['POSTGRES_USER']}:{environment['POSTGRES_PASSWORD']}"
             f"@postgres:5432/{environment['POSTGRES_DB']}", url)
-        self.assertIn('python3 scripts/_tests.py postgres', step['commands'])
+        self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', step['commands'])
         self.assertEqual(self.config['steps']['test-engine']['when'], step['when'])
 
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.config)['steps']
         cargo_steps = {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres',
+                       'test-engine-bins', 'test-engine-postgres-bins',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         # The one Rust image step that runs no Cargo command.
         self.assertEqual(cargo_steps | {'prepare-existing-release'},
