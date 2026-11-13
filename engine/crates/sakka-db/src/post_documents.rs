@@ -33,7 +33,7 @@ pub use source_access::{SourceSelection, select_source};
 
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
-pub(crate) use storage::{HeadScope, lock_head};
+pub(crate) use storage::{HeadScope, allocate_revision_in, lock_head, publish_form, publish_hash};
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
 /// Adoption rechecks the same policy again in its write transaction.

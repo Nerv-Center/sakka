@@ -181,10 +181,7 @@ async fn admit_in(
         return Err(stored("Stored source hash mismatch"));
     }
     let original = SourceEnvelope::parse(raw)?;
-    let mut document = original.draft();
-    document.metadata.draft = false;
-    document.metadata.publish_at = None;
-    let envelope = original.apply(&document)?;
+    let envelope = crate::post_documents::publish_form(&original)?;
     let input = PublishedPostInput::new(
         post.into(),
         expected.to_string(),

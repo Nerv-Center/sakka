@@ -21,7 +21,7 @@ async fn heads(p: &crate::Pool) -> i64 {
 async fn stored_at(p: &crate::Pool, a: &crate::test_support::TestWriter, slug: &str) -> String {
     let post = uuid::Uuid::new_v4().to_string();
     let mut tx = crate::begin_write(p).await.unwrap();
-    sqlx::query(crate::sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at,category_key,slug_key) VALUES($1,'news','articles',$2,$3,1,0,$4,$5)"))
+    sqlx::query(crate::sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at,category_key,slug_key) VALUES($1,'news','articles',$2,$3,1,1,0,$4,$5)"))
         .bind(&post).bind(slug).bind(a.user_id).bind(portable_key("articles")).bind(portable_key(slug)).execute(&mut **tx).await.unwrap();
     sqlx::query(crate::sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,1,'news','articles',$2,$3,$4,$5,0)"))
         .bind(&post).bind(slug).bind(RAW).bind(storage::hash(RAW.as_bytes())).bind(a.user_id).execute(&mut **tx).await.unwrap();

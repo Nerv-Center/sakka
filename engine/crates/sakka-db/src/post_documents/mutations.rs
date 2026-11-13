@@ -1,5 +1,6 @@
 //! Atomic source mutations and lazy legacy capture; no public-index or filesystem writes.
 use super::*;
+use crate::post_documents::{allocate_revision_in, publish_hash};
 use proofs::{validate_bindings, validate_legacy_bindings};
 use storage::*;
 
@@ -97,7 +98,13 @@ pub async fn create_document(
         slug: location.slug.clone(),
         owner_id: Some(actor.user_id()),
         draft_revision: 1,
+        revision_counter: 1,
         published_revision: None,
+        live_version: None,
+        base_version: None,
+        address_follows_title: false,
+        draft_publish_hash: None,
+        file_removed: false,
         deleted_at: None,
     };
     insert_head(&mut tx, &h, now, None).await?;
@@ -111,6 +118,13 @@ pub async fn create_document(
     )
     .await?;
     insert_revision(&mut tx, &h, 1, &envelope, &actor, now).await?;
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
+    ))
+    .bind(publish_hash(&envelope)?)
+    .bind(&h.post_id)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,1)")).bind(actor.user_id()).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&h.post_id).execute(&mut **tx).await.map_err(write_error)?;
     let result = state_at(&mut tx, &h, 1).await?;
     tx.commit().await?;
@@ -122,7 +136,7 @@ async fn insert_head(
     now: i64,
     baseline: Option<&str>,
 ) -> Result<(), DocumentError> {
-    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at,legacy_baseline_revision,legacy_baseline_hash,category_key,slug_key) VALUES($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10)")).bind(&h.post_id).bind(&h.space).bind(&h.category).bind(&h.slug).bind(h.owner_id).bind(now).bind(baseline.map(|_|1i64)).bind(baseline).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).execute(&mut **tx).await.map_err(write_error)?;
+    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at,legacy_baseline_revision,legacy_baseline_hash,category_key,slug_key) VALUES($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11)")).bind(&h.post_id).bind(&h.space).bind(&h.category).bind(&h.slug).bind(h.owner_id).bind(h.revision_counter).bind(now).bind(baseline.map(|_|1i64)).bind(baseline).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).execute(&mut **tx).await.map_err(write_error)?;
     Ok(())
 }
 /// CAS applies body, metadata and snapshots as one immutable source revision.
@@ -162,6 +176,16 @@ pub(super) async fn save_authorized_in(
     validate_bindings(tx, actor, &head.space, &post, None, &next.draft()).await?;
     if next.raw() != base.raw() {
         advance(tx, head, expected, &next, actor).await?;
+    } else {
+        let draft_publish_hash = publish_hash(&next)?;
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
+        ))
+        .bind(&draft_publish_hash)
+        .bind(&post)
+        .execute(&mut **tx)
+        .await?;
+        head.draft_publish_hash = Some(draft_publish_hash);
     }
     state_at(tx, head, head.draft_revision).await
 }
@@ -172,13 +196,16 @@ pub(super) async fn advance(
     envelope: &SourceEnvelope,
     actor: &WriteActor,
 ) -> Result<(), DocumentError> {
-    let next = expected.checked_add(1).ok_or(DocumentError::Limit)?;
+    let next = allocate_revision_in(tx, &h.post_id).await?;
     insert_revision(tx, h, next, envelope, actor, chrono::Utc::now().timestamp()).await?;
-    let changed=sqlx::query(sq("UPDATE post_document_heads SET draft_revision=$1,category=$2,slug=$3,category_key=$4,slug_key=$5 WHERE post_id=$6 AND draft_revision=$7 AND deleted_at IS NULL")).bind(next).bind(&h.category).bind(&h.slug).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).bind(&h.post_id).bind(expected).execute(&mut **tx).await.map_err(write_error)?;
+    let draft_publish_hash = publish_hash(envelope)?;
+    let changed=sqlx::query(sq("UPDATE post_document_heads SET draft_revision=$1,category=$2,slug=$3,category_key=$4,slug_key=$5,draft_publish_hash=$6 WHERE post_id=$7 AND draft_revision=$8 AND deleted_at IS NULL")).bind(next).bind(&h.category).bind(&h.slug).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).bind(&draft_publish_hash).bind(&h.post_id).bind(expected).execute(&mut **tx).await.map_err(write_error)?;
     if changed.rows_affected() != 1 {
         return Err(DocumentError::Conflict);
     }
     h.draft_revision = next;
+    h.revision_counter = next;
+    h.draft_publish_hash = Some(draft_publish_hash);
     Ok(())
 }
 /// Capture trusted engine-read legacy bytes once, preserving nullable index ownership.
@@ -244,13 +271,26 @@ pub async fn adopt_legacy_post(
         slug: location.slug.clone(),
         owner_id: owner,
         draft_revision: 1,
+        revision_counter: 1,
         published_revision: None,
+        live_version: None,
+        base_version: None,
+        address_follows_title: false,
+        draft_publish_hash: None,
+        file_removed: false,
         deleted_at: None,
     };
     insert_head(&mut tx, &h, now.timestamp(), baseline.as_deref()).await?;
     // Captured source does not mint connection authority from unproved linked IDs.
     validate_legacy_bindings(&d)?;
     insert_revision(&mut tx, &h, 1, &envelope, &actor, now.timestamp()).await?;
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
+    ))
+    .bind(publish_hash(&envelope)?)
+    .bind(&h.post_id)
+    .execute(&mut **tx)
+    .await?;
     if baseline.is_some() {
         crate::publications::posts::reserve_route(&mut tx, &h.post_id, location).await?;
     }
@@ -321,24 +361,8 @@ pub async fn restore_revision(
         draft.metadata.draft = true;
         draft.metadata.publish_at = None;
         let private = restored.apply(&draft)?;
-        let next = expected.checked_add(1).ok_or(DocumentError::Limit)?;
-        insert_revision(
-            &mut tx,
-            &h,
-            next,
-            &private,
-            &actor,
-            chrono::Utc::now().timestamp(),
-        )
-        .await?;
-        let changed = sqlx::query(sq("UPDATE post_document_heads SET draft_revision=$1 WHERE post_id=$2 AND draft_revision=$3 AND deleted_at IS NULL"))
-            .bind(next).bind(post).bind(expected).execute(&mut **tx).await.map_err(write_error)?;
-        if changed.rows_affected() != 1 {
-            return Err(DocumentError::Conflict);
-        }
-        h.draft_revision = next;
-        h.deleted_at = None;
-        let result = state_at(&mut tx, &h, next).await?;
+        advance(&mut tx, &mut h, expected, &private, &actor).await?;
+        let result = state_at(&mut tx, &h, h.draft_revision).await?;
         tx.commit().await?;
         return Ok(result);
     }

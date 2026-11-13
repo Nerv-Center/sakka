@@ -1,4 +1,5 @@
 //! Transaction-local identity, authorization and immutable source helpers.
+//! Revision allocation survives pruning; publication transforms do not write files.
 use super::*;
 use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
@@ -11,7 +12,17 @@ pub(crate) struct Head {
     pub slug: String,
     pub owner_id: Option<i64>,
     pub draft_revision: i64,
+    pub revision_counter: i64,
     pub published_revision: Option<i64>,
+    #[allow(dead_code)]
+    pub live_version: Option<i64>,
+    #[allow(dead_code)]
+    pub base_version: Option<i64>,
+    #[allow(dead_code)]
+    pub address_follows_title: bool,
+    pub draft_publish_hash: Option<String>,
+    #[allow(dead_code)]
+    pub file_removed: bool,
     pub deleted_at: Option<i64>,
 }
 impl Head {
@@ -55,6 +66,30 @@ pub(super) fn hash(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+pub(crate) fn publish_form(envelope: &SourceEnvelope) -> Result<SourceEnvelope, DocumentError> {
+    let mut document = envelope.draft();
+    document.metadata.draft = false;
+    document.metadata.publish_at = None;
+    envelope.apply(&document).map_err(Into::into)
+}
+pub(crate) fn publish_hash(envelope: &SourceEnvelope) -> Result<String, DocumentError> {
+    Ok(hash(publish_form(envelope)?.raw().as_bytes()))
+}
+/// Allocate inside the caller's write transaction, independently of retained rows.
+pub(crate) async fn allocate_revision_in(tx: &mut Tx, post: &str) -> Result<i64, DocumentError> {
+    let next = sqlx::query_scalar(sq(
+        "UPDATE post_document_heads SET revision_counter=revision_counter+1 WHERE post_id=$1 AND revision_counter<$2 RETURNING revision_counter",
+    ))
+    .bind(post)
+    .bind(i64::MAX)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(next) = next {
+        return Ok(next);
+    }
+    load_retained_head(tx, post).await?;
+    Err(DocumentError::Limit)
 }
 pub(super) fn valid_id(id: &str) -> Result<(), DocumentError> {
     let uuid = uuid::Uuid::parse_str(id)
@@ -196,7 +231,7 @@ async fn read_head(
     post: &str,
     lock: bool,
 ) -> Result<Head, DocumentError> {
-    let sql = "SELECT post_id,space,category,slug,owner_id,draft_revision,published_revision,deleted_at FROM post_document_heads WHERE post_id=$1";
+    let sql = "SELECT post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at FROM post_document_heads WHERE post_id=$1";
     #[cfg(feature = "postgres")]
     let sql = if lock {
         format!("{sql} FOR UPDATE")

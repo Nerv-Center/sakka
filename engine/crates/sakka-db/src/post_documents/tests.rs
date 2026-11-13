@@ -372,12 +372,18 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
         slug: "trusted".into(),
         owner_id: Some(a.user_id),
         draft_revision: 1,
+        revision_counter: 1,
         published_revision: None,
+        live_version: None,
+        base_version: None,
+        address_follows_title: false,
+        draft_publish_hash: None,
+        file_removed: false,
         deleted_at: None,
     };
     // Simulate the trusted candidate service admitting captured source and proof together.
     let mut tx = crate::begin_write(&p).await.unwrap();
-    sqlx::query(crate::sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,created_at) VALUES($1,'news','articles','trusted',$2,1,0)")).bind(&h.post_id).bind(a.user_id).execute(&mut **tx).await.unwrap();
+    sqlx::query(crate::sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at) VALUES($1,'news','articles','trusted',$2,1,1,0)")).bind(&h.post_id).bind(a.user_id).execute(&mut **tx).await.unwrap();
     super::insert_revision(
         &mut tx,
         &h,
@@ -660,7 +666,7 @@ async fn post_documents_counter_overflow_and_noop_at_limit() {
     .await
     .unwrap();
     sqlx::query(crate::sq(
-        "UPDATE post_document_heads SET draft_revision=$1 WHERE post_id=$2",
+        "UPDATE post_document_heads SET draft_revision=$1,revision_counter=$1 WHERE post_id=$2",
     ))
     .bind(i64::MAX)
     .bind(&first.post_id)
@@ -751,6 +757,7 @@ async fn post_documents_history_loads_a_bounded_page() {
 }
 
 mod identity_tests;
+mod storage_tests;
 
 mod location_tests;
 #[cfg(feature = "postgres")]
