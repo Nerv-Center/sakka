@@ -86,8 +86,11 @@ steps:
     commands:
       - apt-get update -qq && apt-get install -yqq python3
       - rustup target add wasm32-unknown-unknown
-      - cargo install wasm-bindgen-cli --version 0.2.126 --locked --root target/tools/wasm-bindgen
-      - SAKKA_WASM_BINDGEN=target/tools/wasm-bindgen/bin/wasm-bindgen python3 scripts/_editor_syntax.py
+      # The tools that steps install with scripts/_prebuilt.py are the builds
+      # pinned in scripts/prebuilt.json, or built from source when their
+      # recipe changed.
+      - python3 scripts/_prebuilt.py install wasm-bindgen target/tools/bin/wasm-bindgen
+      - SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py
     depends_on: []
 
   # ── Frontend for the release binaries (tags) ───────────────────────────
@@ -119,8 +122,12 @@ steps:
     environment: *cargo_network
     commands:
       - cargo fetch --locked
-      - cargo install cargo-deny@0.20.2 cargo-audit@0.23.0 --locked
-      - sh scripts/cargo-vet/install.sh
+      # A cargo-vet build from source audits its lockfile with cargo-audit.
+      - export PATH="$PWD/target/tools/bin:$PATH"
+      - python3 scripts/_prebuilt.py install cargo-deny target/tools/bin/cargo-deny
+      - python3 scripts/_prebuilt.py install cargo-audit target/tools/bin/cargo-audit
+      - python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet
+      - sh scripts/cargo-vet/audit.sh
       - cargo deny check
       - cargo audit
       - cargo vet --locked
@@ -246,7 +253,8 @@ steps:
       - event: tag
     environment: *cargo_network
     commands:
-      - sh scripts/cargo-cyclonedx/install.sh
+      - export PATH="$PWD/target/tools/bin:$PATH"
+      - python3 scripts/_prebuilt.py install cargo-cyclonedx target/tools/bin/cargo-cyclonedx
       - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
       - mkdir -p dist
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
@@ -381,7 +389,7 @@ steps:
         from_secret: codeberg_package_token
     commands:
       - apk add --no-cache python3
-      - python3 scripts/_prebuilt.py publish dist/tinymist-sakka.json
+      - python3 scripts/_prebuilt.py publish dist/tinymist-sakka.json target/tools/bin/*.json
     depends_on: [sign]
 
   # ── Publish container image ───────────────────────────────────────────────

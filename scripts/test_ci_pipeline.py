@@ -90,6 +90,26 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertIn("python3 -W error -m unittest discover -s scripts -p 'test_prebuilt.py'",
                       self.steps['test-engine']['commands'])
 
+    def test_tools_come_from_the_reuse_script_and_reach_the_upload(self):
+        tools = {'build-editor-syntax': ['wasm-bindgen'], 'build-sbom': ['cargo-cyclonedx'],
+                 'audit-deps': ['cargo-deny', 'cargo-audit', 'cargo-vet']}
+        path = 'export PATH="$PWD/target/tools/bin:$PATH"'
+        for step, names in tools.items():
+            commands = self.steps[step]['commands']
+            installs = [f'python3 scripts/_prebuilt.py install {name} target/tools/bin/{name}' for name in names]
+            with self.subTest(step=step):
+                self.assertEqual(installs, [command for command in commands if '_prebuilt.py' in command])
+                self.assertFalse([command for command in commands if 'cargo install' in command
+                                  or command.startswith('sh scripts/cargo-') and 'install.sh' in command])
+                if step != 'build-editor-syntax':
+                    self.assertLess(commands.index(path), commands.index(installs[0]))
+        audit = self.steps['audit-deps']['commands']
+        # The tool's own lockfile audit also runs when cargo-vet was downloaded.
+        self.assertLess(audit.index('python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet'),
+                        audit.index('sh scripts/cargo-vet/audit.sh'))
+        self.assertIn('python3 scripts/_prebuilt.py publish dist/tinymist-sakka.json target/tools/bin/*.json',
+                      self.steps['publish-prebuilt']['commands'])
+
     def test_push_starts_its_checks_together(self):
         self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
                           {'test-engine-bins', 'test-engine-postgres-bins'}],
@@ -139,7 +159,7 @@ class ReleaseOrderTests(unittest.TestCase):
         features = [command.split('--features ', 1)[1] for command in build if command.startswith('cargo build')]
         self.assertEqual(['s3,analytics,monitor'], features)
         sbom = self.steps['build-sbom']['commands']
-        self.assertIn('sh scripts/cargo-cyclonedx/install.sh', sbom)
+        self.assertIn('python3 scripts/_prebuilt.py install cargo-cyclonedx target/tools/bin/cargo-cyclonedx', sbom)
         self.assertIn(f'cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features {features[0]}', sbom)
         self.assertIn('build-sbom', [dep for dep, _ in dependencies(self.steps['sign'])])
 

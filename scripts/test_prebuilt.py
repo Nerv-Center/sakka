@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,6 +46,64 @@ class KeyTests(unittest.TestCase):
     def test_package_version_names_the_key_and_the_file(self):
         self.assertEqual(f"{prebuilt.REGISTRY}/cargo-deny/0.20.2-{KEY[:16]}-{PINNED[:16]}/cargo-deny-{TRIPLE}",
                          prebuilt.package_url("cargo-deny", "0.20.2", KEY, PINNED, TRIPLE))
+
+
+class DefinitionTests(unittest.TestCase):
+    def setUp(self):
+        raw = tempfile.TemporaryDirectory()
+        self.addCleanup(raw.cleanup)
+        self.root = Path(raw.name)
+        self.enterContext(mock.patch.object(prebuilt, "ROOT", self.root))
+        self.enterContext(mock.patch.object(prebuilt, "build_environment", return_value={"RUSTUP_TOOLCHAIN": "1.94"}))
+
+    def fake_install(self, command, **options):
+        # cargo install and install.sh write the executable under --root.
+        executable = Path(command[command.index("--root") + 1]) / "bin" / "tool"
+        executable.parent.mkdir(parents=True)
+        executable.write_bytes(b"tool build")
+        self.calls.append((command, options))
+        return subprocess.CompletedProcess(command, 0)
+
+    def build(self, tool):
+        self.calls = []
+        output = self.root / "out/tool"
+        with mock.patch.object(prebuilt.subprocess, "run", side_effect=self.fake_install):
+            tool.build(output)
+        return output
+
+    def test_crates_io_tool_key_names_its_version_and_build_uses_the_lockfile(self):
+        tool = prebuilt.cargo_install("tool", "tool-cli", "1.2.3")
+        self.assertEqual("1.2.3", tool.label)
+        self.assertNotEqual(tool.inputs(), prebuilt.cargo_install("tool", "tool-cli", "1.2.4").inputs())
+        output = self.build(tool)
+        command, options = self.calls[0]
+        self.assertEqual(["cargo", "install", "tool-cli", "--version", "1.2.3", "--locked", "--root"], command[:-1])
+        self.assertEqual({"cwd": self.root, "env": {"RUSTUP_TOOLCHAIN": "1.94"}, "check": True}, options)
+        self.assertEqual(b"tool build", output.read_bytes())
+
+    def test_script_tool_key_covers_every_recipe_file_but_the_readme(self):
+        directory = self.root / "scripts/tool"
+        directory.mkdir(parents=True)
+        (directory / "install.sh").write_text("revision=" + "1" * 40 + "\n")
+        (directory / "build.patch").write_text("patch")
+        (directory / "README.md").write_text("notes")
+        tool = prebuilt.script_install("tool")
+        self.assertEqual("1" * 12, tool.label)
+        before = tool.inputs()
+        (directory / "README.md").write_text("other notes")
+        self.assertEqual(before, tool.inputs())
+        (directory / "build.patch").write_text("patch 2")
+        self.assertNotEqual(before, tool.inputs())
+        output = self.build(tool)
+        self.assertEqual(["sh", str(directory / "install.sh"), "--root"], self.calls[0][0][:-1])
+        self.assertEqual(b"tool build", output.read_bytes())
+
+    def test_script_without_a_pinned_revision_is_refused(self):
+        directory = self.root / "scripts/tool"
+        directory.mkdir(parents=True)
+        (directory / "install.sh").write_text("revision=main\n")
+        with self.assertRaisesRegex(ValueError, "does not pin a revision"):
+            prebuilt.script_install("tool")
 
 
 class PinFileTests(unittest.TestCase):

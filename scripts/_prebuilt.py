@@ -36,6 +36,7 @@ import tempfile
 import urllib.error
 import urllib.request
 
+import _editor_syntax as editor_syntax
 import _tinymist as tinymist
 
 ROOT = tinymist.ROOT
@@ -45,6 +46,9 @@ PINS = ROOT / "scripts/prebuilt.json"
 # Tinymist, the largest, is about 68 MB.
 MAX_DOWNLOAD = 256 * 1024**2
 HEX64 = re.compile(r"[0-9a-f]{64}")
+# audit-deps checks Sakka's dependencies with these releases.
+CARGO_DENY = "0.20.2"
+CARGO_AUDIT = "0.23.0"
 
 
 @dataclass(frozen=True)
@@ -68,10 +72,54 @@ def tinymist_inputs() -> list[bytes]:
             *(part for path in tinymist.PATCHES for part in (path.name.encode(), path.read_bytes()))]
 
 
+def build_environment() -> dict[str, str]:
+    """The build environment, with the toolchain that the key names."""
+    toolchain = subprocess.run(["rustup", "show", "active-toolchain"], cwd=ROOT, check=True,
+                               capture_output=True, text=True).stdout.split()[0]
+    return dict(os.environ, RUSTUP_TOOLCHAIN=toolchain)
+
+
+def cargo_install(name: str, crate: str, version: str) -> Executable:
+    """A crates.io release built with its published lockfile; NAME is its executable."""
+    command = ["cargo", "install", crate, "--version", version, "--locked"]
+
+    def build(output: Path) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.run([*command, "--root", root], cwd=ROOT, env=build_environment(), check=True)
+            install_file(Path(root) / "bin" / name, output, None)
+
+    return Executable(name, version, lambda: [" ".join(command).encode(), name.encode()], build)
+
+
+def script_install(name: str) -> Executable:
+    """A tool that scripts/NAME/install.sh builds from a pinned revision with its patches."""
+    directory = ROOT / "scripts" / name
+    revision = re.search(r"^revision=([0-9a-f]{40})$", (directory / "install.sh").read_text(), re.M)
+    if not revision:
+        raise ValueError(f"{directory / 'install.sh'} does not pin a revision")
+
+    def inputs() -> list[bytes]:
+        files = sorted(path for path in directory.iterdir() if path.is_file() and path.name != "README.md")
+        return [part for path in files for part in (path.name.encode(), path.read_bytes())]
+
+    def build(output: Path) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.run(["sh", str(directory / "install.sh"), "--root", root], cwd=ROOT,
+                           env=build_environment(), check=True)
+            install_file(Path(root) / "bin" / name, output, None)
+
+    return Executable(name, revision[1][:12], inputs, build)
+
+
 def definitions() -> dict[str, Executable]:
     executables = [
         Executable("tinymist-sakka", tinymist.TINYMIST_VERSION, tinymist_inputs,
                    lambda output: tinymist.build(ROOT / "target/tools/tinymist", output), tinymist.is_compatible),
+        cargo_install("wasm-bindgen", "wasm-bindgen-cli", editor_syntax.bindgen_version()),
+        cargo_install("cargo-deny", "cargo-deny", CARGO_DENY),
+        cargo_install("cargo-audit", "cargo-audit", CARGO_AUDIT),
+        script_install("cargo-vet"),
+        script_install("cargo-cyclonedx"),
     ]
     return {executable.name: executable for executable in executables}
 
