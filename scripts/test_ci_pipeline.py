@@ -63,7 +63,7 @@ class ReleaseOrderTests(unittest.TestCase):
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
         for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
-                      'build-amd64', 'build-arm64'):
+                      'build-amd64', 'build-arm64', 'build-sbom'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
                 self.assertNotEqual('ignore', self.steps[check].get('failure'))
@@ -71,7 +71,8 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
         self.assertEqual([{'build-editor-syntax'}, {'build-web'},
-                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64'},
+                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64',
+                           'build-sbom'},
                           {'test-browser'}, {'sign'}, {'release'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
@@ -101,6 +102,16 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual(2, len(directories))
         self.assertNotIn('target', directories)
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
+
+    def test_sbom_describes_the_amd64_build_without_delaying_it(self):
+        build = self.steps['build-amd64']['commands']
+        self.assertFalse([command for command in build if 'cyclonedx' in command])
+        features = [command.split('--features ', 1)[1] for command in build if command.startswith('cargo build')]
+        self.assertEqual(['s3,analytics,monitor'], features)
+        sbom = self.steps['build-sbom']['commands']
+        self.assertIn('sh scripts/cargo-cyclonedx/install.sh', sbom)
+        self.assertIn(f'cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features {features[0]}', sbom)
+        self.assertIn('build-sbom', [dep for dep, _ in dependencies(self.steps['sign'])])
 
     def test_tinymist_builds_use_every_cpu(self):
         # scripts/_tinymist.py builds with four jobs unless CARGO_BUILD_JOBS is set.
@@ -179,7 +190,7 @@ class PipelineTests(unittest.TestCase):
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.config)['steps']
         cargo_steps = {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres',
-                       'build-amd64', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
+                       'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         # The one Rust image step that runs no Cargo command.
         self.assertEqual(cargo_steps | {'prepare-existing-release'},
                          {name for name, step in self.config['steps'].items() if step['image'].startswith('rust:')})

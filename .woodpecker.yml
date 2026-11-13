@@ -206,12 +206,25 @@ steps:
       CARGO_TARGET_DIR: target/amd64
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
-      - sh scripts/cargo-cyclonedx/install.sh
       - cargo build --release --locked --features s3,analytics,monitor
-      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/amd64/release/sakka dist/sakka-linux-x86_64
+    depends_on: [build-web]
+
+  # The SBOM lists the amd64 build's dependencies, which Cargo's metadata
+  # gives without compiling them. Building and testing the SBOM tool takes
+  # about 6 min, so it runs beside the binary builds instead of before one.
+  build-sbom:
+    image: rust:1.94-bookworm
+    when:
+      - event: tag
+    environment: *cargo_network
+    commands:
+      - sh scripts/cargo-cyclonedx/install.sh
+      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
+      - mkdir -p dist
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
+    # The SBOM does not read web/dist; this keeps it in the builds' stage.
     depends_on: [build-web]
 
   build-tinymist:
@@ -301,7 +314,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, test-engine, test-engine-postgres, test-web, build-amd64, build-arm64, test-browser]
+    depends_on: [audit-deps, test-engine, test-engine-postgres, test-web, build-amd64, build-arm64, build-sbom, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 
