@@ -1,0 +1,493 @@
+//! Real file observations and public builds preserve outside edits and deletions.
+//! All project files and output belong to temporary directories.
+use crate::builder::BuildQueue;
+use crate::builder::publications::tests::posts;
+use crate::builder::publications::{file_edits::record_changed_files, post_exports};
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_db::post_documents::{self, PostDocumentState, PostState};
+use sakka_db::publications::posts::enqueue_post;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+use tracing::instrument::WithSubscriber;
+
+#[derive(Clone, Default)]
+struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn fixture() -> (
+    tempfile::TempDir,
+    sakka_db::Pool,
+    sakka_db::test_support::TestWriter,
+    PostDocumentState,
+) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    fs::create_dir_all(tmp.path().join("content/blog/misc")).unwrap();
+    let (pool, actor, first) = posts::fixture(tmp.path()).await;
+    sqlx::query("UPDATE spaces SET space_type='blog' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    (tmp, pool, actor, first)
+}
+
+async fn build(project: &Path, pool: &sakka_db::Pool) {
+    BuildQueue::new(project.into(), project.join("public"), pool.clone())
+        .build()
+        .await
+        .unwrap();
+}
+
+async fn publish(
+    project: &Path,
+    pool: &sakka_db::Pool,
+    actor: &sakka_db::test_support::TestWriter,
+    state: &PostDocumentState,
+) {
+    enqueue_post(
+        pool,
+        actor.grant(),
+        &state.post_id,
+        &state.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    build(project, pool).await;
+}
+
+fn path(project: &Path) -> PathBuf {
+    project.join("content/news/articles/entry.typ")
+}
+
+fn edit(path: &Path, body: &str) -> String {
+    let source = SourceEnvelope::parse(fs::read_to_string(path).unwrap()).unwrap();
+    let mut draft = source.draft();
+    draft.body = body.into();
+    let raw = source.apply(&draft).unwrap().raw().to_owned();
+    fs::write(path, &raw).unwrap();
+    raw
+}
+
+async fn page(project: &Path, slug: &str) -> (StatusCode, String) {
+    let response = crate::publication::serve(
+        project.join("public"),
+        Request::builder()
+            .uri(format!("/blogs/news/articles/{slug}/index.html"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 2 * 1024 * 1024)
+        .await
+        .unwrap();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+async fn version_rows(
+    pool: &sakka_db::Pool,
+    post: &str,
+) -> Vec<(i64, String, String, Option<i64>)> {
+    sqlx::query_as(sakka_db::sq("SELECT version,raw_post,origin,published_by FROM post_document_versions WHERE post_id=$1 ORDER BY version"))
+        .bind(post).fetch_all(pool).await.unwrap()
+}
+
+async fn publish_without_render(
+    project: &Path,
+    pool: &sakka_db::Pool,
+    actor: &sakka_db::test_support::TestWriter,
+    state: &PostDocumentState,
+) {
+    let (op, overlay) = posts::captured(pool, actor, state).await;
+    let generation = uuid::Uuid::new_v4().to_string();
+    sakka_db::publications::start(pool, &op.id, &generation)
+        .await
+        .unwrap();
+    let exported = overlay
+        .posts
+        .iter()
+        .map(|input| input.post_id.clone())
+        .collect();
+    let prepared = post_exports::plan(pool, project, Arc::new(overlay.clone()), &exported)
+        .await
+        .unwrap();
+    post_exports::finalize_plan(project, prepared).unwrap();
+    posts::record(pool, &generation, &overlay).await;
+    sakka_db::post_exports::finish(pool, &generation)
+        .await
+        .unwrap();
+    sakka_db::publications::succeed(pool, &op.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_oversized_file_does_not_fail_the_export() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish_without_render(tmp.path(), &pool, &actor, &first).await;
+    let mut document = first.document.clone();
+    document.body = "Second published text".into();
+    let second = post_documents::create_document(
+        &pool,
+        actor.grant(),
+        post_documents::CreateDocumentRequest {
+            mode: Default::default(),
+            space: "news".into(),
+            category: "articles".into(),
+            slug: Some("second".into()),
+            title_slug: None,
+            request_id: uuid::Uuid::new_v4().to_string(),
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            document,
+        },
+    )
+    .await
+    .unwrap();
+    publish_without_render(tmp.path(), &pool, &actor, &second).await;
+    let mut document = second.document.clone();
+    document.body = "Second exported text".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &second.post_id,
+        &second.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    let (_, overlay) = posts::captured(&pool, &actor, &saved).await;
+    let oversized = "a".repeat(8 * 1024 * 1024 + 1);
+    fs::write(path(tmp.path()), &oversized).unwrap();
+    assert_eq!(record_changed_files(&pool, tmp.path()).await.unwrap(), 0);
+    assert_eq!(version_rows(&pool, &first.post_id).await.len(), 1);
+    let exported = overlay
+        .posts
+        .iter()
+        .map(|input| input.post_id.clone())
+        .collect();
+    let prepared = post_exports::plan(&pool, tmp.path(), Arc::new(overlay), &exported).await;
+    assert!(
+        prepared.is_ok(),
+        "{}",
+        prepared
+            .as_ref()
+            .err()
+            .map(|e| format!("{e:#}"))
+            .unwrap_or_default()
+    );
+    post_exports::finalize_plan(tmp.path(), prepared.unwrap()).unwrap();
+    assert_eq!(fs::read_to_string(path(tmp.path())).unwrap(), oversized);
+    assert!(
+        fs::read_to_string(tmp.path().join("content/news/articles/second.typ"))
+            .unwrap()
+            .contains("Second exported text")
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_disk_edit_goes_live_on_the_next_build() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    edit(&path(tmp.path()), "OutsideVisible");
+    build(tmp.path(), &pool).await;
+    let (status, text) = page(tmp.path(), "entry").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("OutsideVisible"));
+    assert_eq!(version_rows(&pool, &first.post_id).await.len(), 2);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_deleted_file_unpublishes_the_post() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let slots = post_documents::list_slots(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    let versions = version_rows(&pool, &first.post_id).await;
+    fs::remove_file(path(tmp.path())).unwrap();
+    build(tmp.path(), &pool).await;
+    let state = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    assert_eq!(state.status.state, PostState::Draft);
+    assert_eq!(page(tmp.path(), "entry").await.0, StatusCode::NOT_FOUND);
+    assert!(!path(tmp.path()).exists());
+    assert_eq!(
+        post_documents::list_slots(&pool, &actor.reader(), &first.post_id)
+            .await
+            .unwrap(),
+        slots
+    );
+    let rows = version_rows(&pool, &first.post_id).await;
+    assert_eq!(&rows[..versions.len()], versions.as_slice());
+    assert_eq!(rows.last().unwrap().2, "unpublish");
+    assert_eq!(rows.last().unwrap().3, None);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_restored_file_republishes_the_post() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let raw = fs::read_to_string(path(tmp.path())).unwrap();
+    fs::remove_file(path(tmp.path())).unwrap();
+    build(tmp.path(), &pool).await;
+    assert!(!path(tmp.path()).exists());
+    fs::write(path(tmp.path()), &raw).unwrap();
+    build(tmp.path(), &pool).await;
+    let state = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    assert_eq!(state.status.state, PostState::Published);
+    assert!(
+        post_documents::removed_file_ids(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        version_rows(&pool, &first.post_id).await.last().unwrap().2,
+        "file"
+    );
+    assert_eq!(page(tmp.path(), "entry").await.0, StatusCode::OK);
+    assert!(page(tmp.path(), "entry").await.1.contains("Body A"));
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_renamed_file_leaves_the_old_post_unpublished_with_its_draft() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let mut document = first.document.clone();
+    document.body = "Published text".into();
+    document.table_sources.clear();
+    let first = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let mut d = first.document.clone();
+    d.body = "Private unpublished work".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        d,
+        None,
+    )
+    .await
+    .unwrap();
+    fs::rename(
+        path(tmp.path()),
+        tmp.path().join("content/news/articles/renamed.typ"),
+    )
+    .unwrap();
+    // The watcher records file posts before it starts a build; the build does not.
+    sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
+        .await
+        .unwrap();
+    build(tmp.path(), &pool).await;
+    let state = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    assert_eq!(state.status.state, PostState::Draft);
+    assert_eq!(state.document, saved.document);
+    assert!(!path(tmp.path()).exists());
+    assert_eq!(page(tmp.path(), "entry").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(page(tmp.path(), "renamed").await.0, StatusCode::OK);
+    let plain: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE space='news' AND category='articles' AND slug='renamed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(plain, 1);
+    let heads: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads WHERE slug='renamed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(heads, 0);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn build_skips_an_unparseable_changed_file_and_publishes_the_rest() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let mut request = post_documents::CreateDocumentRequest {
+        mode: Default::default(),
+        space: "news".into(),
+        category: "articles".into(),
+        slug: Some("second".into()),
+        title_slug: None,
+        request_id: uuid::Uuid::new_v4().to_string(),
+        draft_session_id: uuid::Uuid::new_v4().to_string(),
+        document: first.document.clone(),
+    };
+    request.document.body = "SecondInitial".into();
+    let second = post_documents::create_document(&pool, actor.grant(), request)
+        .await
+        .unwrap();
+    publish(tmp.path(), &pool, &actor, &second).await;
+    fs::write(path(tmp.path()), "---\ntitle='Broken'").unwrap();
+    let warnings = LogCapture::default();
+    let writer = warnings.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || writer.clone())
+        .finish();
+    assert_eq!(
+        record_changed_files(&pool, tmp.path())
+            .with_subscriber(subscriber)
+            .await
+            .unwrap(),
+        0
+    );
+    let logged = String::from_utf8(warnings.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        logged.contains("Post file skipped") && logged.contains("news") && logged.contains("entry")
+    );
+    let mut d = second.document.clone();
+    d.body = "SecondUpdated".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &second.post_id,
+        &second.draft_revision,
+        d,
+        None,
+    )
+    .await
+    .unwrap();
+    publish(tmp.path(), &pool, &actor, &saved).await;
+    assert!(page(tmp.path(), "second").await.1.contains("SecondUpdated"));
+    assert_eq!(page(tmp.path(), "entry").await.0, StatusCode::OK);
+    assert!(page(tmp.path(), "entry").await.1.contains("Body A"));
+    assert_eq!(version_rows(&pool, &first.post_id).await.len(), 1);
+    assert_eq!(
+        fs::read_to_string(path(tmp.path())).unwrap(),
+        "---\ntitle='Broken'"
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_file_changed_after_the_check_does_not_fail_the_export() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let (_, overlay) = posts::captured(&pool, &actor, &first).await;
+    fs::write(path(tmp.path()), "Outside change after observation").unwrap();
+    let exported = overlay.posts.iter().map(|p| p.post_id.clone()).collect();
+    let plan = post_exports::plan(&pool, tmp.path(), Arc::new(overlay), &exported).await;
+    assert!(plan.is_ok());
+    post_exports::finalize_plan(tmp.path(), plan.unwrap()).unwrap();
+    assert_eq!(
+        fs::read_to_string(path(tmp.path())).unwrap(),
+        "Outside change after observation"
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn sync_no_longer_creates_proposals_for_managed_files() {
+    let (tmp, pool, _actor, _first) = fixture().await;
+    fs::write(
+        path(tmp.path()),
+        "---\ntitle='Outside'\ndate='2026-10-27'\n---\nChanged",
+    )
+    .unwrap();
+    sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
+        .await
+        .unwrap();
+    let proposals: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM post_document_external_proposals")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(proposals, 0);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn publishing_a_removed_post_from_the_editor_writes_its_file_again() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    fs::remove_file(path(tmp.path())).unwrap();
+    build(tmp.path(), &pool).await;
+    assert!(!path(tmp.path()).exists());
+    let state = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    let mut d = state.document.clone();
+    d.body = "PublishedAgain".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &state.draft_revision,
+        d,
+        None,
+    )
+    .await
+    .unwrap();
+    publish(tmp.path(), &pool, &actor, &saved).await;
+    assert!(
+        fs::read_to_string(path(tmp.path()))
+            .unwrap()
+            .contains("PublishedAgain")
+    );
+    assert!(
+        post_documents::removed_file_ids(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let (status, text) = page(tmp.path(), "entry").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("PublishedAgain"));
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_missing_content_folder_records_nothing() {
+    let (tmp, pool, actor, first) = fixture().await;
+    publish(tmp.path(), &pool, &actor, &first).await;
+    fs::rename(tmp.path().join("content"), tmp.path().join("content-away")).unwrap();
+    assert_eq!(record_changed_files(&pool, tmp.path()).await.unwrap(), 0);
+    let rows = version_rows(&pool, &first.post_id).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].2, "editor");
+    sakka_db::test_support::cleanup(pool).await;
+}

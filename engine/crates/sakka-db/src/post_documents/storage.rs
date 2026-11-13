@@ -22,7 +22,6 @@ pub(crate) struct Head {
     pub base_version: Option<i64>,
     pub address_follows_title: bool,
     pub draft_publish_hash: Option<String>,
-    #[allow(dead_code)]
     pub file_removed: bool,
     pub deleted_at: Option<i64>,
 }
@@ -99,7 +98,10 @@ pub(super) async fn record_publish_hash_in(
     Ok(())
 }
 /// Allocate inside the caller's write transaction, independently of retained rows.
-pub(crate) async fn allocate_revision_in(tx: &mut Tx<'_>, post: &str) -> Result<i64, DocumentError> {
+pub(crate) async fn allocate_revision_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+) -> Result<i64, DocumentError> {
     let next = sqlx::query_scalar(sq(
         "UPDATE post_document_heads SET revision_counter=revision_counter+1 WHERE post_id=$1 AND revision_counter<$2 RETURNING revision_counter",
     ))
@@ -346,12 +348,32 @@ pub(super) async fn insert_revision(
     actor: &WriteActor,
     now: i64,
 ) -> Result<(), DocumentError> {
-    valid_location(&h.location())?;
-    let source_hash = hash(envelope.raw().as_bytes());
-    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id()).bind(now).execute(&mut **tx).await.map_err(write_error)?;
-    catalog::capture_in(
+    insert_revision_at(
         tx,
         &h.post_id,
+        &h.location(),
+        rev,
+        envelope,
+        actor.user_id(),
+        now,
+    )
+    .await
+}
+pub(super) async fn insert_revision_at(
+    tx: &mut Tx<'_>,
+    post: &str,
+    location: &PostLocation,
+    rev: i64,
+    envelope: &SourceEnvelope,
+    created_by: i64,
+    now: i64,
+) -> Result<(), DocumentError> {
+    valid_location(location)?;
+    let source_hash = hash(envelope.raw().as_bytes());
+    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(post).bind(rev).bind(&location.space).bind(&location.category).bind(&location.slug).bind(envelope.raw()).bind(&source_hash).bind(created_by).bind(now).execute(&mut **tx).await.map_err(write_error)?;
+    catalog::capture_in(
+        tx,
+        post,
         rev,
         &source_hash,
         envelope.metadata(),
@@ -361,7 +383,7 @@ pub(super) async fn insert_revision(
     .await?;
     for binding in &envelope.draft().table_sources {
         if binding.resolution == sakka_content::content::table_sources::BindingResolution::Linked {
-            sqlx::query(sq("INSERT INTO post_document_binding_proofs(post_id,revision,binding_id,connection_id,connection_revision,snapshot_id,snapshot_hash,fetched_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(&h.post_id).bind(rev).bind(&binding.id).bind(&binding.connection_id).bind(&binding.connection_revision).bind(&binding.snapshot.id).bind(&binding.snapshot.sha256).bind(&binding.snapshot.fetched_at).execute(&mut **tx).await?;
+            sqlx::query(sq("INSERT INTO post_document_binding_proofs(post_id,revision,binding_id,connection_id,connection_revision,snapshot_id,snapshot_hash,fetched_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(post).bind(rev).bind(&binding.id).bind(&binding.connection_id).bind(&binding.connection_revision).bind(&binding.snapshot.id).bind(&binding.snapshot.sha256).bind(&binding.snapshot.fetched_at).execute(&mut **tx).await?;
         }
     }
     Ok(())

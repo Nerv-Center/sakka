@@ -18,7 +18,8 @@ pub struct ExternalProposal {
     pub observed_at: i64,
     pub raw_post: String,
 }
-/// The watcher holds the legacy writer, so file observations cannot race adoption.
+/// The caller holds the content writer, so observations cannot race adoption.
+#[cfg(test)]
 pub(crate) async fn observe_in(
     conn: &mut Connection,
     post: &str,

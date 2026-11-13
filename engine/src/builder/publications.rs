@@ -9,6 +9,7 @@ use sakka_db::publications;
 use std::path::PathBuf;
 pub(super) mod commits;
 mod exports;
+pub(super) mod file_edits;
 pub(super) mod owned_exports;
 pub(super) mod post_exports;
 
@@ -145,6 +146,7 @@ pub(super) async fn build(
     let activation_probe = generation.activation_probe();
     let generation_id = generation.id().to_owned();
     reconcile(&pool, &generation, &project, succeeded).await?;
+    file_edits::record_changed_files(&pool, &project).await?;
     let op = match publications::next_queued_id(&pool).await? {
         Some(id) => publications::get(&pool, &id).await?,
         None => None,

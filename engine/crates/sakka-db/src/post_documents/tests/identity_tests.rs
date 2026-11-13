@@ -104,16 +104,22 @@ async fn identity_reindex_keeps_frozen_metadata_and_missing_file_row() {
 }
 
 #[tokio::test]
-async fn identity_external_edits_are_private_deduplicated_proposals() {
+async fn identity_observed_proposals_are_private_and_deduplicated() {
     let (p, a) = fixture().await;
     let managed = legacy(&p, &a).await;
-    let tmp = TempDir::new().unwrap();
-    let dir = tmp.path().join("news/articles");
-    std::fs::create_dir_all(&dir).unwrap();
     let external = RAW.replace("Original", "External");
-    std::fs::write(dir.join("original.typ"), &external).unwrap();
-    crate::posts::sync_from_dir(&p, tmp.path()).await.unwrap();
-    crate::posts::sync_from_dir(&p, tmp.path()).await.unwrap();
+    for _ in 0..2 {
+        let mut tx = crate::content_references::begin_write(&p).await.unwrap();
+        crate::post_documents::proposals::observe_in(
+            &mut tx,
+            &managed.post_id,
+            &managed.location,
+            &external,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
     let rows: Vec<(String, String)> =
         sqlx::query_as("SELECT post_id,raw_post FROM post_document_external_proposals")
             .fetch_all(&p)
@@ -220,7 +226,7 @@ async fn identity_proposal_accept_requires_current_owner_and_head_then_saves_pri
     cleanup(p).await;
 }
 #[tokio::test]
-async fn identity_external_proposal_cap_preserves_exact_file_and_all_saved_heads() {
+async fn identity_observed_proposal_cap_preserves_exact_file_and_all_saved_heads() {
     let (p, a) = fixture().await;
     let managed = legacy(&p, &a).await;
     let tmp = TempDir::new().unwrap();
@@ -228,11 +234,33 @@ async fn identity_external_proposal_cap_preserves_exact_file_and_all_saved_heads
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("original.typ");
     for n in 0..8 {
-        std::fs::write(&path, format!("{RAW}External{n}")).unwrap();
-        crate::posts::sync_from_dir(&p, tmp.path()).await.unwrap();
+        let external = format!("{RAW}External{n}");
+        std::fs::write(&path, &external).unwrap();
+        let mut tx = crate::content_references::begin_write(&p).await.unwrap();
+        crate::post_documents::proposals::observe_in(
+            &mut tx,
+            &managed.post_id,
+            &managed.location,
+            &external,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
     }
     let excess = format!("{RAW}External UNIQUE ninth");
     std::fs::write(&path, &excess).unwrap();
+    let mut tx = crate::content_references::begin_write(&p).await.unwrap();
+    assert!(matches!(
+        crate::post_documents::proposals::observe_in(
+            &mut tx,
+            &managed.post_id,
+            &managed.location,
+            &excess,
+        )
+        .await,
+        Err(DocumentError::Limit)
+    ));
+    tx.rollback().await.unwrap();
     std::fs::write(dir.join("sibling.typ"), RAW.replace("Original", "Sibling")).unwrap();
     crate::posts::sync_from_dir(&p, tmp.path()).await.unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), excess);

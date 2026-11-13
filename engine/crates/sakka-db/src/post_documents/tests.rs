@@ -1,5 +1,6 @@
 use super::*;
 mod address_tests;
+mod file_edit_tests;
 mod first_save_tests;
 use crate::test_support::{cleanup, pool, reject_write};
 use sakka_content::content::source_envelope::SourceEnvelope;

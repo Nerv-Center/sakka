@@ -243,7 +243,7 @@ async fn interrupted_post_before_activation_abandons_receipt_and_does_not_export
     sakka_db::test_support::cleanup(pool).await;
 }
 #[tokio::test]
-async fn activated_post_external_mirror_conflict_retains_evidence_and_pending_operation() {
+async fn activated_post_external_mirror_change_is_preserved_and_promotion_finishes() {
     let tmp = tempfile::tempdir().unwrap();
     let (pool, actor, first) = fixture(tmp.path()).await;
     let (op, overlay) = captured(&pool, &actor, &first).await;
@@ -258,11 +258,9 @@ async fn activated_post_external_mirror_conflict_retains_evidence_and_pending_op
     let mirror = tmp.path().join("content/news/articles/entry.typ");
     std::fs::write(&mirror, "external user bytes").unwrap();
     let next = BuildGeneration::begin(&output).unwrap();
-    assert!(
-        reconcile(&pool, &next, tmp.path(), &mut Vec::new())
-            .await
-            .is_err()
-    );
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(&mirror).unwrap(),
         "external user bytes"
@@ -273,7 +271,7 @@ async fn activated_post_external_mirror_conflict_retains_evidence_and_pending_op
             .unwrap()
             .unwrap()
             .status,
-        "building"
+        "succeeded"
     );
     sakka_db::test_support::cleanup(pool).await;
 }
@@ -672,6 +670,8 @@ async fn managed_removal_recovers_activated_export_cleanup_after_restart() {
     sakka_db::test_support::cleanup(pool).await;
 }
 
+// Two names that differ only in case are one file on Windows; the export skip tests cover that case.
+#[cfg(not(windows))]
 #[tokio::test]
 async fn managed_and_legacy_case_alias_routes_fail_before_activation() {
     let tmp = tempfile::tempdir().unwrap();

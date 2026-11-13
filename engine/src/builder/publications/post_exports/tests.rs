@@ -34,16 +34,15 @@ fn mirror_unknown_bytes_survive_and_exact_old_export_can_be_removed() {
         exported_post_ids: BTreeSet::from([source.posts[0].post_id.clone()]),
         finalized: true,
     };
-    assert!(
-        prepare(
-            tmp.path(),
-            Arc::default(),
-            &Default::default(),
-            Some(&previous),
-            &source
-        )
-        .is_err()
-    );
+    let skipped = prepare(
+        tmp.path(),
+        Arc::default(),
+        &Default::default(),
+        Some(&previous),
+        &source,
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), skipped).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "unknown external data");
     fs::write(&path, source.posts[0].envelope.raw()).unwrap();
     let prepared = prepare(
@@ -375,7 +374,7 @@ fn mirror_site_above_64_mib_prepares_without_copying_all_mirrors() {
 }
 
 #[test]
-fn mirror_rejects_one_file_over_document_limit() {
+fn mirror_skips_one_file_over_document_limit() {
     let tmp = tempfile::tempdir().unwrap();
     let source = overlay(input("public"));
     let path = checked_path(tmp.path(), &source.posts[0].location, true).unwrap();
@@ -384,16 +383,16 @@ fn mirror_rejects_one_file_over_document_limit() {
         .set_len(8 * 1024 * 1024 + 1)
         .unwrap();
     let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
-    let error = prepare(
+    let prepared = prepare(
         tmp.path(),
         Arc::new(source),
         &ids,
         None,
         &Default::default(),
     )
-    .err()
     .unwrap();
-    assert!(error.to_string().contains("document limits"), "{error:#}");
+    assert!(prepared.mutations.is_empty());
+    finalize_plan(tmp.path(), prepared).unwrap();
     assert_eq!(fs::metadata(path).unwrap().len(), 8 * 1024 * 1024 + 1);
 }
 

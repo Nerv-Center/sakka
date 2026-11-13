@@ -64,13 +64,13 @@ pub(crate) async fn authorize(
     }
     Ok(())
 }
-fn publicly_readable(frontmatter: &Frontmatter) -> bool {
+pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
     !frontmatter.draft
         && frontmatter.visibility.is_readable_without_grant()
         && !is_future_publish_at(frontmatter)
 }
 /// Whether the source readers get for this post today needs no grant.
-async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
     let published: Option<String> = sqlx::query_scalar(sq("SELECT s.input_json FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id AND h.published_revision=s.revision WHERE s.post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
     if let Some(json) = published {
         return Ok(publicly_readable(&decode(&json)?.envelope.frontmatter()?));
@@ -468,7 +468,7 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
     )
     .await?;
     let changed = sqlx::query(sq(
-        "UPDATE post_document_heads SET published_revision=$1 WHERE post_id=$2",
+        "UPDATE post_document_heads SET published_revision=$1,file_removed=FALSE WHERE post_id=$2",
     ))
     .bind(op.revision)
     .bind(&input.post_id)

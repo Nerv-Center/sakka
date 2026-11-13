@@ -1,22 +1,9 @@
-//! Filesystem indexing of legacy post sources. One unreadable or refused managed file
-//! is logged and skipped; only a database failure stops a sync.
+//! Filesystem indexing of legacy post sources. Locations with a record are skipped;
+//! only a database failure stops a sync.
 use super::*;
 
 #[cfg(test)]
 mod tests;
-
-fn read_managed_source(path: &Path) -> Result<String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(8 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)?;
-    anyhow::ensure!(
-        bytes.len() <= 8 * 1024 * 1024,
-        "External managed source exceeds 8 MiB"
-    );
-    Ok(String::from_utf8(bytes)?)
-}
 
 /// Walk `content_dir`, upsert changed posts, delete removed posts.
 ///
@@ -89,29 +76,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         .await?;
         observations = remaining;
         let (mtime, raw) = match (post, observed) {
-            (Some(post), Ok(Observed::Managed(raw))) => {
-                let observed = crate::post_documents::proposals::observe_in(
-                    &mut tx,
-                    &post,
-                    &crate::post_documents::PostLocation {
-                        space: space.clone(),
-                        category: category.clone(),
-                        slug: slug.clone(),
-                    },
-                    &raw,
-                )
-                .await;
-                match observed {
-                    Err(error) if error.is_database_failure() => return Err(error.into()),
-                    Err(error) => eprintln!(
-                        "WARNING: managed source skipped by sync: {}: {}",
-                        path.display(),
-                        error.cause()
-                    ),
-                    Ok(()) => {}
-                }
-                continue;
-            }
+            (Some(_), _) => continue,
             (
                 None,
                 Ok(Observed::Changed {
@@ -119,13 +84,6 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
                     raw: Some(raw),
                 }),
             ) => (mtime, raw),
-            (Some(_), Err(error)) => {
-                eprintln!(
-                    "WARNING: managed source skipped by sync: {}: {error:#}",
-                    path.display()
-                );
-                continue;
-            }
             (None, Err(error)) => return Err(error),
             // Unchanged since the last sync, or unreadable.
             _ => continue,
@@ -253,23 +211,21 @@ fn list_sources(content_dir: &Path) -> Result<Vec<Source>> {
 
 /// What the sync read from one source.
 enum Observed {
-    /// A managed post's external source text.
-    Managed(String),
+    /// A recorded post whose source is left alone.
+    Managed,
     /// A legacy source whose mtime matches the stored one.
     Unchanged,
     /// A legacy source whose mtime differs, with its text unless unreadable.
     Changed { mtime: i64, raw: Option<String> },
 }
 
-/// Lazily read each `(path, managed, stored mtime)` source in order: a managed
-/// post's text (at most 8 MiB), or a legacy source's mtime and, when it
-/// differs from the stored one, its text.
+/// Skip recorded sources and lazily read legacy mtimes and changed text.
 fn observe_sources(
     sources: Vec<(std::path::PathBuf, bool, Option<i64>)>,
 ) -> impl Iterator<Item = Result<Observed>> {
     sources.into_iter().map(|(path, managed, stored)| {
         if managed {
-            return read_managed_source(&path).map(Observed::Managed);
+            return Ok(Observed::Managed);
         }
         let mtime = file_mtime_ms(&path)?;
         if stored == Some(mtime) {

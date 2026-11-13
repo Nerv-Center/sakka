@@ -142,8 +142,8 @@ pub(crate) async fn record_slot_in(
     let newest: Option<(i64, Option<String>, bool)> = sqlx::query_as(sq("SELECT slot,edit_session,kept FROM post_document_draft_slots WHERE post_id=$1 ORDER BY slot DESC LIMIT 1"))
         .bind(post).fetch_optional(&mut **tx).await?;
     let kept = mode.kind == SaveKind::Explicit;
-    let slot = if let Some((slot, _, false)) =
-        newest.filter(|(_, session, _)| session == &mode.edit_session)
+    let slot = if let Some((slot, _, false)) = newest
+        .filter(|(_, session, _)| mode.edit_session.is_some() && session == &mode.edit_session)
     {
         sqlx::query(sq("UPDATE post_document_draft_slots SET revision=$1,kept=$2,saved_at=$3,saved_by=$4 WHERE post_id=$5 AND slot=$6"))
             .bind(revision).bind(kept).bind(now).bind(actor).bind(post).bind(slot).execute(&mut **tx).await?;

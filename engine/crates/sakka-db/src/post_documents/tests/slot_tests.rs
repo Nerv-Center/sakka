@@ -2,6 +2,45 @@
 //! These checks exercise private saves without publishing files.
 use super::*;
 
+#[tokio::test]
+async fn a_session_less_explicit_save_never_rewrites_a_server_slot() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
+    let mut tx = crate::begin_write(&p).await.unwrap();
+    let server_slot = crate::post_documents::slots::add_server_slot_in(
+        &mut tx,
+        &first.post_id,
+        1,
+        false,
+        None,
+        chrono::Utc::now().timestamp(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let before = slots(&p, &first.post_id).await;
+    assert_eq!(before.last(), Some(&(server_slot, 1, false)));
+    let mut document = first.document.clone();
+    document.body = "Explicit save after outside edit".into();
+    let saved = save_document_once(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+        document,
+        mode(SaveKind::Explicit, None),
+        None,
+    )
+    .await
+    .unwrap();
+    let after = slots(&p, &first.post_id).await;
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(after.iter().find(|s| s.0 == server_slot).unwrap().1, 1);
+    assert_eq!(after.last().unwrap().1.to_string(), saved.draft_revision);
+    cleanup(p).await;
+}
+
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn pruning_finds_receipts_and_schedule_requests_by_index() {

@@ -1,5 +1,5 @@
 //! Exact managed source mirrors from activated generation receipts. Filesystem
-//! bytes never select public input; unknown edits are preserved as conflicts.
+//! bytes never select public input; unknown edits are preserved and skipped.
 use anyhow::{Context, Result, ensure};
 use sakka_content::content::published_inputs::{
     PostLocation, PublishedInputOverlay, PublishedPostInput,
@@ -20,11 +20,13 @@ pub(in crate::builder) async fn exported_ids(
     active_post: Option<&str>,
 ) -> Result<BTreeSet<String>> {
     let published = sakka_db::publications::posts::published_post_ids(pool).await?;
+    let removed = sakka_db::post_documents::removed_file_ids(pool).await?;
     let mut selected = BTreeSet::new();
     for input in &overlay.posts {
         let fm = input.envelope.frontmatter()?;
         if fm.deleted_at.is_none()
-            && (active_post == Some(input.post_id.as_str()) || published.contains(&input.post_id))
+            && (active_post == Some(input.post_id.as_str())
+                || (published.contains(&input.post_id) && !removed.contains(&input.post_id)))
         {
             selected.insert(input.post_id.clone());
         }
@@ -180,8 +182,16 @@ fn prepare(
             );
             continue;
         }
-        let path = checked_path(project, &location, false)?;
-        let existing = fingerprint(&path)?;
+        let observed = checked_path(project, &location, false)
+            .and_then(|path| fingerprint(&path).map(|hash| (path, hash)));
+        let (path, existing) = match observed {
+            Ok(observed) => observed,
+            Err(error) => {
+                tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
+                    "Post export skipped: {error:#}");
+                continue;
+            }
+        };
         let target = desired.remove(&location);
         let target_hash =
             target.map(|index| source_hash(overlay.posts[index].envelope.raw().as_bytes()));
@@ -199,14 +209,13 @@ fn prepare(
             }
         }
         if let Some(hash) = &existing {
-            ensure!(
-                target_hash.as_ref() == Some(hash)
-                    || known.get(&key).is_some_and(|old| old.contains(hash)),
-                "Published source export conflicts with external changes: {}/{}/{}",
-                location.space,
-                location.category,
-                location.slug
-            );
+            if target_hash.as_ref() != Some(hash)
+                && !known.get(&key).is_some_and(|old| old.contains(hash))
+            {
+                tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
+                    "Post export skipped: its file has changes that were not recorded");
+                continue;
+            }
         }
         if existing != target_hash {
             mutations.push(Mutation {
@@ -277,7 +286,7 @@ fn ordinary(meta: &fs::Metadata) -> Result<()> {
     }
     Ok(())
 }
-fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(super) fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             ordinary(&meta)?;
@@ -287,7 +296,11 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
         Err(e) => Err(e.into()),
     }
 }
-fn checked_path(project: &Path, location: &PostLocation, create: bool) -> Result<PathBuf> {
+pub(super) fn checked_path(
+    project: &Path,
+    location: &PostLocation,
+    create: bool,
+) -> Result<PathBuf> {
     path_key(location)?;
     let mut path = project.to_owned();
     for segment in ["content", &location.space, &location.category] {

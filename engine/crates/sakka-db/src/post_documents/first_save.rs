@@ -31,6 +31,25 @@ pub fn source_hash(raw: &str) -> String {
     hash(raw.as_bytes())
 }
 
+pub(super) fn unsupported_source_reason(
+    error: sakka_content::source_error::SourceError,
+    raw_len: usize,
+) -> String {
+    use sakka_content::source_error::SourceError;
+    match error {
+        SourceError::Limit if raw_len > 8 * 1024 * 1024 => {
+            "This post is larger than the editor accepts (file over 8 MiB)".into()
+        }
+        SourceError::Limit => {
+            "This post is larger than the editor accepts (body over 4 MiB)".into()
+        }
+        SourceError::Invalid(message) if message == "Missing closing frontmatter delimiter" => {
+            "This post's settings block does not end with a line of exactly ---".into()
+        }
+        SourceError::Invalid(message) | SourceError::Missing(message) => message,
+    }
+}
+
 pub async fn create_from_file(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -108,20 +127,7 @@ pub async fn create_from_file(
     crate::publications::posts::assert_route_available(&mut tx, location, None).await?;
     let raw_len = request.file_raw.len();
     let envelope = SourceEnvelope::parse(request.file_raw.clone()).map_err(|error| {
-        use sakka_content::source_error::SourceError;
-        let reason = match error {
-            SourceError::Limit if raw_len > 8 * 1024 * 1024 => {
-                "This post is larger than the editor accepts (file over 8 MiB)".into()
-            }
-            SourceError::Limit => {
-                "This post is larger than the editor accepts (body over 4 MiB)".into()
-            }
-            SourceError::Invalid(message) if message == "Missing closing frontmatter delimiter" => {
-                "This post's settings block does not end with a line of exactly ---".into()
-            }
-            SourceError::Invalid(message) | SourceError::Missing(message) => message,
-        };
-        DocumentError::UnsupportedSource(reason)
+        DocumentError::UnsupportedSource(unsupported_source_reason(error, raw_len))
     })?;
     validate_legacy_bindings(&envelope.draft())?;
     let now = chrono::Utc::now().timestamp();
