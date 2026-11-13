@@ -456,6 +456,30 @@ mod export {
                 serialized_schema::<sakka_db::post_documents::Person>(),
             ),
             (
+                "version_list",
+                serialized_schema::<sakka_db::post_documents::VersionList>(),
+            ),
+            (
+                "published_version",
+                serialized_schema::<sakka_db::post_documents::PublishedVersion>(),
+            ),
+            (
+                "draft_slot_entry",
+                serialized_schema::<sakka_db::post_documents::DraftSlotEntry>(),
+            ),
+            (
+                "version_origin",
+                serialized_schema::<sakka_db::post_documents::VersionOrigin>(),
+            ),
+            (
+                "version_source",
+                serialized_schema::<sakka_db::post_documents::VersionSource>(),
+            ),
+            (
+                "live_comparison",
+                serialized_schema::<sakka_db::post_documents::LiveComparison>(),
+            ),
+            (
                 "post_document_summary",
                 serialized_schema::<sakka_db::post_documents::PostDocumentSummary>(),
             ),

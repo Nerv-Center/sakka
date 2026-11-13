@@ -44,7 +44,12 @@ pub(crate) struct SaveRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RestoreRequest {
     pub expected_revision: String,
-    pub revision: String,
+    #[serde(default)]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub published_version: Option<i64>,
+    #[serde(default)]
+    pub draft_slot: Option<i64>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

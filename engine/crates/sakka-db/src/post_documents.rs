@@ -7,7 +7,7 @@ mod catalog;
 pub use addresses::MAX_ADDRESS_SUFFIX;
 mod contracts;
 mod draft_actions;
-pub use draft_actions::discard_draft;
+pub use draft_actions::{RestoreSource, discard_draft, restore_version};
 mod file_edits;
 mod first_save;
 pub(crate) use catalog::backfill as backfill_catalog;
@@ -39,7 +39,10 @@ pub use mutations::{create_document, restore_revision, save_document, tombstone_
 pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
 pub use status::{LiveInfo, Person, PostState, PostStatus, file_status};
-pub use versions::{NewVersion, VersionOrigin};
+pub use versions::{
+    DraftSlotEntry, LiveComparison, NewVersion, PublishedVersion, VersionList, VersionOrigin,
+    VersionSource, list_versions, live_comparison, published_source, slot_source,
+};
 
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;

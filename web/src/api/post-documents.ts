@@ -2,11 +2,12 @@
 import { Type } from '@sinclair/typebox'
 import { request, requestResponse } from './http-request'
 import { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentDraft,
-  DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation, ResolvedPost } from './generated'
+  DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation, ResolvedPost,
+  VersionList, VersionSource, LiveComparison } from './generated'
 import { validateSaveFlight, type SourceTarget } from '../editor/visual/recovery'
 import type { SaveFlight } from '../editor/visual/save-flight'
 
-export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation, ResolvedPost }
+export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation, ResolvedPost, VersionList, VersionSource, LiveComparison }
 const segment = encodeURIComponent
 const postPath = (id: string) => `/post-documents/${segment(id)}`
 const spacePath = (space: string) => `/spaces/${segment(space)}/post-documents`
@@ -34,6 +35,11 @@ export const getDocumentHistory = (id: string, before?: string) => request(`${po
 export const getDocumentRevision = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}`, undefined, RevisionRecord)
 export const getRevisionDocument = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}/document`, undefined, DocumentDraft)
 export const restorePostDocument = (id: string, expectedRevision: string, revision: string) => request(`${postPath(id)}/restore`, json('POST', { expectedRevision, revision }), PostDocumentState)
+export const getPostVersions = (id: string, before?: number): Promise<VersionList> => request(`${postPath(id)}/versions?limit=50${before !== undefined ? `&before=${before}` : ''}`, undefined, VersionList)
+export const getPublishedVersionSource = (id: string, version: number): Promise<VersionSource> => request(`${postPath(id)}/versions/published/${version}`, undefined, VersionSource)
+export const getDraftSlotSource = (id: string, slot: number): Promise<VersionSource> => request(`${postPath(id)}/versions/drafts/${slot}`, undefined, VersionSource)
+export const getLiveComparison = (id: string): Promise<LiveComparison> => request(`${postPath(id)}/live`, undefined, LiveComparison)
+export const restorePostVersion = (id: string, expectedRevision: string, source: { publishedVersion: number } | { draftSlot: number }): Promise<PostDocumentState> => request(`${postPath(id)}/restore`, json('POST', { expectedRevision, ...source }), PostDocumentState)
 export const publishPostDocument = (id: string, expectedRevision: string, requestId: string, options: { expectedLiveVersion?: number; note?: string } = {}) =>
   request(`${postPath(id)}/publish`, json('POST', { expectedRevision, requestId,
     ...(options.expectedLiveVersion !== undefined ? { expectedLiveVersion: options.expectedLiveVersion } : {}),

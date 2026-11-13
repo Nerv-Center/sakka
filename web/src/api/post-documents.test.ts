@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { saveDocumentFlight, resolvePostDocument, publishPostDocument, unpublishPostDocument, discardPostDraft, previewPostDocument, deletePostDocument, downloadLegacyPostSource, getDocumentHistory } from './post-documents'
 import { documentFixture, postFixture, ids } from '../composables/visual-post/test-fixtures'
+import { getPostVersions, getPublishedVersionSource, getDraftSlotSource, getLiveComparison, restorePostVersion } from './post-documents'
 
 afterEach(() => vi.unstubAllGlobals())
 it('uses frozen creation coordinates and preserves the exact document and idempotency key', async () => {
@@ -106,4 +107,32 @@ it('unpublish and discard call their endpoints', async () => {
   expect(fetch.mock.calls[1]![0]).toBe('/api/post-documents/a%2Fb/discard')
   expect(fetch.mock.calls[1]![1].method).toBe('POST')
   expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ expectedRevision: '4' })
+})
+it('versions client functions call their endpoints', async () => {
+  const versions = { published: [{ version: 3, revision: '4', origin: 'editor', draft: false, publishedAt: 123, publishedBy: { id: 1, name: 'Owner' }, note: 'Fixed the date', live: true }], publishedTotal: 3,
+    drafts: [{ slot: 2, revision: '4', kept: true, savedAt: 124, savedBy: { id: 1, name: 'Owner' }, current: true }] }
+  const source = { source: 'B', previousSource: 'A' }
+  const live = { draftSource: 'B', liveSource: 'A', baseSource: 'A', liveVersion: 3, baseVersion: 3, liveChanged: false }
+  const fetch = vi.fn()
+  for (const fixture of [versions, versions, source, source, live, postFixture(), postFixture()]) {
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify(fixture)))
+  }
+  vi.stubGlobal('fetch', fetch)
+  await expect(getPostVersions('a/b')).resolves.toEqual(versions)
+  await expect(getPostVersions('a/b', 7)).resolves.toEqual(versions)
+  await expect(getPublishedVersionSource('a/b', 3)).resolves.toEqual(source)
+  await expect(getDraftSlotSource('a/b', 2)).resolves.toEqual(source)
+  await expect(getLiveComparison('a/b')).resolves.toEqual(live)
+  await expect(restorePostVersion('a/b', '4', { publishedVersion: 3 })).resolves.toEqual(postFixture())
+  await expect(restorePostVersion('a/b', '4', { draftSlot: 2 })).resolves.toEqual(postFixture())
+  expect(fetch.mock.calls.map(call => call[0])).toEqual([
+    '/api/post-documents/a%2Fb/versions?limit=50', '/api/post-documents/a%2Fb/versions?limit=50&before=7',
+    '/api/post-documents/a%2Fb/versions/published/3', '/api/post-documents/a%2Fb/versions/drafts/2',
+    '/api/post-documents/a%2Fb/live', '/api/post-documents/a%2Fb/restore', '/api/post-documents/a%2Fb/restore',
+  ])
+  for (const call of fetch.mock.calls.slice(0, 5)) expect(call[1].method ?? 'GET').toBe('GET')
+  for (const [index, source] of [[5, { publishedVersion: 3 }], [6, { draftSlot: 2 }]] as const) {
+    expect(fetch.mock.calls[index]![1].method).toBe('POST')
+    expect(JSON.parse(fetch.mock.calls[index]![1].body)).toEqual({ expectedRevision: '4', ...source })
+  }
 })

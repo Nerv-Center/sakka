@@ -11,6 +11,7 @@ mod addresses;
 mod draft_actions;
 mod proposals_gone;
 mod resolve;
+mod versions;
 use tower::ServiceExt;
 const RAW: &str =
     "---\r\ntitle = \"Private\" # keep\r\ndate = \"2026-10-27\"\r\ncustom = 17\n---\r\nHello\r\n";

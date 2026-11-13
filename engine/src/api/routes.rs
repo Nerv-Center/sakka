@@ -290,6 +290,22 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             get(crate::api::post_documents::history),
         )
         .route(
+            "/post-documents/{postId}/versions",
+            get(crate::api::post_documents::list_versions),
+        )
+        .route(
+            "/post-documents/{postId}/versions/published/{version}",
+            get(crate::api::post_documents::published_version_source),
+        )
+        .route(
+            "/post-documents/{postId}/versions/drafts/{slot}",
+            get(crate::api::post_documents::draft_slot_source),
+        )
+        .route(
+            "/post-documents/{postId}/live",
+            get(crate::api::post_documents::live_comparison),
+        )
+        .route(
             "/post-documents/{postId}/history/{revision}",
             get(crate::api::post_documents::revision),
         )

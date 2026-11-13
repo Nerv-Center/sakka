@@ -65,6 +65,26 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
+        path: "/post-documents/{postId}/versions",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/versions/published/{version}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/versions/drafts/{slot}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/live",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
         path: "/post-documents/{postId}/history/{revision}",
         auth: Auth,
     },

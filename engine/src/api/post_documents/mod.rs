@@ -12,6 +12,10 @@ use std::sync::Arc;
 mod contracts;
 mod draft_actions;
 pub(crate) use draft_actions::{discard_draft, unpublish_post};
+mod versions;
+pub(crate) use versions::{
+    draft_slot_source, list_versions, live_comparison, published_version_source,
+};
 pub(crate) mod errors;
 pub(crate) use contracts::DocumentPreview;
 use contracts::*;
@@ -203,12 +207,22 @@ pub(crate) async fn restore(
     headers: HeaderMap,
     Json(body): Json<RestoreRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    let (document, operation) = store::restore_revision(
+    let source = match (body.revision, body.published_version, body.draft_slot) {
+        (Some(r), None, None) => store::RestoreSource::Revision(r),
+        (None, Some(v), None) => store::RestoreSource::PublishedVersion(v),
+        (None, None, Some(s)) => store::RestoreSource::DraftSlot(s),
+        _ => {
+            return Err(AuthoringError::invalid(
+                "Restore needs exactly one of revision, publishedVersion or draftSlot",
+            ));
+        }
+    };
+    let (document, operation) = store::restore_version(
         &state.pool,
         writer(&state, &user, &headers)?.actor(),
         &post,
         &body.expected_revision,
-        &body.revision,
+        source,
     )
     .await?;
     if operation.is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))

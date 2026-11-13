@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DraftSlotEntry",
+  "type": "object",
+  "properties": {
+    "current": {
+      "type": "boolean"
+    },
+    "kept": {
+      "type": "boolean"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "savedAt": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "savedBy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Person"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "slot": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "slot",
+    "revision",
+    "kept",
+    "savedAt",
+    "savedBy",
+    "current"
+  ],
+  "$defs": {
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    }
+  }
+}
