@@ -45,6 +45,10 @@ async fn seed(
         p,
         a.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "articles".into(),
             slug: name.into(),
@@ -126,9 +130,20 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
     let mut d = s.document;
     d.body = "SECRET B".into();
     d.metadata.title = "SECRET B".into();
-    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d)
-        .await
-        .unwrap();
+    post_documents::save_document_once(
+        &p,
+        a.grant(),
+        &s.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+        d,
+        post_documents::SaveMode {
+            kind: post_documents::SaveKind::Automatic,
+            edit_session: Some("later".into()),
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(
         dispatch_due_posts(&p, now() - chrono::Duration::nanoseconds(1))
             .await
@@ -586,6 +601,10 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
         &p,
         a.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "articles".into(),
             slug: "new-private".into(),

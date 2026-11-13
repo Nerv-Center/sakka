@@ -24,6 +24,10 @@ fn request(title: &str, slug: &str) -> CreateDocumentRequest {
     let raw =
         format!("---\ntitle = {title:?}\ndate = \"2026-10-27\"\ndraft = true\n---\nPRIVATE BODY");
     CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "general".into(),
         slug: slug.into(),

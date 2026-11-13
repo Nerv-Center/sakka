@@ -217,6 +217,7 @@ pub async fn purge_retained_document(
         "post_schedule_requests",
         "post_document_schedules",
         "post_document_creation_receipts",
+        "post_document_draft_slots",
         "post_document_binding_proofs",
     ] {
         let sql = format!("DELETE FROM {table} WHERE post_id=$1");

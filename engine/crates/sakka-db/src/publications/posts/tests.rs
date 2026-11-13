@@ -49,6 +49,10 @@ fn request(
     slug: &str,
 ) -> CreateDocumentRequest {
     CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "articles".into(),
         slug: slug.into(),

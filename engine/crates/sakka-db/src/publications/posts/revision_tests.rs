@@ -254,6 +254,13 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
     .await
     .unwrap();
     sqlx::query(crate::sq(
+        "DELETE FROM post_document_draft_slots WHERE post_id=$1",
+    ))
+    .bind(&adopted.post_id)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    sqlx::query(crate::sq(
         "DELETE FROM post_document_revisions WHERE post_id=$1",
     ))
     .bind(&adopted.post_id)

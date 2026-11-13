@@ -186,6 +186,7 @@ async fn post_document_http_transient_preview_is_scoped_and_creates_no_article()
 }
 
 mod identity;
+mod slots;
 
 mod retained;
 
@@ -222,6 +223,10 @@ async fn post_document_http_global_token_write_gets_no_grant_answer() {
             &state.pool,
             owner.grant(),
             sakka_db::post_documents::CreateDocumentRequest {
+                mode: sakka_db::post_documents::SaveMode {
+                    kind: sakka_db::post_documents::SaveKind::Explicit,
+                    edit_session: None,
+                },
                 space: space.into(),
                 category: "articles".into(),
                 slug: "entry".into(),

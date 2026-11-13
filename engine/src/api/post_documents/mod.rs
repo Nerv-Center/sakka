@@ -79,6 +79,10 @@ pub(crate) async fn create(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             store::CreateDocumentRequest {
+                mode: store::SaveMode {
+                    kind: body.kind.into(),
+                    edit_session: body.edit_session,
+                },
                 space,
                 request_id: body.request_id,
                 draft_session_id: body.draft_session_id,
@@ -126,6 +130,10 @@ pub(crate) async fn save(
             &body.expected_revision,
             &body.request_id,
             body.document,
+            store::SaveMode {
+                kind: body.kind.into(),
+                edit_session: body.edit_session,
+            },
         )
         .await?,
     ))

@@ -22,6 +22,7 @@ pub use proposals::{
     ExternalProposal, ExternalProposalSummary, accept_external_proposal, get_external_proposal,
     list_external_proposals, observe_external_rename,
 };
+pub(crate) mod slots;
 mod source_access;
 mod storage;
 pub use contracts::*;
@@ -29,6 +30,7 @@ pub use mutations::{
     adopt_legacy_post, create_document, move_document, restore_revision, save_document,
     tombstone_document,
 };
+pub use slots::{DraftSlot, MAX_DRAFT_SLOTS, list_slots};
 pub use source_access::{SourceSelection, select_source};
 
 use crate::grant_authority::{GrantActor, WriteActor};

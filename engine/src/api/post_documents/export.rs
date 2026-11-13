@@ -132,6 +132,10 @@ pub(crate) async fn restore_bundle(
             &state.pool,
             writer(&state, &user, &headers)?.actor(),
             store::CreateDocumentRequest {
+                mode: sakka_db::post_documents::SaveMode {
+                    kind: sakka_db::post_documents::SaveKind::Explicit,
+                    edit_session: None,
+                },
                 space,
                 request_id: query.request_id,
                 draft_session_id: query.draft_session_id,

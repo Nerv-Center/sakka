@@ -64,6 +64,10 @@ fn cli_frozen_overlay_never_promotes_or_exports_even_on_normal_output() {
             &pool,
             actor.grant(),
             sakka_db::post_documents::CreateDocumentRequest {
+                mode: sakka_db::post_documents::SaveMode {
+                    kind: sakka_db::post_documents::SaveKind::Explicit,
+                    edit_session: None,
+                },
                 space: "news".into(),
                 category: "articles".into(),
                 slug: "entry".into(),

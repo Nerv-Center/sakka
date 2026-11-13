@@ -96,6 +96,10 @@ async fn fixture(
         &pool,
         actor.grant(),
         CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "articles".into(),
             slug: "entry".into(),

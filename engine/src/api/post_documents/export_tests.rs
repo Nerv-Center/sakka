@@ -27,6 +27,10 @@ async fn export_tests_private_source_is_exact_protected_and_never_written_to_con
             .await
             .grant(),
         CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -111,6 +115,10 @@ Historical A
         &state.pool,
         actor.grant(),
         CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),

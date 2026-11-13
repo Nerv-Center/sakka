@@ -30,6 +30,10 @@ async fn fixture(
         &state.pool,
         actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "general".into(),
             slug: "retained".into(),
@@ -216,6 +220,10 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
         &state.pool,
         actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "general".into(),
             slug: "never-published".into(),

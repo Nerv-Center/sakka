@@ -78,6 +78,10 @@ fn create(c: &SnapshotCandidate) -> crate::post_documents::CreateDocumentRequest
             .draft();
     document.table_sources = vec![binding(c)];
     crate::post_documents::CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "articles".into(),
         slug: "draft".into(),

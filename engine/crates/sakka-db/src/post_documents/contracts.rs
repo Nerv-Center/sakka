@@ -58,12 +58,28 @@ pub struct PostDocumentState {
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateDocumentRequest {
+    pub mode: SaveMode,
     pub space: String,
     pub request_id: String,
     pub draft_session_id: String,
     pub category: String,
     pub slug: String,
     pub document: DocumentDraft,
+}
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub enum SaveKind {
+    Automatic,
+    #[default]
+    Explicit,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveMode {
+    pub kind: SaveKind,
+    pub edit_session: Option<String>,
 }
 #[derive(Debug)]
 pub enum DocumentError {

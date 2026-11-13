@@ -46,6 +46,13 @@ async fn revision_numbers_never_repeat_after_the_newest_revision_is_pruned() {
     .execute(&mut **tx)
     .await
     .unwrap();
+    sqlx::query(crate::sq(
+        "DELETE FROM post_document_draft_slots WHERE post_id=$1 AND revision=2",
+    ))
+    .bind(&first.post_id)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
     let deleted = sqlx::query(crate::sq(
         "DELETE FROM post_document_revisions WHERE post_id=$1 AND revision=2",
     ))

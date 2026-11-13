@@ -14,7 +14,7 @@ async fn lock_key(tx: &mut Tx, key: &str) -> Result<(), DocumentError> {
     let _ = (tx, key);
     Ok(())
 }
-/// First explicit save; new linked bindings require scoped candidate integration.
+/// First server save; new linked bindings require scoped candidate integration.
 pub async fn create_document(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -89,6 +89,7 @@ pub async fn create_document(
             other => other,
         })?;
     let envelope = create_envelope(&request.document)?;
+    request.mode.validate()?;
     let post_id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp();
     let h = Head {
@@ -119,6 +120,15 @@ pub async fn create_document(
     .await?;
     insert_revision(&mut tx, &h, 1, &envelope, &actor, now).await?;
     sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,1)")).bind(actor.user_id()).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&h.post_id).execute(&mut **tx).await.map_err(write_error)?;
+    crate::post_documents::slots::record_slot_in(
+        &mut tx,
+        &h.post_id,
+        1,
+        &request.mode,
+        actor.user_id(),
+        now,
+    )
+    .await?;
     let result = state_at(&mut tx, &h, 1).await?;
     tx.commit().await?;
     Ok(result)
@@ -145,7 +155,15 @@ pub async fn save_document(
     let mut tx = begin_write(pool).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
     let mut head = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
-    let result = save_authorized_in(&mut tx, &actor, &mut head, expected, document).await?;
+    let result = save_authorized_in(
+        &mut tx,
+        &actor,
+        &mut head,
+        expected,
+        document,
+        &SaveMode::default(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -156,6 +174,7 @@ pub(super) async fn save_authorized_in(
     head: &mut Head,
     expected: i64,
     document: DocumentDraft,
+    mode: &SaveMode,
 ) -> Result<PostDocumentState, DocumentError> {
     if expected != head.draft_revision {
         return Err(DocumentError::Conflict);
@@ -167,11 +186,21 @@ pub(super) async fn save_authorized_in(
     }
     let next = base.apply(&document)?;
     validate_bindings(tx, actor, &head.space, &post, None, &next.draft()).await?;
+    mode.validate()?;
     if next.raw() != base.raw() {
         advance(tx, head, expected, &next, actor).await?;
     } else {
         record_publish_hash_in(tx, head, &next).await?;
     }
+    crate::post_documents::slots::record_slot_in(
+        tx,
+        &post,
+        head.draft_revision,
+        mode,
+        actor.user_id(),
+        chrono::Utc::now().timestamp(),
+    )
+    .await?;
     state_at(tx, head, head.draft_revision).await
 }
 pub(super) async fn advance(
@@ -346,6 +375,8 @@ pub async fn restore_revision(
     }
     if current.raw() != restored.raw() {
         advance(&mut tx, &mut h, expected, &restored, &actor).await?;
+    } else {
+        record_publish_hash_in(&mut tx, &mut h, &restored).await?;
     }
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
@@ -375,8 +406,6 @@ pub async fn move_document(
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
-    } else {
-        record_publish_hash_in(&mut tx, &mut h, &restored).await?;
     if h.location() != location {
         lock_key(
             &mut tx,

@@ -159,11 +159,17 @@ pub(super) async fn run(
         ManagedWrite::Save => save_document(p, actor, post, "2", target.document.clone())
             .await
             .map(drop),
-        ManagedWrite::SaveOnce => {
-            save_document_once(p, actor, post, "2", &request_id, target.document.clone())
-                .await
-                .map(drop)
-        }
+        ManagedWrite::SaveOnce => save_document_once(
+            p,
+            actor,
+            post,
+            "2",
+            &request_id,
+            target.document.clone(),
+            SaveMode::default(),
+        )
+        .await
+        .map(drop),
         ManagedWrite::Restore => restore_revision(p, actor, post, "2", "1").await.map(drop),
         ManagedWrite::Move => {
             let location = PostLocation {

@@ -286,6 +286,10 @@ mod tests {
             &p,
             a.grant(),
             CreateDocumentRequest {
+                mode: crate::post_documents::SaveMode {
+                    kind: crate::post_documents::SaveKind::Explicit,
+                    edit_session: None,
+                },
                 space: "news".into(),
                 request_id: uuid::Uuid::new_v4().to_string(),
                 draft_session_id: uuid::Uuid::new_v4().to_string(),

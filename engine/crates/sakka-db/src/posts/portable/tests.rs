@@ -69,6 +69,10 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     .unwrap()
     .draft();
     let request = || CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "RÄKOR".into(),
         slug: "ÅNGSTRÖM".into(),

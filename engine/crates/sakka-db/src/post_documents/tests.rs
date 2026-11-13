@@ -19,6 +19,10 @@ async fn fixture() -> (crate::Pool, crate::test_support::TestWriter) {
 }
 fn request() -> CreateDocumentRequest {
     CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "articles".into(),
         slug: "original".into(),
@@ -253,9 +257,20 @@ async fn post_documents_scheduled_adoption_keeps_original_source_and_due_time() 
     let mut d = first.document.clone();
     d.metadata.publish_at = None;
     d.body = "B".into();
-    let next = save_document(&p, a.grant(), &first.post_id, "1", d)
-        .await
-        .unwrap();
+    let next = save_document_once(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+        d,
+        SaveMode {
+            kind: SaveKind::Automatic,
+            edit_session: Some("later".into()),
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(next.schedule, first.schedule);
     cleanup(p).await;
 }
@@ -390,6 +405,16 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
         1,
         &envelope,
         &WriteActor::stored_requester(a.user_id),
+        0,
+    )
+    .await
+    .unwrap();
+    crate::post_documents::slots::add_server_slot_in(
+        &mut tx,
+        &h.post_id,
+        1,
+        true,
+        Some(a.user_id),
         0,
     )
     .await
@@ -735,6 +760,13 @@ async fn post_documents_history_loads_a_bounded_page() {
         state = save_document(&p, a.grant(), &state.post_id, &state.draft_revision, d)
             .await
             .unwrap();
+        // Published versions retain enough source rows to exercise the page limit.
+        let envelope = SourceEnvelope::from_draft(&state.document).unwrap();
+        sqlx::query(crate::sq("INSERT INTO post_document_versions(post_id,version,revision,raw_post,source_hash,publish_hash,origin,draft,published_at,published_by) SELECT post_id,revision,revision,raw_post,source_hash,$3,'editor',FALSE,created_at,created_by FROM post_document_revisions WHERE post_id=$1 AND revision=$2"))
+            .bind(&state.post_id)
+            .bind(state.draft_revision.parse::<i64>().unwrap())
+            .bind(storage::publish_hash(&envelope).unwrap())
+            .execute(&p).await.unwrap();
     }
     assert_eq!(
         history(&p, &a.reader(), &state.post_id)
@@ -757,6 +789,7 @@ async fn post_documents_history_loads_a_bounded_page() {
 }
 
 mod identity_tests;
+mod slot_tests;
 mod storage_tests;
 
 mod location_tests;

@@ -25,6 +25,10 @@ async fn fixture() -> (Pool, crate::test_support::TestWriter, String) {
         &p,
         a.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "articles".into(),
             slug: "post".into(),

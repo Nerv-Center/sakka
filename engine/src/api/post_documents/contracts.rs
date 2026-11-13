@@ -1,9 +1,27 @@
 //! Narrow request and preview contracts; actor and space authority come from the route.
 use sakka_content::content::source_envelope::DocumentDraft;
 use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SaveKindJson {
+    Automatic,
+    #[default]
+    Explicit,
+}
+impl From<SaveKindJson> for sakka_db::post_documents::SaveKind {
+    fn from(kind: SaveKindJson) -> Self {
+        match kind {
+            SaveKindJson::Automatic => Self::Automatic,
+            SaveKindJson::Explicit => Self::Explicit,
+        }
+    }
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CreateRequest {
+    #[serde(default)]
+    pub kind: SaveKindJson,
+    pub edit_session: Option<String>,
     pub request_id: String,
     pub draft_session_id: String,
     pub category: String,
@@ -15,6 +33,9 @@ pub(crate) struct CreateRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SaveRequest {
+    #[serde(default)]
+    pub kind: SaveKindJson,
+    pub edit_session: Option<String>,
     pub request_id: String,
     pub expected_revision: String,
     pub document: DocumentDraft,
