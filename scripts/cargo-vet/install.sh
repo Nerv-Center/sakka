@@ -18,13 +18,10 @@ test "$(git -C "$work/source" rev-parse HEAD)" = "$revision"
 git -C "$work/source" apply --check "$config_dir/dependencies.patch"
 git -C "$work/source" apply "$config_dir/dependencies.patch"
 cp "$config_dir/Cargo.lock" "$work/source/Cargo.lock"
-mkdir -p "$work/source/.cargo"
-cp "$config_dir/audit.toml" "$work/source/.cargo/audit.toml"
+sh "$config_dir/audit.sh"
 
 cd "$work/source"
 printf 'cargo-vet source: %s\n' "$revision"
-sha256sum Cargo.lock
-cargo audit --file Cargo.lock --deny warnings
 
 # Keep this standalone tool's artifacts out of the application's build cache.
 export CARGO_TARGET_DIR="$work/target"

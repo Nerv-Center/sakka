@@ -16,7 +16,8 @@ PIN = "b90d622bd8df1609e37ee4d48a3050e3f690d492"
 
 @unittest.skipUnless(os.name == "posix", "cargo-vet CI installer requires a POSIX shell")
 class CargoVetInstallTests(unittest.TestCase):
-    def run_installer(self, failure: str = "", revision: str = PIN) -> tuple[int, list[str], list[Path]]:
+    def run_installer(self, failure: str = "", revision: str = PIN,
+                      script: str = "install.sh") -> tuple[int, list[str], list[Path]]:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             config = root / "config"
@@ -56,7 +57,7 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
             env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ["PATH"],
                        TMPDIR=str(work), TEST_CALLS=str(calls), TEST_FAILURE=failure,
                        TEST_REVISION=revision)
-            result = subprocess.run(["sh", str(config / "install.sh")], env=env,
+            result = subprocess.run(["sh", str(config / script)], env=env,
                                     capture_output=True, text=True, timeout=30)
             return (result.returncode, calls.read_text().splitlines() if calls.exists() else [],
                     list(work.iterdir()))
@@ -78,6 +79,14 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
         self.assertNotEqual(code, 0)
         self.assertEqual(calls, [])
         self.assertEqual(leftovers, [])
+
+    def test_audit_alone_checks_the_tool_lockfile_and_cleans_up(self) -> None:
+        for failure, expected in [("", 0), ("audit", 17)]:
+            with self.subTest(failure=failure):
+                code, calls, leftovers = self.run_installer(failure, script="audit.sh")
+                self.assertEqual(code, expected)
+                self.assertEqual(calls, ["audit"])
+                self.assertEqual(leftovers, [])
 
     def test_success_installs_only_after_verification_and_cleans_source(self) -> None:
         code, calls, leftovers = self.run_installer()
