@@ -143,6 +143,7 @@ async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
             &first.post_id,
             &first.draft_revision,
             document.clone(),
+            None,
         ),
     )
     .await;

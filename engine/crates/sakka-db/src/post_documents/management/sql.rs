@@ -35,6 +35,7 @@ pub(super) fn inventory(in_space: bool) -> String {
  CAST(NULL AS TEXT) AS canonical_source_hash
  FROM requested q CROSS JOIN posts p JOIN spaces s ON s.slug=p.space
  WHERE (q.space IS NULL OR p.space=q.space)
+ AND NOT(p.draft=TRUE AND EXISTS(SELECT 1 FROM post_document_heads h WHERE h.space=p.space AND h.category=p.category AND h.slug=p.slug))
  AND (s.visibility='public' OR EXISTS(SELECT 1 FROM space_permissions permission WHERE permission.user_id=q.user_id AND permission.space_slug=p.space))
  AND ((p.draft=FALSE AND (p.visibility='public' OR (p.visibility='unlisted' AND EXISTS(SELECT 1 FROM space_permissions membership WHERE membership.user_id=q.user_id AND membership.space_slug=p.space))) AND {due})
  OR p.author_id=q.user_id OR EXISTS(SELECT 1 FROM post_shares share WHERE p.draft=TRUE AND share.user_id=q.user_id AND share.space_slug=p.space AND share.category_slug=p.category AND share.post_slug=p.slug))

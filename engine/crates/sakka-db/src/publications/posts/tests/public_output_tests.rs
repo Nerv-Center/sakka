@@ -225,6 +225,7 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
         &adopted.post_id,
         &moved.draft_revision,
         private,
+        None,
     )
     .await
     .unwrap();
@@ -329,10 +330,16 @@ async fn requests_that_change_no_public_reach_leave_public_output_open() {
     activate_generation(&p).await;
     let mut edit = first.document.clone();
     edit.metadata.title = "A edited".into();
-    let edited =
-        post_documents::save_document(&p, a.grant(), &first.post_id, &first.draft_revision, edit)
-            .await
-            .unwrap();
+    let edited = post_documents::save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        edit,
+        None,
+    )
+    .await
+    .unwrap();
     enqueue_post(
         &p,
         a.grant(),

@@ -51,7 +51,8 @@ async fn seed(
             },
             space: "news".into(),
             category: "articles".into(),
-            slug: name.into(),
+            slug: Some(name.into()),
+            title_slug: None,
             document,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -141,6 +142,7 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
             kind: post_documents::SaveKind::Automatic,
             edit_session: Some("later".into()),
         },
+        None,
     )
     .await
     .unwrap();
@@ -543,7 +545,7 @@ async fn post_schedules_explicit_reschedule_selects_b_and_existing_admission_is_
         .unwrap();
     let mut d = s.document;
     d.body = "Explicit B".into();
-    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d)
+    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d, None)
         .await
         .unwrap();
     let mut next = req("2026-10-27T12:00:00Z");
@@ -607,7 +609,8 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
             },
             space: "news".into(),
             category: "articles".into(),
-            slug: "new-private".into(),
+            slug: Some("new-private".into()),
+            title_slug: None,
             document: draft,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -619,7 +622,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     let mut draft = created.document;
     draft.body = "Still private".into();
     assert!(
-        post_documents::save_document(&p, a.grant(), &created.post_id, "1", draft)
+        post_documents::save_document(&p, a.grant(), &created.post_id, "1", draft, None)
             .await
             .unwrap()
             .schedule
@@ -738,7 +741,7 @@ async fn linked_public_post(
         .bind(&reference.key).bind(&reference.key).execute(p).await.unwrap();
     let mut private = adopted.document.clone();
     private.metadata.visibility = "private".into();
-    post_documents::save_document(p, a.grant(), &adopted.post_id, "1", private)
+    post_documents::save_document(p, a.grant(), &adopted.post_id, "1", private, None)
         .await
         .unwrap()
 }

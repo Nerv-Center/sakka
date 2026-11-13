@@ -99,7 +99,7 @@ pub(super) async fn prepare(
         p,
         owner.grant(),
         CreateDocumentRequest {
-            slug: slug.into(),
+            slug: Some(slug.into()),
             ..request()
         },
     )
@@ -107,7 +107,7 @@ pub(super) async fn prepare(
     .unwrap();
     let mut changed = created.document.clone();
     changed.body.push_str("Changed\n");
-    let saved = save_document(p, owner.grant(), &created.post_id, "1", changed)
+    let saved = save_document(p, owner.grant(), &created.post_id, "1", changed, None)
         .await
         .unwrap();
     let post = saved.post_id;
@@ -156,7 +156,7 @@ pub(super) async fn run(
     let post = target.post.as_str();
     let request_id = uuid::Uuid::new_v4().to_string();
     match write {
-        ManagedWrite::Save => save_document(p, actor, post, "2", target.document.clone())
+        ManagedWrite::Save => save_document(p, actor, post, "2", target.document.clone(), None)
             .await
             .map(drop),
         ManagedWrite::SaveOnce => save_document_once(
@@ -167,6 +167,7 @@ pub(super) async fn run(
             &request_id,
             target.document.clone(),
             SaveMode::default(),
+            None,
         )
         .await
         .map(drop),

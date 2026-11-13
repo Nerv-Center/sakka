@@ -30,7 +30,8 @@ fn request(title: &str, slug: &str) -> CreateDocumentRequest {
         },
         space: "news".into(),
         category: "general".into(),
-        slug: slug.into(),
+        slug: Some(slug.into()),
+        title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
         draft_session_id: uuid::Uuid::new_v4().to_string(),
         document: SourceEnvelope::parse(raw).unwrap().draft(),
@@ -88,7 +89,7 @@ async fn private_catalog_contains_only_metadata_and_is_atomic_with_source() {
     let mut changed = first.document.clone();
     changed.metadata.title = "B".into();
     assert!(
-        save_document(&p, a.grant(), &first.post_id, "1", changed)
+        save_document(&p, a.grant(), &first.post_id, "1", changed, None)
             .await
             .is_err()
     );
@@ -113,7 +114,7 @@ async fn private_catalog_corruption_and_stale_revision_fail_closed_then_backfill
         .unwrap();
     let mut changed = first.document.clone();
     changed.metadata.title = "B".into();
-    save_document(&p, a.grant(), &first.post_id, "1", changed)
+    save_document(&p, a.grant(), &first.post_id, "1", changed, None)
         .await
         .unwrap();
     let mut bad = first.document.metadata.clone();
@@ -231,7 +232,7 @@ async fn private_catalog_preserves_authored_content_type_and_default_without_sou
     let first = create_document(&p, a.grant(), typed_request).await.unwrap();
     let mut changed = first.document.clone();
     changed.body.push_str(" updated");
-    let saved = save_document(&p, a.grant(), &first.post_id, "1", changed)
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", changed, None)
         .await
         .unwrap();
     assert!(

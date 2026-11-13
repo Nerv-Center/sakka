@@ -23,7 +23,7 @@ async fn a_replayed_create_answers_with_its_first_status() {
         .unwrap();
     let mut document = first.document.clone();
     document.body = "Later private text".into();
-    save_document(&p, a.grant(), &first.post_id, "1", document)
+    save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     sqlx::query(crate::sq(
@@ -55,6 +55,7 @@ async fn a_replayed_save_answers_with_its_first_status() {
         &request,
         document_a.clone(),
         SaveMode::default(),
+        None,
     )
     .await
     .unwrap();
@@ -62,7 +63,7 @@ async fn a_replayed_save_answers_with_its_first_status() {
     assert!(!saved.status.draft_differs);
     let mut document_b = saved.document.clone();
     document_b.body = "Later private text".into();
-    let later = save_document(&p, a.grant(), &first.post_id, "2", document_b)
+    let later = save_document(&p, a.grant(), &first.post_id, "2", document_b, None)
         .await
         .unwrap();
     assert!(later.status.draft_differs);
@@ -82,6 +83,7 @@ async fn a_replayed_save_answers_with_its_first_status() {
         &request,
         document_a,
         SaveMode::default(),
+        None,
     )
     .await
     .unwrap();
@@ -163,7 +165,7 @@ async fn status_shows_changes_after_a_draft_save() {
     let first = published(&p, &a).await;
     let mut document = first.document;
     document.body = "Private changes".into();
-    let state = save_document(&p, a.grant(), &first.post_id, "1", document)
+    let state = save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     let s = status(&state);
@@ -190,7 +192,7 @@ async fn a_draft_saved_with_draft_flag_matches_its_published_copy() {
     let mut document = first.document;
     document.metadata.draft = true;
     document.metadata.publish_at = Some("2099-01-01T00:00:00Z".into());
-    let state = save_document(&p, a.grant(), &first.post_id, "1", document)
+    let state = save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     assert_eq!(state.draft_revision, "2");
@@ -264,6 +266,7 @@ async fn versions_are_never_pruned() {
             &state.post_id,
             &state.draft_revision,
             document,
+            None,
         )
         .await
         .unwrap();
@@ -290,6 +293,7 @@ async fn versions_are_never_pruned() {
                 kind: SaveKind::Automatic,
                 edit_session: Some(format!("session-{n}")),
             },
+            None,
         )
         .await
         .unwrap();
@@ -336,7 +340,7 @@ async fn status_of_a_head_without_a_recorded_publish_hash_compares_the_draft_tex
     assert_eq!(status(&state)["draftDiffers"], false);
     let mut document = state.document;
     document.body = "Changed draft without a cached hash".into();
-    save_document(&p, a.grant(), &state.post_id, "1", document)
+    save_document(&p, a.grant(), &state.post_id, "1", document, None)
         .await
         .unwrap();
     sqlx::query(crate::sq(
@@ -476,7 +480,7 @@ async fn recording_a_live_version_without_moving_the_base_preserves_draft_ancest
     let first = published(&p, &a).await;
     let mut document = first.document;
     document.body = "New file text".into();
-    let saved = save_document(&p, a.grant(), &first.post_id, "1", document)
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     let raw = get_revision(&p, &a.reader(), &first.post_id, "2")
@@ -512,7 +516,7 @@ async fn recording_a_live_version_without_moving_the_base_preserves_draft_ancest
     assert_eq!(head, (Some(2), Some(1)));
     let mut document = saved.document;
     document.body = "Private draft after file update".into();
-    let state = save_document(&p, a.grant(), &first.post_id, "2", document)
+    let state = save_document(&p, a.grant(), &first.post_id, "2", document, None)
         .await
         .unwrap();
     assert!(state.status.draft_differs);

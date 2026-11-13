@@ -66,7 +66,8 @@ pub struct CreateDocumentRequest {
     pub request_id: String,
     pub draft_session_id: String,
     pub category: String,
-    pub slug: String,
+    pub slug: Option<String>,
+    pub title_slug: Option<String>,
     pub document: DocumentDraft,
 }
 #[derive(

@@ -19,7 +19,6 @@ pub(crate) struct Head {
     pub published_revision: Option<i64>,
     pub live_version: Option<i64>,
     pub base_version: Option<i64>,
-    #[allow(dead_code)]
     pub address_follows_title: bool,
     pub draft_publish_hash: Option<String>,
     #[allow(dead_code)]

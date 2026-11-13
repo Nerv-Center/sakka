@@ -2,7 +2,9 @@
 //! Writes check current membership and ownership, and never perform filesystem I/O.
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
+mod addresses;
 mod catalog;
+pub use addresses::MAX_ADDRESS_SUFFIX;
 mod contracts;
 pub(crate) use catalog::backfill as backfill_catalog;
 mod management;

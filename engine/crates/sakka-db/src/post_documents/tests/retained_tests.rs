@@ -202,7 +202,7 @@ async fn retained_restore_survives_already_admitted_removal_finalization() {
     crate::publications::succeed(&p, &op.id).await.unwrap();
     let mut private = first.document.clone();
     private.body = "PRIVATE B".into();
-    save_document(&p, a.grant(), &first.post_id, "1", private)
+    save_document(&p, a.grant(), &first.post_id, "1", private, None)
         .await
         .unwrap();
     let removal = crate::publications::posts::enqueue_post_removal(

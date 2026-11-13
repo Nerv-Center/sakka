@@ -60,7 +60,7 @@ pub(crate) async fn record_version_in(
         .bind(hash(version.raw.as_bytes())).bind(published_hash).bind(version.origin.as_str())
         .bind(version.draft).bind(version.note).bind(version.now).bind(version.by)
         .execute(&mut **tx).await?;
-    sqlx::query(sq("UPDATE post_document_heads SET live_version=$1,base_version=CASE WHEN $2 THEN $3 ELSE base_version END WHERE post_id=$4"))
+    sqlx::query(sq("UPDATE post_document_heads SET live_version=$1,base_version=CASE WHEN $2 THEN $3 ELSE base_version END,address_follows_title=FALSE WHERE post_id=$4"))
         .bind(next).bind(version.moves_base).bind(next).bind(version.post)
         .execute(&mut **tx).await?;
     Ok(next)

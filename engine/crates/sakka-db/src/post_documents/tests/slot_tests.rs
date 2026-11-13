@@ -78,6 +78,7 @@ async fn save(
         &uuid::Uuid::new_v4().to_string(),
         d,
         mode(kind, Some(session)),
+        None,
     )
     .await
     .unwrap()
@@ -201,7 +202,8 @@ async fn two_edit_sessions_never_rewrite_each_others_slot() {
             "1",
             &uuid::Uuid::new_v4().to_string(),
             stale,
-            mode(SaveKind::Automatic, Some("a"))
+            mode(SaveKind::Automatic, Some("a")),
+            None
         )
         .await,
         Err(DocumentError::Conflict)
@@ -293,6 +295,7 @@ async fn automatic_save_without_an_edit_session_is_invalid() {
         &uuid::Uuid::new_v4().to_string(),
         first.document,
         mode(SaveKind::Automatic, None),
+        None,
     )
     .await;
     assert!(matches!(result, Err(DocumentError::Invalid(_))));
@@ -313,6 +316,7 @@ async fn old_receipts_are_removed_on_save() {
             id,
             first.document.clone(),
             mode(SaveKind::Explicit, Some("a")),
+            None,
         )
         .await
         .unwrap();
@@ -351,6 +355,7 @@ async fn invalid_edit_sessions_are_rejected_for_both_save_kinds() {
                 &uuid::Uuid::new_v4().to_string(),
                 first.document.clone(),
                 mode(kind, Some(&session)),
+                None,
             )
             .await;
             assert!(
@@ -388,6 +393,7 @@ async fn a_retried_save_gets_its_original_answer() {
         &id,
         d.clone(),
         mode(SaveKind::Automatic, Some("a")),
+        None,
     )
     .await
     .unwrap();
@@ -399,6 +405,7 @@ async fn a_retried_save_gets_its_original_answer() {
         &id,
         d,
         mode(SaveKind::Automatic, Some("a")),
+        None,
     )
     .await
     .unwrap();
@@ -436,7 +443,8 @@ async fn rewriting_a_slot_drops_the_old_revision_and_its_save_receipt() {
             "1",
             &id,
             second.document,
-            mode(SaveKind::Automatic, Some("a"))
+            mode(SaveKind::Automatic, Some("a")),
+            None
         )
         .await,
         Err(DocumentError::Conflict)
@@ -449,7 +457,7 @@ async fn slot_constraints_reject_nonpositive_numbers_and_other_posts_revisions()
     let (p, a) = fixture().await;
     let first = create(&p, &a, SaveKind::Automatic).await;
     let mut r = request();
-    r.slug = "other-post".into();
+    r.slug = Some("other-post".into());
     let other = create_document(&p, a.grant(), r).await.unwrap();
     let second = save(&p, &a, &other, SaveKind::Automatic, "b", "other revision").await;
     assert_eq!(second.draft_revision, "2");

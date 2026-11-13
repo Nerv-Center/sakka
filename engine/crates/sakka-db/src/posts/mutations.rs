@@ -234,7 +234,7 @@ pub(crate) async fn relocate_row_in(
         sqlx::query(sq("UPDATE posts SET parent_category=$1,parent_slug=$2 WHERE space=$3 AND parent_category=$4 AND parent_slug=$5"))
             .bind(&row.category).bind(&row.slug).bind(space).bind(category).bind(slug).execute(&mut *conn).await?;
     }
-    upsert_in(conn, row).await?;
+    upsert_index_in(conn, row).await?;
     Ok(())
 }
 
@@ -341,7 +341,7 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     upsert_index_in(conn, row).await
 }
 
-pub(super) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     let tags: Vec<String> = serde_json::from_str(&row.tags).context("Invalid post tags")?;
     #[cfg(feature = "sqlite")]
     let tags = serde_json::to_string(&tags)?;

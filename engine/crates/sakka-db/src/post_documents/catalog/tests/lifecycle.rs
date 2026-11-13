@@ -41,7 +41,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
     let recreated = create_document(&p, other.grant(), request).await.unwrap();
     assert_ne!(recreated.post_id, first.post_id);
     // A stale/disposable index can still contain a public route for the new active identity.
-    sqlx::query(sq("INSERT INTO posts(space,category,slug,title,date,draft,visibility,author_id,file_mtime) VALUES('news','drafts','moved','Public row','2026-01-01',FALSE,'public',$1,0)"))
+    sqlx::query(sq("UPDATE posts SET title='Public row',date='2026-01-01',draft=FALSE,visibility='public',author_id=$1,file_mtime=0 WHERE space='news' AND category='drafts' AND slug='moved'"))
         .bind(other.user_id).execute(&p).await.unwrap();
     assert_eq!(
         titles(rows(&p, &other, Some("news")).await.unwrap()),

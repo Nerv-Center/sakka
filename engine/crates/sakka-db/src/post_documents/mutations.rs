@@ -1,10 +1,11 @@
-//! Atomic source mutations and lazy legacy capture; no public-index or filesystem writes.
+//! Atomic source mutations, draft indexing and lazy legacy capture.
+//! Saves never publish source or write files.
 use super::*;
 use crate::post_documents::{allocate_revision_in, publish_hash};
 use proofs::{validate_bindings, validate_legacy_bindings};
 use storage::*;
 
-async fn lock_key(tx: &mut Tx, key: &str) -> Result<(), DocumentError> {
+pub(super) async fn lock_key(tx: &mut Tx, key: &str) -> Result<(), DocumentError> {
     #[cfg(feature = "postgres")]
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(key)
@@ -22,10 +23,19 @@ pub async fn create_document(
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(&request.request_id)?;
     valid_id(&request.draft_session_id)?;
-    let location = PostLocation {
+    let address_follows_title = request.slug.is_none();
+    let mut location = PostLocation {
         space: request.space.clone(),
         category: request.category.clone(),
-        slug: request.slug.clone(),
+        slug: request
+            .slug
+            .clone()
+            .or(request.title_slug.clone())
+            .ok_or_else(|| {
+                DocumentError::Invalid(
+                    "This title cannot be used as an address. Enter a slug in Settings.".into(),
+                )
+            })?,
     };
     valid_location(&location)?;
     let request_hash =
@@ -60,6 +70,16 @@ pub async fn create_document(
         result.schedule = None;
         tx.commit().await?;
         return Ok(result);
+    }
+    if address_follows_title {
+        location.slug = crate::post_documents::addresses::free_address_in(
+            &mut tx,
+            &location.space,
+            &location.category,
+            &location.slug,
+            None,
+        )
+        .await?;
     }
     lock_key(
         &mut tx,
@@ -103,7 +123,7 @@ pub async fn create_document(
         published_revision: None,
         live_version: None,
         base_version: None,
-        address_follows_title: false,
+        address_follows_title,
         draft_publish_hash: Some(publish_hash(&envelope)?),
         file_removed: false,
         deleted_at: None,
@@ -119,6 +139,7 @@ pub async fn create_document(
     )
     .await?;
     insert_revision(&mut tx, &h, 1, &envelope, &actor, now).await?;
+    crate::post_documents::addresses::index_draft_in(&mut tx, &h, &envelope).await?;
     sqlx::query(sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,1)")).bind(actor.user_id()).bind(&location.space).bind(&request.request_id).bind(request_hash).bind(&h.post_id).execute(&mut **tx).await.map_err(write_error)?;
     crate::post_documents::slots::record_slot_in(
         &mut tx,
@@ -139,7 +160,7 @@ async fn insert_head(
     now: i64,
     baseline: Option<&str>,
 ) -> Result<(), DocumentError> {
-    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at,legacy_baseline_revision,legacy_baseline_hash,category_key,slug_key,draft_publish_hash) VALUES($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11,$12)")).bind(&h.post_id).bind(&h.space).bind(&h.category).bind(&h.slug).bind(h.owner_id).bind(h.revision_counter).bind(now).bind(baseline.map(|_|1i64)).bind(baseline).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).bind(&h.draft_publish_hash).execute(&mut **tx).await.map_err(write_error)?;
+    sqlx::query(sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,revision_counter,created_at,legacy_baseline_revision,legacy_baseline_hash,category_key,slug_key,draft_publish_hash,address_follows_title) VALUES($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11,$12,$13)")).bind(&h.post_id).bind(&h.space).bind(&h.category).bind(&h.slug).bind(h.owner_id).bind(h.revision_counter).bind(now).bind(baseline.map(|_|1i64)).bind(baseline).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).bind(&h.draft_publish_hash).bind(h.address_follows_title).execute(&mut **tx).await.map_err(write_error)?;
     Ok(())
 }
 /// CAS applies body, metadata and snapshots as one immutable source revision.
@@ -149,10 +170,12 @@ pub async fn save_document(
     post: &str,
     expected: &str,
     document: DocumentDraft,
+    title_slug: Option<String>,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
     let mut head = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     let result = save_authorized_in(
@@ -162,6 +185,7 @@ pub async fn save_document(
         expected,
         document,
         &SaveMode::default(),
+        title_slug.as_deref(),
     )
     .await?;
     tx.commit().await?;
@@ -175,6 +199,7 @@ pub(super) async fn save_authorized_in(
     expected: i64,
     document: DocumentDraft,
     mode: &SaveMode,
+    title_slug: Option<&str>,
 ) -> Result<PostDocumentState, DocumentError> {
     if expected != head.draft_revision {
         return Err(DocumentError::Conflict);
@@ -187,6 +212,7 @@ pub(super) async fn save_authorized_in(
     let next = base.apply(&document)?;
     validate_bindings(tx, actor, &head.space, &post, None, &next.draft()).await?;
     mode.validate()?;
+    crate::post_documents::addresses::follow_title_in(tx, head, &next, title_slug).await?;
     if next.raw() != base.raw() {
         advance(tx, head, expected, &next, actor).await?;
     } else {
@@ -201,6 +227,7 @@ pub(super) async fn save_authorized_in(
         chrono::Utc::now().timestamp(),
     )
     .await?;
+    crate::post_documents::addresses::index_draft_in(tx, head, &next).await?;
     state_at(tx, head, head.draft_revision).await
 }
 pub(super) async fn advance(
@@ -369,6 +396,7 @@ pub async fn restore_revision(
         draft.metadata.publish_at = None;
         let private = restored.apply(&draft)?;
         advance(&mut tx, &mut h, expected, &private, &actor).await?;
+        crate::post_documents::addresses::index_draft_in(&mut tx, &h, &private).await?;
         let result = state_at(&mut tx, &h, h.draft_revision).await?;
         tx.commit().await?;
         return Ok(result);
@@ -431,10 +459,35 @@ pub async fn move_document(
             return Err(DocumentError::Conflict);
         }
         let current = envelope_at(&mut tx, post, expected).await?;
+        let old = h.location();
         h.category = location.category;
         h.slug = location.slug;
         advance(&mut tx, &mut h, expected, &current, &actor).await?;
+        if h.live_version.is_none() {
+            let row: Option<crate::posts::PostRow> = sqlx::query_as(sq(
+                "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+            ))
+            .bind(&old.space)
+            .bind(&old.category)
+            .bind(&old.slug)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if let Some(mut row) = row {
+                row.category = h.category.clone();
+                row.slug = h.slug.clone();
+                crate::posts::relocate_row_in(&mut tx, &old.space, &old.category, &old.slug, &row)
+                    .await
+                    .map_err(DocumentError::Storage)?;
+            }
+        }
     }
+    h.address_follows_title = false;
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+    ))
+    .bind(post)
+    .execute(&mut **tx)
+    .await?;
     let result = state_at(&mut tx, &h, h.draft_revision).await?;
     tx.commit().await?;
     Ok(result)
@@ -454,6 +507,16 @@ pub async fn tombstone_document(
     let h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
+    }
+    if h.live_version.is_none() {
+        sqlx::query(sq(
+            "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind(&h.space)
+        .bind(&h.category)
+        .bind(&h.slug)
+        .execute(&mut **tx)
+        .await?;
     }
     sqlx::query(sq(
         "UPDATE post_document_heads SET deleted_at=$1 WHERE post_id=$2",

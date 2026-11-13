@@ -294,7 +294,8 @@ mod tests {
                 request_id: uuid::Uuid::new_v4().to_string(),
                 draft_session_id: uuid::Uuid::new_v4().to_string(),
                 category: "articles".into(),
-                slug: "private".into(),
+                slug: Some("private".into()),
+                title_slug: None,
                 document: d,
             },
         )

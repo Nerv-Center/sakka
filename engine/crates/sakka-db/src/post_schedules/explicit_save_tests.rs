@@ -26,7 +26,8 @@ async fn setup() -> (Pool, TestWriter, PostDocumentState) {
         CreateDocumentRequest {
             space: "news".into(),
             category: "articles".into(),
-            slug: "scheduled".into(),
+            slug: Some("scheduled".into()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             mode: SaveMode {
@@ -64,6 +65,7 @@ async fn save(
             kind,
             edit_session: Some("a".into()),
         },
+        None,
     )
     .await
     .unwrap()

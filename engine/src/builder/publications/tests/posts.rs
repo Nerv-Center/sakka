@@ -102,7 +102,8 @@ async fn fixture(
             },
             space: "news".into(),
             category: "articles".into(),
-            slug: "entry".into(),
+            slug: Some("entry".into()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document,
@@ -159,7 +160,7 @@ async fn activated_post_capture_recovers_without_reading_new_private_head() {
     draft.metadata.title = "SECRET B".into();
     draft.metadata.visibility = "private".into();
     draft.body = "SECRET BODY B".into();
-    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
+    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft, None)
         .await
         .unwrap();
     let mirror = tmp.path().join("content/news/articles/entry.typ");
@@ -278,7 +279,7 @@ async fn managed_post_unrelated_build_renders_captured_source_metadata_and_csv_o
     draft.table_sources[0].snapshot.csv_utf8 = csv.csv_utf8;
     draft.table_sources[0].snapshot.sha256 = csv.sha256;
     draft.table_sources[0].snapshot.id = uuid::Uuid::new_v4().to_string();
-    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
+    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft, None)
         .await
         .unwrap();
     let output = tmp.path().join("public");
@@ -423,10 +424,16 @@ async fn private_post_or_space_removes_only_previous_public_mirror_after_activat
             draft.metadata.visibility = "private".into();
             draft.metadata.title = "PRIVATE TITLE".into();
             draft.body = "PRIVATE BODY".into();
-            let second =
-                post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
-                    .await
-                    .unwrap();
+            let second = post_documents::save_document(
+                &pool,
+                actor.grant(),
+                &first.post_id,
+                "1",
+                draft,
+                None,
+            )
+            .await
+            .unwrap();
             captured(&pool, &actor, &second).await;
         }
         assert!(
@@ -475,7 +482,7 @@ async fn managed_removal_closes_public_a_on_admission_and_never_publishes_privat
     draft.metadata.title = "PRIVATE B".into();
     draft.metadata.visibility = "private".into();
     draft.body = "PRIVATE BODY B".into();
-    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft)
+    post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", draft, None)
         .await
         .unwrap();
     let request = uuid::Uuid::new_v4().to_string();

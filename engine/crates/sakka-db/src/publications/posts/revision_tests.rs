@@ -1,6 +1,58 @@
 //! Committed public post inputs invalidate activation; private edits remain independent.
 use super::*;
 
+#[tokio::test]
+async fn a_draft_row_save_does_not_invalidate_a_public_build() {
+    let (p, a, first) = fixture().await;
+    let initial = counter(&p).await;
+    let created =
+        post_documents::create_document(&p, a.grant(), request(first.document, "private-revision"))
+            .await
+            .unwrap();
+    assert_eq!(
+        counter(&p).await,
+        initial,
+        "Creating a draft row must preserve the public revision"
+    );
+    let mut document = created.document.clone();
+    document.metadata.title = "Private update".into();
+    post_documents::save_document(&p, a.grant(), &created.post_id, "1", document, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        counter(&p).await,
+        initial,
+        "Saving a draft row must preserve the public revision"
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publishing_a_never_published_post_invalidates_the_public_build() {
+    let (p, a, first) = fixture().await;
+    let row: bool = sqlx::query_scalar("SELECT draft FROM posts WHERE slug='article'")
+        .fetch_one(&p)
+        .await
+        .unwrap();
+    assert!(row);
+    let initial = counter(&p).await;
+    crate::publications::posts::tests::public_output_tests::publish(
+        &p,
+        &a,
+        &first.post_id,
+        "1",
+        "draft-public-revision",
+    )
+    .await;
+    let row: bool = sqlx::query_scalar("SELECT draft FROM posts WHERE slug='article'")
+        .fetch_one(&p)
+        .await
+        .unwrap();
+    assert!(!row);
+    assert!(counter(&p).await > initial);
+    cleanup(p).await;
+}
+
 async fn counter(pool: &Pool) -> i64 {
     crate::build_revision::read(pool).await.unwrap()
 }
@@ -11,6 +63,45 @@ async fn accepts(pool: &Pool, revision: i64) {
         .rollback()
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn post_index_revision_triggers_only_follow_public_rows() {
+    let p = crate::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+        .execute(&p)
+        .await
+        .unwrap();
+    for (statement, advances) in [
+        (
+            "INSERT INTO posts(space,category,slug,title,date,draft,file_mtime) VALUES('news','articles','a','A','2026-10-27',TRUE,0),('news','articles','b','B','2026-10-27',TRUE,0)",
+            false,
+        ),
+        (
+            "UPDATE posts SET title='Draft update' WHERE space='news'",
+            false,
+        ),
+        ("UPDATE posts SET draft=FALSE WHERE slug='a'", true),
+        (
+            "UPDATE posts SET title='Mixed update' WHERE space='news'",
+            true,
+        ),
+        ("UPDATE posts SET draft=TRUE WHERE slug='a'", true),
+        ("DELETE FROM posts WHERE slug='a'", false),
+        (
+            "INSERT INTO posts(space,category,slug,title,date,draft,file_mtime) VALUES('news','articles','c','C','2026-10-27',FALSE,0)",
+            true,
+        ),
+        ("DELETE FROM posts WHERE slug='c'", true),
+        ("DELETE FROM posts WHERE slug='b'", false),
+        ("UPDATE posts SET draft=FALSE WHERE slug='missing'", false),
+    ] {
+        let before = counter(&p).await;
+        sqlx::query(crate::sq(statement)).execute(&p).await.unwrap();
+        let after = counter(&p).await;
+        assert_eq!(after > before, advances, "{statement}");
+    }
+    cleanup(p).await;
 }
 #[tokio::test]
 async fn post_public_revision_changes_on_promotion_and_retirement_but_not_private_work() {
@@ -67,10 +158,16 @@ async fn post_public_revision_changes_on_promotion_and_retirement_but_not_privat
     assert!(crate::build_revision::guard(&p, initial).await.is_err());
     let mut third = second.document.clone();
     third.body = "Private C".into();
-    let third =
-        post_documents::save_document(&p, a.grant(), &first.post_id, &second.draft_revision, third)
-            .await
-            .unwrap();
+    let third = post_documents::save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &second.draft_revision,
+        third,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         counter(&p).await,
         promoted,
@@ -210,6 +307,7 @@ async fn post_public_revision_tracks_eligible_baselines_without_tracking_private
         &adopted.post_id,
         &adopted.draft_revision,
         draft,
+        None,
     )
     .await
     .unwrap();

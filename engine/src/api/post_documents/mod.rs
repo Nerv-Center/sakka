@@ -70,10 +70,7 @@ pub(crate) async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    let slug = match body.slug {
-        Some(slug) if !slug.is_empty() => slug,
-        _ => title_slug(&body.document.metadata.title)?,
-    };
+    let title_slug = title_slug(&body.document.metadata.title).ok();
     Ok(PrivateJson(
         store::create_document(
             &state.pool,
@@ -87,7 +84,8 @@ pub(crate) async fn create(
                 request_id: body.request_id,
                 draft_session_id: body.draft_session_id,
                 category: body.category,
-                slug,
+                slug: body.slug.filter(|slug| !slug.is_empty()),
+                title_slug,
                 document: body.document,
             },
         )
@@ -122,6 +120,7 @@ pub(crate) async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
+    let title_slug = title_slug(&body.document.metadata.title).ok();
     Ok(PrivateJson(
         store::save_document_once(
             &state.pool,
@@ -134,6 +133,7 @@ pub(crate) async fn save(
                 kind: body.kind.into(),
                 edit_session: body.edit_session,
             },
+            title_slug,
         )
         .await?,
     ))

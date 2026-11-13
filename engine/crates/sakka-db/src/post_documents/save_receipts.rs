@@ -16,15 +16,17 @@ pub async fn save_document_once(
     request: &str,
     document: DocumentDraft,
     mode: SaveMode,
+    title_slug: Option<String>,
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     valid_id(request)?;
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
     let mut head = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     let request_hash = hash(
-        &serde_json::to_vec(&(expected, &document, &mode))
+        &serde_json::to_vec(&(expected, &document, &mode, &title_slug))
             .map_err(|e| DocumentError::Storage(e.into()))?,
     );
     let receipt:Option<Receipt>=sqlx::query_as(sq("SELECT revision,request_hash,published_revision,schedule_json FROM post_document_save_receipts WHERE post_id=$1 AND actor_id=$2 AND request_id=$3"))
@@ -50,7 +52,13 @@ pub async fn save_document_once(
         return Ok(result);
     }
     let result = crate::post_documents::mutations::save_authorized_in(
-        &mut tx, &actor, &mut head, expected, document, &mode,
+        &mut tx,
+        &actor,
+        &mut head,
+        expected,
+        document,
+        &mode,
+        title_slug.as_deref(),
     )
     .await?;
     let schedule = result
@@ -106,7 +114,8 @@ Original 😀
                 },
                 space: "news".into(),
                 category: "articles".into(),
-                slug: "source".into(),
+                slug: Some("source".into()),
+                title_slug: None,
                 request_id: uuid::Uuid::new_v4().to_string(),
                 draft_session_id: uuid::Uuid::new_v4().to_string(),
                 document,
@@ -130,13 +139,14 @@ Original 😀
             &request,
             wanted.clone(),
             SaveMode::default(),
+            None,
         )
         .await
         .unwrap();
         assert_eq!(ack.draft_revision, "2");
         let mut later = ack.document.clone();
         later.body = "Later private B\n".into();
-        save_document(&p, a.grant(), &first.post_id, "2", later)
+        save_document(&p, a.grant(), &first.post_id, "2", later, None)
             .await
             .unwrap();
         let replay = save_document_once(
@@ -147,6 +157,7 @@ Original 😀
             &request,
             wanted.clone(),
             SaveMode::default(),
+            None,
         )
         .await
         .unwrap();
@@ -168,7 +179,8 @@ Original 😀
                 "1",
                 &request,
                 wanted,
-                SaveMode::default()
+                SaveMode::default(),
+                None
             )
             .await,
             Err(DocumentError::Conflict)
@@ -184,7 +196,8 @@ Original 😀
                 "1",
                 &request,
                 first.document,
-                SaveMode::default()
+                SaveMode::default(),
+                None
             )
             .await,
             Err(DocumentError::Denied)
@@ -203,13 +216,14 @@ Original 😀
             &request,
             first.document.clone(),
             SaveMode::default(),
+            None,
         )
         .await
         .unwrap();
         assert_eq!(ack.draft_revision, "1");
         let mut later = ack.document.clone();
         later.metadata.title = "Later title".into();
-        save_document(&p, a.grant(), &first.post_id, "1", later)
+        save_document(&p, a.grant(), &first.post_id, "1", later, None)
             .await
             .unwrap();
         assert_eq!(
@@ -220,7 +234,8 @@ Original 😀
                 "1",
                 &request,
                 first.document,
-                SaveMode::default()
+                SaveMode::default(),
+                None
             )
             .await
             .unwrap(),
@@ -242,6 +257,7 @@ Original 😀
                 "not-a-request-id",
                 wanted,
                 SaveMode::default(),
+                None,
             )
             .await,
             Err(DocumentError::Invalid(_))

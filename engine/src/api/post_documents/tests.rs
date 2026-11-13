@@ -7,6 +7,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use tempfile::TempDir;
+mod addresses;
 use tower::ServiceExt;
 const RAW: &str =
     "---\r\ntitle = \"Private\" # keep\r\ndate = \"2026-10-27\"\r\ncustom = 17\n---\r\nHello\r\n";
@@ -52,7 +53,7 @@ async fn post_document_http_private_create_save_and_conflict() {
     assert_eq!(first["draftRevision"], "1");
     assert_eq!(first["document"]["body"], "Hello\r\n");
     assert!(!tmp.path().join("content/news/general/private.typ").exists());
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE draft=FALSE")
         .fetch_one(&state.pool)
         .await
         .unwrap();
@@ -134,14 +135,19 @@ async fn post_document_http_transient_preview_is_scoped_and_creates_no_article()
         ))
         .await
         .unwrap();
-    assert_eq!(result.status(), StatusCode::OK);
-    assert_eq!(result.headers().get("cache-control").unwrap(), "no-store");
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(result.into_body(), 16 * 1024 * 1024)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let status = result.status();
+    let headers = result.headers().clone();
+    let bytes = to_bytes(result.into_body(), 16 * 1024 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(headers.get("cache-control").unwrap(), "no-store");
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(json["localRevision"], 7);
     assert_eq!(json["dependencyKey"], "helpers-A");
     assert!(json["html"].as_str().unwrap().contains("Hello"));
@@ -229,7 +235,8 @@ async fn post_document_http_global_token_write_gets_no_grant_answer() {
                 },
                 space: space.into(),
                 category: "articles".into(),
-                slug: "entry".into(),
+                slug: Some("entry".into()),
+                title_slug: None,
                 request_id: uuid::Uuid::new_v4().to_string(),
                 draft_session_id: uuid::Uuid::new_v4().to_string(),
                 document: document.clone(),

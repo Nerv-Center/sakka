@@ -55,7 +55,8 @@ fn request(
         },
         space: "news".into(),
         category: "articles".into(),
-        slug: slug.into(),
+        slug: Some(slug.into()),
+        title_slug: None,
         draft_session_id: uuid::Uuid::new_v4().to_string(),
         request_id: uuid::Uuid::new_v4().to_string(),
         document,
@@ -77,7 +78,7 @@ async fn save_b(
         sha256: csv.sha256,
         fetched_at: "2026-10-27T01:00:00Z".into(),
     };
-    post_documents::save_document(p, a.grant(), &first.post_id, &first.draft_revision, d)
+    post_documents::save_document(p, a.grant(), &first.post_id, &first.draft_revision, d, None)
         .await
         .unwrap()
 }
@@ -151,7 +152,7 @@ async fn post_publications_unpublished_head_suppresses_files_but_has_no_public_i
     let overlay = list_published_inputs(&p, None).await.unwrap();
     assert!(overlay.posts.is_empty());
     assert!(overlay.suppressed.contains(&first.location));
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE draft=FALSE")
         .fetch_one(&p)
         .await
         .unwrap();

@@ -1,4 +1,5 @@
 use super::*;
+mod address_tests;
 use crate::test_support::{cleanup, pool, reject_write};
 use sakka_content::content::source_envelope::SourceEnvelope;
 const RAW: &str = "---\r\ntitle = \"Original\" # keep\r\ndate = \"2026-10-27\"\r\ncustom = 17\n[extra]\nvalue = \"untouched\"\r\n---\r\n\nHello\r\n";
@@ -25,7 +26,8 @@ fn request() -> CreateDocumentRequest {
         },
         space: "news".into(),
         category: "articles".into(),
-        slug: "original".into(),
+        slug: Some("original".into()),
+        title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
         draft_session_id: uuid::Uuid::new_v4().to_string(),
         document: SourceEnvelope::parse(RAW.into()).unwrap().draft(),
@@ -43,29 +45,44 @@ async fn post_documents_noop_header_cas_and_private_indexes() {
     let first = create_document(&p, a.grant(), request()).await.unwrap();
     assert_eq!(first.draft_revision, "1");
     assert_eq!(count(&p).await, 1);
-    let same = save_document(&p, a.grant(), &first.post_id, "1", first.document.clone())
-        .await
-        .unwrap();
+    let same = save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        first.document.clone(),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(first, same);
     assert_eq!(count(&p).await, 1);
     let mut d = first.document.clone();
     d.body.push_str("B");
-    let saved = save_document(&p, a.grant(), &first.post_id, "1", d)
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", d, None)
         .await
         .unwrap();
     assert_eq!(saved.draft_revision, "2");
     assert_eq!(saved.document.frontmatter, first.document.frontmatter);
     assert!(matches!(
-        save_document(&p, a.grant(), &first.post_id, "1", first.document.clone()).await,
+        save_document(
+            &p,
+            a.grant(),
+            &first.post_id,
+            "1",
+            first.document.clone(),
+            None
+        )
+        .await,
         Err(DocumentError::Conflict)
     ));
     let mut bad = saved.document.clone();
     bad.frontmatter.raw = bad.frontmatter.raw.replace("custom = 17", "custom = 99");
     assert!(matches!(
-        save_document(&p, a.grant(), &first.post_id, "2", bad).await,
+        save_document(&p, a.grant(), &first.post_id, "2", bad, None).await,
         Err(DocumentError::Conflict)
     ));
-    let public: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
+    let public: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE draft=FALSE")
         .fetch_one(&p)
         .await
         .unwrap();
@@ -83,7 +100,7 @@ async fn post_documents_create_retry_returns_captured_revision_after_later_save(
     let first = create_document(&p, a.grant(), r.clone()).await.unwrap();
     let mut d = first.document.clone();
     d.body = "Later".into();
-    save_document(&p, a.grant(), &first.post_id, "1", d)
+    save_document(&p, a.grant(), &first.post_id, "1", d, None)
         .await
         .unwrap();
     assert_eq!(
@@ -111,7 +128,7 @@ async fn post_documents_snapshot_and_head_failures_roll_back() {
         let mut d = first.document.clone();
         d.body = "Rejected".into();
         assert!(
-            save_document(&p, a.grant(), &first.post_id, "1", d)
+            save_document(&p, a.grant(), &first.post_id, "1", d, None)
                 .await
                 .is_err()
         );
@@ -141,7 +158,15 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
         .await
         .unwrap();
     assert!(matches!(
-        save_document(&p, a.grant(), &first.post_id, "1", first.document.clone()).await,
+        save_document(
+            &p,
+            a.grant(),
+            &first.post_id,
+            "1",
+            first.document.clone(),
+            None
+        )
+        .await,
         Err(DocumentError::Denied)
     ));
     let admin = crate::users::create(&p, "admin", "test", crate::users::Role::Admin)
@@ -196,7 +221,7 @@ async fn post_documents_adoption_freezes_baseline_and_null_owner() {
     let mut d = first.document.clone();
     d.metadata.draft = true;
     d.body = "Private".into();
-    save_document(&p, admin.grant(), &first.post_id, "1", d)
+    save_document(&p, admin.grant(), &first.post_id, "1", d, None)
         .await
         .unwrap();
     assert_eq!(
@@ -268,6 +293,7 @@ async fn post_documents_scheduled_adoption_keeps_original_source_and_due_time() 
             kind: SaveKind::Automatic,
             edit_session: Some("later".into()),
         },
+        None,
     )
     .await
     .unwrap();
@@ -283,8 +309,8 @@ async fn post_documents_two_cas_writers_only_one_commits() {
     let mut c = first.document.clone();
     c.body = "C".into();
     let (x, y) = tokio::join!(
-        save_document(&p, a.grant(), &first.post_id, "1", b),
-        save_document(&p, a.grant(), &first.post_id, "1", c)
+        save_document(&p, a.grant(), &first.post_id, "1", b, None),
+        save_document(&p, a.grant(), &first.post_id, "1", c, None)
     );
     assert_ne!(x.is_ok(), y.is_ok());
     assert_eq!(count(&p).await, 2);
@@ -327,7 +353,7 @@ async fn post_documents_saved_body_metadata_unknown_toml_and_csv_are_one_revisio
     d.table_sources[0].snapshot.id = uuid::Uuid::new_v4().to_string();
     d.table_sources[0].snapshot.csv_utf8 = canonical.csv_utf8.clone();
     d.table_sources[0].snapshot.sha256 = canonical.sha256;
-    let second = save_document(&p, a.grant(), &first.post_id, "1", d.clone())
+    let second = save_document(&p, a.grant(), &first.post_id, "1", d.clone(), None)
         .await
         .unwrap();
     assert_eq!(second.document.body, d.body);
@@ -423,24 +449,24 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
     let first = get_document(&p, &a.reader(), &h.post_id).await.unwrap();
     let mut removed = first.document.clone();
     removed.table_sources.clear();
-    let second = save_document(&p, a.grant(), &h.post_id, "1", removed)
+    let second = save_document(&p, a.grant(), &h.post_id, "1", removed, None)
         .await
         .unwrap();
     let mut restored = second.document;
     restored.table_sources = first.document.table_sources.clone();
-    let third = save_document(&p, a.grant(), &h.post_id, "2", restored)
+    let third = save_document(&p, a.grant(), &h.post_id, "2", restored, None)
         .await
         .unwrap();
     assert_eq!(third.document.table_sources, first.document.table_sources);
     let mut changed = third.document.clone();
     changed.table_sources[0].snapshot.fetched_at = "2026-10-27T12:00:01Z".into();
     assert!(matches!(
-        save_document(&p, a.grant(), &h.post_id, "3", changed).await,
+        save_document(&p, a.grant(), &h.post_id, "3", changed, None).await,
         Err(DocumentError::Denied)
     ));
     assert_eq!(count(&p).await, 3);
     let mut copied = request();
-    copied.slug = "copy".into();
+    copied.slug = Some("copy".into());
     copied.document.table_sources = first.document.table_sources;
     assert!(matches!(
         create_document(&p, a.grant(), copied).await,
@@ -529,7 +555,7 @@ async fn post_documents_move_tombstone_and_recreate_keep_distinct_identities() {
         Err(DocumentError::Missing)
     ));
     let mut r = request();
-    r.slug = "renamed".into();
+    r.slug = Some("renamed".into());
     let recreated = create_document(&p, a.grant(), r).await.unwrap();
     assert_ne!(recreated.post_id, first.post_id);
     assert_eq!(count(&p).await, 3);
@@ -546,7 +572,7 @@ async fn post_documents_schema_enforces_immutable_revisions_and_owned_pointers()
             .is_err()
     );
     let mut r = request();
-    r.slug = "second".into();
+    r.slug = Some("second".into());
     let second = create_document(&p, a.grant(), r).await.unwrap();
     // A source hash from another article cannot satisfy a frozen baseline FK.
     let rawhash: String = sqlx::query_scalar(crate::sq(
@@ -577,7 +603,7 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
     let mut d = created.document.clone();
     d.frontmatter.raw.clear();
     assert!(matches!(
-        save_document(&p, a.grant(), &created.post_id, "1", d).await,
+        save_document(&p, a.grant(), &created.post_id, "1", d, None).await,
         Err(DocumentError::Conflict)
     ));
     sqlx::query("UPDATE users SET role='admin'")
@@ -607,7 +633,8 @@ async fn post_documents_new_header_factory_and_invalid_legacy_are_explicit() {
                 a.grant(),
                 &created.post_id,
                 rev,
-                created.document.clone()
+                created.document.clone(),
+                None
             )
             .await,
             Err(DocumentError::Invalid(_))
@@ -700,14 +727,21 @@ async fn post_documents_counter_overflow_and_noop_at_limit() {
     .unwrap();
     tx.commit().await.unwrap();
     let max = i64::MAX.to_string();
-    let noop = save_document(&p, a.grant(), &first.post_id, &max, first.document.clone())
-        .await
-        .unwrap();
+    let noop = save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &max,
+        first.document.clone(),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(noop.draft_revision, max);
     let mut d = noop.document;
     d.body = "Overflow".into();
     assert!(matches!(
-        save_document(&p, a.grant(), &first.post_id, &max, d).await,
+        save_document(&p, a.grant(), &first.post_id, &max, d, None).await,
         Err(DocumentError::Limit)
     ));
     assert_eq!(count(&p).await, 2);
@@ -757,9 +791,16 @@ async fn post_documents_history_loads_a_bounded_page() {
     for n in 0..11 {
         let mut d = state.document;
         d.body = format!("Revision {n}");
-        state = save_document(&p, a.grant(), &state.post_id, &state.draft_revision, d)
-            .await
-            .unwrap();
+        state = save_document(
+            &p,
+            a.grant(),
+            &state.post_id,
+            &state.draft_revision,
+            d,
+            None,
+        )
+        .await
+        .unwrap();
         // Published versions retain enough source rows to exercise the page limit.
         let envelope = SourceEnvelope::from_draft(&state.document).unwrap();
         sqlx::query(crate::sq("INSERT INTO post_document_versions(post_id,version,revision,raw_post,source_hash,publish_hash,origin,draft,published_at,published_by) SELECT post_id,revision,revision,raw_post,source_hash,$3,'editor',FALSE,created_at,created_by FROM post_document_revisions WHERE post_id=$1 AND revision=$2"))
@@ -859,7 +900,7 @@ async fn first_save_at_a_used_address_reports_address_in_use() {
     let (p, a) = fixture().await;
     sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('news','articles','legacy','Legacy','2026-10-27',0)").execute(&p).await.unwrap();
     let legacy = CreateDocumentRequest {
-        slug: "legacy".into(),
+        slug: Some("legacy".into()),
         ..request()
     };
     let result = create_document(&p, a.grant(), legacy).await;
@@ -875,7 +916,7 @@ async fn first_save_at_a_used_address_reports_address_in_use() {
     );
     // A case variant is a different row but the same public route.
     let route = CreateDocumentRequest {
-        slug: "ORIGINAL".into(),
+        slug: Some("ORIGINAL".into()),
         ..request()
     };
     let result = create_document(&p, a.grant(), route).await;

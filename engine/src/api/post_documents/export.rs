@@ -140,7 +140,8 @@ pub(crate) async fn restore_bundle(
                 request_id: query.request_id,
                 draft_session_id: query.draft_session_id,
                 category: query.category,
-                slug: query.slug,
+                slug: Some(query.slug),
+                title_slug: None,
                 document,
             },
         )

@@ -75,7 +75,8 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         },
         space: "news".into(),
         category: "RÄKOR".into(),
-        slug: "ÅNGSTRÖM".into(),
+        slug: Some("ÅNGSTRÖM".into()),
+        title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
         draft_session_id: uuid::Uuid::new_v4().to_string(),
         document: document.clone(),
@@ -92,7 +93,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
 
     let mut alias = request();
     alias.category = "räkor".into();
-    alias.slug = "ångström".into();
+    alias.slug = Some("ångström".into());
     assert!(matches!(
         create_document(&pool, actor.grant(), alias).await,
         Err(DocumentError::AddressInUse)

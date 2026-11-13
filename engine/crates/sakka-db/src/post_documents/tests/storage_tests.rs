@@ -34,7 +34,7 @@ async fn revision_numbers_never_repeat_after_the_newest_revision_is_pruned() {
     assert_eq!(first.draft_revision, "1");
     let mut document = first.document.clone();
     document.body = "Second revision".into();
-    let second = save_document(&p, a.grant(), &first.post_id, "1", document)
+    let second = save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     assert_eq!(second.draft_revision, "2");
@@ -65,7 +65,7 @@ async fn revision_numbers_never_repeat_after_the_newest_revision_is_pruned() {
 
     let mut document = first.document.clone();
     document.body = "After pruning".into();
-    let state = save_document(&p, a.grant(), &first.post_id, "1", document)
+    let state = save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     assert_eq!(state.draft_revision, "3");
@@ -91,7 +91,7 @@ async fn restoring_a_tombstone_then_saving_never_reuses_a_revision_number() {
     assert!(restored.document.metadata.draft);
     let mut document = restored.document;
     document.body = "Saved after restoration".into();
-    let state = save_document(&p, a.grant(), &first.post_id, "2", document)
+    let state = save_document(&p, a.grant(), &first.post_id, "2", document, None)
         .await
         .unwrap();
     assert_eq!(state.draft_revision, "3");
@@ -138,7 +138,7 @@ async fn save_records_the_hash_of_the_published_form() {
     document.metadata.draft = true;
     document.metadata.publish_at = Some("2030-01-01T00:00:00Z".into());
     document.body = "Scheduled draft".into();
-    let saved = save_document(&p, a.grant(), &first.post_id, "1", document)
+    let saved = save_document(&p, a.grant(), &first.post_id, "1", document, None)
         .await
         .unwrap();
     let mut tx = crate::begin_write(&p).await.unwrap();
@@ -165,7 +165,7 @@ async fn save_records_the_hash_of_the_published_form() {
     .execute(&p)
     .await
     .unwrap();
-    let noop = save_document(&p, a.grant(), &first.post_id, "2", saved.document)
+    let noop = save_document(&p, a.grant(), &first.post_id, "2", saved.document, None)
         .await
         .unwrap();
     assert_eq!(noop.draft_revision, "2");

@@ -33,7 +33,7 @@ async fn location_create_refuses_names_the_renderer_rejects() {
     let (p, a) = fixture().await;
     for slug in refused_slugs() {
         let mut r = request();
-        r.slug = slug.clone();
+        r.slug = Some(slug.clone());
         let result = create_document(&p, a.grant(), r).await;
         assert!(
             matches!(result, Err(DocumentError::Invalid(_))),
@@ -42,7 +42,7 @@ async fn location_create_refuses_names_the_renderer_rejects() {
     }
     assert_eq!(heads(&p).await, 0);
     let mut r = request();
-    r.slug = "s".repeat(251);
+    r.slug = Some("s".repeat(251));
     create_document(&p, a.grant(), r).await.unwrap();
     cleanup(p).await;
 }
@@ -116,7 +116,7 @@ async fn location_save_and_proposal_cannot_add_a_revision_at_a_stored_bad_name()
         let mut edited = state.document.clone();
         edited.body = "Edited".into();
         assert!(matches!(
-            save_document(&p, a.grant(), &post, "1", edited).await,
+            save_document(&p, a.grant(), &post, "1", edited, None).await,
             Err(DocumentError::Invalid(_))
         ));
         let external = RAW.replace("Original", "External");
