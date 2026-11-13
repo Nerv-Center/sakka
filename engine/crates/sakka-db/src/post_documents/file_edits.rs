@@ -15,6 +15,15 @@ use sakka_content::content::{
 };
 use std::collections::BTreeSet;
 
+/// Distinguishes disk reconciliation from an explicit API edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileEditSource {
+    /// The file watcher read these bytes from disk; they may be this server's own export.
+    Watcher,
+    /// A person sent these bytes through the API.
+    Request,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileEditOutcome {
     NoRecord,
@@ -75,13 +84,13 @@ pub async fn record_file_edit(
     editor: Option<i64>,
 ) -> Result<FileEditOutcome, DocumentError> {
     let mut tx = begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
     let outcome = record_file_edit_in(
         &mut tx,
         location,
         raw,
         editor,
         chrono::Utc::now().timestamp(),
+        FileEditSource::Watcher,
     )
     .await?;
     tx.commit().await?;
@@ -105,7 +114,9 @@ pub async fn record_file_edit_in(
     raw: &str,
     editor: Option<i64>,
     now: i64,
+    source: FileEditSource,
 ) -> Result<FileEditOutcome, DocumentError> {
+    crate::sidebars::lock_queue(tx).await?;
     let Some(head) = find_head(tx, location).await? else {
         return Ok(FileEditOutcome::NoRecord);
     };
@@ -132,9 +143,10 @@ pub async fn record_file_edit_in(
             return Ok(FileEditOutcome::Unchanged);
         }
     }
-    if crate::post_exports::contains_source_in(&mut **tx, post, raw)
-        .await
-        .map_err(DocumentError::Storage)?
+    if source == FileEditSource::Watcher
+        && crate::post_exports::contains_source_in(&mut **tx, post, raw)
+            .await
+            .map_err(DocumentError::Storage)?
     {
         return Ok(FileEditOutcome::Unchanged);
     }

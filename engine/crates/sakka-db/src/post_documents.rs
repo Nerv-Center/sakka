@@ -13,8 +13,8 @@ mod first_save;
 pub(crate) use catalog::backfill as backfill_catalog;
 pub(crate) use file_edits::publishing_in;
 pub use file_edits::{
-    FileEditOutcome, live_locations, record_file_edit, record_file_edit_in, record_file_removal,
-    removed_file_ids,
+    FileEditOutcome, FileEditSource, live_locations, record_file_edit, record_file_edit_in,
+    record_file_removal, removed_file_ids,
 };
 pub use first_save::{CreateFromFileRequest, create_from_file, source_hash};
 mod management;

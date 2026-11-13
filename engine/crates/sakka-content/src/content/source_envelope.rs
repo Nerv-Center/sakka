@@ -44,6 +44,26 @@ pub struct PostEditableMetadata {
     /// Optional cover image filename.
     pub cover: Option<String>,
 }
+impl PostEditableMetadata {
+    /// The editable fields of parsed frontmatter, as `parse` reads them.
+    pub fn from_frontmatter(metadata: &crate::content::frontmatter::Frontmatter) -> Self {
+        Self {
+            title: metadata.title.clone(),
+            tags: metadata.tags.clone(),
+            summary: metadata.summary.clone().unwrap_or_default(),
+            byline: metadata.byline.clone().unwrap_or_default(),
+            draft: metadata.draft,
+            date: metadata.date.clone(),
+            publish_at: metadata.publish_at.clone(),
+            visibility: metadata.visibility.as_str().into(),
+            sticky: metadata.sticky,
+            parent_category: metadata.parent_category.clone(),
+            parent_slug: metadata.parent_slug.clone(),
+            license: metadata.license.clone(),
+            cover: metadata.cover.clone(),
+        }
+    }
+}
 /// One coherent body, metadata and captured-data revision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -117,21 +137,7 @@ impl SourceEnvelope {
                 raw: raw[..prefix_end].into(),
                 body_separator: raw[prefix_end..body_start].into(),
             },
-            metadata: PostEditableMetadata {
-                title: metadata.title,
-                tags: metadata.tags,
-                summary: metadata.summary.unwrap_or_default(),
-                byline: metadata.byline.unwrap_or_default(),
-                draft: metadata.draft,
-                date: metadata.date,
-                publish_at: metadata.publish_at,
-                visibility: metadata.visibility.as_str().into(),
-                sticky: metadata.sticky,
-                parent_category: metadata.parent_category,
-                parent_slug: metadata.parent_slug,
-                license: metadata.license,
-                cover: metadata.cover,
-            },
+            metadata: PostEditableMetadata::from_frontmatter(&metadata),
             body: raw[body_start..].into(),
             table_sources: sources.table_sources,
         };

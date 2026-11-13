@@ -225,37 +225,17 @@ pub async fn delete(
                 "Managed post requires the document editor",
             ));
         }
-        let presenting_hash = crate::api::presented_credential_hash(&headers, state.is_https);
-        let actor = if auth_user.id == 0 {
-            sakka_db::grant_authority::GrantActor::GlobalToken
-        } else {
-            sakka_db::grant_authority::GrantActor::Personal {
-                user_id: auth_user.id,
-                presenting_hash: presenting_hash.as_deref().ok_or_else(|| {
-                    ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials)
-                })?,
-            }
-        };
+        let credential = crate::api::post_documents::writer(&state, &auth_user, &headers)
+            .map_err(|_| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
         let operation = sakka_db::publications::posts::enqueue_post_removal(
             &state.pool,
-            actor,
+            credential.actor(),
             &document.post_id,
             &document.draft_revision,
             &uuid::Uuid::new_v4().to_string(),
         )
         .await
-        .map_err(|error| match error {
-            DocumentError::CredentialRevoked => {
-                ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials)
-            }
-            DocumentError::Denied => ApiError::forbidden("Post author access required"),
-            DocumentError::Missing => ApiError::not_found("Post not found"),
-            DocumentError::InUse => ApiError::conflict(
-                "Other pages or menus link to this post. Remove those links first.",
-            ),
-            DocumentError::Conflict => ApiError::conflict("Post changed. Reload and try again."),
-            other => ApiError::service_unavailable(other),
-        })?;
+        .map_err(managed::record_write_error)?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
         }
@@ -265,7 +245,14 @@ pub async fn delete(
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
-        managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
+        match managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await? {
+            managed::LegacyTarget::File => {}
+            managed::LegacyTarget::Record { .. } => {
+                return Err(ApiError::conflict(
+                    "Managed post requires the document editor",
+                ));
+            }
+        }
 
         let author_id =
             sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;

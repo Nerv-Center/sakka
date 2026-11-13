@@ -31,6 +31,7 @@ pub use metadata::{
 mod management;
 pub(crate) use management::private_inventory_response;
 mod mutations;
+mod record_edits;
 pub use mutations::{create, update};
 mod lifecycle;
 pub(crate) use lifecycle::move_post_core;

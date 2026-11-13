@@ -37,6 +37,116 @@ fn changed(input: &PublishedPostInput, body: &str) -> String {
     input.envelope.apply(&draft).unwrap().raw().into()
 }
 
+async fn exported_a_then_watched_b(
+    p: &Pool,
+    a: &crate::test_support::TestWriter,
+) -> (PostDocumentState, PublishedPostInput, String) {
+    let first = published(p, a).await;
+    let input = live(p, &first.post_id).await;
+    let overlay = crate::publications::posts::list_published_inputs(p, None)
+        .await
+        .unwrap();
+    let mut tx = crate::begin_write(p).await.unwrap();
+    crate::post_exports::record_in(
+        &mut tx,
+        "unfinished-a",
+        &overlay,
+        &std::collections::BTreeSet::from([first.post_id.clone()]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let receipt = crate::post_exports::get(p, "unfinished-a")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!receipt.finalized);
+    assert_eq!(
+        receipt.overlay.posts[0].envelope.raw(),
+        input.envelope.raw()
+    );
+    let raw_b = changed(&input, "Outside text B");
+    let mut tx = crate::begin_write(p).await.unwrap();
+    let outcome = record_file_edit_in(
+        &mut tx,
+        &input.location,
+        &raw_b,
+        None,
+        chrono::Utc::now().timestamp(),
+        FileEditSource::Watcher,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(outcome, FileEditOutcome::Recorded { .. }));
+    tx.commit().await.unwrap();
+    assert_eq!(live(p, &first.post_id).await.envelope.raw(), raw_b);
+    assert_eq!(versions(p, &first.post_id).await, 2);
+    (first, input, raw_b)
+}
+
+#[tokio::test]
+async fn a_requested_edit_back_to_exported_text_is_recorded() {
+    let (p, a) = fixture().await;
+    let (first, input, _) = exported_a_then_watched_b(&p, &a).await;
+    let mut tx = crate::begin_write(&p).await.unwrap();
+    let outcome = record_file_edit_in(
+        &mut tx,
+        &input.location,
+        input.envelope.raw(),
+        Some(a.user_id),
+        chrono::Utc::now().timestamp(),
+        FileEditSource::Request,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(&outcome, FileEditOutcome::Recorded { .. }),
+        "expected requested edit to be recorded, got {outcome:?}"
+    );
+    tx.commit().await.unwrap();
+    let raw: String = sqlx::query_scalar(crate::sq(
+        "SELECT v.raw_post FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(raw, input.envelope.raw());
+    assert_eq!(live(&p, &first.post_id).await.envelope.raw(), raw);
+    assert_eq!(versions(&p, &first.post_id).await, 3);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn a_watched_file_matching_an_export_stays_unchanged() {
+    let (p, a) = fixture().await;
+    let (first, input, raw_b) = exported_a_then_watched_b(&p, &a).await;
+    let mut tx = crate::begin_write(&p).await.unwrap();
+    let outcome = record_file_edit_in(
+        &mut tx,
+        &input.location,
+        input.envelope.raw(),
+        None,
+        chrono::Utc::now().timestamp(),
+        FileEditSource::Watcher,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, FileEditOutcome::Unchanged);
+    tx.commit().await.unwrap();
+    let raw: String = sqlx::query_scalar(crate::sq(
+        "SELECT v.raw_post FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(raw, raw_b);
+    assert_eq!(live(&p, &first.post_id).await.envelope.raw(), raw_b);
+    assert_eq!(versions(&p, &first.post_id).await, 2);
+    cleanup(p).await;
+}
+
 #[tokio::test]
 async fn a_changed_file_becomes_a_new_live_version() {
     let (p, a) = fixture().await;

@@ -368,7 +368,7 @@ async fn restoring_a_public_post_to_private_closes_old_public_output() {
 }
 
 #[tokio::test]
-async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
+async fn git_restore_of_a_recorded_post_publishes_the_old_text() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -408,6 +408,12 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
         .unwrap();
     let unique = format!("{raw}\nUNIQUE external source");
     std::fs::write(&path, &unique).unwrap();
+    assert!(matches!(
+        sakka_db::post_documents::record_file_edit(&state.pool, &location, &unique, None)
+            .await
+            .unwrap(),
+        sakka_db::post_documents::FileEditOutcome::Recorded { .. }
+    ));
     let result = restore_source::restore_snapshot(
         state.clone(),
         AuthUser {
@@ -426,15 +432,123 @@ async fn managed_git_restore_rejects_before_touching_external_unique_bytes() {
         "content/news/general/original.typ".into(),
     )
     .await;
-    assert_eq!(result.unwrap_err().0, axum::http::StatusCode::CONFLICT);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), unique);
+    assert!(result.is_ok(), "restore must succeed, got {result:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
     assert_eq!(
         std::fs::read_to_string(tmp.path().join(".repos/fixture/news/general/original.typ"))
             .unwrap(),
         raw
     );
+    let head = sakka_db::post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
+        .await
+        .unwrap();
+    let live: (String, String, Option<i64>) = sqlx::query_as(
+        "SELECT raw_post,origin,published_by FROM post_document_versions WHERE post_id=$1 AND version=$2",
+    )
+    .bind(&doc.post_id)
+    .bind(head.live_version.unwrap())
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(live, (raw, "file".into(), Some(uid)));
+    let newest: i64 =
+        sqlx::query_scalar("SELECT MAX(version) FROM post_document_versions WHERE post_id=$1")
+            .bind(&doc.post_id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(head.live_version, Some(newest));
+}
+
+#[tokio::test]
+async fn git_restore_at_an_address_held_by_a_draft_only_record_is_refused() {
+    use sakka_content::content::source_envelope::SourceEnvelope;
+    use sakka_db::post_documents::{self, CreateDocumentRequest};
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (uid, session) = create_test_user(
+        &state.pool,
+        "reservation-restorer",
+        sakka_db::users::Role::User,
+    )
+    .await;
+    grant_space_role(&state.pool, uid, "news", "author").await;
+    seed_post_with_file(
+        &state.pool,
+        tmp.path(),
+        "news",
+        "general",
+        "original",
+        uid,
+        false,
+        "public",
+    )
+    .await;
+    let path = tmp.path().join("content/news/general/original.typ");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let oid = sakka_git::commit_to_codename(
+        tmp.path(),
+        "fixture",
+        &["content/news/general/original.typ"],
+        "Original fixture",
+    )
+    .unwrap()
+    .unwrap()
+    .to_string();
+    let actor = sakka_db::test_support::writer(&state.pool, uid).await;
+    let doc = post_documents::create_document(
+        &state.pool,
+        actor.grant(),
+        CreateDocumentRequest {
+            mode: post_documents::SaveMode::default(),
+            space: "news".into(),
+            category: "general".into(),
+            slug: Some("elsewhere".into()),
+            title_slug: None,
+            request_id: uuid::Uuid::new_v4().to_string(),
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            document: SourceEnvelope::parse(raw.clone()).unwrap().draft(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(doc.live_version, None);
+    sqlx::query(
+        "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES('news','general','original',$1,'general','original')",
+    )
+    .bind(&doc.post_id).execute(&state.pool).await.unwrap();
+    let unique = format!("{raw}\nUNIQUE external source");
+    std::fs::write(&path, &unique).unwrap();
+    let result = restore_source::restore_snapshot(
+        state.clone(),
+        AuthUser {
+            id: uid,
+            username: "reservation-restorer".into(),
+            role: "user".into(),
+        },
+        session_headers(&session),
+        RestoreRequest {
+            space: "news".into(),
+            category: "general".into(),
+            slug: "original".into(),
+            version_id: oid,
+        },
+        Some("fixture".into()),
+        "content/news/general/original.typ".into(),
+    )
+    .await;
+    let error = result.unwrap_err();
+    assert_eq!(error.0, axum::http::StatusCode::CONFLICT);
+    assert_eq!(error.1, "Managed post requires the document editor");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), unique);
     assert_eq!(
-        sakka_db::post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
+        std::fs::read_to_string(tmp.path().join(".repos/fixture/news/general/original.typ"))
+            .unwrap(),
+        raw,
+    );
+    assert_eq!(
+        post_documents::get_document(&state.pool, &actor.reader(), &doc.post_id)
             .await
             .unwrap(),
         doc

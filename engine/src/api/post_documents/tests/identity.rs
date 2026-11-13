@@ -1,7 +1,7 @@
-//! Exercise first save and legacy mutation rejection through the authenticated router.
+//! Exercise first save, legacy live edits and record identity through the authenticated router.
 use super::*;
 #[tokio::test]
-async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_conflict() {
+async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_live_edit() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
@@ -64,18 +64,34 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
         .oneshot(req(
             "PUT",
             "/spaces/news/general/posts/original",
-            serde_json::json!({"title":"Legacy bypass"}),
+            serde_json::json!({"title":"Legacy edit"}),
         ))
         .await
         .unwrap();
-    assert_eq!(r.status(), StatusCode::CONFLICT);
-    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert_eq!(r.status(), StatusCode::OK);
+    let edited = std::fs::read(&source).unwrap();
+    assert_eq!(
+        sakka_content::content::source_envelope::SourceEnvelope::parse(
+            String::from_utf8(edited.clone()).unwrap()
+        )
+        .unwrap()
+        .metadata()
+        .title,
+        "Legacy edit"
+    );
+    let current = sakka_db::post_documents::get_document(
+        &state.pool,
+        &sakka_db::post_documents::DocumentReader::new(uid),
+        id,
+    )
+    .await
+    .unwrap();
     let r = router
         .clone()
         .oneshot(req(
             "PUT",
             &format!("/post-documents/{id}/location"),
-            serde_json::json!({"expectedRevision":"1","category":"general","slug":"renamed"}),
+            serde_json::json!({"expectedRevision":current.draft_revision,"category":"general","slug":"renamed"}),
         ))
         .await
         .unwrap();
@@ -83,10 +99,10 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
     let moved: serde_json::Value =
         serde_json::from_slice(&to_bytes(r.into_body(), 16 * 1024 * 1024).await.unwrap()).unwrap();
     assert_eq!(moved["postId"], id);
-    assert_eq!(moved["draftRevision"], adopted["draftRevision"]);
+    assert_eq!(moved["draftRevision"], current.draft_revision);
     let moved_source = tmp.path().join("content/news/general/renamed.typ");
     assert!(!source.exists());
-    assert_eq!(std::fs::read(&moved_source).unwrap(), original);
+    assert_eq!(std::fs::read(&moved_source).unwrap(), edited);
     let removal_request = serde_json::json!({"expectedRevision":moved["draftRevision"],"requestId":uuid::Uuid::new_v4().to_string()});
     let r = router
         .clone()
@@ -136,7 +152,7 @@ async fn document_identity_http_resolve_first_save_move_tombstone_and_legacy_con
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
-    assert_eq!(std::fs::read(&moved_source).unwrap(), original);
+    assert_eq!(std::fs::read(&moved_source).unwrap(), edited);
 }
 
 #[tokio::test]
