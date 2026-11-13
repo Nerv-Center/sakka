@@ -3,6 +3,76 @@
 use super::*;
 use crate::publications::posts::tests::public_output_tests::publish;
 
+async fn legacy_baseline_fixture() -> (Pool, crate::test_support::TestWriter, PostDocumentState) {
+    let (p, a) = fixture().await;
+    let location = PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "legacy".into(),
+    };
+    let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(RAW).unwrap();
+    let row = crate::posts::row_from_fm(
+        "news",
+        "articles",
+        "legacy",
+        &fm,
+        std::path::Path::new(""),
+        Some(a.user_id),
+    );
+    crate::posts::upsert(&p, &row).await.unwrap();
+    let adopted = adopt_legacy_post(&p, a.grant(), &location, RAW, chrono::Utc::now())
+        .await
+        .unwrap();
+    let markers: (Option<i64>, Option<i64>) = sqlx::query_as(crate::sq(
+        "SELECT live_version,legacy_baseline_revision FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(&adopted.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(markers, (None, Some(1)));
+    (p, a, adopted)
+}
+
+#[tokio::test]
+async fn moving_a_legacy_baseline_keeps_its_published_row() {
+    let (p, a, adopted) = legacy_baseline_fixture().await;
+    let before = crate::build_revision::read(&p).await.unwrap();
+    move_document(
+        &p,
+        a.grant(),
+        &adopted.post_id,
+        "1",
+        PostLocation {
+            slug: "moved".into(),
+            ..adopted.location
+        },
+    )
+    .await
+    .unwrap();
+    let rows = crate::posts::list_all(&p, 100, 0).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].slug, "legacy");
+    assert!(!rows[0].draft);
+    assert_eq!(crate::build_revision::read(&p).await.unwrap(), before);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn tombstoning_a_legacy_baseline_keeps_its_published_row() {
+    let (p, a, adopted) = legacy_baseline_fixture().await;
+    let before = crate::build_revision::read(&p).await.unwrap();
+    tombstone_document(&p, a.grant(), &adopted.post_id, "1")
+        .await
+        .unwrap();
+    let rows = crate::posts::list_all(&p, 100, 0).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].slug, "legacy");
+    assert!(!rows[0].draft);
+    assert_eq!(crate::build_revision::read(&p).await.unwrap(), before);
+    cleanup(p).await;
+}
+
 #[tokio::test]
 async fn saving_a_legacy_baseline_keeps_its_published_row() {
     let (p, a) = fixture().await;

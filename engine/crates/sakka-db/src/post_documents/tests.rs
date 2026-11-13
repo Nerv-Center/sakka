@@ -415,6 +415,7 @@ async fn post_documents_retained_binding_proof_is_article_and_exact_snapshot_sco
         draft_revision: 1,
         revision_counter: 1,
         published_revision: None,
+        legacy_baseline_revision: None,
         live_version: None,
         base_version: None,
         address_follows_title: false,

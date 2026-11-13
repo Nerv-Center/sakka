@@ -5,8 +5,8 @@ use crate::content_references::Connection;
 use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
 pub(super) type Tx = sqlx::Transaction<'static, Db>;
-pub(super) const HEAD_COLUMNS: &str = "post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at";
-pub(super) const JOINED_HEAD_COLUMNS: &str = "h.post_id,h.space,h.category,h.slug,h.owner_id,h.draft_revision,h.revision_counter,h.published_revision,h.live_version,h.base_version,h.address_follows_title,h.draft_publish_hash,h.file_removed,h.deleted_at";
+pub(super) const HEAD_COLUMNS: &str = "post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,legacy_baseline_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at";
+pub(super) const JOINED_HEAD_COLUMNS: &str = "h.post_id,h.space,h.category,h.slug,h.owner_id,h.draft_revision,h.revision_counter,h.published_revision,h.legacy_baseline_revision,h.live_version,h.base_version,h.address_follows_title,h.draft_publish_hash,h.file_removed,h.deleted_at";
 #[derive(sqlx::FromRow)]
 pub(crate) struct Head {
     pub post_id: String,
@@ -17,6 +17,7 @@ pub(crate) struct Head {
     pub draft_revision: i64,
     pub revision_counter: i64,
     pub published_revision: Option<i64>,
+    pub legacy_baseline_revision: Option<i64>,
     pub live_version: Option<i64>,
     pub base_version: Option<i64>,
     pub address_follows_title: bool,
@@ -26,6 +27,10 @@ pub(crate) struct Head {
     pub deleted_at: Option<i64>,
 }
 impl Head {
+    pub(crate) fn never_published(&self) -> bool {
+        self.live_version.is_none() && self.legacy_baseline_revision.is_none()
+    }
+
     pub fn location(&self) -> PostLocation {
         PostLocation {
             space: self.space.clone(),

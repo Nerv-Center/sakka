@@ -1,5 +1,60 @@
 //! Removal admission and activation are separate durable boundaries.
 use super::*;
+
+#[tokio::test]
+async fn removal_admission_keeps_a_legacy_baseline_row() {
+    let (p, a, first) = fixture().await;
+    let location = PostLocation {
+        slug: "legacy".into(),
+        ..first.location
+    };
+    let raw = RAW
+        .replace("draft = true\r\n", "")
+        .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
+    let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+    let row = crate::posts::row_from_fm(
+        "news",
+        "articles",
+        "legacy",
+        &fm,
+        std::path::Path::new(""),
+        Some(a.user_id),
+    );
+    crate::posts::upsert(&p, &row).await.unwrap();
+    let adopted =
+        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
+            .await
+            .unwrap();
+    let markers: (Option<i64>, Option<i64>) = sqlx::query_as(crate::sq(
+        "SELECT live_version,legacy_baseline_revision FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(&adopted.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(markers, (None, Some(1)));
+    retire_public_post(&p, &adopted.post_id).await.unwrap();
+    let mut tx = p.begin().await.unwrap();
+    assert!(!currently_public(&mut tx, &adopted.post_id).await.unwrap());
+    tx.commit().await.unwrap();
+    enqueue_post_removal(
+        &p,
+        a.grant(),
+        &adopted.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let row: Option<bool> = sqlx::query_scalar(
+        "SELECT draft FROM posts WHERE space='news' AND category='articles' AND slug='legacy'",
+    )
+    .fetch_optional(&p)
+    .await
+    .unwrap();
+    assert_eq!(row, Some(false));
+    cleanup(p).await;
+}
 #[tokio::test]
 async fn post_removal_tombstones_and_withdraws_public_a_atomically_on_admission() {
     let (p, a, first) = fixture().await;

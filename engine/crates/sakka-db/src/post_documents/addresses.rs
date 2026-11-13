@@ -76,17 +76,7 @@ pub(crate) async fn index_draft_in(
     head: &Head,
     envelope: &SourceEnvelope,
 ) -> Result<(), DocumentError> {
-    if head.live_version.is_none() {
-        // A frozen legacy baseline is already published, even before version backfill.
-        let baseline: bool = sqlx::query_scalar(sq(
-            "SELECT legacy_baseline_revision IS NOT NULL FROM post_document_heads WHERE post_id=$1",
-        ))
-        .bind(&head.post_id)
-        .fetch_one(&mut **tx)
-        .await?;
-        if baseline {
-            return Ok(());
-        }
+    if head.never_published() {
         posts::upsert_index_in(tx, &draft_row(head, envelope)?)
             .await
             .map_err(DocumentError::Storage)?;
@@ -100,8 +90,7 @@ pub(super) async fn follow_title_in(
     envelope: &SourceEnvelope,
     title_slug: Option<&str>,
 ) -> Result<(), DocumentError> {
-    let Some(base) =
-        title_slug.filter(|_| head.address_follows_title && head.live_version.is_none())
+    let Some(base) = title_slug.filter(|_| head.address_follows_title && head.never_published())
     else {
         return Ok(());
     };

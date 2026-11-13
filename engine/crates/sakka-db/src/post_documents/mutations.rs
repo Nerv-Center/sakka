@@ -123,6 +123,7 @@ pub async fn create_document(
         draft_revision: 1,
         revision_counter: 1,
         published_revision: None,
+        legacy_baseline_revision: None,
         live_version: None,
         base_version: None,
         address_follows_title,
@@ -316,6 +317,7 @@ pub async fn adopt_legacy_post(
         draft_revision: 1,
         revision_counter: 1,
         published_revision: None,
+        legacy_baseline_revision: baseline.as_ref().map(|_| 1),
         live_version: None,
         base_version: None,
         address_follows_title: false,
@@ -465,7 +467,7 @@ pub async fn move_document(
         h.category = location.category;
         h.slug = location.slug;
         advance(&mut tx, &mut h, expected, &current, &actor).await?;
-        if h.live_version.is_none() {
+        if h.never_published() {
             let row: Option<crate::posts::PostRow> = sqlx::query_as(sq(
                 "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
             ))
@@ -510,7 +512,7 @@ pub async fn tombstone_document(
     if h.draft_revision != expected {
         return Err(DocumentError::Conflict);
     }
-    if h.live_version.is_none() {
+    if h.never_published() {
         sqlx::query(sq(
             "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
         ))

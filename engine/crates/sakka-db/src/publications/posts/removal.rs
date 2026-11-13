@@ -142,7 +142,7 @@ pub async fn enqueue_post_removal(
             delete_index_row(&mut tx, route).await?;
         }
         withdraw_public_source(&mut tx, post).await?;
-    } else if head.live_version.is_none() {
+    } else if head.never_published() {
         delete_index_row(
             &mut tx,
             (head.space.clone(), head.category.clone(), head.slug.clone()),
