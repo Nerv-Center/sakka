@@ -195,8 +195,20 @@ export function validSavedRevision(value: unknown): value is SavedRevision {
 export function validUuid(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 }
-export async function fileDraftSession(userId: string, location: PostLocation): Promise<string> {
-  const input = JSON.stringify(['sakka-file-draft', userId, location.space, location.category, location.slug])
+export async function fileDraftSession(userId: string, location: PostLocation, storage?: Pick<Storage, 'getItem' | 'setItem'>): Promise<string> {
+  let salt: string
+  try {
+    const browserStorage = storage ?? globalThis.localStorage
+    if (!browserStorage) return crypto.randomUUID()
+    const key = `sakka:file-draft-salt:${userId}`
+    const stored = browserStorage.getItem(key)
+    if (validUuid(stored)) salt = stored
+    else {
+      salt = crypto.randomUUID()
+      browserStorage.setItem(key, salt)
+    }
+  } catch { return crypto.randomUUID() }
+  const input = JSON.stringify(['sakka-file-draft', salt, userId, location.space, location.category, location.slug])
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   const bytes = new Uint8Array(digest).slice(0, 16)
   bytes[6] = (bytes[6]! & 0x0f) | 0x80

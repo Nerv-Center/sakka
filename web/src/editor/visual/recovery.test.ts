@@ -40,21 +40,46 @@ it('accepts a creation context for a file post', () => {
   expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null,
     creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } } })).not.toThrow()
 })
-it("a file post's draft session depends only on the user and the address", async () => {
-  expect(fileDraftSession).toBeTypeOf('function')
+function browserStorage(initial: Record<string, string> = {}) {
+  const values = new Map(Object.entries(initial))
+  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
+}
+it("a file post's draft session is stable in one browser and differs per user and address", async () => {
+  const storage = browserStorage()
   const location = { space: 'blog', category: 'journal', slug: 'a-story' }
-  const first = await fileDraftSession('7', location)
-  expect(first).toBe('9525fdf2-be74-85b4-9902-b4f7ef0a599d')
-  expect(await fileDraftSession('7', location)).toBe(first)
+  const first = await fileDraftSession('7', location, storage)
+  expect(validUuid(storage.getItem('sakka:file-draft-salt:7'))).toBe(true)
+  expect(await fileDraftSession('7', location, storage)).toBe(first)
   const changed = await Promise.all([
-    fileDraftSession('8', location),
-    fileDraftSession('7', { ...location, space: 'other' }),
-    fileDraftSession('7', { ...location, category: 'other' }),
-    fileDraftSession('7', { ...location, slug: 'other' }),
+    fileDraftSession('8', location, storage),
+    fileDraftSession('7', { ...location, space: 'other' }, storage),
+    fileDraftSession('7', { ...location, category: 'other' }, storage),
+    fileDraftSession('7', { ...location, slug: 'other' }, storage),
   ])
   for (const id of changed) expect(id).not.toBe(first)
   expect(new Set([first, ...changed]).size).toBe(5)
   for (const id of [first, ...changed]) expect(validUuid(id)).toBe(true)
+})
+it('another browser gets a different draft session for the same post', async () => {
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = await fileDraftSession('7', location, browserStorage())
+  expect(await fileDraftSession('7', location, browserStorage())).not.toBe(first)
+})
+it('the draft session depends on the salt kept in the browser', async () => {
+  const salt = '00000000-0000-4000-8000-000000000000'
+  const storage = browserStorage({ 'sakka:file-draft-salt:7': salt })
+  expect(await fileDraftSession('7', { space: 'blog', category: 'journal', slug: 'a-story' }, storage)).toBe('91daacce-678b-8ac6-8bac-0adbaccaf341')
+  expect(storage.getItem('sakka:file-draft-salt:7')).toBe(salt)
+})
+it('a browser without storage still gets a valid draft session', async () => {
+  const storage = { getItem: () => { throw new Error('Storage denied') }, setItem: vi.fn() }
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = await fileDraftSession('7', location, storage)
+  const second = await fileDraftSession('7', location, storage)
+  expect(validUuid(first)).toBe(true)
+  expect(validUuid(second)).toBe(true)
+  expect(second).not.toBe(first)
+  expect(storage.setItem).not.toHaveBeenCalled()
 })
 it('rejects a file creation context without a slug or with extra keys', () => {
   for (const creation of [

@@ -10,7 +10,7 @@ import EditorGateway from './EditorGateway.vue'
 vi.mock('../../api/client', () => ({ getSpace: async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' }), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }), onBeforeLogout: () => () => {} }) }))
 vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
-beforeEach(() => { vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
+beforeEach(() => { localStorage.clear(); vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
 
 it('opens a file post without creating a record or a draft query', async () => {
   const file = { kind: 'file' as const, location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status }
