@@ -14,7 +14,7 @@ use axum::{
     routing::{delete, post},
 };
 use sakka_content::content::source_envelope::SourceEnvelope;
-use sakka_db::{post_documents::PostLocation, users::Role};
+use sakka_db::users::Role;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -259,45 +259,6 @@ async fn held_document_removal_cannot_commit_after_password_change() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(f.head_location().await.1, None);
     assert_eq!(f.count(OPERATIONS).await, 0);
-}
-
-#[tokio::test]
-async fn held_proposal_accept_cannot_commit_after_password_change() {
-    let f = Fixture::new("public", Role::User).await;
-    let location = |slug: &str| PostLocation {
-        space: SPACE.into(),
-        category: "general".into(),
-        slug: slug.into(),
-    };
-    sakka_db::post_documents::observe_external_rename(
-        &f.state.pool,
-        sakka_db::grant_authority::BackgroundWork::file_watcher(),
-        &location("held"),
-        &location("renamed"),
-        &raw("External"),
-    )
-    .await
-    .unwrap();
-    let proposals = sakka_db::post_documents::list_external_proposals(
-        &f.state.pool,
-        &sakka_db::post_documents::DocumentReader::new(f.user_id),
-        &f.post,
-    )
-    .await
-    .unwrap();
-    let status = f
-        .revoked(
-            "POST",
-            &format!(
-                "{}/proposals/{}/accept",
-                f.document_path(),
-                proposals[0].source_hash
-            ),
-            json!({"expectedRevision": "1"}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(f.draft_revision().await, 1);
 }
 
 #[tokio::test]

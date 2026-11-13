@@ -1,5 +1,5 @@
 //! Protected retained source locations and conservative, identity-scoped purge.
-//! Publication provenance and externally observed source references prevent purge.
+//! Publication provenance and unresolved table sources prevent purge.
 use super::*;
 
 pub async fn retained_source_locations(
@@ -87,14 +87,6 @@ pub async fn purge_retained_document(
         (
             "post_export_routes",
             "Export generation still refers to this source",
-        ),
-        (
-            "post_document_external_proposals",
-            "External source proposal must be resolved before purge",
-        ),
-        (
-            "post_document_external_aliases",
-            "External source alias must be resolved before purge",
         ),
         (
             "table_source_candidates",

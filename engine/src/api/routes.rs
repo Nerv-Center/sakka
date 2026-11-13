@@ -270,18 +270,6 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             post(crate::api::post_documents::publish_post),
         )
         .route(
-            "/post-documents/{postId}/proposals",
-            get(crate::api::post_documents::proposals),
-        )
-        .route(
-            "/post-documents/{postId}/proposals/{sourceHash}",
-            get(crate::api::post_documents::proposal),
-        )
-        .route(
-            "/post-documents/{postId}/proposals/{sourceHash}/accept",
-            post(crate::api::post_documents::accept_proposal),
-        )
-        .route(
             "/post-documents/{postId}/export",
             get(crate::api::post_documents::export_revision),
         )

@@ -115,21 +115,6 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
-        path: "/post-documents/{postId}/proposals",
-        auth: Auth,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/post-documents/{postId}/proposals/{sourceHash}",
-        auth: Auth,
-    },
-    RoutePolicy {
-        method: Method::POST,
-        path: "/post-documents/{postId}/proposals/{sourceHash}/accept",
-        auth: Auth,
-    },
-    RoutePolicy {
-        method: Method::GET,
         path: "/spaces/{space}/post-documents/preview-context",
         auth: SpaceWrite,
     },

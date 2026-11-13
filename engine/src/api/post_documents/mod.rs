@@ -229,8 +229,6 @@ mod resolve;
 #[cfg(test)]
 pub(crate) use resolve::ResolvedPost;
 pub(crate) use resolve::{first_save, move_document, resolve, tombstone};
-mod proposals;
-pub(crate) use proposals::{accept_proposal, proposal, proposals};
 mod publish;
 pub(crate) use publish::publish_post;
 

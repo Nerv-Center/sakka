@@ -108,7 +108,7 @@ async fn location_adoption_refusal_leaves_the_post_legacy() {
     cleanup(p).await;
 }
 #[tokio::test]
-async fn location_save_and_proposal_cannot_add_a_revision_at_a_stored_bad_name() {
+async fn location_save_cannot_add_a_revision_at_a_stored_bad_name() {
     let (p, a) = fixture().await;
     for slug in refused_slugs() {
         let post = stored_at(&p, &a, &slug).await;
@@ -119,22 +119,7 @@ async fn location_save_and_proposal_cannot_add_a_revision_at_a_stored_bad_name()
             save_document(&p, a.grant(), &post, "1", edited, None).await,
             Err(DocumentError::Invalid(_))
         ));
-        let external = RAW.replace("Original", "External");
-        let mut tx = crate::content_references::begin_write(&p).await.unwrap();
-        crate::post_documents::proposals::observe_in(&mut tx, &post, &state.location, &external)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let source_hash = storage::hash(external.as_bytes());
-        assert!(matches!(
-            accept_external_proposal(&p, a.grant(), &post, &source_hash, "1").await,
-            Err(DocumentError::Invalid(_))
-        ));
         assert_eq!(history(&p, &a.reader(), &post).await.unwrap().len(), 1);
-        sqlx::query("DELETE FROM post_document_external_proposals")
-            .execute(&p)
-            .await
-            .unwrap();
     }
     cleanup(p).await;
 }

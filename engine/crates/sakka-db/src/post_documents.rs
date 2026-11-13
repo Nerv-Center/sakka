@@ -26,11 +26,6 @@ pub use queries::{
 };
 pub use queries::{RetainedDocumentSummary, list_retained_documents};
 pub use retained::{purge_retained_document, retained_source_locations};
-pub(crate) mod proposals;
-pub use proposals::{
-    ExternalProposal, ExternalProposalSummary, accept_external_proposal, get_external_proposal,
-    list_external_proposals, observe_external_rename,
-};
 pub(crate) mod slots;
 mod source_access;
 pub(crate) mod status;

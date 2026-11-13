@@ -432,14 +432,6 @@ mod export {
                 >(),
             ),
             (
-                "post_external_proposal",
-                serialized_schema::<sakka_db::post_documents::ExternalProposal>(),
-            ),
-            (
-                "post_external_proposal_summary",
-                serialized_schema::<sakka_db::post_documents::ExternalProposalSummary>(),
-            ),
-            (
                 "post_document_state",
                 serialized_schema::<sakka_db::post_documents::PostDocumentState>(),
             ),

@@ -446,6 +446,120 @@ async fn a_renamed_file_leaves_the_old_post_unpublished_with_its_draft() {
 }
 
 #[tokio::test]
+async fn a_file_renamed_on_disk_becomes_a_plain_post_through_the_watcher() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let mut document = first.document.clone();
+    document.body = "Published text".into();
+    document.table_sources.clear();
+    let first = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    publish(tmp.path(), &pool, &actor, &first).await;
+    let mut document = first.document.clone();
+    document.body = "Private unpublished work".into();
+    let saved = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    let old = path(tmp.path());
+    let new = tmp.path().join("content/news/articles/renamed.typ");
+    fs::rename(&old, &new).unwrap();
+    crate::watcher::synchronize(&pool, tmp.path())
+        .await
+        .unwrap();
+    build(tmp.path(), &pool).await;
+    let plain: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE space='news' AND category='articles' AND slug='renamed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(plain, 1);
+    let state = post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    assert_eq!(state.status.state, PostState::Draft);
+    assert_eq!(state.document, saved.document);
+    assert!(!path(tmp.path()).exists());
+    assert_eq!(page(tmp.path(), "entry").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(page(tmp.path(), "renamed").await.0, StatusCode::OK);
+    let heads: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM post_document_heads WHERE slug='renamed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(heads, 0);
+    let reservations: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM post_route_reservations WHERE slug='renamed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(reservations, 0);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn an_address_reserved_by_an_old_rename_is_released_by_the_next_build() {
+    let (tmp, pool, actor, first) = fixture().await;
+    // A renamed file is a plain file post, which cannot load a recorded post's table.
+    let mut document = first.document.clone();
+    document.body = "Published text".into();
+    document.table_sources.clear();
+    let first = post_documents::save_document(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        document,
+        None,
+    )
+    .await
+    .unwrap();
+    publish(tmp.path(), &pool, &actor, &first).await;
+    fs::rename(
+        path(tmp.path()),
+        tmp.path().join("content/news/articles/renamed.typ"),
+    )
+    .unwrap();
+    sqlx::query(sakka_db::sq(
+        "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES('news','articles','renamed',$1,$2,$3)",
+    ))
+    .bind(&first.post_id)
+    .bind(sakka_content::navigation::routes::portable_key("articles"))
+    .bind(sakka_content::navigation::routes::portable_key("renamed"))
+    .execute(&pool).await.unwrap();
+    build(tmp.path(), &pool).await;
+    let reservations: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM post_route_reservations WHERE space='news' AND category='articles' AND slug='renamed'",
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(reservations, 0);
+    sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
+        .await
+        .unwrap();
+    let plain: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE space='news' AND category='articles' AND slug='renamed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(plain, 1);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn build_skips_an_unparseable_changed_file_and_publishes_the_rest() {
     let (tmp, pool, actor, first) = fixture().await;
     publish(tmp.path(), &pool, &actor, &first).await;
@@ -521,26 +635,6 @@ async fn a_file_changed_after_the_check_does_not_fail_the_export() {
         fs::read_to_string(path(tmp.path())).unwrap(),
         "Outside change after observation"
     );
-    sakka_db::test_support::cleanup(pool).await;
-}
-
-#[tokio::test]
-async fn sync_no_longer_creates_proposals_for_managed_files() {
-    let (tmp, pool, _actor, _first) = fixture().await;
-    fs::write(
-        path(tmp.path()),
-        "---\ntitle='Outside'\ndate='2026-10-27'\n---\nChanged",
-    )
-    .unwrap();
-    sakka_db::posts::sync_from_dir(&pool, &tmp.path().join("content"))
-        .await
-        .unwrap();
-    let proposals: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM post_document_external_proposals")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(proposals, 0);
     sakka_db::test_support::cleanup(pool).await;
 }
 

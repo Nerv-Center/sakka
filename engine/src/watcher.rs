@@ -7,26 +7,19 @@ use anyhow::Result;
 
 use crate::builder;
 use sakka_db as db;
-mod managed_events;
 
 #[cfg(all(test, target_os = "linux"))]
 mod held_sync_tests;
 #[cfg(test)]
 mod recovery_tests;
 
-async fn synchronize(
-    renames: &mut managed_events::ManagedRenames,
-    pool: &db::Pool,
-    project: &Path,
-    events: &[notify::Event],
-) -> Result<()> {
+pub(crate) async fn synchronize(pool: &db::Pool, project: &Path) -> Result<()> {
     let _sources = crate::mutation_store::recovery::read(project, pool)
         .await
         .map_err(|error| anyhow::anyhow!("Cannot capture project sources ({})", error.status()))?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("watcher-capture", &project.to_string_lossy())
         .await;
-    renames.process(pool, project, events).await?;
     db::posts::sync_from_dir(pool, &project.join("content")).await
 }
 
@@ -67,19 +60,15 @@ pub fn watch_and_rebuild(
         watcher.watch(&lib_dir, RecursiveMode::Recursive)?;
     }
 
-    let mut renames = managed_events::ManagedRenames::default();
     let debounce = Duration::from_millis(500);
 
     loop {
-        if let Ok(first) = rx.recv() {
-            let mut events = vec![first];
-            while let Ok(event) = rx.recv_timeout(debounce) {
-                events.push(event);
-            }
+        if rx.recv().is_ok() {
+            while rx.recv_timeout(debounce).is_ok() {}
 
             tracing::info!("Change detected, rebuilding...");
             let result = handle.block_on(async {
-                synchronize(&mut renames, &pool, project_dir, &events).await?;
+                synchronize(&pool, project_dir).await?;
                 queue.build().await
             });
             match result {

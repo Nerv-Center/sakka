@@ -12,7 +12,6 @@ pub(super) enum ManagedWrite {
     Restore,
     Move,
     Tombstone,
-    AcceptProposal,
     Purge,
     Publish,
     Schedule,
@@ -20,13 +19,12 @@ pub(super) enum ManagedWrite {
     Removal,
 }
 
-pub(super) const ALL_WRITES: [ManagedWrite; 11] = [
+pub(super) const ALL_WRITES: [ManagedWrite; 10] = [
     ManagedWrite::Save,
     ManagedWrite::SaveOnce,
     ManagedWrite::Restore,
     ManagedWrite::Move,
     ManagedWrite::Tombstone,
-    ManagedWrite::AcceptProposal,
     ManagedWrite::Purge,
     ManagedWrite::Publish,
     ManagedWrite::Schedule,
@@ -54,7 +52,6 @@ impl ManagedWrite {
 pub(super) struct Target {
     pub(super) post: String,
     document: DocumentDraft,
-    proposal: String,
 }
 
 impl Target {
@@ -111,17 +108,7 @@ pub(super) async fn prepare(
         .await
         .unwrap();
     let post = saved.post_id;
-    let mut proposal = String::new();
     match write {
-        ManagedWrite::AcceptProposal => {
-            let external = RAW.replace("Original", "External");
-            let mut tx = crate::content_references::begin_write(p).await.unwrap();
-            proposals::observe_in(&mut tx, &post, &saved.location, &external)
-                .await
-                .unwrap();
-            tx.commit().await.unwrap();
-            proposal = hash(external.as_bytes());
-        }
         ManagedWrite::Purge => {
             tombstone_document(p, owner.grant(), &post, "2")
                 .await
@@ -142,7 +129,6 @@ pub(super) async fn prepare(
     Target {
         post,
         document: saved.document,
-        proposal,
     }
 }
 
@@ -181,11 +167,6 @@ pub(super) async fn run(
             move_document(p, actor, post, "2", location).await.map(drop)
         }
         ManagedWrite::Tombstone => tombstone_document(p, actor, post, "2").await,
-        ManagedWrite::AcceptProposal => {
-            accept_external_proposal(p, actor, post, &target.proposal, "2")
-                .await
-                .map(drop)
-        }
         ManagedWrite::Purge => purge_retained_document(p, actor, post, "2").await,
         ManagedWrite::Publish => enqueue_post(p, actor, post, "2", &request_id)
             .await

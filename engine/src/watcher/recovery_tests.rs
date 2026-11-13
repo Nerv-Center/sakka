@@ -13,15 +13,7 @@ async fn watcher_capture_waits_for_project_recovery() {
     );
     let capture = tokio::spawn({
         let (path, pool) = (project.path().to_owned(), pool.clone());
-        async move {
-            super::synchronize(
-                &mut super::managed_events::ManagedRenames::default(),
-                &pool,
-                &path,
-                &[],
-            )
-            .await
-        }
+        async move { super::synchronize(&pool, &path).await }
     });
     let early = tokio::time::timeout(std::time::Duration::from_millis(150), &mut started)
         .await
