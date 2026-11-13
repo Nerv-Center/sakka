@@ -270,6 +270,14 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             post(crate::api::post_documents::publish_post),
         )
         .route(
+            "/post-documents/{postId}/unpublish",
+            post(crate::api::post_documents::unpublish_post),
+        )
+        .route(
+            "/post-documents/{postId}/discard",
+            post(crate::api::post_documents::discard_draft),
+        )
+        .route(
             "/post-documents/{postId}/export",
             get(crate::api::post_documents::export_revision),
         )

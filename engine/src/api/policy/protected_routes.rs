@@ -109,6 +109,16 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Auth,
     },
     RoutePolicy {
+        method: Method::POST,
+        path: "/post-documents/{postId}/unpublish",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::POST,
+        path: "/post-documents/{postId}/discard",
+        auth: Auth,
+    },
+    RoutePolicy {
         method: Method::DELETE,
         path: "/post-documents/{postId}",
         auth: Auth,

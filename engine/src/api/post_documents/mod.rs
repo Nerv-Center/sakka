@@ -10,6 +10,8 @@ use sakka_db::grant_authority::GrantActor;
 use sakka_db::post_documents::{self as store, DocumentReader, PostDocumentState};
 use std::sync::Arc;
 mod contracts;
+mod draft_actions;
+pub(crate) use draft_actions::{discard_draft, unpublish_post};
 pub(crate) mod errors;
 pub(crate) use contracts::DocumentPreview;
 use contracts::*;

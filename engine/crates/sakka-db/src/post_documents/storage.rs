@@ -359,7 +359,7 @@ pub(super) async fn insert_revision(
     )
     .await
 }
-pub(super) async fn insert_revision_at(
+pub(crate) async fn insert_revision_at(
     tx: &mut Tx<'_>,
     post: &str,
     location: &PostLocation,

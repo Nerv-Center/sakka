@@ -6,6 +6,8 @@ mod addresses;
 mod catalog;
 pub use addresses::MAX_ADDRESS_SUFFIX;
 mod contracts;
+mod draft_actions;
+pub use draft_actions::discard_draft;
 mod file_edits;
 mod first_save;
 pub(crate) use catalog::backfill as backfill_catalog;
@@ -42,7 +44,9 @@ pub use versions::{NewVersion, VersionOrigin};
 
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
-pub(crate) use storage::{HeadScope, allocate_revision_in, lock_head, publish_form, publish_hash};
+pub(crate) use storage::{
+    HeadScope, allocate_revision_in, insert_revision_at, lock_head, publish_form, publish_hash,
+};
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.
 /// The first save rechecks the same policy again in its write transaction.

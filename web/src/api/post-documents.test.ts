@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { saveDocumentFlight, resolvePostDocument, publishPostDocument, previewPostDocument, deletePostDocument, downloadLegacyPostSource, getDocumentHistory } from './post-documents'
+import { saveDocumentFlight, resolvePostDocument, publishPostDocument, unpublishPostDocument, discardPostDraft, previewPostDocument, deletePostDocument, downloadLegacyPostSource, getDocumentHistory } from './post-documents'
 import { documentFixture, postFixture, ids } from '../composables/visual-post/test-fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -78,4 +78,32 @@ it('requests a bounded older history page without narrowing the revision number'
   const fetch = vi.fn().mockResolvedValue(new Response('[]')); vi.stubGlobal('fetch', fetch)
   await getDocumentHistory(ids.post, '9007199254740993')
   expect(fetch.mock.calls[0]![0]).toBe(`/api/post-documents/${ids.post}/history?limit=50&before=9007199254740993`)
+})
+it('publish sends expectedLiveVersion and note only when given', async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ id: ids.request, status: 'queued', revision: 4, details: null }), { status: 202 })))
+  vi.stubGlobal('fetch', fetch)
+  await publishPostDocument('a/b', '4', ids.request, { expectedLiveVersion: 2, note: 'Fixed the date' })
+  expect(fetch.mock.calls[0]![0]).toBe('/api/post-documents/a%2Fb/publish')
+  expect(fetch.mock.calls[0]![1].method).toBe('POST')
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ expectedRevision: '4', requestId: ids.request, expectedLiveVersion: 2, note: 'Fixed the date' })
+  for (const options of [undefined, {}, { expectedLiveVersion: undefined, note: undefined }]) {
+    await publishPostDocument('a/b', '4', ids.request, options)
+    expect(JSON.parse(fetch.mock.calls.at(-1)![1].body)).toEqual({ expectedRevision: '4', requestId: ids.request })
+  }
+  await publishPostDocument('a/b', '4', ids.request, { note: '' })
+  expect(JSON.parse(fetch.mock.calls.at(-1)![1].body)).toEqual({ expectedRevision: '4', requestId: ids.request, note: '' })
+})
+it('unpublish and discard call their endpoints', async () => {
+  const operation = { id: ids.request, status: 'queued', revision: 4, details: null }
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(operation), { status: 202 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify(postFixture())))
+  vi.stubGlobal('fetch', fetch)
+  await expect(unpublishPostDocument('a/b', ids.request, 2)).resolves.toEqual(operation)
+  expect(fetch.mock.calls[0]![0]).toBe('/api/post-documents/a%2Fb/unpublish')
+  expect(fetch.mock.calls[0]![1].method).toBe('POST')
+  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ requestId: ids.request, expectedLiveVersion: 2 })
+  await expect(discardPostDraft('a/b', '4')).resolves.toEqual(postFixture())
+  expect(fetch.mock.calls[1]![0]).toBe('/api/post-documents/a%2Fb/discard')
+  expect(fetch.mock.calls[1]![1].method).toBe('POST')
+  expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ expectedRevision: '4' })
 })

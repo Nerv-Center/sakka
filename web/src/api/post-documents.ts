@@ -34,7 +34,13 @@ export const getDocumentHistory = (id: string, before?: string) => request(`${po
 export const getDocumentRevision = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}`, undefined, RevisionRecord)
 export const getRevisionDocument = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}/document`, undefined, DocumentDraft)
 export const restorePostDocument = (id: string, expectedRevision: string, revision: string) => request(`${postPath(id)}/restore`, json('POST', { expectedRevision, revision }), PostDocumentState)
-export const publishPostDocument = (id: string, expectedRevision: string, requestId: string) => request(`${postPath(id)}/publish`, json('POST', { expectedRevision, requestId }), PublicationOperation)
+export const publishPostDocument = (id: string, expectedRevision: string, requestId: string, options: { expectedLiveVersion?: number; note?: string } = {}) =>
+  request(`${postPath(id)}/publish`, json('POST', { expectedRevision, requestId,
+    ...(options.expectedLiveVersion !== undefined ? { expectedLiveVersion: options.expectedLiveVersion } : {}),
+    ...(options.note !== undefined ? { note: options.note } : {}),
+  }), PublicationOperation)
+export const unpublishPostDocument = (id: string, requestId: string, expectedLiveVersion: number): Promise<PublicationOperation> => request(`${postPath(id)}/unpublish`, json('POST', { requestId, expectedLiveVersion }), PublicationOperation)
+export const discardPostDraft = (id: string, expectedRevision: string): Promise<PostDocumentState> => request(`${postPath(id)}/discard`, json('POST', { expectedRevision }), PostDocumentState)
 export const schedulePostDocument = (id: string, expectedRevision: string, expectedScheduleVersion: string | null, dueAt: string, requestId: string) =>
   request(`${postPath(id)}/schedule`, json('PUT', { expectedRevision, expectedScheduleVersion, dueAt, requestId }), PostSchedule)
 export const cancelPostSchedule = (id: string, expectedScheduleVersion: string) => request(`${postPath(id)}/schedule`, json('DELETE', { expectedScheduleVersion }), PostSchedule)

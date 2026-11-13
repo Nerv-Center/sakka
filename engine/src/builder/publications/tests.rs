@@ -7,6 +7,7 @@ mod file_edits;
 mod owned;
 mod posts;
 mod retry;
+mod unpublish;
 
 async fn request(pool: &sakka_db::Pool) -> Operation {
     let draft = PageDraft {

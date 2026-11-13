@@ -53,7 +53,7 @@ pub(super) async fn fixture() -> (
     (tmp, pool, actor, first)
 }
 
-async fn build(project: &Path, pool: &sakka_db::Pool) {
+pub(super) async fn build(project: &Path, pool: &sakka_db::Pool) {
     BuildQueue::new(project.into(), project.join("public"), pool.clone())
         .build()
         .await
@@ -78,7 +78,7 @@ pub(super) async fn publish(
     build(project, pool).await;
 }
 
-fn path(project: &Path) -> PathBuf {
+pub(super) fn path(project: &Path) -> PathBuf {
     project.join("content/news/articles/entry.typ")
 }
 

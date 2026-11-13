@@ -18,6 +18,8 @@ use std::sync::Arc;
 pub(crate) struct PublishPostRequest {
     pub expected_revision: String,
     pub request_id: String,
+    pub expected_live_version: Option<i64>,
+    pub note: Option<String>,
 }
 pub(crate) async fn publish_post(
     State(state): State<Arc<AppState>>,
@@ -29,12 +31,16 @@ pub(crate) async fn publish_post(
     let credential = writer(&state, &user, &headers)?;
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
-        let operation = sakka_db::publications::posts::enqueue_post(
+        let operation = sakka_db::publications::posts::enqueue_post_with(
             &state.pool,
             credential.actor(),
             &post,
             &request.expected_revision,
             &request.request_id,
+            sakka_db::publications::posts::PublishOptions {
+                expected_live_version: request.expected_live_version,
+                note: request.note.as_deref(),
+            },
         )
         .await?;
         if matches!(operation.status.as_str(), "queued" | "building") {

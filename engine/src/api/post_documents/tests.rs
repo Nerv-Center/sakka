@@ -8,6 +8,7 @@ use axum::{
 };
 use tempfile::TempDir;
 mod addresses;
+mod draft_actions;
 mod proposals_gone;
 mod resolve;
 use tower::ServiceExt;

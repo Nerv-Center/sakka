@@ -235,3 +235,60 @@ async fn a_failing_build_still_commits_a_publication_it_recovered() {
     assert_eq!(history.len(), 1);
     assert!(history[0].message.starts_with("Publish "));
 }
+
+#[tokio::test]
+async fn publish_note_becomes_the_commit_body() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = crate::builder::publications::tests::posts::fixture(project).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let result = publications::posts::enqueue_post_with(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+        publications::posts::PublishOptions {
+            note: Some("  Fixed the date  "),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(result.is_ok(), "publish with note must succeed: {result:?}");
+    let op = result.unwrap();
+    let publications::Input::Post(input) = publications::input(&pool, &op).await.unwrap() else {
+        panic!()
+    };
+    let overlay = publications::posts::list_published_inputs(&pool, Some(&input))
+        .await
+        .unwrap();
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    let queue = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    let history =
+        sakka_git::codename_file_history(project, "mirror", "news/articles/entry.typ", 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].note.as_deref(), Some("Fixed the date"));
+    assert!(
+        history[0]
+            .message
+            .starts_with("Publish news/articles/entry: ")
+    );
+    assert_eq!(
+        history[0].message,
+        "Publish news/articles/entry: Captured A"
+    );
+}
