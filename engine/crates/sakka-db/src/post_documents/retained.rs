@@ -180,14 +180,24 @@ pub async fn purge_retained_document(
         return Err(DocumentError::Conflict);
     }
     let location = head.location();
-    crate::posts::forget_trashed_in(
+    if crate::posts::managed_at_in(
         &mut **tx,
         &location.space,
         &location.category,
         &location.slug,
     )
-    .await
-    .map_err(DocumentError::Storage)?;
+    .await?
+    .is_none()
+    {
+        crate::posts::forget_trashed_row_in(
+            &mut **tx,
+            &location.space,
+            &location.category,
+            &location.slug,
+        )
+        .await
+        .map_err(DocumentError::Storage)?;
+    }
     tx.commit().await?;
     Ok(PurgedPost {
         location,

@@ -142,7 +142,15 @@ pub async fn forget_trashed_in(
     slug: &str,
 ) -> Result<()> {
     super::managed::guard_legacy_in(conn, space, category, slug).await?;
+    forget_trashed_row_in(conn, space, category, slug).await
+}
 
+pub(crate) async fn forget_trashed_row_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<()> {
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
