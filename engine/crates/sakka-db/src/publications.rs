@@ -246,6 +246,25 @@ pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
     Ok(())
 }
 
+pub async fn requeue(pool: &Pool, id: &str) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    ensure!(
+        !activated_in(&mut tx, id).await?,
+        "Activated post publication must be reconciled"
+    );
+    sqlx::query(crate::sq("UPDATE publication_operations SET status='queued',generation=NULL,updated_at=$1 WHERE id=$2 AND status='building'"))
+        .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn activated_in(tx: &mut sqlx::Transaction<'_, Db>, id: &str) -> Result<bool> {
+    let activated: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations o JOIN post_export_generations g ON g.generation=o.generation JOIN post_export_state s ON s.active_generation=g.generation WHERE o.id=$1 AND o.resource_kind='post' AND o.status='building' AND g.finalized=TRUE"))
+        .bind(id).fetch_one(&mut **tx).await?;
+    Ok(activated != 0)
+}
+
 /// Finalize the immutable request, never today's draft. The output generation
 /// must already be active and the caller must still own its writer lock.
 pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
@@ -314,10 +333,8 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
     );
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let activated: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations o JOIN post_export_generations g ON g.generation=o.generation JOIN post_export_state s ON s.active_generation=g.generation WHERE o.id=$1 AND o.resource_kind='post' AND o.status='building' AND g.finalized=TRUE"))
-        .bind(id).fetch_one(&mut *tx).await?;
     ensure!(
-        activated == 0,
+        !activated_in(&mut tx, id).await?,
         "Activated post publication must be reconciled"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status=$1,details=$2,updated_at=$3 WHERE id=$4 AND status IN ('queued','building')"))

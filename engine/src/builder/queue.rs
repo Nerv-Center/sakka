@@ -11,6 +11,8 @@ use tokio::sync::oneshot;
 
 type Completion = std::result::Result<BuildReport, String>;
 
+pub(crate) const BUILD_ATTEMPTS: u32 = 3;
+
 #[derive(Default)]
 struct Requests {
     next: u64,
@@ -56,6 +58,8 @@ pub struct BuildQueue {
     pool: sakka_db::Pool,
     requests: Mutex<Requests>,
     commits: OnceLock<sakka_git::CommitQueue>,
+    #[cfg(test)]
+    attempts: std::sync::atomic::AtomicU32,
 }
 
 impl BuildQueue {
@@ -66,6 +70,8 @@ impl BuildQueue {
             pool,
             requests: Mutex::new(Requests::default()),
             commits: OnceLock::new(),
+            #[cfg(test)]
+            attempts: std::sync::atomic::AtomicU32::new(0),
         })
     }
 
@@ -139,38 +145,63 @@ impl BuildQueue {
         self.requests.lock().unwrap().next
     }
 
+    #[cfg(test)]
+    pub(crate) fn attempts(&self) -> u32 {
+        self.attempts.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     async fn run(self: Arc<Self>) {
         loop {
-            // Waiting for another process must happen before the ticket snapshot
-            // and all source/DB reads. Requests received while waiting are covered.
-            let generation = pipeline::begin(self.output_dir.clone()).await;
-            let began = generation.is_ok();
-            let before = sakka_db::publications::next_queued_id(&self.pool)
-                .await
-                .ok()
-                .flatten();
-            let through = {
-                let mut requests = self.requests.lock().unwrap();
-                let through = requests.next;
-                requests.jobs.building(through);
-                through
-            };
-            let mut succeeded = Vec::new();
-            let result = match generation {
-                Ok(generation) => {
-                    publications::build(
-                        self.project_dir.clone(),
-                        generation,
-                        self.pool.clone(),
-                        &mut succeeded,
-                    )
+            let mut attempt = 1;
+            let (began, before, through, result) = loop {
+                #[cfg(test)]
+                self.attempts
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                // Waiting for another process must happen before the ticket snapshot
+                // and all source/DB reads. Requests received while waiting are covered.
+                let generation = pipeline::begin(self.output_dir.clone()).await;
+                let began = generation.is_ok();
+                let before = sakka_db::publications::next_queued_id(&self.pool)
                     .await
+                    .ok()
+                    .flatten();
+                let through = {
+                    let mut requests = self.requests.lock().unwrap();
+                    let through = requests.next;
+                    requests.jobs.building(through);
+                    through
+                };
+                let mut succeeded = Vec::new();
+                let result = match generation {
+                    Ok(generation) => {
+                        publications::build(
+                            self.project_dir.clone(),
+                            generation,
+                            self.pool.clone(),
+                            &mut succeeded,
+                            attempt == BUILD_ATTEMPTS,
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error),
+                };
+                publications::commits::commit_succeeded(self.commits.get(), &self.pool, &succeeded)
+                    .await;
+                if result
+                    .as_ref()
+                    .is_err_and(sakka_db::build_revision::public_input_changed)
+                    && attempt < BUILD_ATTEMPTS
+                {
+                    tracing::info!(
+                        attempt = attempt + 1,
+                        "Public content changed during the build; building again"
+                    );
+                    attempt += 1;
+                    continue;
                 }
-                Err(error) => Err(error),
-            }
-            .map_err(|error| format!("{error:#}"));
-            publications::commits::commit_succeeded(self.commits.get(), &self.pool, &succeeded)
-                .await;
+                break (began, before, through, result);
+            };
+            let result = result.map_err(|error| format!("{error:#}"));
             // Accepted jobs from a previous process have no in-memory waiter.
             // Drain them too, without opening a second concurrent worker.
             let queued = if began {

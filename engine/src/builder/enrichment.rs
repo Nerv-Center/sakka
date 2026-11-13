@@ -505,6 +505,12 @@ pub(super) async fn build_in_generation(
     // Release shared admission before waiting for exclusive finalization.
     // The output-generation writer remains owned throughout this transition.
     drop(sources);
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "build-before-public-guard",
+        &generation.0.to_string_lossy(),
+    )
+    .await;
     let gate = crate::mutation_store::recovery::acquire(&generation.0, &pool)
         .await
         .map_err(crate::builder::publications::mutation_error)?;

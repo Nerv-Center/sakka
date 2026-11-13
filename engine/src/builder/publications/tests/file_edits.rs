@@ -31,7 +31,7 @@ impl std::io::Write for LogCapture {
     }
 }
 
-async fn fixture() -> (
+pub(super) async fn fixture() -> (
     tempfile::TempDir,
     sakka_db::Pool,
     sakka_db::test_support::TestWriter,
@@ -60,7 +60,7 @@ async fn build(project: &Path, pool: &sakka_db::Pool) {
         .unwrap();
 }
 
-async fn publish(
+pub(super) async fn publish(
     project: &Path,
     pool: &sakka_db::Pool,
     actor: &sakka_db::test_support::TestWriter,
@@ -91,7 +91,7 @@ fn edit(path: &Path, body: &str) -> String {
     raw
 }
 
-async fn page(project: &Path, slug: &str) -> (StatusCode, String) {
+pub(super) async fn page(project: &Path, slug: &str) -> (StatusCode, String) {
     let response = crate::publication::serve(
         project.join("public"),
         Request::builder()

@@ -141,6 +141,7 @@ pub(super) async fn build(
     generation: BuildGeneration,
     pool: sakka_db::Pool,
     succeeded: &mut Vec<publications::SucceededPost>,
+    last_attempt: bool,
 ) -> Result<BuildReport> {
     let writer = generation.keep_writer();
     let activation_probe = generation.activation_probe();
@@ -234,14 +235,18 @@ pub(super) async fn build(
                 }
             }
             Err(error) => {
-                tracing::error!(operation = %op.id, "Publication build failed: {error:#}");
-                publications::terminal(
-                    &pool,
-                    &op.id,
-                    "failed",
-                    "Site build failed before activation. Check the server logs and publish again.",
-                )
-                .await?;
+                if sakka_db::build_revision::public_input_changed(error) && !last_attempt {
+                    publications::requeue(&pool, &op.id).await?;
+                } else {
+                    tracing::error!(operation = %op.id, "Publication build failed: {error:#}");
+                    publications::terminal(
+                        &pool,
+                        &op.id,
+                        "failed",
+                        "Site build failed before activation. Check the server logs and publish again.",
+                    )
+                    .await?;
+                }
             }
         }
     }
