@@ -44,7 +44,8 @@ pub use versions::{NewVersion, VersionOrigin};
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
 pub(crate) use storage::{
-    HeadScope, allocate_revision_in, insert_revision_at, lock_head, publish_form, publish_hash,
+    HeadScope, allocate_revision_in, allocate_revision_on, insert_revision_at, lock_head,
+    publish_form, publish_hash,
 };
 
 /// Recheck legacy ownership before inspecting source bytes or source-specific errors.

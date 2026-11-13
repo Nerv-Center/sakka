@@ -385,3 +385,176 @@ async fn publishing_a_record_whose_row_was_left_at_its_old_address_moves_the_row
     assert_eq!(share_at(&p, &to).await, 1);
     cleanup(p).await;
 }
+
+#[tokio::test]
+async fn moving_an_adopted_legacy_post_moves_its_public_copy() {
+    let (p, a, _) = fixture().await;
+    let from = PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "legacy".into(),
+    };
+    let to = PostLocation {
+        slug: "moved-legacy".into(),
+        ..from.clone()
+    };
+    let raw = "---\ntitle='Legacy'\ndate='2026-10-27'\n---\nLegacy body";
+    let fm = sakka_content::content::frontmatter::parse_frontmatter(raw)
+        .unwrap()
+        .0;
+    crate::posts::upsert(
+        &p,
+        &crate::posts::row_from_fm(
+            &from.space,
+            &from.category,
+            &from.slug,
+            &fm,
+            std::path::Path::new(""),
+            Some(a.user_id),
+        ),
+    )
+    .await
+    .unwrap();
+    let post =
+        crate::test_support::insert_baseline_head(&p, &from, raw, Some(a.user_id), a.user_id).await;
+    let baseline: (Option<i64>,Option<i64>,String) = sqlx::query_as(sq(
+        "SELECT h.published_revision,h.legacy_baseline_revision,r.source_hash FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1",
+    )).bind(&post).fetch_one(&p).await.unwrap();
+    assert_eq!((baseline.0, baseline.1), (None, Some(1)));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(sq(
+            "SELECT COUNT(*) FROM post_published_sources WHERE post_id=$1"
+        ))
+        .bind(&post)
+        .fetch_one(&p)
+        .await
+        .unwrap(),
+        0
+    );
+
+    relocate(&p, &from, &to).await.unwrap();
+    let inputs = crate::publications::posts::list_published_inputs(&p, None)
+        .await
+        .unwrap();
+    let input = inputs
+        .posts
+        .iter()
+        .find(|input| input.post_id == post)
+        .unwrap();
+    assert_eq!(
+        input.location, to,
+        "baseline public copy stayed at the old address"
+    );
+    assert!(
+        !inputs
+            .posts
+            .iter()
+            .any(|input| input.post_id == post && input.location == from)
+    );
+    let moved: (i64,String,String,String,String) = sqlx::query_as(sq(
+        "SELECT r.revision,r.space,r.category,r.slug,r.source_hash FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.post_id=$1",
+    )).bind(&post).fetch_one(&p).await.unwrap();
+    assert!(moved.0 > baseline.1.unwrap());
+    assert_eq!(
+        (moved.1, moved.2, moved.3),
+        (to.space.clone(), to.category.clone(), to.slug.clone())
+    );
+    assert_eq!(moved.4, baseline.2);
+    let original: String = sqlx::query_scalar(sq(
+        "SELECT slug FROM post_document_revisions WHERE post_id=$1 AND revision=1",
+    ))
+    .bind(&post)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(original, from.slug);
+    let reservations: Vec<String> = sqlx::query_scalar(sq(
+        "SELECT slug FROM post_route_reservations WHERE post_id=$1",
+    ))
+    .bind(&post)
+    .fetch_all(&p)
+    .await
+    .unwrap();
+    assert!(reservations.contains(&to.slug));
+    assert!(reservations.contains(&from.slug));
+    let current = post_documents::get_document(&p, &a.reader(), &post)
+        .await
+        .unwrap();
+    assert_eq!(current.draft_revision, "1");
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn publishing_never_moves_the_posts_row_of_another_address() {
+    let (p, a, first) = fixture().await;
+    let other = PostLocation {
+        slug: "other".into(),
+        ..first.location.clone()
+    };
+    sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('news','articles','other','Other','2026-11-13',0)")
+        .execute(&p).await.unwrap();
+    share(&p, &a, &other).await;
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "again")
+        .await
+        .unwrap();
+    let overlay = crate::publications::posts::list_published_inputs(&p, Some(&input))
+        .await
+        .unwrap();
+    let mut tx = p.begin().await.unwrap();
+    crate::post_exports::record_in(
+        &mut tx,
+        "again",
+        &overlay,
+        &std::collections::BTreeSet::from([first.post_id.clone()]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    crate::post_exports::finish(&p, "again").await.unwrap();
+    sqlx::query(sq(
+        "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&first.location.space)
+    .bind(&first.location.category)
+    .bind(&first.location.slug)
+    .execute(&p)
+    .await
+    .unwrap();
+    assert!(row_at(&p, &first.location).await.is_none());
+    sqlx::query(sq(
+        "UPDATE post_published_sources SET slug='other' WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+
+    let result = crate::publications::succeed(&p, &op.id).await;
+    assert!(
+        result.is_ok(),
+        "publication at an empty index address must succeed: {result:?}"
+    );
+    let untouched = row_at(&p, &other).await;
+    assert!(
+        untouched.is_some(),
+        "publication moved the unrelated posts row"
+    );
+    assert_eq!(untouched.unwrap().title, "Other");
+    assert_eq!(share_at(&p, &other).await, 1);
+    assert_eq!(share_at(&p, &first.location).await, 0);
+    assert_eq!(
+        row_at(&p, &first.location).await.unwrap().author_id,
+        Some(a.user_id)
+    );
+    cleanup(p).await;
+}

@@ -1,4 +1,5 @@
 //! Exercise publication commits against temporary source files and real Git mirrors.
+
 use super::*;
 use crate::builder::publications::commits::commit_succeeded;
 use sakka_content::content::published_inputs::PublishedInputOverlay;
@@ -18,6 +19,76 @@ async fn activate(
     super::posts::record(pool, generation.id(), overlay).await;
     std::fs::write(generation.path().join("index.html"), "Accepted").unwrap();
     generation.publish().unwrap();
+}
+
+#[tokio::test]
+async fn a_publish_that_moves_the_address_removes_the_old_file_from_the_mirror() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path();
+    let (pool, actor, first) = super::posts::fixture(project).await;
+    sqlx::query("UPDATE spaces SET git_remote='mirror' WHERE slug='news'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let queue = crate::source_git::queue(
+        project.to_path_buf(),
+        pool.clone(),
+        Duration::from_millis(10),
+    );
+    let (op, overlay) = super::posts::captured(&pool, &actor, &first).await;
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    assert_eq!(succeeded[0].previous_location, None);
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    assert!(
+        project
+            .join(".repos/mirror/news/articles/entry.typ")
+            .exists()
+    );
+    drop(next);
+
+    sqlx::query(sakka_db::sq(
+        "INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) SELECT post_id,2,space,category,'moved',raw_post,source_hash,created_by,created_at FROM post_document_revisions WHERE post_id=$1 AND revision=1",
+    )).bind(&first.post_id).execute(&pool).await.unwrap();
+    sqlx::query(sakka_db::sq(
+        "UPDATE post_document_heads SET slug='moved',slug_key=$1,draft_revision=2,revision_counter=2 WHERE post_id=$2",
+    )).bind(sakka_content::navigation::routes::portable_key("moved")).bind(&first.post_id).execute(&pool).await.unwrap();
+    let moved = sakka_db::post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    let (op, overlay) = super::posts::captured(&pool, &actor, &moved).await;
+    activate(project, &pool, &op, &overlay).await;
+    let next = BuildGeneration::begin(&project.join("public")).unwrap();
+    let mut succeeded = Vec::new();
+    reconcile(&pool, &next, project, &mut succeeded)
+        .await
+        .unwrap();
+    assert_eq!(succeeded.len(), 1);
+    assert_eq!(succeeded[0].location.slug, "moved");
+    assert_eq!(succeeded[0].previous_location, Some(first.location));
+    assert!(!project.join("content/news/articles/entry.typ").exists());
+    commit_succeeded(Some(&queue), &pool, &succeeded).await;
+    assert!(
+        !project
+            .join(".repos/mirror/news/articles/entry.typ")
+            .exists()
+    );
+    assert_eq!(
+        std::fs::read(project.join(".repos/mirror/news/articles/moved.typ")).unwrap(),
+        std::fs::read(project.join("content/news/articles/moved.typ")).unwrap()
+    );
+    let history =
+        sakka_git::codename_file_history(project, "mirror", "news/articles/moved.typ", 10).unwrap();
+    assert!(
+        history[0]
+            .message
+            .starts_with("Publish news/articles/moved")
+    );
 }
 
 #[tokio::test]

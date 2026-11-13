@@ -207,14 +207,12 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     .execute(&p)
     .await
     .unwrap();
-    crate::test_support::move_record(
-        &p,
-        &adopted.post_id,
-        &PostLocation {
-            slug: "moved".into(),
-            ..first.location.clone()
-        },
-    )
+    sqlx::query(crate::sq(
+        "UPDATE post_document_heads SET slug='moved',slug_key=$1 WHERE post_id=$2",
+    ))
+    .bind(sakka_content::navigation::routes::portable_key("moved"))
+    .bind(&adopted.post_id)
+    .execute(&p)
     .await
     .unwrap();
     let moved = post_documents::get_document(&p, &a.reader(), &adopted.post_id)
@@ -233,6 +231,13 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     .await
     .unwrap();
 
+    let before: Vec<(String, String)> = sqlx::query_as(
+        "SELECT slug,visibility FROM posts WHERE space='news' AND slug IN ('legacy','moved')",
+    )
+    .fetch_all(&p)
+    .await
+    .unwrap();
+    assert_eq!(before, vec![("legacy".into(), "public".into())]);
     enqueue_post(
         &p,
         a.grant(),

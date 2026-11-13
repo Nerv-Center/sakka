@@ -2,6 +2,160 @@
 use super::*;
 
 #[tokio::test]
+async fn post_public_revision_changes_on_promotion_and_retirement_but_not_private_work() {
+    let (p, a, first) = fixture().await;
+    let initial = counter(&p).await;
+    post_documents::create_document(
+        &p,
+        a.grant(),
+        request(first.document.clone(), "another-private"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        counter(&p).await,
+        initial,
+        "Creating a private post must not invalidate a public build"
+    );
+    let second = save_b(&p, &a, &first).await;
+    assert_eq!(
+        counter(&p).await,
+        initial,
+        "Saving private B must not invalidate public A"
+    );
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        counter(&p).await,
+        initial,
+        "Admission alone does not publish captured A"
+    );
+    accepts(&p, initial).await;
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "revision-guard-a")
+        .await
+        .unwrap();
+    let overlay = list_published_inputs(&p, Some(&input)).await.unwrap();
+    receipt(&p, "revision-guard-a", &overlay).await;
+    crate::post_exports::finish(&p, "revision-guard-a")
+        .await
+        .unwrap();
+    crate::publications::succeed(&p, &op.id).await.unwrap();
+    let promoted = counter(&p).await;
+    assert!(
+        promoted > initial,
+        "Promoting captured A must invalidate a build that captured the old public inputs"
+    );
+    assert!(crate::build_revision::guard(&p, initial).await.is_err());
+    let mut third = second.document.clone();
+    third.body = "Private C".into();
+    let _third = post_documents::save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &second.draft_revision,
+        third,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        counter(&p).await,
+        promoted,
+        "Saving private C must preserve the public generation guard"
+    );
+    crate::test_support::move_record(
+        &p,
+        &first.post_id,
+        &PostLocation {
+            slug: "public-move".into(),
+            ..first.location.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let moved = counter(&p).await;
+    assert!(
+        moved > promoted,
+        "Moving a published record must advance the public build revision"
+    );
+    assert!(crate::build_revision::guard(&p, promoted).await.is_err());
+    accepts(&p, moved).await;
+    retire_public_post(&p, &first.post_id).await.unwrap();
+    let retired = counter(&p).await;
+    assert!(
+        retired > moved,
+        "Retiring public A must invalidate the old public generation"
+    );
+    assert!(crate::build_revision::guard(&p, moved).await.is_err());
+    assert!(
+        list_published_inputs(&p, None)
+            .await
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    sqlx::query(crate::sq(
+        "DELETE FROM post_public_retirements WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&p)
+    .await
+    .unwrap();
+    let restored = counter(&p).await;
+    assert!(
+        restored > retired,
+        "Removing retirement restores a public input and must invalidate the guard"
+    );
+    let mut tx = crate::begin_write(&p).await.unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE post_published_sources SET generation=$1 WHERE post_id=$2",
+    ))
+    .bind("changed-public-receipt")
+    .bind(&first.post_id)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    let updated: i64 = sqlx::query_scalar("SELECT revision FROM public_build_state WHERE id=1")
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap();
+    assert!(
+        updated > restored,
+        "Public source updates must advance the revision"
+    );
+    sqlx::query(crate::sq(
+        "DELETE FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    let deleted: i64 = sqlx::query_scalar("SELECT revision FROM public_build_state WHERE id=1")
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap();
+    assert!(
+        deleted > updated,
+        "Public source deletion must advance the revision"
+    );
+    drop(tx);
+    assert_eq!(
+        counter(&p).await,
+        restored,
+        "Rolled-back public writes do not invalidate committed inputs"
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn a_draft_row_save_does_not_invalidate_a_public_build() {
     let (p, a, first) = fixture().await;
     let initial = counter(&p).await;

@@ -6,6 +6,7 @@ mod commits;
 mod file_edits;
 mod owned;
 mod posts;
+mod record_moves;
 mod retry;
 mod unpublish;
 

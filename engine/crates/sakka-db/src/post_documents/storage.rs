@@ -102,17 +102,24 @@ pub(crate) async fn allocate_revision_in(
     tx: &mut Tx<'_>,
     post: &str,
 ) -> Result<i64, DocumentError> {
+    allocate_revision_on(&mut **tx, post).await
+}
+
+pub(crate) async fn allocate_revision_on(
+    conn: &mut Connection,
+    post: &str,
+) -> Result<i64, DocumentError> {
     let next = sqlx::query_scalar(sq(
         "UPDATE post_document_heads SET revision_counter=revision_counter+1 WHERE post_id=$1 AND revision_counter<$2 RETURNING revision_counter",
     ))
     .bind(post)
     .bind(i64::MAX)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(&mut *conn)
     .await?;
     if let Some(next) = next {
         return Ok(next);
     }
-    load_retained_head(tx, post).await?;
+    load_retained_head(conn, post).await?;
     Err(DocumentError::Limit)
 }
 pub(super) fn valid_id(id: &str) -> Result<(), DocumentError> {
@@ -247,14 +254,13 @@ pub(super) async fn load_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, Docum
     Ok(head)
 }
 /// Retained source reads still authorize against the current owner and space.
-pub(super) async fn load_retained_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, DocumentError> {
-    read_head(tx, post, false).await
-}
-async fn read_head(
-    tx: &mut sqlx::Transaction<'_, Db>,
+pub(super) async fn load_retained_head(
+    conn: &mut Connection,
     post: &str,
-    lock: bool,
 ) -> Result<Head, DocumentError> {
+    read_head(conn, post, false).await
+}
+async fn read_head(conn: &mut Connection, post: &str, lock: bool) -> Result<Head, DocumentError> {
     let sql = format!("SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE post_id=$1");
     #[cfg(feature = "postgres")]
     let sql = if lock {
@@ -266,7 +272,7 @@ async fn read_head(
     let _ = lock;
     let head: Head = sqlx::query_as(sq(&sql))
         .bind(post)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(conn)
         .await?
         .ok_or(DocumentError::Missing)?;
     Ok(head)

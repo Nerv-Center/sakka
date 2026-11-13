@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::post_documents::{self, CreateDocumentRequest};
 use crate::test_support::{cleanup, pool};
 use sakka_content::content::{source_envelope::SourceEnvelope, table_sources::*};
@@ -98,6 +99,155 @@ async fn receipt(p: &Pool, generation: &str, overlay: &PublishedInputOverlay) {
     .unwrap();
     tx.commit().await.unwrap();
 }
+#[tokio::test]
+async fn post_publications_old_route_requires_both_export_cleanup_and_exact_promotion() {
+    let (p, a, first) = fixture().await;
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "g1").await.unwrap();
+    receipt(
+        &p,
+        "g1",
+        &list_published_inputs(&p, Some(&input)).await.unwrap(),
+    )
+    .await;
+    crate::post_exports::finish(&p, "g1").await.unwrap();
+    crate::publications::succeed(&p, &op.id).await.unwrap();
+    crate::test_support::move_record(
+        &p,
+        &first.post_id,
+        &PostLocation {
+            slug: "moved".into(),
+            ..first.location.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let op2 = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input2: PublishedPostInput = serde_json::from_str(&op2.snapshot_json).unwrap();
+    crate::publications::start(&p, &op2.id, "g2").await.unwrap();
+    receipt(
+        &p,
+        "g2",
+        &list_published_inputs(&p, Some(&input2)).await.unwrap(),
+    )
+    .await;
+    assert!(
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
+            .await
+            .is_err()
+    );
+    crate::post_exports::finish(&p, "g2").await.unwrap();
+    let mut conn = p.acquire().await.unwrap();
+    assert!(
+        crate::posts::managed_at_in(&mut conn, "news", "articles", "article")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    drop(conn);
+
+    crate::publications::succeed(&p, &op2.id).await.unwrap();
+    post_documents::create_document(&p, a.grant(), request(first.document, "article"))
+        .await
+        .unwrap();
+    // Operation retention never owns the sole copy of the published source.
+    sqlx::query("DELETE FROM publication_operations WHERE status='succeeded'")
+        .execute(&p)
+        .await
+        .unwrap();
+    let overlay = list_published_inputs(&p, None).await.unwrap();
+    assert_eq!(overlay.posts, vec![input2]);
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn post_publications_unfinished_export_claim_requires_explicit_inactive_abandon() {
+    let (p, a, first) = fixture().await;
+    let op = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "failed-generation")
+        .await
+        .unwrap();
+    receipt(
+        &p,
+        "failed-generation",
+        &list_published_inputs(&p, Some(&input)).await.unwrap(),
+    )
+    .await;
+    crate::publications::terminal(&p, &op.id, "failed", "Build failed")
+        .await
+        .unwrap();
+    crate::test_support::move_record(
+        &p,
+        &first.post_id,
+        &PostLocation {
+            slug: "moved".into(),
+            ..first.location.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let later = enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    crate::publications::start(&p, &later.id, "later-failed-generation")
+        .await
+        .unwrap();
+    crate::publications::terminal(&p, &later.id, "failed", "Build failed")
+        .await
+        .unwrap();
+    assert!(
+        post_documents::create_document(&p, a.grant(), request(first.document.clone(), "article"))
+            .await
+            .is_err()
+    );
+    crate::post_exports::abandon(&p, "failed-generation")
+        .await
+        .unwrap();
+    post_documents::create_document(&p, a.grant(), request(first.document, "article"))
+        .await
+        .unwrap();
+    assert!(
+        list_published_inputs(&p, None)
+            .await
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    cleanup(p).await;
+}
+
 #[tokio::test]
 async fn post_publications_capture_a_ignores_b_before_and_after_admission() {
     for before in [false, true] {

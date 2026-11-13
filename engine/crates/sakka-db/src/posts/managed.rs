@@ -69,6 +69,26 @@ pub(crate) async fn carry_record_in(
         "UPDATE post_document_heads SET category=$1,slug=$2,category_key=$3,slug_key=$4,address_follows_title=FALSE WHERE post_id=$5",
     )).bind(&to.category).bind(&to.slug).bind(portable_key(&to.category)).bind(portable_key(&to.slug))
         .bind(&post).execute(&mut *conn).await?;
+    let (published_revision, baseline): (Option<i64>, Option<i64>) = sqlx::query_as(sq(
+        "SELECT published_revision,legacy_baseline_revision FROM post_document_heads WHERE post_id=$1",
+    )).bind(&post).fetch_one(&mut *conn).await?;
+    let mut reserve_destination = false;
+    if published_revision.is_none()
+        && let Some(old) = baseline
+    {
+        let next = crate::post_documents::allocate_revision_on(conn, &post).await?;
+        sqlx::query(sq(
+            "INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) SELECT post_id,$1,$2,$3,$4,raw_post,source_hash,created_by,created_at FROM post_document_revisions WHERE post_id=$5 AND revision=$6",
+        )).bind(next).bind(&to.space).bind(&to.category).bind(&to.slug).bind(&post).bind(old).execute(&mut *conn).await?;
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET legacy_baseline_revision=$1 WHERE post_id=$2",
+        ))
+        .bind(next)
+        .bind(&post)
+        .execute(&mut *conn)
+        .await?;
+        reserve_destination = true;
+    }
     let published: Option<String> = sqlx::query_scalar(sq(
         "SELECT input_json FROM post_published_sources WHERE post_id=$1",
     ))
@@ -90,6 +110,9 @@ pub(crate) async fn carry_record_in(
         .bind(&post)
         .execute(&mut *conn)
         .await?;
+        reserve_destination = true;
+    }
+    if reserve_destination {
         sqlx::query(sq(
             "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(space,category,slug) DO NOTHING",
         )).bind(&to.space).bind(&to.category).bind(&to.slug).bind(&post)

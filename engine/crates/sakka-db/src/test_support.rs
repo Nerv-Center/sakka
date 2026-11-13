@@ -235,6 +235,7 @@ pub async fn move_record(
     .bind(post)
     .fetch_one(pool)
     .await?;
+    assert_eq!(to.space, from.0);
     let mut row: crate::posts::PostRow = sqlx::query_as(crate::sq(
         "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))

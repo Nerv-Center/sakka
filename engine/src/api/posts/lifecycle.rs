@@ -15,28 +15,29 @@ pub async fn move_post(
     headers: HeaderMap,
     Json(payload): Json<MovePost>,
 ) -> Result<Json<PostEntry>, ApiError> {
+    let from = PostLocation {
+        space,
+        category,
+        slug: slug.clone(),
+    };
+    let to = PostLocation {
+        space: payload.target_space,
+        category: payload.target_category,
+        slug,
+    };
+    let target = to.clone();
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        move_post_core(
-            &state,
-            &operation,
-            &auth_user,
-            &headers,
-            &PostLocation {
-                space,
-                category,
-                slug: slug.clone(),
-            },
-            &PostLocation {
-                space: payload.target_space,
-                category: payload.target_category,
-                slug,
-            },
-        )
-        .await
+        move_post_core(&state, &operation, &auth_user, &headers, &from, &target).await
     })
     .await?
     .map(Json)
-    .map_err(|error| ApiError::conflict(error.to_string()))
+    .map_err(|error| match error {
+        DocumentError::AddressInUse => ApiError::conflict(format!(
+            "Post '{}' already exists in {}/{}",
+            to.slug, to.space, to.category,
+        )),
+        other => ApiError::conflict(other.to_string()),
+    })
 }
 
 pub(crate) async fn move_post_core(
@@ -108,10 +109,7 @@ pub(crate) async fn move_post_core(
     }
     let dest_path = target_dir.join(format!("{}.typ", to.slug));
     if dest_path.exists() {
-        return Err(ApiError::conflict(format!(
-            "Post '{}' already exists in {}/{}",
-            to.slug, to.space, to.category
-        )));
+        return Ok(Err(DocumentError::AddressInUse));
     }
     let (fm, row) = if has_file {
         let raw = tokio::fs::read_to_string(&src_path).await?;

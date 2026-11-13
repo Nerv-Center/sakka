@@ -41,6 +41,60 @@ async fn create_record(state: &AppState, owner: i64, slug: &str) -> PostDocument
     .unwrap()
 }
 
+async fn publish_record(state: &AppState, owner: i64, first: &PostDocumentState) {
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    let op = sakka_db::publications::posts::enqueue_post(
+        &state.pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
+    sakka_db::publications::start(&state.pool, &op.id, &op.id)
+        .await
+        .unwrap();
+    let overlay = sakka_db::publications::posts::list_published_inputs(&state.pool, Some(&input))
+        .await
+        .unwrap();
+    let mut tx = state.pool.begin().await.unwrap();
+    sakka_db::post_exports::record_in(
+        &mut tx,
+        &op.id,
+        &overlay,
+        &BTreeSet::from([first.post_id.clone()]),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    sakka_db::post_exports::finish(&state.pool, &op.id)
+        .await
+        .unwrap();
+    sakka_db::publications::succeed(&state.pool, &op.id)
+        .await
+        .unwrap();
+    std::fs::create_dir_all(
+        state
+            .project_dir
+            .join("content")
+            .join(&first.location.space)
+            .join(&first.location.category),
+    )
+    .unwrap();
+    std::fs::write(
+        state
+            .project_dir
+            .join("content")
+            .join(&first.location.space)
+            .join(&first.location.category)
+            .join(format!("{}.typ", first.location.slug)),
+        input.envelope.raw(),
+    )
+    .unwrap();
+}
+
 async fn fixture(
     tmp: &TempDir,
     visibility: &str,
@@ -52,46 +106,7 @@ async fn fixture(
     grant_space_role(&state.pool, owner, "news", "author").await;
     let first = create_record(&state, owner, "entry").await;
     if published {
-        let actor = sakka_db::test_support::writer(&state.pool, owner).await;
-        let op = sakka_db::publications::posts::enqueue_post(
-            &state.pool,
-            actor.grant(),
-            &first.post_id,
-            &first.draft_revision,
-            &uuid::Uuid::new_v4().to_string(),
-        )
-        .await
-        .unwrap();
-        let input: PublishedPostInput = serde_json::from_str(&op.snapshot_json).unwrap();
-        sakka_db::publications::start(&state.pool, &op.id, "initial")
-            .await
-            .unwrap();
-        let overlay =
-            sakka_db::publications::posts::list_published_inputs(&state.pool, Some(&input))
-                .await
-                .unwrap();
-        let mut tx = state.pool.begin().await.unwrap();
-        sakka_db::post_exports::record_in(
-            &mut tx,
-            "initial",
-            &overlay,
-            &BTreeSet::from([first.post_id.clone()]),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        sakka_db::post_exports::finish(&state.pool, "initial")
-            .await
-            .unwrap();
-        sakka_db::publications::succeed(&state.pool, &op.id)
-            .await
-            .unwrap();
-        std::fs::create_dir_all(tmp.path().join("content/news/general")).unwrap();
-        std::fs::write(
-            tmp.path().join("content/news/general/entry.typ"),
-            input.envelope.raw(),
-        )
-        .unwrap();
+        publish_record(&state, owner, &first).await;
     }
     (state, owner, token, first)
 }
@@ -348,4 +363,60 @@ async fn moving_a_record_to_a_name_the_renderer_rejects_is_refused() {
     )
     .await;
     assert!(!tmp.path().join("content/news/general/entry.typ").exists());
+}
+
+#[tokio::test]
+async fn document_location_put_onto_a_published_post_is_409_address_in_use() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", true).await;
+    let taken = create_record(&state, owner, "taken").await;
+    publish_record(&state, owner, &taken).await;
+    let original = std::fs::read(tmp.path().join("content/news/general/entry.typ")).unwrap();
+    let target = std::fs::read(tmp.path().join("content/news/general/taken.typ")).unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(location_request(&token, &first, "taken"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(json(response).await["code"], "address_in_use");
+    assert_address(&state, &first, &first.location, true).await;
+    assert_address(&state, &taken, &taken.location, true).await;
+    assert_eq!(
+        std::fs::read(tmp.path().join("content/news/general/entry.typ")).unwrap(),
+        original
+    );
+    assert_eq!(
+        std::fs::read(tmp.path().join("content/news/general/taken.typ")).unwrap(),
+        target
+    );
+}
+
+#[tokio::test]
+async fn legacy_move_of_another_authors_record_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _, _, first) = fixture(&tmp, "public", true).await;
+    let (other, token) =
+        create_test_user(&state.pool, "other-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, other, "news", "author").await;
+    sqlx::query("INSERT INTO categories(space,slug,name) VALUES('news','extra','Extra')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/news/extra")).unwrap();
+    let before = std::fs::read(tmp.path().join("content/news/general/entry.typ")).unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(post_request(
+            "/spaces/news/general/posts/entry/move",
+            Some(&token),
+            serde_json::json!({"target_space":"news","target_category":"extra"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_address(&state, &first, &first.location, true).await;
+    assert_eq!(
+        std::fs::read(tmp.path().join("content/news/general/entry.typ")).unwrap(),
+        before
+    );
+    assert!(!tmp.path().join("content/news/extra/entry.typ").exists());
 }
