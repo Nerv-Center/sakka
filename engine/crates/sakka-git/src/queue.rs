@@ -2,9 +2,9 @@
 //! Capturing files and recording history are best-effort follow-up work.
 
 use crate::{commit_to_codename, try_commit, try_squash_and_commit};
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf};
 
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{mpsc, oneshot};
 
 /// Where a commit should be directed.
 #[derive(Debug, Clone)]
@@ -22,12 +22,10 @@ pub enum CommitTarget {
 /// A commit queue that coalesces rapid commits within a short window.
 /// Instead of 4 parallel saves → 4 git commits, they become 1 commit
 /// with combined messages. Routes commits to root repo or codename repos.
+/// Waiting callers return after their batch completes or the loop stops.
 #[derive(Clone)]
 pub struct CommitQueue {
     tx: mpsc::UnboundedSender<CommitRequest>,
-    /// Notified after each flush — callers can await this to know their
-    /// commit was included in a batch.
-    flushed: Arc<Notify>,
 }
 
 struct CommitRequest {
@@ -35,6 +33,7 @@ struct CommitRequest {
     target: CommitTarget,
     /// Some requests need squash semantics (publish flow).
     squash: Option<String>, // rel_path
+    done: Option<oneshot::Sender<()>>,
 }
 
 impl CommitQueue {
@@ -48,38 +47,44 @@ impl CommitQueue {
         G: Send + 'static,
     {
         let (tx, rx) = mpsc::unbounded_channel();
-        let flushed = Arc::new(Notify::new());
-        let flushed_clone = flushed.clone();
-        tokio::spawn(Self::flush_loop(
-            project_dir,
-            rx,
-            flushed_clone,
-            delay,
-            admit,
-        ));
-        Self { tx, flushed }
+        tokio::spawn(Self::flush_loop(project_dir, rx, delay, admit));
+        Self { tx }
     }
 
     /// Enqueue a root-repo commit (themes, lib, config) and wait.
     pub async fn commit(&self, message: String) {
-        let notified = self.flushed.notified();
-        let _ = self.tx.send(CommitRequest {
-            message,
-            target: CommitTarget::Root,
-            squash: None,
-        });
-        notified.await;
+        let (done, finished) = oneshot::channel();
+        if self
+            .tx
+            .send(CommitRequest {
+                message,
+                target: CommitTarget::Root,
+                squash: None,
+                done: Some(done),
+            })
+            .is_err()
+        {
+            return;
+        }
+        let _ = finished.await;
     }
 
     /// Enqueue a root-repo squash commit and wait.
     pub async fn squash(&self, rel_path: String, message: String) {
-        let notified = self.flushed.notified();
-        let _ = self.tx.send(CommitRequest {
-            message,
-            target: CommitTarget::Root,
-            squash: Some(rel_path),
-        });
-        notified.await;
+        let (done, finished) = oneshot::channel();
+        if self
+            .tx
+            .send(CommitRequest {
+                message,
+                target: CommitTarget::Root,
+                squash: Some(rel_path),
+                done: Some(done),
+            })
+            .is_err()
+        {
+            return;
+        }
+        let _ = finished.await;
     }
 
     /// Enqueue a content commit to a codename repo and wait.
@@ -89,16 +94,23 @@ impl CommitQueue {
         mirror_files: Vec<String>,
         message: String,
     ) {
-        let notified = self.flushed.notified();
-        let _ = self.tx.send(CommitRequest {
-            message,
-            target: CommitTarget::Codename {
-                codename,
-                mirror_files,
-            },
-            squash: None,
-        });
-        notified.await;
+        let (done, finished) = oneshot::channel();
+        if self
+            .tx
+            .send(CommitRequest {
+                message,
+                target: CommitTarget::Codename {
+                    codename,
+                    mirror_files,
+                },
+                squash: None,
+                done: Some(done),
+            })
+            .is_err()
+        {
+            return;
+        }
+        let _ = finished.await;
     }
 
     /// Fire-and-forget variant for root commits.
@@ -107,6 +119,7 @@ impl CommitQueue {
             message,
             target: CommitTarget::Root,
             squash: None,
+            done: None,
         });
     }
 
@@ -124,13 +137,13 @@ impl CommitQueue {
                 mirror_files,
             },
             squash: None,
+            done: None,
         });
     }
 
     async fn flush_loop<L, F, G>(
         project_dir: PathBuf,
         mut rx: mpsc::UnboundedReceiver<CommitRequest>,
-        flushed: Arc<Notify>,
         delay: std::time::Duration,
         admit: L,
     ) where
@@ -156,7 +169,11 @@ impl CommitQueue {
             // codename -> (mirror_files, messages)
             let mut codename_batches: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
 
+            let mut completions = Vec::new();
             for req in requests {
+                if let Some(done) = req.done {
+                    completions.push(done);
+                }
                 match req.target {
                     CommitTarget::Root => {
                         if let Some(rel_path) = req.squash {
@@ -181,7 +198,9 @@ impl CommitQueue {
                 Ok(sources) => sources,
                 Err(error) => {
                     eprintln!("[sakka-git] source capture unavailable: {error}");
-                    flushed.notify_waiters();
+                    for done in completions {
+                        let _ = done.send(());
+                    }
                     continue;
                 }
             };
@@ -218,7 +237,42 @@ impl CommitQueue {
             })
             .await;
 
-            flushed.notify_waiters();
+            for done in completions {
+                let _ = done.send(());
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn a_waiter_returns_when_the_commit_loop_stops() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let queue =
+            CommitQueue::spawn(tmp.path().to_owned(), Duration::from_millis(10), || async {
+                if true {
+                    panic!("admission failed")
+                }
+                Ok::<(), anyhow::Error>(())
+            });
+        let finished = tokio::time::timeout(
+            Duration::from_secs(5),
+            queue.commit_to_codename("c".into(), Vec::new(), "m".into()),
+        )
+        .await;
+        assert!(finished.is_ok(), "commit waiter timed out: {finished:?}");
+        let finished = tokio::time::timeout(
+            Duration::from_secs(5),
+            queue.commit_to_codename("c".into(), Vec::new(), "m".into()),
+        )
+        .await;
+        assert!(
+            finished.is_ok(),
+            "closed queue waiter timed out: {finished:?}"
+        );
     }
 }
