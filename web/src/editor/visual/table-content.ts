@@ -45,8 +45,8 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
     const { text: piece, marks } = pending
     pending = undefined
     const code = marks.some(mark => mark.kind === 'code')
-    // Only the cell's first piece starts its line, right after the cell's `[`.
-    const encoded = encodeLiteral(piece, { before: raw ? raw.slice(-32) : '[', after: next, lineStart: raw === '' }, code)
+    // A piece starts a line right after the cell's `[` or a link's `[`: both open content blocks.
+    const encoded = encodeLiteral(piece, { before: raw ? raw.slice(-32) : '[', after: next, lineStart: /^$|\[[ \t]*$/.test(raw) }, code)
     if (!encoded) fail()
     const from = offset
     raw += encoded!.raw; offset += bytes(encoded!.raw); text += piece
@@ -75,7 +75,6 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
       const piece = pieces[i]!
       if (i % 2) { displayBytes--; linebreak(); continue }
       if (!piece) continue
-      if (pending && pending.marks !== marks) flush(piece)
       if (pending) pending.text += piece
       else pending = { text: piece, marks }
     }

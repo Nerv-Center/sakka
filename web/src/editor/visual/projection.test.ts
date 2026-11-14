@@ -163,10 +163,10 @@ describe('literal lexical boundaries', () => {
   it('protects retained punctuation when deletion would create a Typst shorthand', () => {
     const owner = session('a -x- b'), projection = plain('a -x- b')
     const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 3, 4), kind: 'replace', text: '' })
-    expect(change.edits).toEqual([{ range: range(2, 4), expected: '-x', insert: '\\-' }])
-    expect(change.document.body).toBe('a \\-- b')
+    expect(change.edits).toEqual([{ range: range(2, 5), expected: '-x-', insert: '\\-\\-' }])
+    expect(change.document.body).toBe('a \\-\\- b')
     expect((advanceLiteralProjection(projection, change) as Projection).nodes[0]).toMatchObject({ text: 'a -- b' })
-    for (const [body, from, stored, shown] of [['1 - 5', 3, '1 \\-5', '1 -5'], ['a .x.. b', 3, 'a \\... b', 'a ... b']] as const) {
+    for (const [body, from, stored, shown] of [['1 - 5', 3, '1 \\-5', '1 -5'], ['a .x.. b', 3, 'a \\.\\.. b', 'a ... b']] as const) {
       const other = session(body), plainBody = plain(body)
       const joined = apply(other, plainBody, { ...target(plainBody.nodes[0] as EditableNode, undefined, from, from + 1), kind: 'replace', text: '' })
       expect(joined.document.body).toBe(stored)
@@ -281,7 +281,7 @@ describe('escapes judged by the raw source next to the text', () => {
     expect(display(projection, change)).toBe('x /b rest')
   })
   it('keeps code text as it displayed when its backticks are removed', () => {
-    for (const [body, before, code, stored, shown] of [['a`a/`/b', 'a', 'a/', 'aa\\//b', 'aa//b'], ['a.`..`', 'a.', '..', 'a.\\.\\.', 'a...']] as const) {
+    for (const [body, before, code, stored, shown] of [['a`a/`/b', 'a', 'a/', 'aa\\/\\/b', 'aa//b'], ['a.`..`', 'a.', '..', 'a\\.\\.\\.', 'a...']] as const) {
       const owner = session(body), codeFrom = bytes(before) + 1, codeTo = codeFrom + bytes(code)
       const head: LiteralRun = { kind: 'text', range: range(0, bytes(before)), text: before, marks: [], maps: [{ kind: 'identity', range: range(0, bytes(before)), display: range(0, before.length) }] }
       const run: LiteralRun = { kind: 'text', range: range(codeFrom, codeTo), text: code, marks: [{ kind: 'code', range: range(codeFrom - 1, codeTo + 1), contentRange: range(codeFrom, codeTo) }],
@@ -311,5 +311,86 @@ describe('escapes judged by the raw source next to the text', () => {
     const replaced = apply(other, base, { ...target(base.nodes[0] as EditableNode, undefined, 0, 1), kind: 'replace', text: '1' })
     expect(replaced.document.body).toBe('12\\. b')
     expect(display(base, replaced)).toBe('12. b')
+  })
+})
+
+describe('retained text keeps its display at deletion and mark joints', () => {
+  const display = (projection: Projection, change: AppliedTransaction) => ((advanceLiteralProjection(projection, change) as Projection).nodes[0] as EditableNode).text
+  const literal = (from: number, text: string, marks: LiteralRun['marks'] = []): LiteralRun =>
+    ({ kind: 'text', range: range(from, from + bytes(text)), text, marks, maps: [{ kind: 'identity', range: range(from, from + bytes(text)), display: range(0, text.length) }] })
+  /** One paragraph with one strong, emphasis or code span between plain text. */
+  function marked(before: string, delimiter: '*' | '_' | '`', content: string, after: string) {
+    const body = before + delimiter + content + delimiter + after, from = bytes(before) + 1, to = from + bytes(content)
+    const kind = ({ '*': 'strong', '_': 'emphasis', '`': 'code' } as const)[delimiter]
+    const run = literal(from, content, [{ kind, range: range(from - 1, to + 1), contentRange: range(from, to) }])
+    const runs = [...(before ? [literal(0, before)] : []), run, ...(after ? [literal(to + 1, after)] : [])]
+    const node: EditableNode = { kind: 'editable', range: range(0, bytes(body)), text: before + content + after, children: runs }
+    return { body, node, run, runs, kind, projection: { ...plain(body), nodes: [node] } }
+  }
+  /** Every local map must spell its display text in the new body. */
+  function expectMapsMatch(projection: Projection, body: string) {
+    const raw = new TextEncoder().encode(body), decode = (from: number, to: number) => new TextDecoder().decode(raw.subarray(from, to))
+    for (const node of projection.nodes) {
+      if (node.kind !== 'editable') continue
+      for (const child of node.children ?? []) {
+        if (child.kind !== 'text') continue
+        for (const map of child.maps) {
+          const shown = child.text.slice(map.display.from, map.display.to), source = decode(map.range.from, map.range.to)
+          expect(map.kind === 'identity' ? source : source.startsWith('\\u{') ? String.fromCodePoint(parseInt(source.slice(3, -1), 16)) : source.slice(1)).toBe(shown)
+        }
+      }
+    }
+  }
+  function removeMark(fixture: ReturnType<typeof marked>, stored: string, shown: string) {
+    const owner = session(fixture.body), intent: VisualIntent = { ...target(fixture.node, fixture.run, 0, fixture.run.text.length), kind: 'inlineMark', mark: fixture.kind, action: 'remove' }
+    const change = apply(owner, fixture.projection, intent)
+    expect(change.document.body).toBe(stored)
+    const local = advanceCommandProjection(fixture.projection, intent, change.edits, 1, fixture.body)
+    expect(local).toBeDefined()
+    expect((local!.nodes[0] as EditableNode).text).toBe(shown)
+    expect(local!.byteLength).toBe(bytes(stored))
+    expectMapsMatch(local!, stored)
+  }
+  it('escapes retained punctuation on both sides of a deletion', () => {
+    const owner = session('(x-5'), projection = plain('(x-5')
+    const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 1, 2), kind: 'replace', text: '' })
+    expect(change.document.body).toBe('\\(\\-5')
+    expect(display(projection, change)).toBe('(-5')
+  })
+  it('keeps a minus sign out of text whose code or bold is removed', () => {
+    removeMark(marked('a -', '`', '5', ''), 'a \\-5', 'a -5')
+    removeMark(marked('a -', '*', '5', ''), 'a \\-5', 'a -5')
+  })
+  it('applies a bold removal that needs the enum escape', () => {
+    removeMark(marked('', '*', '1', '. a'), '1\\. a', '1. a')
+  })
+  it('escapes punctuation right after a removed closing delimiter', () => {
+    removeMark(marked('', '*', 'important', '.'), 'important\\.', 'important.')
+  })
+  it('never writes a slash right after a strong delimiter', () => {
+    const typed = marked('x ', '*', 'b', ' rest'), after = typed.runs[2]!
+    const change = apply(session(typed.body), typed.projection, { ...target(typed.node, after, 0), kind: 'replace', text: '/' })
+    expect(change.document.body).toBe('x *b*\\/ rest')
+    expect(display(typed.projection, change)).toBe('x b/ rest')
+    const deleted = marked('', '*', 'b', 'x/ y'), tail = deleted.runs[1]!
+    const removal = apply(session(deleted.body), deleted.projection, { ...target(deleted.node, tail, 0, 1), kind: 'replace', text: '' })
+    expect(removal.document.body).toBe('*b*\\/ y')
+    expect(display(deleted.projection, removal)).toBe('b/ y')
+    const inside = marked('', '*', 'b', '')
+    const first = apply(session(inside.body), inside.projection, { ...target(inside.node, inside.run, 0), kind: 'replace', text: '/' })
+    expect(first.document.body).toBe('*\\/b*')
+    expect(display(inside.projection, first)).toBe('/b')
+  })
+  it('leaves a retained quote as typed when a deletion reaches it', () => {
+    const owner = session("Don'xt"), projection = plain("Don'xt")
+    const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 4, 5), kind: 'replace', text: '' })
+    expect(change.document.body).toBe("Don't")
+    expect(display(projection, change)).toBe("Don't")
+  })
+  it('escapes an underscore a deletion moves out of a word', () => {
+    const owner = session('x a_b y'), projection = plain('x a_b y')
+    const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 2, 3), kind: 'replace', text: '' })
+    expect(change.document.body).toBe('x \\_b y')
+    expect(display(projection, change)).toBe('x _b y')
   })
 })

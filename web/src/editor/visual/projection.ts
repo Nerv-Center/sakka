@@ -106,11 +106,13 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       if (outerFrom === undefined || outerTo === undefined) return reject('invalid_boundary')
       const whole = encodeLiteral(prefix + value + suffix, literalContext(raw, outerFrom, outerTo, node), false)
       const respelled = (from: number, to: number) => from < to && !!whole?.maps.some(map => map.kind !== 'identity' && map.display.from < to && map.display.to > from)
-      // A deletion joins two retained scalars into new syntax (`--`, `-5`, `...`): punctuation
-      // on the left of the joint is escaped so the retained text keeps its display.
-      escapeAll = !value && asciiPunctuation(prefix) && end < run.text.length
-      if (escapeAll || respelled(0, prefix.length)) { typed = prefix.length; value = prefix + value; start = left }
-      if (respelled(middle, middle + suffix.length)) { value += suffix; end = right }
+      // A deletion joins retained scalars into new syntax (`--`, `-5`, `(-`, `...`): punctuation
+      // on either side of the joint is escaped so the retained text keeps its display.
+      const deletion = !value && start < end
+      const joinLeft = deletion && jointPunctuation(prefix), joinRight = deletion && jointPunctuation(suffix)
+      escapeAll = joinLeft || joinRight
+      if (joinLeft || respelled(0, prefix.length)) { typed = prefix.length; value = prefix + value; start = left }
+      if (joinRight || respelled(middle, middle + suffix.length)) { value += suffix; end = right }
     }
     const rawFrom = displayToRaw(run, start), rawTo = displayToRaw(run, end)
     if (rawFrom === undefined || rawTo === undefined) return reject('invalid_boundary')
@@ -153,13 +155,20 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       if (!existing || existing.contentRange.from !== from || existing.contentRange.to !== to) return reject('unsupported_edit')
       const opening = edit({ from: existing.range.from, to: from }, ''), closing = edit({ from: to, to: existing.range.to }, '')
       if (opening.expected !== delimiter || closing.expected !== delimiter) return reject('unsupported_edit')
+      // Removing the delimiters joins the text around each of them: retained punctuation next
+      // to a joint is escaped, as after a deletion. Code text is re-encoded whole.
+      const outer = [existing.range.from - 1, existing.range.to], inner = intent.mark === 'code' ? [] : [from, to - 1]
+      const escapes = [...new Set([...outer, ...inner])].filter(at => jointByte(raw, node, at))
+        .map(at => edit({ from: at, to: at + 1 }, '\\' + String.fromCharCode(raw[at]!)))
+      let delimiters = [opening, closing]
       // Unwrapped text keeps the display it had as code, judged against the source outside the backticks.
       if (intent.mark === 'code') {
         const encoded = encodeLiteral(run.text.slice(displayFrom, displayTo), literalContext(raw, existing.range.from, existing.range.to, node), false, true)
         if (!encoded) return reject('unsupported_edit')
-        if (encoded.raw !== expected) return transaction(guardEnumMarker(raw, [edit(existing.range, encoded.raw)], node).edits)
+        if (encoded.raw !== expected) delimiters = [edit(existing.range, encoded.raw)]
       }
-      return transaction(guardEnumMarker(raw, [opening, closing], node).edits)
+      const planned = joinContiguous(raw, [...delimiters, ...escapes].sort((a, b) => a.range.from - b.range.from))
+      return transaction(joinContiguous(raw, guardEnumMarker(raw, planned, node).edits))
     }
     if (existing || run.marks.some(mark => mark.kind === 'code')) return reject('unsupported_edit')
     if (intent.mark === 'code') {
@@ -300,7 +309,7 @@ export type LiteralContext = { before: string; after: string; lineStart: boolean
  * Encode known display text with exact maps. A scalar is escaped only where the Typst
  * markup lexer would read it as syntax next to its neighbours: always for
  * `\ # $ [ ] < @ ~` and the backtick, `*` and `_` outside a word, `/` before `/` or
- * before a raw `*` that follows the text, `-` before `?`, and markers, digit periods and
+ * next to a raw `*` around the text, `-` before `?`, and markers, digit periods and
  * whitespace at a line start. Typed quotes and the `...`, `--` and `---` shorthands stay
  * as typed. `escapeAll` escapes every ASCII punctuation mark, for text the user did not
  * type that must keep its display.
@@ -316,7 +325,7 @@ export function encodeLiteral(text: string, context: LiteralContext, code: boole
   for (let index = 0; index < characters.length; index++) {
     const value = characters[index]!, previous = index ? characters[index-1]! : before, next = characters[index+1] ?? after
     const last = index === characters.length - 1
-    const source = code ? value : spell(value, previous, next, context.lineStart && index === 0, digits && index > 0, last, escapeAll)
+    const source = code ? value : spell(value, previous, next, context.lineStart && index === 0, digits && index > 0, index === 0, last, escapeAll)
     digits &&= asciiDigit(value)
     const from = rawBytes, kind = source === value ? 'identity' : 'escape'
     // Escapes are ASCII; one code point's UTF-8 length follows from its value.
@@ -330,7 +339,7 @@ export function encodeLiteral(text: string, context: LiteralContext, code: boole
   return { raw, maps }
 }
 /** The raw spelling of one display scalar in markup, given its neighbours. */
-function spell(value: string, previous: string, next: string, lineStart: boolean, afterDigits: boolean, last: boolean, escapeAll: boolean): string {
+function spell(value: string, previous: string, next: string, lineStart: boolean, afterDigits: boolean, first: boolean, last: boolean, escapeAll: boolean): string {
   const blank = (scalar: string) => scalar !== '' && scalar.trim() === ''
   if (blank(value)) {
     // A literal space joins neighbouring source whitespace or a line break and would not display.
@@ -342,8 +351,8 @@ function spell(value: string, previous: string, next: string, lineStart: boolean
   if (value === '*' || value === '_') return wordy(previous) && wordy(next) ? value : escaped
   if (lineStart && '=-+/'.includes(value)) return escaped
   if (value === '.' && afterDigits) return escaped
-  // A `*` inside the text is escaped by its own rule; one after it could open a block comment.
-  if (value === '/' && (next === '/' || last && next === '*') || value === '-' && next === '?') return escaped
+  // A `*` inside the text is escaped by its own rule; a raw one next to it would write `/*` or `*/`.
+  if (value === '/' && (next === '/' || last && next === '*' || first && previous === '*') || value === '-' && next === '?') return escaped
   return value
 }
 /** Typst's `in_word` test: letters and numbers, except scripts written without spaces. */
@@ -421,6 +430,28 @@ function guardEnumMarker(raw: Uint8Array, edits: RawEdit[], node: EditableNode):
     }
   }
   return { edits }
+}
+/** Join sorted edits that touch into one edit each. */
+function joinContiguous(raw: Uint8Array, edits: RawEdit[]): RawEdit[] {
+  const result: RawEdit[] = []
+  for (const edit of edits) {
+    const prior = result.at(-1)
+    if (prior && prior.range.to === edit.range.from) result[result.length - 1] = joinEdits(raw, [prior, edit])
+    else result.push(edit)
+  }
+  return result
+}
+/**
+ * Whether the retained byte at `at` is ASCII punctuation spelled as itself in one of the
+ * node's runs, so a joint next to it must escape it. Quotes stay as typed: they never
+ * join a neighbour into a shorthand, and an escape would straighten them.
+ */
+function jointByte(raw: Uint8Array, node: EditableNode, at: number): boolean {
+  if (at < 0 || at >= raw.length || !jointPunctuation(String.fromCharCode(raw[at]!))) return false
+  return inlineNodes(node).some(run => run.kind === 'text' && run.maps.some(map => map.kind === 'identity' && map.range.from <= at && at < map.range.to))
+}
+function jointPunctuation(value: string): boolean {
+  return asciiPunctuation(value) && value !== "'" && value !== '"'
 }
 /** Join sorted edits into one edit over the source between them. */
 function joinEdits(raw: Uint8Array, edits: RawEdit[]): RawEdit {

@@ -3,6 +3,7 @@ import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard
 import { planImportTable, planTableCommand, planTablePaste } from './table-commands'
 import type { DocumentTransaction, EditRejected, SourceSession } from './document-types'
 import { tableFixture, tableSession } from './table-test-fixtures'
+import { encodeTableInput, type EncodedTable } from './table-content'
 const parse = (text: string, html?: string) => parseClipboardTable({ text, html }, TABLE_LIMITS) as ParsedTable
 function apply(owner: SourceSession, plan: DocumentTransaction | EditRejected) {
   expect(plan).not.toHaveProperty('kind', 'rejected')
@@ -100,6 +101,18 @@ describe('guarded literal table commands', () => {
     expect(result).toContain('[* padded *]')
   })
 
+  it('keeps link text at a content block start from becoming a list or enum marker', () => {
+    for (const [text, stored] of [['- a', '\\- a'], ['1. a', '1\\. a']] as const) {
+      const input: ParsedTable = { header: false, rows: [[[{ kind: 'link', href: 'https://x', children: [{ kind: 'text', text }] }]]] }
+      const encoded = encodeTableInput(input)
+      expect(encoded).not.toHaveProperty('code')
+      const cell = (encoded as EncodedTable).rows[0]![0]!
+      expect(cell.raw).toBe(`#link("https://x")[${stored}]`)
+      expect(cell.text).toBe(text)
+      const owner = tableSession(''), result = apply(owner, planImportTable(input, undefined, owner.snapshot()))
+      expect(result).toContain(`[#link("https://x")[${stored}]]`)
+    }
+  })
   it('rejects a style replacement that would erase comments inside its proved value', () => {
     const body = '#table(columns: 1, fill: luma(/* retained */96%), [A])', owner = tableSession(body)
     const f = tableFixture([['A']]), from = body.indexOf('[A]'), valueFrom = body.indexOf('luma('), valueTo = body.indexOf('),')+1, commentFrom = body.indexOf('/*')
