@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import { getEncodingCatalog, getInstanceSettings, getMediaConfig, patchInstanceSettings } from '@/api/client'
+import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
+import { getMediaConfig } from '@/api/media'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import MediaSettings from './MediaSettings.vue'
@@ -10,8 +11,10 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { e
 config.global.stubs.RouterLink = RouterLinkStub
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] },
-  getMediaConfig: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
   getEncodingCatalog: vi.fn(), updateEncodingDefault: vi.fn(),
+}))
+vi.mock('@/api/media', () => ({
+  getMediaConfig: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
 }))
 const VALUES = { 'media.convert.webp': true, 'media.convert.avif': false, 'media.convert.jxl': false, 'media.convert.quality': 80, 'media.convert.video_thumbnails': true, 'media.convert.video.normalize': true, 'media.convert.video.optimize': true, 'media.convert.video.crf': 23, 'media.convert.video.av1': false, 'media.convert.video.max_height': 0 }
 const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false }], default_backend: 'local', s3_available: false }

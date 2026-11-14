@@ -4,10 +4,10 @@ import { expect, it, vi } from 'vitest'
 import en from '@/i18n/locales/en.json'
 import HeroBackground from './HeroBackground.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
-import { listMedia } from '@/api/client'
+import { listMedia } from '@/api/media'
 import MediaBrowser from '@/components/editor/MediaBrowser.vue'
 
-vi.mock('@/api/client', () => ({ listMedia: vi.fn().mockResolvedValue([]), uploadMedia: vi.fn() }))
+vi.mock('@/api/media', () => ({ listMedia: vi.fn().mockResolvedValue([]), uploadMedia: vi.fn() }))
 const global = { plugins: [createI18n({legacy:false,locale:'en',messages:{en}})] }
 const section = {id:'hero',name:'Hero',type:'hero' as const,style:'',reveal:'none' as const,band:{full_bleed:false,background_color:'',background_image:'',sticky:false,sticky_height:''},title:'',subtitle:'',cta_text:'',cta_url:'',hero_style:'stack' as const,hero_image:'art.png',background_video:'hero.webm',video_poster:'poster.webp',video_autoplay:true,video_loop:true,layers:[],buttons:[],css:'',css_enabled:false,script:null,script_enabled:false}
 it('edits the local video without autoplaying media in admin and preserves the image', async () => {

@@ -6,7 +6,7 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { listMedia, listSpaceMedia } from '@/api/client'
+import { listMedia, listSpaceMedia } from '@/api/media'
 import type { SpaceInfo } from '@/api/types'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'

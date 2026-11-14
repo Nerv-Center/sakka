@@ -4,13 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
-  getSpace, updateSpace, getSettings, listMediaBackends,
+  getSpace, updateSpace, getSettings,
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
   listUsers, getThemeAssignments,
   listGitRemotes,
 } from '@/api/client'
+import { listMediaBackends } from '@/api/media'
 import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry, GitRemoteInfo } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
 import { useSaveState } from '@/composables/useSaveState'

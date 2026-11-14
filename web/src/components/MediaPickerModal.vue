@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { listMedia } from '@/api/client'
+import { listMedia } from '@/api/media'
 import type { MediaEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import BaseModal from './ui/BaseModal.vue'
