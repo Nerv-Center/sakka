@@ -20,6 +20,7 @@ import { useDraftAutosave } from '@/composables/useDraftAutosave'
 import { useLiveBackendAutosave } from '@/composables/useLiveBackendAutosave'
 import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
 import { useCodemirror } from '@/composables/useCodemirror'
+import { postDocumentPath } from '@/editor/lspClient'
 import { useEditorSave } from '@/composables/useEditorSave'
 import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
@@ -749,8 +750,7 @@ export function usePostEditor() {
       enabled: (settings?.config.editor?.tinymist_lsp ?? false) && canWriteSpace.value,
       projectRootUri: settings?.project_root_uri ?? '',
       space: paramSpace ?? '',
-      category: paramCategory ?? '',
-      slug: paramSlug ?? '',
+      documentPath: postDocumentPath(paramSpace ?? '', paramCategory ?? '', paramSlug ?? ''),
     })
     if (!active) { destroyCM(); return }
     ready = true

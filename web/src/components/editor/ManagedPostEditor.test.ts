@@ -145,3 +145,9 @@ it.each([[false, 'Delete this article?'], [true, 'Delete this article? Unsaved c
   await flushPromises()
   expect(confirm).toHaveBeenCalledExactlyOnceWith(message)
 })
+
+it('gives the source editor the saved post file for the language server', async () => {
+  hoisted.transport = vi.fn()
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  expect(wrapper.findComponent({ name: 'WritingEditor' }).vm.$attrs.lsp).toEqual({ enabled: false, projectRootUri: '', space: 'blog', documentPath: 'content/blog/journal/a-story.typ' })
+})

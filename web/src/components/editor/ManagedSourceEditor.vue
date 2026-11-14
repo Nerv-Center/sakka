@@ -25,7 +25,7 @@ function restoreSelection(value: RawSelection) {
 }
 const settled = () => cm.settled()
 onMounted(async () => {
-  await cm.init(props.lsp ?? { enabled: false, projectRootUri: '', space: '', category: '', slug: '' })
+  await cm.init(props.lsp ?? { enabled: false, projectRootUri: '', space: '', documentPath: '' })
   cm.editorView.value?.contentDOM.setAttribute('aria-label', 'Typst source')
 })
 watch(() => props.active, async active => { if (active) { await nextTick(); cm.editorView.value?.requestMeasure() } })

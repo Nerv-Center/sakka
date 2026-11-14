@@ -10,7 +10,7 @@ vi.mock('@/api/client', () => ({ listLibModules: async () => [] }))
 vi.mock('./useAdminTheme', () => ({ useAdminTheme: () => ({ seed: ref('#345678') }) }))
 vi.mock('./useEditorTheme', () => ({ useEditorTheme: () => ({ editorMode: ref('light') }) }))
 
-const lsp = { enabled: false, projectRootUri: '', space: '', category: '', slug: '' }
+const lsp = { enabled: false, projectRootUri: '', space: '', documentPath: '' }
 const cleanups: (() => void)[] = []
 
 async function createEditor() {
@@ -417,4 +417,24 @@ describe('real Vim with an optional source session', () => {
     expect(session.snapshot().document.metadata.title).toBe('Later')
   })
 
+})
+
+describe('Typst language server', () => {
+  async function mockLanguageServer() {
+    const extension = vi.fn(async () => [])
+    vi.doMock('@/editor/lspClient', async importOriginal => ({ ...await importOriginal<typeof import('@/editor/lspClient')>(), typstLspExtension: extension }))
+    return extension
+  }
+  it('connects for the document path it is given', async () => {
+    const extension = await mockLanguageServer()
+    const editor = await createEditor()
+    await editor.init({ enabled: true, projectRootUri: 'file:///D:/site', space: 'alpha', documentPath: 'content/alpha/blog/my-post.typ' })
+    expect(extension).toHaveBeenCalledExactlyOnceWith('file:///D:/site', 'alpha', 'content/alpha/blog/my-post.typ')
+  })
+  it('does not connect without a document path', async () => {
+    const extension = await mockLanguageServer()
+    const editor = await createEditor()
+    await editor.init({ enabled: true, projectRootUri: 'file:///D:/site', space: 'alpha', documentPath: '' })
+    expect(extension).not.toHaveBeenCalled()
+  })
 })

@@ -38,6 +38,15 @@ const stripSnippets = EditorState.transactionFilter.of((tr) => {
 })
 
 /**
+ * The project-relative path of a post's source file, or '' when the post has
+ * no saved address yet. Posts live under content/<space>/<category>/<slug>.typ
+ * on the server filesystem (not <space>/posts/<category>/<slug>.typ).
+ */
+export function postDocumentPath(space: string, category: string, slug: string): string {
+  return space && category && slug ? `content/${space}/${category}/${slug}.typ` : ''
+}
+
+/**
  * Returns a CM6 extension that connects to the Sakka LSP proxy
  * (Axum WebSocket → tinymist lsp) for real-time Typst diagnostics
  * and smart autocomplete.
@@ -46,14 +55,13 @@ const stripSnippets = EditorState.transactionFilter.of((tr) => {
  *   by the settings endpoint. Correctly formatted for the server OS (i.e.
  *   includes drive letter on Windows).
  * @param space - Space slug (e.g. "default")
- * @param category - Category slug (e.g. "blog")
- * @param slug - Post slug (e.g. "my-post")
+ * @param documentPath - The document's file path relative to the project
+ *   root (e.g. "content/default/blog/my-post.typ"), see `postDocumentPath`.
  */
 export async function typstLspExtension(
   projectRootUri: string,
   space: string,
-  category: string,
-  slug: string,
+  documentPath: string,
 ): Promise<Extension> {
   // Obtain a short-lived (60s) single-use ticket for the WebSocket connection.
   // The session cookie authenticates this request; the ticket is then passed
@@ -79,12 +87,11 @@ export async function typstLspExtension(
 
   // Construct the documentUri that points to the actual .typ file on disk.
   // projectRootUri already ends without a trailing slash (e.g. file:///D:/mysite).
-  // Posts live under content/<space>/<category>/<slug>.typ on the server
-  // filesystem (not <space>/posts/<category>/<slug>.typ). Using the correct
-  // path is required for the per-space LSP proxy's uri_within_root check:
-  // a per-space ticket scopes the tinymist root to content/<space>, so the
-  // documentUri must start with that prefix or the proxy drops the message.
-  const documentUri = `${projectRootUri}/content/${space}/${category}/${slug}.typ`
+  // documentPath must be the file's real path under the project root: the
+  // per-space LSP proxy's uri_within_root check scopes a per-space ticket's
+  // tinymist root to content/<space>, so the documentUri must start with that
+  // prefix or the proxy drops the message.
+  const documentUri = `${projectRootUri}/${documentPath}`
 
   return [
     languageServer({

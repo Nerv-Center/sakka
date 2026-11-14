@@ -102,8 +102,8 @@ export interface LspConfig {
   enabled: boolean
   projectRootUri: string
   space: string
-  category: string
-  slug: string
+  /** The document's file path under the project root; '' when it has none. */
+  documentPath: string
 }
 
 export interface CursorPosition {
@@ -214,8 +214,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     if (disposed || !editorRef.value || editorView.value) return
 
     let lspExt: Extension[]
-    if (lsp.enabled && lsp.space && lsp.category && lsp.slug) {
-      const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.category, lsp.slug)
+    if (lsp.enabled && lsp.space && lsp.documentPath) {
+      const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.documentPath)
       if (disposed || !editorRef.value) return
       // Inject the wikilink source so `[[...]]` autocomplete works in LSP
       // mode too. The wrapper returns null when wikilink isn't active (blog

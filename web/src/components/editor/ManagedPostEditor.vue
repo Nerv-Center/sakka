@@ -8,6 +8,7 @@ import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { getPostDocument, movePostDocument, restorePostDocument } from '../../api/post-documents'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
+import { postDocumentPath } from '../../editor/lspClient'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
 import type { PostDocumentState, PostLocation, SaveCreationContext } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
@@ -42,7 +43,7 @@ const notice = computed(() => ({ message: error.value || actions.value?.message.
   pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value), recovery: owner.value?.recoveryOutcome.value }))
 const binding = computed(() => document.value?.tableSources.find(value => value.id === selectedBinding.value))
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
-const lsp = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, category: category.value, slug: owner.value?.saved.value?.location.slug ?? '' }))
+const languageServer = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, documentPath: postDocumentPath(props.space, category.value, owner.value?.saved.value?.location.slug ?? '') }))
 const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 let active = true
 function selection() { return writing.value?.selection() ?? noSelection }
@@ -184,7 +185,7 @@ defineExpose({ canLeave, owner })
         <div class="document-path"><span>Blog</span><span aria-hidden="true">/</span><span>{{ spaceName }}</span><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? 'Published' : 'Draft' }}</span></div>
         <div class="document-actions"><span class="save-status" role="status">{{ status }}</span><button :disabled="!owner || blocked" @click="save(!!owner?.pendingSave.value)">{{ owner?.pendingSave.value ? 'Retry save' : 'Save draft' }}</button><button class="primary" :disabled="!owner || blocked" @click="modal = 'publish'">Publish now<span class="i-carbon-arrow-right" aria-hidden="true"></span></button></div>
       </header>
-      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :lsp="lsp" :table-refresh-states="refresh?.states.value" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
+      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :lsp="languageServer" :table-refresh-states="refresh?.states.value" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
         </template>

@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import http from 'node:http'
 import { languageServer } from 'codemirror-languageserver'
-import { cleanSnippet, hasSnippetSyntax, typstLspExtension } from './lspClient'
+import { cleanSnippet, hasSnippetSyntax, postDocumentPath, typstLspExtension } from './lspClient'
 
 // Ticket and URI construction are local contracts. The language-server adapter
 // opens a WebSocket immediately, so keep its transport outside this unit test.
@@ -14,7 +14,7 @@ describe('typstLspExtension', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ ticket: 't' }), { status: 200 }),
     )
-    await typstLspExtension('file:///D:/site', 'alpha', 'blog', 'my-post')
+    await typstLspExtension('file:///D:/site', 'alpha', 'content/alpha/blog/my-post.typ')
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/lsp-ticket', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
@@ -28,6 +28,15 @@ describe('typstLspExtension', () => {
     expect(httpRequest).not.toHaveBeenCalled()
     httpRequest.mockRestore()
     fetchMock.mockRestore()
+  })
+})
+
+describe('postDocumentPath', () => {
+  it('names the post file under its space and category', () => {
+    expect(postDocumentPath('alpha', 'blog', 'my-post')).toBe('content/alpha/blog/my-post.typ')
+  })
+  it.each([['', 'blog', 'my-post'], ['alpha', '', 'my-post'], ['alpha', 'blog', '']])('is empty without a space, category or slug (%s, %s, %s)', (space, category, slug) => {
+    expect(postDocumentPath(space, category, slug)).toBe('')
   })
 })
 
