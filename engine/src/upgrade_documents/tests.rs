@@ -223,7 +223,7 @@ async fn a_missing_file_of_an_exported_post_is_left_for_the_build() {
 }
 
 #[tokio::test]
-async fn a_stale_file_of_a_published_post_is_rewritten_from_the_live_copy() {
+async fn a_stale_file_of_an_unexported_post_is_rewritten_from_the_live_copy() {
     let (tmp, pool, actor) = project().await;
     let first = create(&pool, &actor, "entry", RAW).await;
     let document = SourceEnvelope::parse(RAW.replace("Body A", "Body B"))
@@ -234,7 +234,7 @@ async fn a_stale_file_of_a_published_post_is_rewritten_from_the_live_copy() {
             .await
             .unwrap();
     assert_eq!(state.draft_revision, "2");
-    publish(&pool, &actor, &state, "generation-a", true).await;
+    publish(&pool, &actor, &state, "generation-a", false).await;
     let old: String = sqlx::query_scalar(sakka_db::sq(
         "SELECT raw_post FROM post_document_revisions WHERE post_id=$1 AND revision=1",
     ))
@@ -258,6 +258,77 @@ async fn a_stale_file_of_a_published_post_is_rewritten_from_the_live_copy() {
     .unwrap();
     assert_eq!(versions, 1);
     assert!(report.recorded.is_empty());
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_second_start_keeps_an_outside_revert_of_an_exported_post() {
+    let (tmp, pool, actor) = project().await;
+    let first = create(&pool, &actor, "entry", RAW).await;
+    let document = SourceEnvelope::parse(RAW.replace("Body A", "Body B"))
+        .unwrap()
+        .draft();
+    let state =
+        post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", document, None)
+            .await
+            .unwrap();
+    publish(&pool, &actor, &state, "generation-a", true).await;
+    let old: String = sqlx::query_scalar(sakka_db::sq(
+        "SELECT raw_post FROM post_document_revisions WHERE post_id=$1 AND revision=1",
+    ))
+    .bind(&state.post_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    std::fs::write(path(&tmp, "entry"), &old).unwrap();
+    let report = upgrade_files(&pool, tmp.path()).await;
+    assert!(report.written.is_empty());
+    assert!(report.recorded.is_empty());
+    assert_eq!(std::fs::read_to_string(path(&tmp, "entry")).unwrap(), old);
+    assert_eq!(
+        crate::builder::publications::file_edits::record_changed_files(&pool, tmp.path())
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(live_raw(&pool, &state.post_id).await, old);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn a_start_during_a_publication_keeps_the_published_file() {
+    let (tmp, pool, actor) = project().await;
+    let first = create(&pool, &actor, "entry", RAW).await;
+    publish(&pool, &actor, &first, "generation-a", false).await;
+    let live = live_raw(&pool, &first.post_id).await;
+    let updated = RAW.replace("Body A", "Body B");
+    let document = SourceEnvelope::parse(updated.clone()).unwrap().draft();
+    let state =
+        post_documents::save_document(&pool, actor.grant(), &first.post_id, "1", document, None)
+            .await
+            .unwrap();
+    assert_eq!(state.draft_revision, "2");
+    let op = sakka_db::publications::posts::enqueue_post(
+        &pool,
+        actor.grant(),
+        &state.post_id,
+        &state.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    sakka_db::publications::start(&pool, &op.id, "generation-b")
+        .await
+        .unwrap();
+    std::fs::write(path(&tmp, "entry"), &updated).unwrap();
+    let report = upgrade_files(&pool, tmp.path()).await;
+    assert!(report.written.is_empty());
+    assert!(report.recorded.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(path(&tmp, "entry")).unwrap(),
+        updated
+    );
+    assert_eq!(live_raw(&pool, &state.post_id).await, live);
     sakka_db::test_support::cleanup(pool).await;
 }
 

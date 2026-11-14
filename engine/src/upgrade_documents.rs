@@ -1,7 +1,7 @@
-//! A one-time pass that brings documents saved under the earlier rules into the slot,
-//! version and file model; safe to run on every start.
-//! It runs before the first sync while startup holds the project, writes post files only
-//! from a post's live copy, never deletes a file, and logs and skips a post it cannot handle.
+//! Startup reconciliation for posts saved under the earlier file rules.
+//! Rewrites or records files only for posts absent from the active export and without a
+//! queued or building publication. It runs before the first sync while startup holds the
+//! project, never deletes files, and logs and skips a post it cannot handle.
 use crate::builder::publications::{file_edits::read_file, post_exports::checked_path};
 use sakka_content::content::source_envelope::SourceEnvelope;
 use sakka_content::source_error::SourceError;
@@ -120,11 +120,14 @@ async fn upgrade_record(
         report.released.push(location.clone());
         return Ok(());
     }
+    if exported.contains(&record.post_id) || record.publishing {
+        return Ok(());
+    }
     let Some(live_hash) = record.live_hash.as_deref() else {
         return Ok(());
     };
     match (&text, file_hash.as_deref()) {
-        (None, _) if exported.contains(&record.post_id) || record.live_is_legacy => return Ok(()),
+        (None, _) if record.live_is_legacy => return Ok(()),
         (Some(_), Some(hash)) if hash == live_hash => return Ok(()),
         (Some(text), Some(hash))
             if !post_documents::is_known_source(pool, &record.post_id, hash).await? =>

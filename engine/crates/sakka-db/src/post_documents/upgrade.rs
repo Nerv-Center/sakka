@@ -35,6 +35,8 @@ pub struct RecordFile {
     /// `None` without a live copy, or after the post's file was removed.
     pub live_hash: Option<String>,
     pub live_is_legacy: bool,
+    /// A publication for this post is queued or building.
+    pub publishing: bool,
 }
 
 pub async fn record_files(pool: &Pool, after: &str) -> Result<Vec<RecordFile>, DocumentError> {
@@ -42,7 +44,8 @@ pub async fn record_files(pool: &Pool, after: &str) -> Result<Vec<RecordFile>, D
         "SELECT h.post_id,COALESCE(s.space,h.space),COALESCE(s.category,h.category),COALESCE(s.slug,h.slug),
          CASE WHEN r.post_id IS NOT NULL AND {UNTOUCHED} THEN r.source_hash ELSE NULL END,
          CASE WHEN h.file_removed THEN NULL ELSE v.source_hash END,
-         COALESCE(v.origin='legacy',FALSE)
+         COALESCE(v.origin='legacy',FALSE),
+         EXISTS(SELECT 1 FROM publication_operations o JOIN post_publication_resources pr ON pr.id=o.resource_id WHERE o.resource_kind='post' AND pr.post_id=h.post_id AND o.status IN ('queued','building'))
          FROM post_document_heads h
          LEFT JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=1
          LEFT JOIN post_published_sources s ON s.post_id=h.post_id
@@ -57,11 +60,21 @@ pub async fn record_files(pool: &Pool, after: &str) -> Result<Vec<RecordFile>, D
         Option<String>,
         Option<String>,
         bool,
+        bool,
     )> = sqlx::query_as(sq(&sql)).bind(after).fetch_all(pool).await?;
     Ok(rows
         .into_iter()
         .map(
-            |(post_id, space, category, slug, untouched_hash, live_hash, live_is_legacy)| {
+            |(
+                post_id,
+                space,
+                category,
+                slug,
+                untouched_hash,
+                live_hash,
+                live_is_legacy,
+                publishing,
+            )| {
                 RecordFile {
                     post_id,
                     location: PostLocation {
@@ -72,6 +85,7 @@ pub async fn record_files(pool: &Pool, after: &str) -> Result<Vec<RecordFile>, D
                     untouched_hash,
                     live_hash,
                     live_is_legacy,
+                    publishing,
                 }
             },
         )
