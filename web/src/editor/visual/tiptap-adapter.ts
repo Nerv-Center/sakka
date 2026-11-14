@@ -5,11 +5,13 @@ import { prepareTableEdit, type TableOperation } from './table-preview'
 import { isTable } from './table-projection'
 import type { Editor } from '@tiptap/core'
 import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
-import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
 import { present, presentMarks, type VisualFrame, type VisualRun } from './tiptap-presentation'
 import { advanceCommandProjection } from './tiptap-projection'
+import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
+import { boundaryEdit, selectionEdit } from './tiptap-range'
 import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
@@ -29,7 +31,7 @@ type SelectionHint = { raw: RawSelection; anchor: number; head: number; revision
 /** Own source first, then dispatch through ProseMirror's public view hook. */
 export function attachVisualEditor(editor: Editor, session: SourceSession, getProjection: () => Projection, options: VisualEditorOptions = {}): VisualEditorAdapter {
   const view = editor.view, originalDispatch = view.props.dispatchTransaction!.bind(view)
-  const originalEvents = view.props.handleDOMEvents, originalKeydown = view.props.handleKeyDown
+  const originalEvents = view.props.handleDOMEvents, originalKeydown = view.props.handleKeyDown, originalKeypress = view.props.handleKeyPress
   let frame = present(getProjection(), editor.schema, session.snapshot().document.body, session.snapshot().document.tableSources)
   let destroyed = false, committing = false, sequence = 0, composition: Composition | undefined
   let endTimer: ReturnType<typeof setTimeout> | undefined, pendingSelection: RawSelection | undefined, deferredChange: AppliedTransaction | undefined
@@ -154,10 +156,34 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (!expected.eq(next)) return undefined
     return { kind: 'replace', text, ...target(item, from, to), historyGroup: historyGroup ?? `visual-block:${item.block.range.from}` }
   }
+  /** Apply a planned source edit and show its local projection until the parser catches up. */
+  function commitPlan(plan: RangePlan): boolean {
+    const snapshot = session.snapshot()
+    session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
+    committing = true
+    let change: AppliedTransaction
+    try {
+      const result = session.transact(plan.transaction)
+      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      change = result
+    } finally { committing = false; session.closeHistoryGroup() }
+    install(present({ ...plan.projection, revision: change.revision }, editor.schema, change.document.body, change.document.tableSources), change.selectionAfter)
+    remember(change.document.body, frame.projection)
+    return true
+  }
+  /** A block built locally is stale until its parse arrives; that refusal stays silent so the next key can retry. */
+  function commitRange(edit: RangeEdit): boolean {
+    const plan = planRangeEdit(frame.projection, edit, session.snapshot())
+    if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
+    return commitPlan(plan)
+  }
   function dispatch(transaction: Transaction): void {
     if (destroyed) return
     if (!transaction.before.eq(editor.state.doc)) { report('stale_revision'); return }
     if (transaction.selectionSet) selectionHint = undefined
+    // Deleting a selection can set stored marks; a selection across runs or blocks goes to the range planner first.
+    const range = !composition && transaction.docChanged ? selectionEdit(frame, editor.state, transaction, `visual-range:${sequence + 1}`) : undefined
+    if (range) { sequence++; if (!commitRange(range)) view.updateState(view.state); return }
     if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { report('unsupported_edit'); return }
     if (composition || !transaction.docChanged) { originalDispatch(transaction.setMeta('addToHistory', false)); return }
     const step = transaction.steps.length === 1 ? transaction.steps[0] : undefined
@@ -276,6 +302,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     }
     return true
   }
+  /** Select the block next to the caret's top-level block, so a second key removes it whole. */
+  function selectNeighbour(backward: boolean): void {
+    const $head = editor.state.selection.$head
+    const at = backward ? $head.before(1) - (editor.state.doc.resolve($head.before(1)).nodeBefore?.nodeSize ?? 0) : $head.after(1)
+    selectionHint = undefined
+    originalDispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)).setMeta('addToHistory', false))
+  }
   function finishComposition(): void {
     const pending = composition
     if (!pending || destroyed) return
@@ -299,6 +332,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function startComposition(): void {
     if (endTimer) { clearTimeout(endTimer); endTimer = undefined }
     if (composition || destroyed) return
+    // Composition text replaces one run only, so a selection across runs or blocks goes first.
+    const range = selectionEdit(frame, editor.state, editor.state.tr.deleteSelection(), `visual-range:${sequence + 1}`)
+    if (range) { sequence++; commitRange(range) }
     session.closeHistoryGroup()
     composition = { state: editor.state, frame, revision: session.snapshot().revision }
     options.onCompositionChange?.(true)
@@ -310,9 +346,21 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { if (event.shiftKey) redo(); else undo(); event.preventDefault(); return true }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { redo(); event.preventDefault(); return true }
       if (event.key === 'Tab' && tabCell(event.shiftKey)) { event.preventDefault(); return true }
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        synchronizeDOMSelection()
+        const backward = event.key === 'Backspace'
+        const edit = boundaryEdit(frame, editor.state, backward ? 'backward' : 'forward', `visual-range:${sequence + 1}`)
+        if (edit === undefined) return originalKeydown?.(view, event) ?? false
+        event.preventDefault()
+        if (edit === 'select') selectNeighbour(backward)
+        else if (edit !== 'none') { sequence++; commitRange(edit) }
+        return true
+      }
       if (event.key === 'Enter') { synchronizeDOMSelection(); run({ kind: event.shiftKey ? 'break' : 'paragraph' }); event.preventDefault(); return true }
       return originalKeydown?.(view, event) ?? false
     },
+    // Text typed over a selection across blocks is inserted from the editor's selection, which must be current.
+    handleKeyPress(view, event) { if (!composition) synchronizeDOMSelection(); return originalKeypress?.(view, event) ?? false },
     handleDOMEvents: { ...originalEvents,
       paste(view, event) {
         if (!tableSelection()) return originalEvents?.paste?.(view, event) ?? false
@@ -351,7 +399,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if (destroyed) return
       destroyed = true; if (endTimer) clearTimeout(endTimer)
       composition = undefined; unsubscribe(); cache.length = 0
-      view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown })
+      view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown, handleKeyPress: originalKeypress })
       for (const resolve of waiters.splice(0)) resolve()
       session.closeHistoryGroup()
     },

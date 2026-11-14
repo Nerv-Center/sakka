@@ -12,7 +12,12 @@ const point = (at: number): ByteRange => ({ from: at, to: at })
 const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
 const maxBodyBytes = 4 * 1024 * 1024
 
-/** Replace raw bytes [from, to) of the base revision with rich inline content. */
+/**
+ * Replace raw bytes [from, to) of the base revision with rich inline content. An end at a text
+ * block's outer edge counts as that block's content edge. The parser merges blank-line
+ * separators into a neighbouring opaque block, so removing a whole Typst, rule, table or media
+ * block passes its first to its last byte that is not whitespace, not its node range.
+ */
 export type RangeEdit = { from: number; to: number; content: InlineRun[]; selection: RawSelection; historyGroup: string }
 /** The source edit and the projection of its result, built without the parser. */
 export type RangePlan = { transaction: DocumentTransaction; projection: Projection }
