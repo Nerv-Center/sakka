@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
+import { defineComponent, h, markRaw, ref } from 'vue'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
 import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
 import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
@@ -24,9 +24,6 @@ vi.mock('../../api/post-documents', async importOriginal => ({
     return { ...saved, draftRevision: '2', location: { space: 'blog', category, slug } }
   }),
 }))
-vi.mock('../../composables/visual-post/projection', () => ({
-  createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
-}))
 vi.mock('../../composables/visual-post/preview', () => ({
   createDocumentPreview: () => ({ state: ref({ status: 'idle' }), html: ref(''), compile() {}, invalidate() {}, setEnabled() {}, dispose() {} }),
 }))
@@ -34,13 +31,13 @@ vi.mock('../../composables/visual-post/refresh', () => ({
   createTableRefresh: () => ({ states: ref({}), refresh() {}, dispose() {} }),
 }))
 
-// The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
-const surface = (name: string) => defineComponent({ name, inheritAttrs: false, setup(_, { expose }) {
-  expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {} })
-  return () => h('div')
+// The writing editor is replaced by a stub that renders the host's slots and exposes the calls the page makes on it.
+const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, setup(_, { expose, slots }) {
+  expose({ settled: async () => {}, composing: () => false, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), undo() {}, redo() {}, focus() {} })
+  return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
-const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor'), ManagedEditorDialog: dialog }
+const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog }
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {

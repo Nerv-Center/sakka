@@ -1,0 +1,126 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { createDocumentProjection } from '../../composables/visual-post/projection'
+import { insertSourceTable } from '../../composables/visual-post/source-table'
+import type { LspConfig } from '../../composables/useCodemirror'
+import { runSourceCommand } from '../../editor/visual/source-commands'
+import { createCoordinates } from '../../editor/visual/source-coordinates'
+import { encodeTableInput } from '../../editor/visual/table-content'
+import type { EditorPreview } from '../../editor/visual/editor-host'
+import type { ParsedTable } from '../../editor/visual/clipboard'
+import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
+import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
+import type { TableRefreshState } from '../../editor/visual/tiptap-table-view'
+import VisualDocument from './VisualDocument.vue'
+import ManagedSourceEditor from './ManagedSourceEditor.vue'
+import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
+import ManagedEditorDialog from './ManagedEditorDialog.vue'
+import TableImportDialog from './TableImportDialog.vue'
+
+const props = defineProps<{ session: SourceSession; preview: EditorPreview; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean }>()
+const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
+const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
+const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'link' | 'preview'>(null), notice = ref('')
+const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref('')
+const parser = createDocumentProjection(props.session)
+let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
+let pendingVisualSelection: RawSelection | undefined
+const stopSession = props.session.subscribe(change => { remembered = change.selectionAfter })
+function selection() { return (mode.value === 'source' ? source.value?.selection() : visual.value?.selection()) ?? remembered }
+function remember() { remembered = selection() }
+async function settled() { await Promise.all([source.value?.settled(), visual.value?.settled()]) }
+function composing() { return !!source.value?.composing() || !!visual.value?.composing }
+async function switchMode(next?: 'visual' | 'source', range?: ByteRange) {
+  await settled(); if (!active) return
+  remember(); props.session.closeHistoryGroup()
+  if (range) remembered = { anchor: range.from, head: range.to, affinity: 'after' }
+  mode.value = next ?? (mode.value === 'visual' ? 'source' : 'visual')
+  await nextTick()
+  if (mode.value === 'source') { source.value?.restoreSelection(remembered); source.value?.focus() }
+  else { pendingVisualSelection = remembered; restoreVisualSelection() }
+}
+function restoreVisualSelection() { if (mode.value === 'visual' && pendingVisualSelection && visual.value?.restoreSelection(pendingVisualSelection)) { pendingVisualSelection = undefined; visual.value?.focus() } }
+watch(() => parser.projection.value, async () => { await nextTick(); restoreVisualSelection() })
+function editRejected(error: EditRejected) { notice.value = error.code === 'limit' ? 'This edit exceeds the document limit.' : 'This change needs Typst source. Open Typst to edit it.' }
+async function command(id: string) {
+  await settled(); if (!active) return
+  const session = props.session; notice.value = ''
+  if (id === 'undo' || id === 'redo') { if (mode.value === 'visual') visual.value?.[id](); else session[id](); return }
+  if (id === 'table') { tableError.value = ''; modal.value = 'table'; return }
+  if (id === 'link') {
+    const body = session.snapshot().document.body, coordinates = createCoordinates(body), a = coordinates.rawByteToUtf16(remembered.anchor), b = coordinates.rawByteToUtf16(remembered.head)
+    linkText.value = typeof a === 'number' && typeof b === 'number' ? body.slice(Math.min(a, b), Math.max(a, b)) : ''
+    linkUrl.value = 'https://'; linkError.value = ''; modal.value = 'link'; return
+  }
+  if (mode.value === 'visual') {
+    if (id === 'bold' || id === 'italic') { visual.value?.run({ kind: 'inlineMark', mark: id === 'bold' ? 'strong' : 'emphasis', action: 'add' }); return }
+    if (['paragraph', 'h1', 'h2', 'h3'].includes(id)) { visual.value?.run({ kind: 'heading', level: id === 'paragraph' ? 0 : Number(id[1]) as 1 | 2 | 3 }); return }
+    if (id === 'linebreak') { visual.value?.run({ kind: 'break' }); return }
+  }
+  if (id === 'paragraph') { sourceParagraph(); return }
+  const result = runSourceCommand(id === 'linebreak' ? { kind: 'linebreak' } : { kind: 'snippet', id }, remembered, session)
+  if (result.kind === 'rejected') editRejected(result)
+  else { remembered = result.selectionAfter; if (mode.value === 'source') source.value?.focus() }
+}
+function sourceParagraph() {
+  const session = props.session, snapshot = session.snapshot(), coordinates = createCoordinates(snapshot.document.body), selected = coordinates.rawByteToUtf16(remembered.head)
+  if (typeof selected !== 'number') return
+  let start = selected
+  while (start > 0 && !['\n', '\r'].includes(snapshot.document.body[start - 1]!)) start--
+  const prefix = snapshot.document.body.slice(start).match(/^={1,3} /)?.[0]
+  if (!prefix) return
+  const at = coordinates.rawUtf16ToByte(start)
+  if (typeof at !== 'number') return
+  const result = session.transact({ baseRevision: snapshot.revision, origin: 'toolbar', edits: [{ range: { from: at, to: at + prefix.length }, expected: prefix, insert: '' }], selection: remembered, historyGroup: `paragraph:${snapshot.revision}` })
+  if (result.kind === 'rejected') editRejected(result)
+}
+function insertLink() {
+  const encoded = encodeTableInput({ header: false, rows: [[[ { kind: 'link', href: linkUrl.value, children: [{ kind: 'text', text: linkText.value }] } ]]] })
+  if ('code' in encoded || !linkText.value) { linkError.value = 'Enter link text and a valid HTTP, HTTPS, or email URL.'; return }
+  const session = props.session, snapshot = session.snapshot(), coordinates = createCoordinates(snapshot.document.body)
+  const from = Math.min(remembered.anchor, remembered.head), to = Math.max(remembered.anchor, remembered.head), a = coordinates.rawByteToUtf16(from), b = coordinates.rawByteToUtf16(to)
+  if (typeof a !== 'number' || typeof b !== 'number') return
+  const insert = encoded.rows[0]![0]!.raw, end = from + new TextEncoder().encode(insert).length
+  const result = session.transact({ baseRevision: snapshot.revision, origin: 'toolbar', edits: [{ range: { from, to }, expected: snapshot.document.body.slice(a, b), insert }], selection: remembered,
+    selectionAfter: { anchor: end, head: end, affinity: 'after' }, historyGroup: `link:${snapshot.revision}` })
+  if (result.kind === 'rejected') editRejected(result); else modal.value = null
+}
+function importTable(value: { input: ParsedTable; provenance?: ImportProvenance }) {
+  const inserted = mode.value === 'visual' ? visual.value?.importTable(value.input, value.provenance)
+    : insertSourceTable(props.session, remembered, value.input, value.provenance).kind === 'applied'
+  if (inserted) modal.value = null
+  else tableError.value = 'This table could not be inserted here. Open Typst to choose an insertion point.'
+}
+async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
+function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
+function focus() { if (mode.value === 'source') source.value?.focus(); else visual.value?.focus() }
+onBeforeUnmount(() => { active = false; stopSession(); parser.dispose() })
+defineExpose({ selection, settled, composing, undo: () => { void command('undo') }, redo: () => { void command('redo') }, focus })
+</script>
+
+<template>
+  <div class="writing-editor">
+    <ManagedWritingToolbar :mode="mode" :disabled="disabled" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
+    <slot name="notices"></slot>
+    <div v-if="notice" class="editor-notice" role="status"><span>{{ notice }}</span></div>
+    <div class="editor-scroll">
+      <article v-show="mode === 'visual'" class="manuscript" aria-label="Article editor">
+        <slot name="head"></slot>
+        <p v-if="parser.loading.value" class="projection-status" role="status">Opening writing view…</p>
+        <div v-if="parser.error.value" class="projection-status" role="alert">{{ parser.error.value }} <button @click="switchMode('source')">Open Typst</button></div>
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :refresh-states="tableRefreshStates" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" />
+      </article>
+      <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
+    </div>
+    <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
+    <ManagedEditorDialog v-if="modal === 'link'" title="Insert link" @close="closeModal"><form @submit.prevent="insertLink"><label>Text<input v-model="linkText" required></label><label>URL<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">Cancel</button><button class="primary" type="submit">Insert link</button></div></form></ManagedEditorDialog>
+    <ManagedEditorDialog v-if="modal === 'preview'" title="Article preview" wide @close="closeModal">
+      <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? 'Preview up to date' : preview.state.value.status === 'loading' ? 'Compiling preview…' : preview.state.value.status === 'error' ? (preview.html.value ? 'Preview failed. Showing the last successful preview.' : 'Preview failed.') : 'Preview is out of date.' }}</span><button @click="preview.compile">Refresh</button></div>
+      <details v-if="preview.state.value.status !== 'idle' && preview.state.value.diagnostics?.length"><summary>Preview errors</summary><p v-for="(diagnostic, index) in preview.state.value.diagnostics" :key="index">{{ diagnostic.message }}</p></details>
+      <iframe v-if="preview.html.value" class="article-preview" title="Article preview" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
+    </ManagedEditorDialog>
+  </div>
+</template>
+<style scoped>
+.writing-editor { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+</style>

@@ -98,7 +98,7 @@ interface UseCodemirrorOptions {
   onWikilinkJump?: Ref<((slug: string) => void) | null>
 }
 
-interface LspConfig {
+export interface LspConfig {
   enabled: boolean
   projectRootUri: string
   space: string

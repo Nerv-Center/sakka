@@ -10,7 +10,7 @@ vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 function mountSource(session: ReturnType<typeof createSourceSession>) {
-  const wrapper = mount(ManagedSourceEditor, { props: { session, active: true, space: 'blog', category: 'journal', slug: 'a-story' }, attachTo: document.body })
+  const wrapper = mount(ManagedSourceEditor, { props: { session, active: true, lsp: { enabled: false, projectRootUri: '', space: 'blog', category: 'journal', slug: 'a-story' } }, attachTo: document.body })
   wrappers.push(wrapper)
   const view = EditorView.findFromDOM(wrapper.element.querySelector('.cm-content')!)!
   return { wrapper, view }
