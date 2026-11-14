@@ -143,7 +143,7 @@ async fn publish_without_render(
 }
 
 #[tokio::test]
-async fn an_unchanged_file_needs_no_write_transaction() {
+async fn an_unchanged_file_skips_the_publication_queue_lock() {
     let tmp = tempfile::TempDir::new().unwrap();
     let project_path = tmp.path();
     fs::create_dir_all(project_path.join("content/news/articles")).unwrap();
