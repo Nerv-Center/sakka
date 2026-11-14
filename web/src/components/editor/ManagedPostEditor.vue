@@ -16,6 +16,7 @@ import WritingEditor from './WritingEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
+import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedArticleSettings from './ManagedArticleSettings.vue'
 import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 
@@ -37,6 +38,8 @@ const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSl
 const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value)
 const error = computed(() => owner.value?.error.value || actions.value?.error.value || feedback.value)
 const status = computed(() => owner.value?.busy.value ? 'Saving…' : owner.value?.pendingSave.value ? 'Save not confirmed' : owner.value?.conflict.value ? 'Newer saved version available' : owner.value?.dirty.value ? 'Unsaved changes' : owner.value?.saved.value ? 'All changes saved' : 'Not saved')
+const notice = computed(() => ({ message: error.value || actions.value?.message.value || owner.value?.storageMessage.value || '', conflict: !!owner.value?.conflict.value,
+  pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value), recovery: owner.value?.recoveryOutcome.value }))
 const binding = computed(() => document.value?.tableSources.find(value => value.id === selectedBinding.value))
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
 const lsp = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, category: category.value, slug: owner.value?.saved.value?.location.slug ?? '' }))
@@ -183,12 +186,7 @@ defineExpose({ canLeave, owner })
       </header>
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :lsp="lsp" :table-refresh-states="refresh?.states.value" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
-          <div v-if="error || owner?.storageMessage.value || actions?.message.value" class="editor-notice" role="status">
-            <span>{{ error || actions?.message.value || owner?.storageMessage.value }}</span>
-            <button v-if="owner?.conflict.value" @click="modal = 'versions'">Versions</button><button v-if="owner?.conflict.value" @click="resolveConflict">Keep my changes</button>
-            <button v-if="actions?.pending.value" :disabled="actions.busy.value || owner?.busy.value" @click="actions.retry">Retry</button>
-            <details v-if="owner?.recoveryOutcome.value.error"><summary>Storage details</summary><p>Operation: {{ owner.recoveryOutcome.value.operation }}</p><p>{{ toErrorMessage(owner.recoveryOutcome.value.error) }}</p><p>{{ owner.recoveryOutcome.value.saved ? 'Saved on this device.' : owner.recoveryOutcome.value.fallback.saved ? 'Available only in this tab.' : 'Not saved.' }}</p></details>
-          </div>
+          <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
         </template>
         <template #head>
           <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="modal = 'settings'" @history="$event ? writing?.redo() : writing?.undo()" />
@@ -196,12 +194,7 @@ defineExpose({ canLeave, owner })
       </WritingEditor>
       <template v-else>
         <ManagedWritingToolbar mode="visual" :disabled="true" />
-        <div v-if="error || owner?.storageMessage.value || actions?.message.value" class="editor-notice" role="status">
-          <span>{{ error || actions?.message.value || owner?.storageMessage.value }}</span>
-          <button v-if="owner?.conflict.value" @click="modal = 'versions'">Versions</button><button v-if="owner?.conflict.value" @click="resolveConflict">Keep my changes</button>
-          <button v-if="actions?.pending.value" :disabled="actions.busy.value || owner?.busy.value" @click="actions.retry">Retry</button>
-          <details v-if="owner?.recoveryOutcome.value.error"><summary>Storage details</summary><p>Operation: {{ owner.recoveryOutcome.value.operation }}</p><p>{{ toErrorMessage(owner.recoveryOutcome.value.error) }}</p><p>{{ owner.recoveryOutcome.value.saved ? 'Saved on this device.' : owner.recoveryOutcome.value.fallback.saved ? 'Available only in this tab.' : 'Not saved.' }}</p></details>
-        </div>
+        <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
         <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">Loading draft…</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
         <p v-else-if="loadError" class="loading-document" role="alert">{{ loadError }}</p>
       </template>

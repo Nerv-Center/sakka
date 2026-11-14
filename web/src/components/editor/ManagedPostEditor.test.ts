@@ -37,7 +37,7 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
   return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
-const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog }
+const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false }
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
