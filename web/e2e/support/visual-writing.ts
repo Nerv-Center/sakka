@@ -54,6 +54,14 @@ export async function routeEditorApi(page: Page, store: DocumentStore): Promise<
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision: '2', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }
       store.record(state); await route.fulfill({ json: state }); return
     }
+    if (/\/post-documents\/[^/]+$/.test(url.pathname) && method === 'GET' && store.latest()) { await route.fulfill({ json: store.latest() }); return }
+    if (url.pathname.endsWith('/spaces/blog/media') && method === 'GET') { await route.fulfill({ json: store.media }); return }
+    if (url.pathname.endsWith('/api/media') && method === 'POST') {
+      const upload = route.request().postDataBuffer(), name = /filename="([^"]*)"/.exec(upload?.toString('latin1') ?? '')?.[1] ?? ''
+      store.uploads.push({ name, bytes: upload?.length ?? 0 })
+      if (store.failNextUpload) { const { status, error } = store.failNextUpload; store.failNextUpload = undefined; await route.fulfill({ status, json: { error } }); return }
+      await route.fulfill({ json: {} }); return
+    }
     if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
     await route.fulfill({ json: [] })
   })

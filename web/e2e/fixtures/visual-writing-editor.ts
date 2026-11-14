@@ -4,13 +4,15 @@ import '../../src/styles/admin-tokens.css'
 import 'virtual:uno.css'
 import ManagedPostEditor from '../../src/components/editor/ManagedPostEditor.vue'
 import { documentFixture, ids, postFixture } from '../../src/composables/visual-post/test-fixtures'
+import { getPostDocument } from '../../src/api/post-documents'
 import i18n from '../../src/i18n'
 import { useAdminTheme } from '../../src/composables/useAdminTheme'
 import type { SourceSnapshot } from '../../src/editor/visual/document-types'
 import type { PostDocumentState } from '../../src/editor/visual/save-flight'
 export type ManagedFixture = { snapshot(): SourceSnapshot | undefined; saved(): PostDocumentState | undefined; backEvents(): number }
 const editor = ref<InstanceType<typeof ManagedPostEditor>>(), params = new URLSearchParams(location.search)
-const initial = params.has('existing') ? postFixture(documentFixture('Hello world\r\n\r\n== A heading\n\nA paragraph with *bold* text.\n\n#custom[keep this exactly]')) : undefined
+let initial = params.has('existing') ? postFixture(documentFixture('Hello world\r\n\r\n== A heading\n\nA paragraph with *bold* text.\n\n#custom[keep this exactly]')) : undefined
+if (params.has('stored')) initial = await getPostDocument(ids.post)
 if (params.has('body') && initial) initial.document.body = params.get('body')!
 if (params.has('large') && initial) {
   const paragraph = 'The morning walk follows the harbour, passing quiet streets and familiar gardens. Take time to notice the changing light and the small details along the water. '
