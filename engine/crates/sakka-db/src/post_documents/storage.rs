@@ -260,7 +260,11 @@ pub(super) async fn load_retained_head(
 ) -> Result<Head, DocumentError> {
     read_head(conn, post, false).await
 }
-async fn read_head(conn: &mut Connection, post: &str, lock: bool) -> Result<Head, DocumentError> {
+pub(super) async fn read_head(
+    conn: &mut Connection,
+    post: &str,
+    lock: bool,
+) -> Result<Head, DocumentError> {
     let sql = format!("SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE post_id=$1");
     #[cfg(feature = "postgres")]
     let sql = if lock {

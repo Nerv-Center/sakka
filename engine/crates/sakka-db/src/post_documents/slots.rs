@@ -69,7 +69,7 @@ pub async fn list_slots(
     Ok(slots)
 }
 
-async fn insert_in(
+pub(super) async fn insert_in(
     tx: &mut Tx<'_>,
     post: &str,
     revision: i64,

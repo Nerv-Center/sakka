@@ -841,6 +841,7 @@ mod retained_tests;
 mod write_answers_tests;
 
 mod write_paths;
+mod upgrade_tests;
 
 #[tokio::test]
 async fn non_blog_space_answers_invalid_from_document_store() {

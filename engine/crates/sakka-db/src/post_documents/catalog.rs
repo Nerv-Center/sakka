@@ -4,7 +4,7 @@ use super::*;
 use sakka_content::content::source_envelope::PostEditableMetadata;
 use sqlx::Row;
 mod backfill;
-pub(crate) use backfill::backfill;
+pub(crate) use backfill::{SkippedHead, backfill};
 
 /// Join only revision identity metadata; no immutable source column is selected.
 pub(super) const METADATA_JOINS: &str = "LEFT JOIN post_document_catalog c ON c.post_id=h.post_id

@@ -87,7 +87,7 @@ fn hash(raw: &str) -> String {
 fn stored(message: &str) -> DocumentError {
     DocumentError::Storage(anyhow::anyhow!("{message}"))
 }
-fn decode(json: &str) -> Result<PublishedPostInput, DocumentError> {
+pub(crate) fn decode(json: &str) -> Result<PublishedPostInput, DocumentError> {
     let input: PublishedPostInput =
         serde_json::from_str(json).map_err(|e| DocumentError::Storage(e.into()))?;
     input

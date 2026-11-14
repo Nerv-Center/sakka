@@ -78,7 +78,13 @@ async fn private_catalog_upgrade_rejects_unverified_canonical_raw_hash() {
     )
     .await;
     crate::test_support::finish_migrations(&p).await;
-    assert!(backfill(&p).await.is_err());
+    let skipped = backfill(&p).await.unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].location, "news/general/bad");
+    assert_eq!(
+        skipped[0].reason,
+        "Private post metadata is missing, stale or corrupt"
+    );
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_document_catalog")
         .fetch_one(&p)
         .await

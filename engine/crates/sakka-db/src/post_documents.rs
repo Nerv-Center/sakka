@@ -10,7 +10,6 @@ mod draft_actions;
 pub use draft_actions::{RestoreSource, discard_draft, restore_version};
 mod file_edits;
 mod first_save;
-pub(crate) use catalog::backfill as backfill_catalog;
 pub(crate) use file_edits::publishing_in;
 pub use file_edits::{
     FileEditOutcome, FileEditSource, live_locations, record_file_edit, record_file_edit_in,
@@ -27,6 +26,8 @@ mod mutations;
 mod proofs;
 mod queries;
 mod retained;
+mod upgrade;
+pub use upgrade::{UpgradeReport, upgrade_documents};
 pub use queries::revision_metadata_newest;
 pub use queries::{
     PostDocumentSummary, RevisionSummary, get_revision, list_documents, revision_metadata,
