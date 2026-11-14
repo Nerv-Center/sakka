@@ -152,7 +152,9 @@ pub(super) async fn replace_draft_in(
         now,
     )
     .await?;
-    follow_schedule_in(tx, &h.post_id, h.draft_revision).await?;
+    if kept {
+        follow_schedule_in(tx, &h.post_id, h.draft_revision).await?;
+    }
     index_draft_in(tx, h, text).await?;
     Ok(())
 }

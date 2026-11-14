@@ -1,9 +1,13 @@
-//! Media reference lookups and authorized draft rewrites preserve older revisions.
+//! Authorized media renames rewrite current drafts as automatic saves and scheduled
+//! revisions as kept saves. Schedules never move to automatic saves.
 //! Live source lookup does not check access or write files; callers own those steps.
 
 use crate::grant_authority::{GrantActor, GrantError, WriteActor, space_grant};
 use crate::post_documents::draft_actions::replace_draft_in;
-use crate::post_documents::storage::{Tx, check_grant, envelope_at, lock_writable_head};
+use crate::post_documents::slots::{add_server_slot_in, follow_schedule_in};
+use crate::post_documents::storage::{
+    Tx, allocate_revision_in, check_grant, envelope_at, insert_revision_at, lock_writable_head,
+};
 use crate::post_documents::{DocumentError, DocumentReader, HeadScope, PostLocation};
 use crate::{Pool, Transaction, begin_write, sq};
 use sakka_content::content::source_envelope::SourceEnvelope;
@@ -12,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 const SELECT: &str = "SELECT h.post_id,h.space,h.category,h.slug,h.owner_id,r.raw_post \
     FROM post_document_heads h JOIN post_document_revisions r \
     ON r.post_id=h.post_id AND r.revision=h.draft_revision WHERE h.deleted_at IS NULL";
+
+const SCHEDULED_SELECT: &str = "SELECT h.post_id,h.space,h.category,h.slug,h.owner_id,r.raw_post FROM post_document_heads h JOIN post_document_schedules sc ON sc.post_id=h.post_id AND sc.state='waiting' JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=sc.saved_revision WHERE h.deleted_at IS NULL";
 
 fn quoted_like(name: &str) -> (String, String) {
     let escaped = name
@@ -65,6 +71,14 @@ async fn drafts_naming(
     tx: &mut Tx<'_>,
     names: &[String],
 ) -> Result<Vec<(String, PostLocation, Option<i64>, String)>, DocumentError> {
+    texts_naming(tx, SELECT, names).await
+}
+
+async fn texts_naming(
+    tx: &mut Tx<'_>,
+    select: &str,
+    names: &[String],
+) -> Result<Vec<(String, PostLocation, Option<i64>, String)>, DocumentError> {
     let mut distinct = HashSet::new();
     let quoted: Vec<_> = names
         .iter()
@@ -78,7 +92,7 @@ async fn drafts_naming(
         .map(|i| format!("r.raw_post LIKE ${i} ESCAPE '!'"))
         .collect::<Vec<_>>()
         .join(" OR ");
-    let sql = format!("{SELECT} AND ({predicates}) ORDER BY h.space,h.category,h.slug");
+    let sql = format!("{select} AND ({predicates}) ORDER BY h.space,h.category,h.slug");
     let mut query = sqlx::query_as(sq(&sql));
     for (pattern, _) in &quoted {
         query = query.bind(pattern);
@@ -203,7 +217,8 @@ pub struct DraftMediaRewrite {
     pub failed: Vec<(PostLocation, DocumentError)>,
 }
 
-/// Save renamed media references as new, non-kept slots under current write authority.
+/// Rewrite the current draft as an automatic save and the scheduled revision as a kept
+/// save under current write authority. Schedules never move to automatic saves.
 pub async fn rewrite_draft_media(
     pool: &Pool,
     actor: GrantActor<'_>,
@@ -217,7 +232,10 @@ pub async fn rewrite_draft_media(
             names.push(from.clone());
         }
     }
-    let candidates = drafts_naming(&mut tx, &names).await?;
+    let mut candidates = drafts_naming(&mut tx, &names).await?;
+    candidates.extend(texts_naming(&mut tx, SCHEDULED_SELECT, &names).await?);
+    let mut seen = HashSet::new();
+    candidates.retain(|(post_id, _, _, _)| seen.insert(post_id.clone()));
     tx.commit().await?;
     let mut result = DraftMediaRewrite {
         rewritten: Vec::new(),
@@ -229,19 +247,70 @@ pub async fn rewrite_draft_media(
             crate::sidebars::lock_queue(&mut tx).await?;
             let actor = WriteActor::hold(&mut tx, actor).await?;
             let mut head = lock_writable_head(&mut tx, &actor, &post_id, HeadScope::Active).await?;
-            let current = envelope_at(&mut tx, &head.post_id, head.draft_revision).await?;
-            let mut updated = current.raw().to_owned();
-            for (from, to) in renames.iter().filter(|(from, to)| from != to) {
-                updated = updated.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+            let rename = |raw: &str| -> String {
+                let mut updated = raw.to_owned();
+                for (from, to) in renames.iter().filter(|(from, to)| from != to) {
+                    updated = updated.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+                }
+                updated
+            };
+            let scheduled: Option<i64> = sqlx::query_scalar(sq(
+                "SELECT saved_revision FROM post_document_schedules WHERE post_id=$1 AND state='waiting'",
+            ))
+            .bind(&head.post_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+            let expected = head.draft_revision;
+            let now = chrono::Utc::now().timestamp();
+            let mut changed = false;
+            if let Some(revision) = scheduled.filter(|revision| *revision != expected) {
+                let current = envelope_at(&mut tx, &head.post_id, revision).await?;
+                let updated = rename(current.raw());
+                if updated != current.raw() {
+                    let revision = allocate_revision_in(&mut tx, &head.post_id).await?;
+                    insert_revision_at(
+                        &mut tx,
+                        &head.post_id,
+                        &head.location(),
+                        revision,
+                        &SourceEnvelope::parse(updated)?,
+                        actor.user_id(),
+                        now,
+                    )
+                    .await?;
+                    add_server_slot_in(
+                        &mut tx,
+                        &head.post_id,
+                        revision,
+                        true,
+                        Some(actor.user_id()),
+                        now,
+                    )
+                    .await?;
+                    follow_schedule_in(&mut tx, &head.post_id, revision).await?;
+                    changed = true;
+                }
             }
-            if updated == current.raw() {
+            let current = envelope_at(&mut tx, &head.post_id, expected).await?;
+            let updated = rename(current.raw());
+            if updated != current.raw() {
+                let envelope = SourceEnvelope::parse(updated)?;
+                replace_draft_in(
+                    &mut tx,
+                    &actor,
+                    &mut head,
+                    expected,
+                    &envelope,
+                    now,
+                    scheduled == Some(expected),
+                )
+                .await?;
+                changed = true;
+            }
+            if !changed {
                 drop(tx);
                 return Ok(None);
             }
-            let envelope = SourceEnvelope::parse(updated)?;
-            let expected = head.draft_revision;
-            let now = chrono::Utc::now().timestamp();
-            replace_draft_in(&mut tx, &actor, &mut head, expected, &envelope, now, false).await?;
             tx.commit().await?;
             Ok(Some(head.location()))
         }
