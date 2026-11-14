@@ -184,7 +184,7 @@ async fn an_unchanged_file_needs_no_write_transaction() {
         fs::read_to_string(path(project_path)).unwrap(),
         version_rows(&pool, &first.post_id).await[0].1
     );
-    let held = sakka_db::begin_write(&pool).await.unwrap();
+    let held = sakka_db::test_support::hold_publication_queue(&pool).await;
     let counted = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         record_changed_files(&pool, project_path),

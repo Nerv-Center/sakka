@@ -88,6 +88,15 @@ pub async fn concurrent_pool(project_dir: &std::path::Path) -> crate::Pool {
     }
 }
 
+/// A write transaction holding the publication queue lock, which every
+/// post file edit takes first. On SQLite the write transaction alone blocks
+/// other writers; on PostgreSQL only the row lock does. Drop it to release.
+pub async fn hold_publication_queue(pool: &crate::Pool) -> crate::WriteTransaction {
+    let mut tx = crate::begin_write(pool).await.unwrap();
+    crate::sidebars::lock_queue(&mut tx).await.unwrap();
+    tx
+}
+
 /// Open the database behind `pool` again, as a second or restarted server
 /// process does: the migrations and startup data upgrades run over the rows
 /// already stored.
