@@ -75,7 +75,37 @@
     "tooLarge": "Table exceeds the size limit.",
     "unsupported": "Table formatting is unsupported. Paste plain text or edit the source.",
     "dataName": "Table data",
-    "insertionError": "This table could not be inserted here. Open Typst to choose an insertion point."
+    "insertionError": "This table could not be inserted here. Open Typst to choose an insertion point.",
+    "error": {
+      "inputTooLarge": "{source} input exceeds the size limit.",
+      "invalidUnicode": "{source} contains invalid Unicode.",
+      "cellTooLarge": "A table cell exceeds the size limit.",
+      "unequalRows": "Table rows must have equal widths.",
+      "tooLarge": "Table exceeds the row, column or cell limit.",
+      "noData": "{source} contains no table data.",
+      "tooManyColumns": "Table exceeds the column limit.",
+      "textAfterQuote": "Unexpected text after a quoted field.",
+      "partialQuote": "Quotes must enclose the whole CSV field.",
+      "unterminatedQuote": "Unterminated quoted field.",
+      "unsafeLink": "Table contains an unsupported link URL.",
+      "nestedFormatting": "Table formatting is nested too deeply.",
+      "unsupportedContent": "Table contains unsupported content.",
+      "unsupportedLayout": "Table contains unsupported layout.",
+      "multipleTables": "Nested or multiple tables are unsupported.",
+      "unsupportedRowLayout": "Table contains unsupported header or row layout.",
+      "tooManyRows": "Table exceeds the row limit.",
+      "unsupportedColumns": "Table contains unsupported columns.",
+      "noRows": "{source} contains no rows.",
+      "unsupportedCells": "Table contains unsupported cells.",
+      "headerRow": "Only a single complete header row is supported.",
+      "tooManyColumnsOrCells": "Table exceeds the column or cell limit.",
+      "mergedCells": "Merged cells are unsupported.",
+      "invalidLimits": "Invalid table limits.",
+      "unparsable": "{source} table could not be parsed."
+    },
+    "rowCount": "{n} row | {n} rows",
+    "columnCount": "{n} column | {n} columns",
+    "size": "{rows}, {columns}"
   },
   "view": {
     "source": "Typst",
@@ -109,6 +139,8 @@
     "dataFromSource": "Data from source",
     "updatedAt": "Updated at",
     "tableUnavailable": "Table data unavailable",
-    "tableFailed": "Table data could not be displayed."
+    "tableFailed": "Table data could not be displayed.",
+    "sourceEditor": "Typst source editor",
+    "sourceContent": "Typst source"
   }
 }

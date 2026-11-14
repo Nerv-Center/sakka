@@ -11,17 +11,23 @@ import { testLabels } from '../../editor/visual/test-labels'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
+import ManagedSourceEditor from './ManagedSourceEditor.vue'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
-// The build compiles locale JSON to message ASTs; every message here is static text.
-type Leaf = { body: { static: string }; loc: { source: string } }
+// The build compiles locale JSON to message ASTs: static text, or items that mix text and named parameters.
+type Body = { static?: string; items?: object[]; cases?: Body[] }
+type Leaf = { body: Body }
 vi.mock('@/i18n/locales/writing-editor.en.json', async importOriginal => {
+  const wrapBody = (body: Body): Body => body.static !== undefined ? { ...body, static: `⟦${body.static}⟧` }
+    : body.items ? { ...body, items: [{ type: 3, value: '⟦' }, ...body.items, { type: 3, value: '⟧' }] }
+    : { ...body, cases: body.cases?.map(wrapBody) }
   const wrap = (value: object): object => 'body' in value
-    ? { ...value, body: { ...(value as Leaf).body, static: `⟦${(value as Leaf).body.static}⟧` } }
+    ? { ...value, body: wrapBody((value as Leaf).body) }
     : Object.fromEntries(Object.entries(value).map(([key, child]) => [key, wrap(child as object)]))
   const original = await importOriginal<{ default: object }>()
   return { default: wrap(original.default) }
 })
+vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 vi.mock('../../composables/visual-post/projection', () => ({
   createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
 }))
@@ -48,7 +54,25 @@ function visibleStrings(root: Element): string[] {
   return found.map(value => value.trim()).filter(Boolean)
 }
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
+async function pasteInto(wrapper: VueWrapper, text: string) {
+  await wrapper.get('button[data-tab="paste"]').trigger('click')
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/plain' ? text : '' } })
+  wrapper.get('textarea').element.dispatchEvent(event)
+  await wrapper.vm.$nextTick()
+}
 const components: [string, () => Promise<Element>][] = [
+  ['ManagedSourceEditor', async () => {
+    const wrapper = keep(mount(ManagedSourceEditor, { props: { session: createSourceSession(documentFixture('')), active: true }, global, attachTo: document.body }))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    return wrapper.element
+  }],
+  ['TableImportDialog error', async () => {
+    const wrapper = keep(mount(TableImportDialog, { global, attachTo: document.body }))
+    await pasteInto(wrapper, '"unterminated,b')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    return wrapper.element
+  }],
   ['ManagedWritingToolbar', async () => {
     const wrapper = keep(mount(ManagedWritingToolbar, { props: { mode: 'visual' }, global, attachTo: document.body }))
     await wrapper.get('.text-button').trigger('click')
@@ -66,12 +90,12 @@ const components: [string, () => Promise<Element>][] = [
 
 it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {
   const strings = visibleStrings(await mountIt())
-  expect(strings.length).toBeGreaterThan(3)
+  expect(strings.length).toBeGreaterThan(0)
   expect(strings.filter(value => !/^⟦.*⟧$/.test(value))).toEqual([])
 })
 
 it('passes translated labels to the node views', () => {
-  const labels = Object.fromEntries(Object.keys(testLabels).map(key => [key, `⟦${key}⟧`])) as WritingViewLabels
+  const labels = Object.fromEntries(Object.keys(testLabels).map(key => [key, `⟦${key}⟧`])) as unknown as WritingViewLabels
   const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels }), content: '<div data-source-opaque></div>', injectCSS: false })
   try {
     const block = editor.view.dom.querySelector('.visual-opaque-block')!

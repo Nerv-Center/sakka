@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { EditorView } from '@codemirror/view'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { createRecoveryStore } from '../../editor/visual/recovery'
 import { useVisualPostDocument } from '../../composables/useVisualPostDocument'
 import { documentFixture, postFixture, memoryStorage, ids } from '../../composables/visual-post/test-fixtures'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })

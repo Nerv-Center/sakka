@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
-import { parseClipboardTable, tableSizeLabel, TABLE_LIMITS, type InlineRun, type ParsedTable } from '../../editor/visual/clipboard'
+import { parseClipboardTable, TABLE_LIMITS, type InlineRun, type ParsedTable } from '../../editor/visual/clipboard'
 import { encodeTableInput } from '../../editor/visual/table-content'
 import type { ImportProvenance } from '../../editor/visual/types'
 
@@ -23,7 +23,7 @@ function selectTab(next: typeof tab.value) {
 function inputChanged() { pasted.value = undefined; error.value = '' }
 function parse(text: string, html?: string): ParsedTable | undefined {
   const result = parseClipboardTable({ text, html }, TABLE_LIMITS)
-  if ('kind' in result) { error.value = result.message.replace(/^Clipboard/, t('table.dataName')); return undefined }
+  if ('kind' in result) { error.value = t(`table.error.${result.reason}`, { source: t('table.dataName') }); return undefined }
   return result
 }
 function paste(event: ClipboardEvent) {
@@ -103,7 +103,7 @@ onBeforeUnmount(() => { generation++; dialog.value?.close(); if (returnFocus?.is
         <input :id="fileId" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" @change="loadFile">
         <p v-if="loading" class="import-status" role="status">{{ t('table.loading') }}</p>
         <div v-else-if="fileData" class="import-preview">
-          <p>{{ tableSizeLabel(fileData.rows.length, fileData.rows[0]?.length ?? 0) }}</p>
+          <p>{{ t('table.size', { rows: t('table.rowCount', fileData.rows.length), columns: t('table.columnCount', fileData.rows[0]?.length ?? 0) }) }}</p>
           <div class="preview-scroll"><table :aria-label="t('table.previewLabel')"><tbody><tr v-for="(row, index) in preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody></table></div>
         </div>
       </div>

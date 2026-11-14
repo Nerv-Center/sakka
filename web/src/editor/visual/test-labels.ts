@@ -1,5 +1,8 @@
-import raw from '@/i18n/locales/writing-editor.en.json?raw'
-import type { WritingViewLabels } from './tiptap-presentation'
+import { createI18n } from 'vue-i18n'
+import messages from '@/i18n/locales/writing-editor.en.json'
+import { writingViewLabels, type Translate } from '../../composables/writing-view-labels'
+
+const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: messages as never } }) as unknown as { global: { t: Translate } }
 
 /** English node view labels for tests that build the presentation extensions. */
-export const testLabels = (JSON.parse(raw) as { view: WritingViewLabels }).view
+export const testLabels = writingViewLabels(i18n.global.t)

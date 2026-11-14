@@ -76,4 +76,11 @@ describe('table import dialog', () => {
     expect(document.activeElement).toBe(launcher)
     launcher.remove()
   })
+  it('names the table data when a pasted table has no rows', async () => {
+    const wrapper = fixture(); await tab(wrapper, 'paste')
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? '<table></table>' : '' } })
+    wrapper.get('textarea').element.dispatchEvent(event); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Table data contains no rows.')
+  })
 })

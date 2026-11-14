@@ -2,7 +2,7 @@ import { Node, type Extensions } from '@tiptap/core'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { NodeView, ViewMutationRecord } from '@tiptap/pm/view'
-import { parseClipboardTable, TABLE_LIMITS, tableSizeLabel } from './clipboard'
+import { parseClipboardTable, TABLE_LIMITS } from './clipboard'
 import type { WritingViewLabels } from './tiptap-presentation'
 import type { TableSnapshotV1 } from './document-types'
 import type { TablePresentation, TableStyleValue } from './types'
@@ -105,14 +105,14 @@ function tableView(initial: PMNode, synced: boolean, options: TableViewOptions):
     select.value = fill === 'striped' && stroke === 'gridStroke' ? 'striped' : stroke === 'gridStroke' && (!fill || fill === 'none') ? 'grid' : (!stroke || stroke === 'none') && (!fill || fill === 'none') ? 'simple' : ''
     grid.style.minWidth = Math.max(360, Number(node.attrs.columns) * 120) + 'px'
     if (headerButton) { headerButton.textContent = node.attrs.header ? labels.removeHeaderRow : labels.addHeaderRow; headerButton.setAttribute('aria-label', headerButton.textContent) }
-    if (!synced) { count.textContent = tableSizeLabel(Number(node.attrs.rows), Number(node.attrs.columns)); return }
+    if (!synced) { count.textContent = labels.tableSize(Number(node.attrs.rows), Number(node.attrs.columns)); return }
     const snapshot = node.attrs.snapshot as TableSnapshotV1 | null
     const refresh = actions.querySelector('button')!
     refresh.disabled = node.attrs.resolution !== 'linked'
     count.textContent = labels.dataFromSource; updated.textContent = snapshot ? labels.updatedAt + ' ' + new Date(snapshot.fetchedAt).toLocaleString() : ''
     tbody.replaceChildren(); error.hidden = true
     if (!snapshot) { errorMessage.textContent = labels.tableUnavailable; error.hidden = false; return }
-    if (!snapshot.csvUtf8) { count.textContent = '0 rows'; return }
+    if (!snapshot.csvUtf8) { count.textContent = labels.rowCount(0); return }
     const parsed = parseClipboardTable({ text: snapshot.csvUtf8 }, TABLE_LIMITS)
     if ('kind' in parsed || parsed.rows[0]?.length !== Number(node.attrs.columns)) { errorMessage.textContent = labels.tableFailed; error.hidden = false; return }
     for (const [row, cells] of parsed.rows.entries()) {

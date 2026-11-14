@@ -22,6 +22,7 @@ export type WritingViewLabels = {
   removeRow: string; removeColumn: string; addHeaderRow: string; removeHeaderRow: string; deleteTable: string
   style: string; tableStyle: string; syncedTableStyle: string; styleSimple: string; styleGrid: string; styleStriped: string
   dataFromSource: string; updatedAt: string; tableUnavailable: string; tableFailed: string
+  tableSize: (rows: number, columns: number) => string; rowCount: (rows: number) => string
 }
 export type PresentationOptions = TableViewOptions & { requestSource?: (locator: SourceLocator) => void }
 

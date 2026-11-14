@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
-import writingEditorMessages from '@/i18n/locales/writing-editor.en.json'
+import { writingViewLabels } from '../../composables/writing-view-labels'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Editor, EditorContent } from '@tiptap/vue-3'
 import { attachVisualEditor, type VisualCommand, type VisualEditorAdapter } from '../../editor/visual/tiptap-adapter'
-import { visualExtensions, type PreviewState, type SourceLocator, type WritingViewLabels } from '../../editor/visual/tiptap-presentation'
+import { visualExtensions, type PreviewState, type SourceLocator } from '../../editor/visual/tiptap-presentation'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState, TableViewAction } from '../../editor/visual/tiptap-table-view'
 import type { ParsedTable } from '../../editor/visual/clipboard'
@@ -53,12 +53,9 @@ function attach() {
     onCompositionChange: active => { composing.value = active },
   })
 }
-function viewLabels() {
-  return Object.fromEntries(Object.keys(writingEditorMessages.view).map(key => [key, t(`view.${key as keyof WritingViewLabels}`)])) as WritingViewLabels
-}
 onMounted(() => {
   editor.value = new Editor({
-    extensions: visualExtensions({ labels: viewLabels(), requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) } }), content: '', injectCSS: false,
+    extensions: visualExtensions({ labels: writingViewLabels(t), requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) } }), content: '', injectCSS: false,
     enableInputRules: false, enablePasteRules: false,
     editorProps: { attributes: { role: 'textbox', 'aria-label': t('editor.documentBody'), 'aria-multiline': 'true', spellcheck: 'true' } },
   })

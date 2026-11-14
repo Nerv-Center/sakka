@@ -7,7 +7,6 @@ import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
 import { testLabels } from './test-labels'
 import { tableFixture, tableSession, byteLength } from './table-test-fixtures'
-import { tableSizeLabel } from './clipboard'
 import type { Projection, TableNode } from './types'
 import type { TableBindingV1 } from './document-types'
 import { createI18n } from 'vue-i18n'
@@ -234,9 +233,10 @@ it('inserts a visual table at its mapped paragraph caret while retaining every s
   expect(bridge.undo()).toBe(true); expect(bridge.undo()).toBe(true)
   expect(session.snapshot().document.body).toBe(f.body)
 })
-describe('table size label', () => {
+describe('table size labels', () => {
   it('uses the singular for one row or one column', () => {
-    expect(tableSizeLabel(1, 1)).toBe('1 row, 1 column')
-    expect(tableSizeLabel(0, 3)).toBe('0 rows, 3 columns')
+    expect(testLabels.tableSize(1, 1)).toBe('1 row, 1 column')
+    expect(testLabels.tableSize(2, 3)).toBe('2 rows, 3 columns')
+    expect(testLabels.rowCount(0)).toBe('0 rows')
   })
 })
