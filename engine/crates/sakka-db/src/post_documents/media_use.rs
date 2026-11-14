@@ -53,7 +53,8 @@ async fn openable(
     Ok(result)
 }
 
-/// Find active drafts naming this exact filename under current editor access.
+/// Find active drafts and waiting scheduled revisions naming this exact
+/// filename under current editor access, one location per post.
 pub async fn drafts_using(
     pool: &Pool,
     reader: &DocumentReader,
@@ -61,7 +62,7 @@ pub async fn drafts_using(
 ) -> Result<Vec<PostLocation>, DocumentError> {
     let mut tx = pool.begin().await?;
     let names = [filename.to_string()];
-    let rows = drafts_naming(&mut tx, &names).await?;
+    let rows = drafts_and_schedules_naming(&mut tx, &names).await?;
     let result = openable(&mut tx, reader, rows).await?;
     tx.commit().await?;
     Ok(result.into_iter().map(|(location, _)| location).collect())
@@ -72,6 +73,19 @@ async fn drafts_naming(
     names: &[String],
 ) -> Result<Vec<(String, PostLocation, Option<i64>, String)>, DocumentError> {
     texts_naming(tx, SELECT, names).await
+}
+
+/// Drafts naming any of `names`, then waiting scheduled revisions that do,
+/// keeping the first row per post.
+async fn drafts_and_schedules_naming(
+    tx: &mut Tx<'_>,
+    names: &[String],
+) -> Result<Vec<(String, PostLocation, Option<i64>, String)>, DocumentError> {
+    let mut rows = drafts_naming(tx, names).await?;
+    rows.extend(texts_naming(tx, SCHEDULED_SELECT, names).await?);
+    let mut seen = HashSet::new();
+    rows.retain(|(post_id, _, _, _)| seen.insert(post_id.clone()));
+    Ok(rows)
 }
 
 async fn texts_naming(
@@ -232,10 +246,7 @@ pub async fn rewrite_draft_media(
             names.push(from.clone());
         }
     }
-    let mut candidates = drafts_naming(&mut tx, &names).await?;
-    candidates.extend(texts_naming(&mut tx, SCHEDULED_SELECT, &names).await?);
-    let mut seen = HashSet::new();
-    candidates.retain(|(post_id, _, _, _)| seen.insert(post_id.clone()));
+    let candidates = drafts_and_schedules_naming(&mut tx, &names).await?;
     tx.commit().await?;
     let mut result = DraftMediaRewrite {
         rewritten: Vec::new(),

@@ -657,7 +657,8 @@ pub struct MediaUsage {
 
 /// `GET /admin/media/usage/{filename}`
 ///
-/// Find visible posts naming the file in their live file or an openable draft.
+/// Find visible posts naming the file in their live file, an openable draft
+/// or a waiting scheduled revision.
 pub async fn usage(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,

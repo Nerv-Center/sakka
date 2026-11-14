@@ -67,6 +67,44 @@ async fn scheduled_source(pool: &crate::Pool, post: &str) -> (i64, String) {
 }
 
 #[tokio::test]
+async fn a_post_whose_scheduled_revision_names_a_file_is_listed_once() {
+    let (pool, author) = fixture().await;
+    let post = scheduled_media_post(&pool, &author).await;
+    let uses = drafts_using(&pool, &author.reader(), "a.png")
+        .await
+        .unwrap();
+    assert_eq!(uses, vec![post.location.clone()]);
+    let mut document = post.document.clone();
+    document.body = "No image".into();
+    save_document_once(
+        &pool,
+        author.grant(),
+        &post.post_id,
+        &post.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+        document,
+        SaveMode {
+            kind: SaveKind::Automatic,
+            edit_session: Some("media-use".into()),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        scheduled_source(&pool, &post.post_id)
+            .await
+            .1
+            .contains("#media(\"a.png\")")
+    );
+    let uses = drafts_using(&pool, &author.reader(), "a.png")
+        .await
+        .unwrap();
+    assert_eq!(uses, vec![post.location.clone()]);
+    cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn a_rename_rewrites_the_scheduled_revision_and_leaves_the_schedule_off_automatic_saves() {
     let (pool, author) = fixture().await;
     let post = scheduled_media_post(&pool, &author).await;
