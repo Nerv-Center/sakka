@@ -454,7 +454,13 @@ async fn a_missing_file_unpublishes_once() {
         FileEditOutcome::Unchanged
     );
     assert_eq!(versions(&p, &first.post_id).await, 2);
-    assert!(live_locations(&p).await.unwrap().contains(&input.location));
+    assert!(
+        live_files(&p)
+            .await
+            .unwrap()
+            .iter()
+            .any(|file| file.location == input.location)
+    );
     assert!(removed_file_ids(&p).await.unwrap().contains(&first.post_id));
     cleanup(p).await;
 }
@@ -496,7 +502,13 @@ async fn a_head_without_a_live_version_is_not_recorded() {
             .unwrap(),
         FileEditOutcome::NoRecord
     );
-    assert!(!live_locations(&p).await.unwrap().contains(&input.location));
+    assert!(
+        !live_files(&p)
+            .await
+            .unwrap()
+            .iter()
+            .any(|file| file.location == input.location)
+    );
     cleanup(p).await;
 }
 

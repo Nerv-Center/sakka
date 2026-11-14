@@ -14,14 +14,17 @@ pub(crate) async fn record_changed_files(
         tracing::warn!(project = %project.display(), "Post files skipped: content folder is missing");
         return Ok(0);
     }
-    let locations = post_documents::live_locations(pool).await?;
+    let files = post_documents::live_files(pool).await?;
     let mut count = 0;
-    for location in locations {
+    for file in files {
+        let location = file.location;
         let read_project = project.to_owned();
         let read_location = location.clone();
         let observed =
             tokio::task::spawn_blocking(move || read_file(&read_project, &read_location)).await?;
         let result = match observed {
+            Ok(Some(text)) if post_documents::source_hash(&text) == file.source_hash => continue,
+            Ok(None) if file.file_removed => continue,
             Ok(Some(text)) => post_documents::record_file_edit(pool, &location, &text, None).await,
             Ok(None) => post_documents::record_file_removal(pool, &location).await,
             Err(error) => {

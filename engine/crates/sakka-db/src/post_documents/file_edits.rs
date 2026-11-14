@@ -33,17 +33,31 @@ pub enum FileEditOutcome {
     Removed { version: i64 },
 }
 
-pub async fn live_locations(pool: &Pool) -> Result<Vec<PostLocation>, DocumentError> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT s.space,s.category,s.slug FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id WHERE h.deleted_at IS NULL AND h.live_version IS NOT NULL ORDER BY s.space,s.category,s.slug",
+/// A live post's address, its live copy's source hash and whether its file was removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveFile {
+    pub location: PostLocation,
+    pub source_hash: String,
+    pub file_removed: bool,
+}
+
+pub async fn live_files(pool: &Pool) -> Result<Vec<LiveFile>, DocumentError> {
+    let rows: Vec<(String, String, String, String, bool)> = sqlx::query_as(
+        "SELECT s.space,s.category,s.slug,v.source_hash,h.file_removed FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version WHERE h.deleted_at IS NULL AND h.live_version IS NOT NULL ORDER BY s.space,s.category,s.slug",
     ).fetch_all(pool).await?;
     Ok(rows
         .into_iter()
-        .map(|(space, category, slug)| PostLocation {
-            space,
-            category,
-            slug,
-        })
+        .map(
+            |(space, category, slug, source_hash, file_removed)| LiveFile {
+                location: PostLocation {
+                    space,
+                    category,
+                    slug,
+                },
+                source_hash,
+                file_removed,
+            },
+        )
         .collect())
 }
 

@@ -12,7 +12,7 @@ mod file_edits;
 mod first_save;
 pub(crate) use file_edits::publishing_in;
 pub use file_edits::{
-    FileEditOutcome, FileEditSource, live_locations, record_file_edit, record_file_edit_in,
+    FileEditOutcome, FileEditSource, LiveFile, live_files, record_file_edit, record_file_edit_in,
     record_file_removal, removed_file_ids,
 };
 pub use first_save::{

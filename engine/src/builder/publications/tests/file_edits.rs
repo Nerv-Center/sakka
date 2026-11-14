@@ -143,6 +143,62 @@ async fn publish_without_render(
 }
 
 #[tokio::test]
+async fn an_unchanged_file_needs_no_write_transaction() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let project_path = tmp.path();
+    fs::create_dir_all(project_path.join("content/news/articles")).unwrap();
+    let pool = sakka_db::test_support::concurrent_pool(project_path).await;
+    sqlx::query("INSERT INTO spaces(slug,name,space_type) VALUES('news','News','blog')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let user = sakka_db::users::create(&pool, "writer", "test", sakka_db::users::Role::User)
+        .await
+        .unwrap();
+    sakka_db::permissions::set(&pool, user, "news", "author")
+        .await
+        .unwrap();
+    let actor = sakka_db::test_support::writer(&pool, user).await;
+    let first = post_documents::create_document(
+        &pool,
+        actor.grant(),
+        post_documents::CreateDocumentRequest {
+            mode: Default::default(),
+            space: "news".into(),
+            category: "articles".into(),
+            slug: Some("entry".into()),
+            title_slug: None,
+            request_id: uuid::Uuid::new_v4().to_string(),
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            document: SourceEnvelope::parse(
+                "---\ntitle='Entry'\ndate='2026-10-27'\n---\nBody A".into(),
+            )
+            .unwrap()
+            .draft(),
+        },
+    )
+    .await
+    .unwrap();
+    publish_without_render(project_path, &pool, &actor, &first).await;
+    assert_eq!(
+        fs::read_to_string(path(project_path)).unwrap(),
+        version_rows(&pool, &first.post_id).await[0].1
+    );
+    let held = sakka_db::begin_write(&pool).await.unwrap();
+    let counted = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        record_changed_files(&pool, project_path),
+    )
+    .await;
+    assert!(
+        matches!(counted, Ok(Ok(0))),
+        "unchanged file reconciliation timed out or failed: {counted:?}"
+    );
+    drop(held);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn a_file_holding_an_unfinished_export_is_unchanged() {
     let (tmp, pool, actor, first) = fixture().await;
     publish(tmp.path(), &pool, &actor, &first).await;
