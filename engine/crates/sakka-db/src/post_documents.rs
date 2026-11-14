@@ -20,7 +20,9 @@ pub use first_save::{CreateFromFileRequest, create_from_file, source_hash};
 mod management;
 mod media_use;
 pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
-pub use media_use::{draft_texts, drafts_using};
+pub use media_use::{
+    DraftMediaRewrite, draft_texts, drafts_using, live_sources_naming_in, rewrite_draft_media,
+};
 mod mutations;
 mod proofs;
 mod queries;

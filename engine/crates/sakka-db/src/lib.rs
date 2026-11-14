@@ -128,6 +128,13 @@ pub type Db = sqlx::Postgres;
 /// Transaction on the selected database backend, shared with API write guards.
 pub type Transaction<'a> = sqlx::Transaction<'a, Db>;
 
+/// Open a savepoint inside `tx`. Committing it keeps its writes in `tx`;
+/// rolling it back or dropping it undoes only those writes.
+pub async fn savepoint<'t>(tx: &'t mut Transaction<'_>) -> Result<Transaction<'t>, sqlx::Error> {
+    use sqlx::Acquire;
+    tx.begin().await
+}
+
 /// Database row type — compile-time selected.
 #[cfg(feature = "sqlite")]
 pub type Row = sqlx::sqlite::SqliteRow;

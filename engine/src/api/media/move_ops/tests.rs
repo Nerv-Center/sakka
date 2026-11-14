@@ -3,6 +3,7 @@
 use super::*;
 
 mod reference_access;
+mod records;
 
 fn writable_test_spaces() -> std::collections::HashSet<String> {
     ["blog", "wiki"].into_iter().map(str::to_string).collect()

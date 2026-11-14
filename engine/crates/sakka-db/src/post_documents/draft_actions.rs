@@ -40,7 +40,7 @@ pub async fn discard_draft(
     .fetch_one(&mut **tx)
     .await?;
     let live = SourceEnvelope::parse(raw)?;
-    replace_draft_in(&mut tx, &actor, &mut h, expected, &live, now).await?;
+    replace_draft_in(&mut tx, &actor, &mut h, expected, &live, now, true).await?;
     sqlx::query(sq(
         "UPDATE post_document_heads SET base_version=live_version WHERE post_id=$1",
     ))
@@ -120,6 +120,7 @@ pub async fn restore_version(
         expected,
         &text,
         chrono::Utc::now().timestamp(),
+        true,
     )
     .await?;
     let state = state_at(&mut tx, &h, h.draft_revision).await?;
@@ -127,13 +128,14 @@ pub async fn restore_version(
     Ok((state, None))
 }
 
-async fn replace_draft_in(
+pub(super) async fn replace_draft_in(
     tx: &mut Tx<'_>,
     actor: &WriteActor,
     h: &mut Head,
     expected: i64,
     text: &SourceEnvelope,
     now: i64,
+    kept: bool,
 ) -> Result<(), DocumentError> {
     validate_bindings(tx, actor, &h.space, &h.post_id, None, &text.draft()).await?;
     if envelope_at(tx, &h.post_id, expected).await?.raw() != text.raw() {
@@ -145,7 +147,7 @@ async fn replace_draft_in(
         tx,
         &h.post_id,
         h.draft_revision,
-        true,
+        kept,
         Some(actor.user_id()),
         now,
     )
