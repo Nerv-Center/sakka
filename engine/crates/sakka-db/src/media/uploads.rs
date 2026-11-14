@@ -699,6 +699,45 @@ async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
     Ok(())
 }
 
+/// Find a completed upload with matching bytes and visibility in one folder.
+/// Claims exclude provisional uploads and retained uncertain outcomes.
+pub async fn find_by_checksum(
+    pool: &Pool,
+    sha256: &str,
+    folder: &str,
+    is_private: bool,
+    backend: &str,
+) -> Result<Option<MediaRow>> {
+    let rows = sqlx::query_as::<_, MediaRow>(crate::sq(
+        "SELECT * FROM media m WHERE m.sha256=$1 AND m.is_private=$2 AND m.backend=$3
+         AND NOT EXISTS(SELECT 1 FROM media_uploads u WHERE u.filename=m.filename)
+         ORDER BY m.uploaded_at, m.filename",
+    ))
+    .bind(sha256)
+    .bind(is_private)
+    .bind(backend)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().find(|row| {
+        row.filename
+            .rsplit_once('/')
+            .map_or("", |(folder, _)| folder)
+            == folder
+    }))
+}
+
+/// Both stored metadata and outstanding claims reserve an exact filename.
+pub async fn name_taken(pool: &Pool, filename: &str) -> Result<bool> {
+    let (taken,): (bool,) = sqlx::query_as(crate::sq(
+        "SELECT EXISTS(SELECT 1 FROM media WHERE filename = $1)
+         OR EXISTS(SELECT 1 FROM media_uploads WHERE filename = $1)",
+    ))
+    .bind(filename)
+    .fetch_one(pool)
+    .await?;
+    Ok(taken)
+}
+
 /// Claim and reserve the owner/privacy row before any original bytes are sent.
 pub async fn reserve(
     pool: &Pool,

@@ -91,7 +91,18 @@ async fn uploading_to_another_backend_cannot_take_existing_media_ownership() {
     );
     assert_eq!(row.backend, "local");
     assert!(row.is_private);
-    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let uploaded: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(uploaded[0]["name"], "private-2.pdf");
+    let numbered = sakka_db::media::find(&pool, "private-2.pdf")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(numbered.uploaded_by, Some(uploader));
+    assert_eq!(numbered.backend, "second");
     assert_eq!(
         state
             .default_media_backend()
@@ -102,7 +113,7 @@ async fn uploading_to_another_backend_cannot_take_existing_media_ownership() {
     );
     assert!(
         !second_root.join("media/private.pdf").exists(),
-        "conflicts must be rejected before writing bytes"
+        "a taken name must not be written on another backend"
     );
 }
 
