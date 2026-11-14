@@ -1,0 +1,40 @@
+[
+  {
+    "name": "two-paragraphs",
+    "body": "First\n\nSecond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 13,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "First"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 13
+          },
+          "text": "Second"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 13
+    }
+  }
+]

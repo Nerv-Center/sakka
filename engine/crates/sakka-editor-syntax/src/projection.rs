@@ -5,6 +5,10 @@
 use crate::ByteRange;
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+mod escape_tests;
+#[cfg(test)]
+mod fixture_tests;
 mod inline;
 mod markup;
 #[cfg(test)]

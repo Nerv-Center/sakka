@@ -129,7 +129,9 @@ impl<'a> InlineBuilder<'a> {
         }
         let range = ByteRange { from, to };
         match node.kind() {
-            K::Text => {
+            // A typed apostrophe or quote is its own source text; Typst only
+            // chooses its curly form when rendering.
+            K::Text | K::SmartQuote => {
                 self.literal = true;
                 self.text(&self.source[from..to], range, MapKind::Identity, marks);
             }
