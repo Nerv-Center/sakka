@@ -18,7 +18,9 @@ pub use file_edits::{
 };
 pub use first_save::{CreateFromFileRequest, create_from_file, source_hash};
 mod management;
+mod media_use;
 pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
+pub use media_use::{draft_texts, drafts_using};
 mod mutations;
 mod proofs;
 mod queries;

@@ -6,6 +6,9 @@
     "category": {
       "type": "string"
     },
+    "in_draft": {
+      "type": "boolean"
+    },
     "slug": {
       "type": "string"
     },
@@ -20,6 +23,7 @@
     "space",
     "category",
     "slug",
-    "title"
+    "title",
+    "in_draft"
   ]
 }

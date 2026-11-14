@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaUseSummary",
+  "type": "object",
+  "properties": {
+    "count": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "posts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MediaUsage"
+      }
+    }
+  },
+  "required": [
+    "count",
+    "posts"
+  ],
+  "$defs": {
+    "MediaUsage": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "in_draft": {
+          "type": "boolean"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "space",
+        "category",
+        "slug",
+        "title",
+        "in_draft"
+      ]
+    }
+  }
+}

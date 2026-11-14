@@ -72,7 +72,7 @@ async fn outsider_admin_cannot_discover_private_or_draft_posts_from_media_usage(
         .unwrap();
     let outsider: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(outsider.len(), 1, "{outsider:?}");
-    assert_eq!(outsider[0]["title"], "PUBLIC_USAGE_TITLE_CONTROL");
+    assert_eq!(outsider[0]["slug"], "published");
 
     let response = app.oneshot(send(&owner_token)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);

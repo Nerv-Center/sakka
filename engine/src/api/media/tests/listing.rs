@@ -116,6 +116,7 @@ async fn admin_media_pages_count_only_visible_rows() {
             }),
             Query(AdminMediaQuery {
                 uploader: None,
+                post: None,
                 space: None,
                 backend: None,
                 limit: Some(1),
@@ -421,6 +422,7 @@ async fn list_admin_clamps_negative_limit() {
         }),
         Query(AdminMediaQuery {
             uploader: None,
+            post: None,
             space: None,
             backend: None,
             limit: Some(-1),

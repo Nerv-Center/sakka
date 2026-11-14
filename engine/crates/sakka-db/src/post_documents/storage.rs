@@ -182,7 +182,7 @@ pub(super) async fn authorize(
     let grant = crate::grant_authority::space_grant(tx, user_id, &location.space).await?;
     check_grant(&grant, user_id, owner)
 }
-fn check_grant(
+pub(super) fn check_grant(
     grant: &SpaceGrant,
     user_id: i64,
     owner: Option<Option<i64>>,

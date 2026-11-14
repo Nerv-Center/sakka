@@ -259,6 +259,11 @@ export interface SpaceMediaEntry {
   is_private: boolean
 }
 
+export interface MediaUseSummary {
+  count: number
+  posts: MediaUsage[]
+}
+
 export interface AdminMediaEntry {
   filename: string
   content_type: string
@@ -271,6 +276,7 @@ export interface AdminMediaEntry {
   backend: string
   backend_kind: 'local' | 's3'
   is_private: boolean
+  used_in?: MediaUseSummary
 }
 
 export interface MediaUsage {
@@ -278,6 +284,7 @@ export interface MediaUsage {
   category: string
   slug: string
   title: string
+  in_draft: boolean
 }
 
 // --- Settings ---

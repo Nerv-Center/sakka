@@ -84,10 +84,11 @@ export function deleteMedia(
   }, DeletedNameSchema)
 }
 
-export function listAdminMedia(space?: string, backend?: string): Promise<AdminMediaEntry[]> {
+export function listAdminMedia(space?: string, backend?: string, filters?: { post?: string }): Promise<AdminMediaEntry[]> {
   const params = new URLSearchParams({ limit: '500' })
   if (space) params.set('space', space)
   if (backend) params.set('backend', backend)
+  if (filters?.post) params.set('post', filters.post)
   return request(`/admin/media?${params}`, {}, Type.Array(AdminMediaEntrySchema))
 }
 
