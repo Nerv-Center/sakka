@@ -306,7 +306,7 @@ impl<'a> InlineBuilder<'a> {
             content_range: content,
             href,
         });
-        if body.len() == 0 {
+        if body.is_empty() {
             self.literal = true;
             self.text("", ByteRange { from, to: from }, MapKind::Identity, &next);
         } else {

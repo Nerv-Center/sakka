@@ -11,13 +11,12 @@ pub(super) fn recognize(name: &str, expr: ast::Expr<'_>) -> Option<TableStyleVal
             if expr.to_untyped().kind() == SyntaxKind::None {
                 return Some(TableStyleValue::None);
             }
-            if let ast::Expr::Binary(sum) = expr {
-                if sum.op() == ast::BinOp::Add
-                    && length_is(sum.lhs(), 0.5, ast::Unit::Pt)
-                    && luma(sum.rhs()) == Some(78.0)
-                {
-                    return Some(TableStyleValue::GridStroke);
-                }
+            if let ast::Expr::Binary(sum) = expr
+                && sum.op() == ast::BinOp::Add
+                && length_is(sum.lhs(), 0.5, ast::Unit::Pt)
+                && luma(sum.rhs()) == Some(78.0)
+            {
+                return Some(TableStyleValue::GridStroke);
             }
             length(expr)
         }

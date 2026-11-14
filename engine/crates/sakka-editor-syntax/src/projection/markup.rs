@@ -340,8 +340,8 @@ fn block(
             to: content.from,
         });
     }
-    let mut builder = InlineBuilder::new(source.text(), &budget);
-    builder.literal = body.len() == 0;
+    let mut builder = InlineBuilder::new(source.text(), budget);
+    builder.literal = body.is_empty();
     builder.children(body, content.from, &[], named_calls, 0);
     if role == BlockRole::Quote {
         builder.comments_outside(node, to - node.len(), &content);
