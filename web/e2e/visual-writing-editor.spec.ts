@@ -1,43 +1,18 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
-import { readFile, writeFile } from 'node:fs/promises'
-import { extname, relative, resolve } from 'node:path'
-import type { AddressInfo } from 'node:net'
+import { writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import type { ManagedFixture } from './fixtures/visual-writing-editor'
 import type { DocumentDraft } from '../src/editor/visual/document-types'
+import { createDocumentStore, routeEditorApi, startFixtureServer, type DocumentStore } from './support/visual-writing'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
 type FixtureWindow = Window & { managedFixture: ManagedFixture }
-let server: Server, baseURL: string
+let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore
 test.use({ channel: 'chromium' })
-test.beforeAll(async () => {
-  server = createServer(async (request, response) => {
-    try {
-      const path = resolve(output, '.' + new URL(request.url ?? '/', 'http://localhost').pathname)
-      if (relative(output, path).startsWith('..')) { response.writeHead(403).end(); return }
-      const bytes = await readFile(path)
-      response.writeHead(200, { 'Content-Type': ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }); response.end(bytes)
-    } catch { response.writeHead(404).end() }
-  })
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-})
-test.afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) })
-test.beforeEach(async ({ page }) => {
-  await page.route('**/api/**', async route => {
-    const url = new URL(route.request().url()), payload = route.request().postDataJSON()
-    if (url.pathname.endsWith('/preview-context')) { await route.fulfill({ json: { dependencyFingerprint: 'actual-fixture-context' } }); return }
-    if (url.pathname.endsWith('/preview')) { await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: '<!doctype html><p>Compiled article</p>', diagnostics: [] } }); return }
-    if (url.pathname.endsWith('/post-documents') && route.request().method() === 'POST') {
-      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: payload.slug }, draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false } }); return
-    }
-    if (/\/post-documents\/[^/]+$/.test(url.pathname) && route.request().method() === 'PUT') {
-      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision: '2', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false } }); return
-    }
-    if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
-    await route.fulfill({ json: [] })
-  })
-})
+test.beforeAll(async () => { server = await startFixtureServer(output); baseURL = server.baseURL })
+test.afterAll(async () => { await server.close() })
+test.beforeEach(async ({ page }) => { store = createDocumentStore(); await routeEditorApi(page, store) })
 test('real managed shell edits in both modes, shares undo and keeps source syntax and toolbar visible', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)

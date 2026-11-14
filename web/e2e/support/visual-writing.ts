@@ -1,0 +1,67 @@
+/** Shared browser harness for the visual writing editor specs: a static server for the built fixture and recorded API mocks. */
+import { expect, type Page } from '@playwright/test'
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, relative, resolve } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import type { SpaceMediaEntry } from '../../src/api/generated'
+import type { DocumentDraft } from '../../src/editor/visual/document-types'
+import type { PostDocumentState } from '../../src/editor/visual/save-flight'
+
+export type DocumentStore = {
+  saves: DocumentDraft[]
+  latest(): PostDocumentState | undefined
+  record(state: PostDocumentState): void
+  media: SpaceMediaEntry[]
+  uploads: { name: string; bytes: number }[]
+  failNextUpload?: { status: number; error: string }
+}
+
+export function createDocumentStore(initial?: PostDocumentState): DocumentStore {
+  const responses: PostDocumentState[] = initial ? [initial] : []
+  return { saves: [], latest: () => responses.at(-1), record: state => { responses.push(state) }, media: [], uploads: [] }
+}
+
+export const savedBody = (store: DocumentStore): string | undefined => store.saves.at(-1)?.body
+
+export async function startFixtureServer(output: string): Promise<{ baseURL: string; close(): Promise<void> }> {
+  const server = createServer(async (request, response) => {
+    try {
+      const path = resolve(output, '.' + new URL(request.url ?? '/', 'http://localhost').pathname)
+      if (relative(output, path).startsWith('..')) { response.writeHead(403).end(); return }
+      const bytes = await readFile(path)
+      response.writeHead(200, { 'Content-Type': ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }); response.end(bytes)
+    } catch { response.writeHead(404).end() }
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  return { baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
+}
+
+export async function routeEditorApi(page: Page, store: DocumentStore): Promise<void> {
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url()), method = route.request().method()
+    const payload = method === 'GET' || url.pathname.endsWith('/api/media') ? undefined : route.request().postDataJSON()
+    if (url.pathname.endsWith('/preview-context')) { await route.fulfill({ json: { dependencyFingerprint: 'actual-fixture-context' } }); return }
+    if (url.pathname.endsWith('/preview')) { await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: '<!doctype html><p>Compiled article</p>', diagnostics: [] } }); return }
+    if (url.pathname.endsWith('/post-documents') && method === 'POST') {
+      store.saves.push(payload.document)
+      const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: payload.slug }, draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }
+      store.record(state); await route.fulfill({ json: state }); return
+    }
+    if (/\/post-documents\/[^/]+$/.test(url.pathname) && method === 'PUT') {
+      store.saves.push(payload.document)
+      const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision: '2', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }
+      store.record(state); await route.fulfill({ json: state }); return
+    }
+    if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
+    await route.fulfill({ json: [] })
+  })
+}
+
+export async function reloadStored(page: Page, baseURL: string): Promise<void> {
+  await page.goto(`${baseURL}/visual-writing-editor.html?stored`)
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+}
+
+export const bodyText = (page: Page): Promise<string> => page.getByRole('textbox', { name: 'Document body' }).innerText()
