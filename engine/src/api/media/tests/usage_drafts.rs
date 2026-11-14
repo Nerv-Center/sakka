@@ -262,3 +262,95 @@ async fn a_filename_differing_only_in_case_does_not_match() {
     let uses = get_json(state, &token, "/admin/media/usage/known.png").await;
     assert_eq!(uses, serde_json::json!([]));
 }
+
+#[tokio::test]
+async fn a_stray_quote_before_a_reference_still_counts_as_use() {
+    let (_tmp, state, uid, token) = fixture().await;
+    index_media(&state, uid, "a.png").await;
+    let post = create_post(
+        &state,
+        uid,
+        "news",
+        "entry",
+        "Record",
+        "No media in the draft.",
+    )
+    .await;
+    publish(&state, uid, &post).await;
+    std::fs::write(
+        state.project_dir.join("content/news/general/entry.typ"),
+        "A 12\" record.\n#media(\"a.png\")",
+    )
+    .unwrap();
+
+    let uses = get_json(state.clone(), &token, "/admin/media/usage/a.png").await;
+    assert_eq!(uses.as_array().unwrap().len(), 1, "{uses}");
+    assert_eq!(uses[0]["slug"], "entry");
+    assert_eq!(uses[0]["in_draft"], false);
+    let listing = get_json(state, &token, "/admin/media").await;
+    assert_eq!(listing[0]["filename"], "a.png");
+    assert_eq!(listing[0]["used_in"]["count"], 1);
+}
+
+#[tokio::test]
+async fn a_draft_use_is_hidden_from_a_reader_who_cannot_open_the_draft() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "news", "public").await;
+    let (author_a, token_a) =
+        create_test_user(&state.pool, "author-a", sakka_db::users::Role::Admin).await;
+    let (reader_b, token_b) =
+        create_test_user(&state.pool, "reader-b", sakka_db::users::Role::Admin).await;
+    for (uid, role) in [(author_a, "author"), (reader_b, "reader")] {
+        grant_space_role(&state.pool, uid, "news", role).await;
+    }
+    for name in ["a.png", "b.png"] {
+        index_media(&state, author_a, name).await;
+    }
+    let post = create_post(
+        &state,
+        author_a,
+        "news",
+        "entry",
+        "Entry",
+        "#media(\"a.png\")",
+    )
+    .await;
+    publish(&state, author_a, &post).await;
+    let actor = sakka_db::test_support::writer(&state.pool, author_a).await;
+    let mut draft = post.document.clone();
+    draft.body = "#media(\"a.png\")\n#media(\"b.png\")".into();
+    store::save_document(
+        &state.pool,
+        actor.grant(),
+        &post.post_id,
+        &post.draft_revision,
+        draft,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let owner_uses = get_json(state.clone(), &token_a, "/admin/media/usage/b.png").await;
+    assert_eq!(owner_uses.as_array().unwrap().len(), 1, "{owner_uses}");
+    assert_eq!(owner_uses[0]["slug"], "entry");
+    assert_eq!(owner_uses[0]["in_draft"], true);
+
+    let live_uses = get_json(state.clone(), &token_b, "/admin/media/usage/a.png").await;
+    assert_eq!(live_uses.as_array().unwrap().len(), 1, "{live_uses}");
+    assert_eq!(live_uses[0]["space"], "news");
+    assert_eq!(live_uses[0]["category"], "general");
+    assert_eq!(live_uses[0]["slug"], "entry");
+    assert_eq!(live_uses[0]["in_draft"], false);
+
+    let draft_uses = get_json(state.clone(), &token_b, "/admin/media/usage/b.png").await;
+    assert_eq!(draft_uses, serde_json::json!([]));
+    let listing = get_json(state, &token_b, "/admin/media?post=news/general/entry").await;
+    let names: std::collections::BTreeSet<_> = listing
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["filename"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, std::collections::BTreeSet::from(["a.png"]));
+}

@@ -11,23 +11,12 @@ use std::sync::Arc;
 
 type PostKey = (String, String, String);
 
+/// Yield every segment between consecutive double quotes, without escape handling.
 pub(super) fn quoted_strings(text: &str) -> impl Iterator<Item = &str> {
-    let mut chars = text.char_indices();
-    std::iter::from_fn(move || {
-        while let Some((start, ch)) = chars.next() {
-            if ch != '"' {
-                continue;
-            }
-            while let Some((end, ch)) = chars.next() {
-                if ch == '\\' {
-                    chars.next();
-                } else if ch == '"' {
-                    return Some(&text[start + 1..end]);
-                }
-            }
-        }
-        None
-    })
+    let mut segments = text.split('"');
+    segments.next();
+    segments.next_back();
+    segments
 }
 
 pub(super) fn scan_files(

@@ -832,6 +832,7 @@ mod version_read_tests;
 mod version_tests;
 
 mod location_tests;
+mod media_use_tests;
 #[cfg(feature = "postgres")]
 mod lock_order_tests;
 
