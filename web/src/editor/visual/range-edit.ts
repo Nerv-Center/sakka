@@ -24,10 +24,10 @@ export type RangePlan = { transaction: DocumentTransaction; projection: Projecti
 
 /** An endpoint and the node holding it; text endpoints carry the node's runs and the run they touch. */
 type End = { index: number; at: number; node: ProjectionNode; text?: { node: EditableNode; children: InlineNode[]; run?: LiteralRun } }
-const isTextNode = (node: ProjectionNode): node is EditableNode =>
+export const isTextNode = (node: ProjectionNode): node is EditableNode =>
   node.kind === 'editable' && (node.role === undefined || node.role === 'heading' || node.role === 'listItem' || node.role === 'quote')
 const contentOf = (node: EditableNode) => node.contentRange ?? node.range
-const isMark = (a: InlineMark, b: InlineMark) => a.kind === b.kind && same(a.range, b.range)
+export const isMark = (a: InlineMark, b: InlineMark) => a.kind === b.kind && same(a.range, b.range)
 
 /**
  * Plan an edit whose ends may lie in different runs, marks and blocks. Marks open at only one
@@ -252,16 +252,12 @@ function mergedNodes(plan: Merge): ProjectionNode[] {
     if (child.kind !== 'text') return { ...child, range: shift(child.range) }
     return { ...child, range: shift(child.range), maps: child.maps.map(map => ({ ...map, range: shift(map.range) })), marks: child.marks.map(mark) }
   }
-  function slice(run: LiteralRun, begin: number, finish: number): LiteralRun {
-    const maps = sliceMaps(run, begin, finish).map(map => ({ ...map, display: { from: map.display.from - begin, to: map.display.to - begin } }))
-    return { ...run, text: run.text.slice(begin, finish), range: { from: maps[0]!.range.from, to: maps.at(-1)!.range.to }, maps }
-  }
   const empty = (child: InlineNode) => child.kind === 'text' && !child.text
   const children: InlineNode[] = []
   for (const child of start.text?.children ?? []) {
     if (child === start.text!.run) {
       const at = rawToDisplay(child, start.at)!
-      if (at) children.push(moved(slice(child, 0, at), 0))
+      if (at) children.push(moved(sliceRun(child, 0, at), 0))
     } else if (child.range.to <= deleteFrom && !empty(child)) children.push(moved(child, 0))
   }
   for (const child of plan.encoded.children) {
@@ -271,7 +267,7 @@ function mergedNodes(plan: Merge): ProjectionNode[] {
   for (const child of end.text?.children ?? []) {
     if (child === end.text!.run) {
       const at = rawToDisplay(child, end.at)!
-      if (at < child.text.length) children.push(moved(slice(child, at, child.text.length), delta))
+      if (at < child.text.length) children.push(moved(sliceRun(child, at, child.text.length), delta))
     } else if (child.range.from >= deleteTo && !empty(child)) children.push(moved(child, delta))
   }
   const result: ProjectionNode[] = []
@@ -304,8 +300,13 @@ function mergedNodes(plan: Merge): ProjectionNode[] {
   }
   return result
 }
+/** Display range [begin, finish) of a run, a non-empty one, with its own maps and marks. */
+export function sliceRun(run: LiteralRun, begin: number, finish: number): LiteralRun {
+  const maps = sliceMaps(run, begin, finish).map(map => ({ ...map, display: { from: map.display.from - begin, to: map.display.to - begin } }))
+  return { ...run, text: run.text.slice(begin, finish), range: { from: maps[0]!.range.from, to: maps.at(-1)!.range.to }, maps }
+}
 /** Adjacent runs with the same marks become one run, as the parser writes them. */
-function joinRuns(children: InlineNode[]): InlineNode[] {
+export function joinRuns(children: InlineNode[]): InlineNode[] {
   const sameMarks = (a: InlineMark[], b: InlineMark[]) => a.length === b.length
     && a.every((mark, index) => isMark(mark, b[index]!) && same(mark.contentRange, b[index]!.contentRange) && mark.href === b[index]!.href)
   const result: InlineNode[] = []
@@ -324,7 +325,7 @@ function joinRuns(children: InlineNode[]): InlineNode[] {
  * bytes become one escape map and every later byte moves. Undefined when no literal run holds
  * the range on display boundaries.
  */
-function escapeAt(nodes: ProjectionNode[], at: number, length: number, width: number): ProjectionNode[] | undefined {
+export function escapeAt(nodes: ProjectionNode[], at: number, length: number, width: number): ProjectionNode[] | undefined {
   const end = at + length, shift = width - length
   const moved = (value: number) => value >= end ? value + shift : value
   const range = (value: ByteRange): ByteRange => ({ from: moved(value.from), to: moved(value.to) })
@@ -352,7 +353,7 @@ function escapeAt(nodes: ProjectionNode[], at: number, length: number, width: nu
   return found ? result : undefined
 }
 /** A node wholly after every edit, moved by the edits' size change. */
-function shiftNode(node: ProjectionNode, offset: number, map: ReturnType<typeof editMapper>): ProjectionNode {
+export function shiftNode(node: ProjectionNode, offset: number, map: ReturnType<typeof editMapper>): ProjectionNode {
   const range = (value: ByteRange): ByteRange => ({ from: value.from + offset, to: value.to + offset })
   if (node.kind === 'opaque') return { ...node, range: range(node.range) }
   if (isTable(node)) return mapTableNode(node, map)

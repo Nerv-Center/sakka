@@ -175,7 +175,7 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       const value = run.text.slice(displayFrom, displayTo)
       if (value.includes('`') || value.includes('\n') || value.includes('\r')) return reject('unsupported_edit')
       if (value !== expected) return transaction([edit({ from, to }, '`' + value + '`')])
-    }
+    } else if (inWord(raw, from, from) || inWord(raw, to, to)) return reject('unsupported_edit')
     return transaction([edit(point(from), delimiter), edit(point(to), delimiter)])
   }
   if (intent.kind === 'link') {
@@ -358,6 +358,17 @@ function spell(value: string, previous: string, next: string, lineStart: boolean
 /** Typst's `in_word` test: letters and numbers, except scripts written without spaces. */
 export function wordy(char: string): boolean {
   return /[\p{Alphabetic}\p{N}]/u.test(char) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)
+}
+/**
+ * Whether the scalar ending at raw byte `before` and the one starting at `after` are both
+ * word characters, so a `*` or `_` written between them is text to Typst, not a delimiter.
+ */
+export function inWord(raw: Uint8Array, before: number, after: number): boolean {
+  if (before <= 0 || after >= raw.length) return false
+  let start = before - 1, end = after + 1
+  while (start > 0 && (raw[start]! & 0xc0) === 0x80) start--
+  while (end < raw.length && (raw[end]! & 0xc0) === 0x80) end++
+  return wordy(decoder.decode(raw.subarray(start, before))) && wordy(decoder.decode(raw.subarray(after, end)))
 }
 /**
  * Whether raw byte `at` starts a Typst line for markers: the node's content start, after

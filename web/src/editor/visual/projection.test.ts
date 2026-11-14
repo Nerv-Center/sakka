@@ -99,6 +99,13 @@ describe('guarded visual source plans', () => {
     expect(unbold.edits).toEqual([{ range: range(0, 1), expected: '*', insert: '' }, { range: range(6, 7), expected: '*', insert: '' }])
     expect(owner.snapshot().document.body).toBe('Hello')
   })
+  it('refuses bold delimiters inside a word', () => {
+    // "a*b*c" would show its stars: Typst reads `*` between two letters as text.
+    const projection = plain('abc'), node = projection.nodes[0] as EditableNode
+    for (const mark of ['strong', 'emphasis'] as const) {
+      expect(planVisualEdit(projection, { ...target(node, undefined, 1, 2), kind: 'inlineMark', mark, action: 'add' }, session('abc').snapshot())).toMatchObject({ code: 'unsupported_edit' })
+    }
+  })
   it('changes a proved heading prefix and keeps all original separators', () => {
     const body = '== Hello\r\n\r\nkeep', owner = session(body)
     const node: EditableNode = { kind: 'editable', role: 'heading', level: 2, range: range(0, 8), prefixRange: range(0, 3), contentRange: range(3, 8), text: 'Hello' }

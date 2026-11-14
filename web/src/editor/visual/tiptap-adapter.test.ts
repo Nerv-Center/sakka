@@ -7,6 +7,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
 import { testLabels } from './test-labels'
+import { projectionFixture } from './test-projections'
 import { createSourceSession } from './source-session'
 import type { DocumentDraft } from './document-types'
 import type { EditableNode, Projection } from './types'
@@ -35,6 +36,7 @@ afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); f
 function type(editor: Editor, text: string) { editor.view.dispatch(editor.state.tr.insertText(text)) }
 function select(editor: Editor, from: number, to = from) { editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to))) }
 function key(editor: Editor, name: string, shiftKey = false) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true })) }
+function ctrl(editor: Editor, name: string) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, ctrlKey: true, bubbles: true, cancelable: true })) }
 
 describe('canonical-source visual editor bridge', () => {
   it('types into a new empty document immediately and commits before the view update', () => {
@@ -89,9 +91,9 @@ describe('canonical-source visual editor bridge', () => {
       { kind: 'text', range: range(15, 21), text: ' right', marks: [], maps: [{ kind: 'identity', range: range(15, 21), display: range(0, 6) }] },
     ] }
     const { editor, bridge, session } = fixture(body, { ...prose(body), nodes: [node] })
-    select(editor, 1, 3)
+    select(editor, 1, 5)
     expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
-    expect(session.snapshot().document.body).toBe('*le*ft #custom(9) right')
+    expect(session.snapshot().document.body).toBe('*left* #custom(9) right')
     const atom = editor.state.doc.child(0).child(2)
     expect(bridge.requestSource(Number(atom.attrs.block), Number(atom.attrs.inline))).toEqual(range(7, 17))
   })
@@ -160,11 +162,11 @@ describe('canonical-source visual editor bridge', () => {
     expect(heading.bridge.run({ kind: 'heading', level: 2 })).toBe(true)
     select(heading.editor, 6); type(heading.editor, '!')
     expect(heading.session.snapshot().document.body).toBe('== Hello!')
-    const marked = fixture('Hello')
-    select(marked.editor, 2, 5)
+    const marked = fixture('Hi all')
+    select(marked.editor, 4, 7)
     expect(marked.bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
-    select(marked.editor, 3); type(marked.editor, '#')
-    expect(marked.session.snapshot().document.body).toBe('H*e\\#ll*o')
+    select(marked.editor, 5); type(marked.editor, '#')
+    expect(marked.session.snapshot().document.body).toBe('Hi *a\\#ll*')
     expect(marked.editor.state.doc.child(0).child(1).marks[0]?.type.name).toBe('bold')
   })
   it('types outside a literal link at its non-inclusive start and end boundaries', () => {
@@ -279,6 +281,41 @@ describe('canonical-source visual editor bridge', () => {
     expect(editor.state.doc.eq(before)).toBe(true)
     expect(editor.state.selection.eq(selection)).toBe(true)
     expect(rejected).toHaveBeenCalled()
+  })
+  it('toggles bold across runs with Ctrl+B and removes it again after the parse', () => {
+    const { body, projection } = projectionFixture('italic-in-paragraph')
+    const { editor, session, parse, rejected } = fixture(body, projection)
+    // "ab " and the italic "cd".
+    select(editor, 1, 6); ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe('*ab *_*cd*_ ef')
+    expect(editor.state.doc.child(0).child(1).marks.map(mark => mark.type.name)).toEqual(['bold', 'italic'])
+    expect([editor.state.selection.from, editor.state.selection.to]).toEqual([1, 6])
+    expect(parse({ ...projectionFixture('bold-across-italic').projection, revision: 1 })).toBe(true)
+    ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('italicises with Ctrl+I and leaves Ctrl+Shift+B to the editor', () => {
+    const { editor, session } = fixture('one two')
+    select(editor, 1, 4); ctrl(editor, 'i')
+    expect(session.snapshot().document.body).toBe('_one_ two')
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    expect(session.snapshot().document.body).toBe('_one_ two')
+  })
+  it('drops a mark edit on a locally built block without a message', () => {
+    const { editor, session, bridge, rejected } = fixture('one two')
+    select(editor, 1, 4)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(true)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(false)
+    expect(session.snapshot().document.body).toBe('*one* two')
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('reports a mark edit refused inside a word', () => {
+    const { editor, session, bridge, rejected } = fixture('abc')
+    select(editor, 2, 3)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(false)
+    expect(session.snapshot().document.body).toBe('abc')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
   })
   it('routes formatting through guarded source edits instead of serializing the document', () => {
     const { editor, session, bridge } = fixture('Hello')

@@ -11,11 +11,13 @@ import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } 
 import { present, presentMarks, type VisualFrame, type VisualRun } from './tiptap-presentation'
 import { advanceCommandProjection } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
-import { boundaryEdit, selectionEdit } from './tiptap-range'
+import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
+import { planMarkEdit, type MarkEdit } from './mark-edit'
 import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
-export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'inlineMark'; mark: 'strong' | 'emphasis' | 'code'; action: 'add' | 'remove' } | { kind: 'link'; href: string }
+export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'link'; href: string }
+  | { kind: 'inlineMark'; mark: 'strong' | 'emphasis'; action: 'add' | 'remove' | 'toggle' } | { kind: 'inlineMark'; mark: 'code'; action: 'add' | 'remove' }
 export interface VisualEditorAdapter {
   destroy(): void; updateProjection(): boolean; readonly composing: boolean; settled(): Promise<void>
   run(command: VisualCommand): boolean; undo(): boolean; redo(): boolean
@@ -177,6 +179,16 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
     return commitPlan(plan)
   }
+  /** Bold or italic over PM positions [from, to), which may cross runs and blocks; a stale refusal stays silent as for range edits. */
+  function format(mark: MarkEdit['mark'], action: MarkEdit['action'], from: number, to: number): boolean {
+    const rawFrom = pointToRaw(frame, from, 'start'), rawTo = pointToRaw(frame, to, 'end')
+    if (rawFrom === undefined || rawTo === undefined || rawFrom >= rawTo) { report('unsupported_edit'); return false }
+    const forward = editor.state.selection.anchor <= editor.state.selection.head
+    const plan = planMarkEdit(frame.projection, { from: rawFrom, to: rawTo, mark, action, historyGroup: `visual-command:${++sequence}`,
+      selection: { anchor: forward ? rawFrom : rawTo, head: forward ? rawTo : rawFrom, affinity: 'after' } }, session.snapshot())
+    if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
+    return commitPlan(plan)
+  }
   function dispatch(transaction: Transaction): void {
     if (destroyed) return
     if (!transaction.before.eq(editor.state.doc)) { report('stale_revision'); return }
@@ -186,13 +198,21 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (range) { sequence++; if (!commitRange(range)) view.updateState(view.state); return }
     if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { report('unsupported_edit'); return }
     if (composition || !transaction.docChanged) { originalDispatch(transaction.setMeta('addToHistory', false)); return }
+    const steps = transaction.steps, adding = steps.every(step => step instanceof AddMarkStep)
+    if (adding || steps.every(step => step instanceof RemoveMarkStep)) {
+      const name = (steps[0] as AddMarkStep | RemoveMarkStep).mark.type.name
+      if ((name === 'bold' || name === 'italic') && steps.every(step => (step as AddMarkStep | RemoveMarkStep).mark.type.name === name)) {
+        const ranges = steps as (AddMarkStep | RemoveMarkStep)[]
+        format(name === 'bold' ? 'strong' : 'emphasis', adding ? 'add' : 'remove', Math.min(...ranges.map(step => step.from)), Math.max(...ranges.map(step => step.to)))
+        return
+      }
+    }
     const step = transaction.steps.length === 1 ? transaction.steps[0] : undefined
     if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
       const item = findRun(frame, step.from, step.to)
       const name = step.mark.type.name
-      if (item && ['bold', 'italic', 'code'].includes(name)) {
-        const mark = ({ bold: 'strong', italic: 'emphasis', code: 'code' } as const)[name as 'bold' | 'italic' | 'code']
-        commit({ kind: 'inlineMark', mark, action: step instanceof AddMarkStep ? 'add' : 'remove', ...target(item, step.from, step.to) }, transaction)
+      if (item && name === 'code') {
+        commit({ kind: 'inlineMark', mark: 'code', action: step instanceof AddMarkStep ? 'add' : 'remove', ...target(item, step.from, step.to) }, transaction)
         return
       }
     }
@@ -214,7 +234,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   function run(command: VisualCommand): boolean {
     if (destroyed || composition) return false
-    const selected = editor.state.selection, item = findRun(frame, selected.from, selected.to)
+    const selected = editor.state.selection
+    if (command.kind === 'inlineMark' && command.mark !== 'code') return format(command.mark, command.action, selected.from, selected.to)
+    const item = findRun(frame, selected.from, selected.to)
     if (!item) { report('unsupported_edit'); return false }
     if (item.table && command.kind === 'paragraph') command = { kind: 'break' }
     let transaction: Transaction | undefined = editor.state.tr
@@ -225,7 +247,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       transaction.setSelection(TextSelection.create(transaction.doc, selected.from+1))
     } else if (command.kind === 'heading') transaction = transaction.setBlockType(selected.from, selected.to, editor.schema.nodes[command.level ? 'heading' : 'paragraph']!, command.level ? { level: command.level } : null)
     else if (command.kind === 'inlineMark') {
-      const mark = editor.schema.marks[{ strong: 'bold', emphasis: 'italic', code: 'code' }[command.mark]]!.create()
+      const mark = editor.schema.marks.code!.create()
       transaction = command.action === 'add' ? transaction.addMark(selected.from, selected.to, mark) : transaction.removeMark(selected.from, selected.to, mark)
     } else if (command.kind === 'link') transaction = transaction.addMark(selected.from, selected.to, editor.schema.marks.link!.create({ href: command.href }))
     session.closeHistoryGroup()
@@ -346,6 +368,12 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { if (event.shiftKey) redo(); else undo(); event.preventDefault(); return true }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { redo(); event.preventDefault(); return true }
       if (event.key === 'Tab' && tabCell(event.shiftKey)) { event.preventDefault(); return true }
+      // Ctrl+Shift+B stays with the editor's own shortcuts.
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && (event.key.toLowerCase() === 'b' || event.key.toLowerCase() === 'i')) {
+        synchronizeDOMSelection()
+        run({ kind: 'inlineMark', mark: event.key.toLowerCase() === 'b' ? 'strong' : 'emphasis', action: 'toggle' })
+        event.preventDefault(); return true
+      }
       if (event.key === 'Backspace' || event.key === 'Delete') {
         synchronizeDOMSelection()
         const backward = event.key === 'Backspace'

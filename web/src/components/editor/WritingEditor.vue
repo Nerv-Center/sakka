@@ -55,7 +55,7 @@ async function command(id: string) {
     linkUrl.value = 'https://'; linkError.value = ''; modal.value = 'link'; return
   }
   if (mode.value === 'visual') {
-    if (id === 'bold' || id === 'italic') { visual.value?.run({ kind: 'inlineMark', mark: id === 'bold' ? 'strong' : 'emphasis', action: 'add' }); return }
+    if (id === 'bold' || id === 'italic') { visual.value?.run({ kind: 'inlineMark', mark: id === 'bold' ? 'strong' : 'emphasis', action: 'toggle' }); return }
     if (['paragraph', 'h1', 'h2', 'h3'].includes(id)) { visual.value?.run({ kind: 'heading', level: id === 'paragraph' ? 0 : Number(id[1]) as 1 | 2 | 3 }); return }
     if (id === 'linebreak') { visual.value?.run({ kind: 'break' }); return }
   }
