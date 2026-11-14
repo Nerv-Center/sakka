@@ -200,6 +200,31 @@ async fn a_record_whose_file_was_deleted_is_listed_as_draft() {
 }
 
 #[tokio::test]
+async fn an_unpublished_record_lists_its_draft_title_and_visibility() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token) = fixture(&tmp).await;
+    let first = create_record(&state, owner, "unpublished-title").await;
+    publish_record(&state, owner, &first).await;
+    save(&state, &token, &first, "explicit").await;
+    std::fs::remove_file(
+        tmp.path()
+            .join("content/news/general/unpublished-title.typ"),
+    )
+    .unwrap();
+    let outcome = documents::record_file_removal(&state.pool, &first.location)
+        .await
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        documents::FileEditOutcome::Removed { .. }
+    ));
+    let entry = listed(&state, &token, "unpublished-title").await;
+    assert_eq!(entry["status"]["state"], "draft");
+    assert_eq!(entry["title"], "Draft title");
+    assert_eq!(entry["visibility"], "private");
+}
+
+#[tokio::test]
 async fn a_file_post_gets_its_status_from_frontmatter() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token) = fixture(&tmp).await;

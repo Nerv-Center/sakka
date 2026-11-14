@@ -49,6 +49,7 @@ pub async fn list_management_posts(
                 let revision: i64 = row.try_get("managed_revision")?;
                 let metadata = catalog::metadata_from_row(&row, &post, revision)?;
                 let live_version: Option<i64> = row.try_get("status_live_version")?;
+                let live_draft: Option<bool> = row.try_get("status_live_draft")?;
                 let base_version: Option<i64> = row.try_get("status_base_version")?;
                 let draft_hash: Option<String> = row.try_get("status_draft_hash")?;
                 let live_hash: Option<String> = row.try_get("status_live_hash")?;
@@ -65,7 +66,7 @@ pub async fn list_management_posts(
                     let person_name: Option<String> = row.try_get("status_publisher_name")?;
                     Some(LiveStatusInput {
                         version,
-                        draft: row.try_get("status_live_draft")?,
+                        draft: live_draft.unwrap_or_default(),
                         publish_at: live_publish_at.as_deref(),
                         publish_hash: live_hash.as_deref().ok_or_else(catalog::corrupt)?,
                         published_at: row.try_get("status_published_at")?,
@@ -96,12 +97,12 @@ pub async fn list_management_posts(
                     metadata,
                     content_type: row.try_get("catalog_content_type")?,
                     status,
-                    live_title: if live_version.is_some() {
+                    live_title: if live_version.is_some() && live_draft == Some(false) {
                         row.try_get("live_title")?
                     } else {
                         None
                     },
-                    live_visibility: if live_version.is_some() {
+                    live_visibility: if live_version.is_some() && live_draft == Some(false) {
                         row.try_get("live_visibility")?
                     } else {
                         None
