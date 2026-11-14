@@ -642,7 +642,7 @@ async fn reconcile_contributors_from_git(
 }
 
 mod sync;
-pub use sync::sync_from_dir;
+pub use sync::{list_sources, sync_from_dir};
 
 /// Return the file's last-modified time as Unix milliseconds.
 pub fn file_mtime_ms(path: &Path) -> Result<i64> {

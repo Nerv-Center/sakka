@@ -49,6 +49,8 @@ mod sandbox;
 #[cfg(feature = "serve")]
 mod serve;
 #[cfg(feature = "serve")]
+mod upgrade_documents;
+#[cfg(feature = "serve")]
 mod watcher;
 
 use anyhow::Result;

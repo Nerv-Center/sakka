@@ -31,7 +31,7 @@ pub fn source_hash(raw: &str) -> String {
     hash(raw.as_bytes())
 }
 
-pub(super) fn unsupported_source_reason(
+pub fn unsupported_source_reason(
     error: sakka_content::source_error::SourceError,
     raw_len: usize,
 ) -> String {

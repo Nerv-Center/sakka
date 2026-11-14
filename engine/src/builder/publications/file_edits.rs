@@ -5,7 +5,7 @@ use sakka_db::post_documents::{self, FileEditOutcome, PostLocation};
 use std::io::Read;
 use std::path::Path;
 
-pub(in crate::builder) async fn record_changed_files(
+pub(crate) async fn record_changed_files(
     pool: &sakka_db::Pool,
     project: &Path,
 ) -> anyhow::Result<usize> {
@@ -50,7 +50,7 @@ pub(in crate::builder) async fn record_changed_files(
     Ok(count)
 }
 
-fn read_file(project: &Path, location: &PostLocation) -> anyhow::Result<Option<String>> {
+pub(crate) fn read_file(project: &Path, location: &PostLocation) -> anyhow::Result<Option<String>> {
     let path = checked_path(project, location, false)?;
     if metadata(&path)?.is_none() {
         return Ok(None);

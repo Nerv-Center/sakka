@@ -129,17 +129,31 @@ pub(crate) async fn commit_for_space(
     changed_files: Vec<String>,
     message: String,
 ) {
-    let codename = sakka_db::spaces::get(&state.pool, space_slug)
+    commit_to_space(
+        &state.pool,
+        &state.commit_queue,
+        space_slug,
+        changed_files,
+        message,
+    )
+    .await;
+}
+
+pub(crate) async fn commit_to_space(
+    pool: &sakka_db::Pool,
+    queue: &sakka_git::CommitQueue,
+    space_slug: &str,
+    changed_files: Vec<String>,
+    message: String,
+) {
+    let codename = sakka_db::spaces::get(pool, space_slug)
         .await
         .ok()
         .flatten()
         .and_then(|s| s.git_remote);
 
     if let Some(cn) = codename {
-        state
-            .commit_queue
-            .commit_to_codename(cn, changed_files, message)
-            .await;
+        queue.commit_to_codename(cn, changed_files, message).await;
     }
 }
 

@@ -130,6 +130,42 @@ pub async fn purge_retained_document(
     .bind(post)
     .fetch_all(&mut **tx)
     .await?;
+    delete_record_rows_in(&mut tx, post).await?;
+    let changed = sqlx::query(sq("DELETE FROM post_document_heads WHERE post_id=$1 AND draft_revision=$2 AND deleted_at IS NOT NULL"))
+        .bind(post).bind(expected).execute(&mut **tx).await?;
+    if changed.rows_affected() != 1 {
+        return Err(DocumentError::Conflict);
+    }
+    let location = head.location();
+    if crate::posts::managed_at_in(
+        &mut **tx,
+        &location.space,
+        &location.category,
+        &location.slug,
+    )
+    .await?
+    .is_none()
+    {
+        crate::posts::forget_trashed_row_in(
+            &mut **tx,
+            &location.space,
+            &location.category,
+            &location.slug,
+        )
+        .await
+        .map_err(DocumentError::Storage)?;
+    }
+    tx.commit().await?;
+    Ok(PurgedPost {
+        location,
+        known_hashes,
+    })
+}
+
+pub(super) async fn delete_record_rows_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+) -> Result<(), DocumentError> {
     let resource: Option<i64> = sqlx::query_scalar(sq(
         "SELECT id FROM post_publication_resources WHERE post_id=$1",
     ))
@@ -174,33 +210,5 @@ pub async fn purge_retained_document(
         let sql = format!("DELETE FROM {table} WHERE post_id=$1");
         sqlx::query(sq(&sql)).bind(post).execute(&mut **tx).await?;
     }
-    let changed = sqlx::query(sq("DELETE FROM post_document_heads WHERE post_id=$1 AND draft_revision=$2 AND deleted_at IS NOT NULL"))
-        .bind(post).bind(expected).execute(&mut **tx).await?;
-    if changed.rows_affected() != 1 {
-        return Err(DocumentError::Conflict);
-    }
-    let location = head.location();
-    if crate::posts::managed_at_in(
-        &mut **tx,
-        &location.space,
-        &location.category,
-        &location.slug,
-    )
-    .await?
-    .is_none()
-    {
-        crate::posts::forget_trashed_row_in(
-            &mut **tx,
-            &location.space,
-            &location.category,
-            &location.slug,
-        )
-        .await
-        .map_err(DocumentError::Storage)?;
-    }
-    tx.commit().await?;
-    Ok(PurgedPost {
-        location,
-        known_hashes,
-    })
+    Ok(())
 }

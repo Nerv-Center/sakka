@@ -9,7 +9,7 @@ use sakka_db::publications;
 use std::path::PathBuf;
 pub(super) mod commits;
 mod exports;
-pub(super) mod file_edits;
+pub(crate) mod file_edits;
 pub(super) mod owned_exports;
 pub(crate) mod post_exports;
 

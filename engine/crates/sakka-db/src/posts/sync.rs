@@ -164,10 +164,10 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
 }
 
 /// One `.typ` source on disk: `(space, category, slug, path)`.
-type Source = (String, String, String, std::path::PathBuf);
+pub type Source = (String, String, String, std::path::PathBuf);
 
 /// Every `.typ` source under `content_dir`, in directory order.
-fn list_sources(content_dir: &Path) -> Result<Vec<Source>> {
+pub fn list_sources(content_dir: &Path) -> Result<Vec<Source>> {
     let mut on_disk: Vec<Source> = Vec::new();
 
     for sp_entry in std::fs::read_dir(content_dir)? {

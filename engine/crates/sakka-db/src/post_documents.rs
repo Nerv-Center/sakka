@@ -15,7 +15,9 @@ pub use file_edits::{
     FileEditOutcome, FileEditSource, live_locations, record_file_edit, record_file_edit_in,
     record_file_removal, removed_file_ids,
 };
-pub use first_save::{CreateFromFileRequest, create_from_file, source_hash};
+pub use first_save::{
+    CreateFromFileRequest, create_from_file, source_hash, unsupported_source_reason,
+};
 mod management;
 mod media_use;
 pub use management::{ManagedPostSummary, ManagementPost, list_management_posts};
@@ -27,13 +29,16 @@ mod proofs;
 mod queries;
 mod retained;
 mod upgrade;
-pub use upgrade::{UpgradeReport, upgrade_documents};
 pub use queries::revision_metadata_newest;
 pub use queries::{
     PostDocumentSummary, RevisionSummary, get_revision, list_documents, revision_metadata,
 };
 pub use queries::{RetainedDocumentSummary, list_retained_documents};
 pub use retained::{PurgedPost, purge_retained_document, retained_source_locations};
+pub use upgrade::{
+    RecordFile, UpgradeReport, is_known_source, live_source_text, record_files,
+    release_untouched_record, upgrade_documents,
+};
 pub(crate) mod slots;
 mod source_access;
 pub(crate) mod status;

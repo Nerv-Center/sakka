@@ -95,7 +95,13 @@ pub fn run(
     rt.block_on(async move {
         // Database selection uses the fixed local path or DATABASE_URL, not
         // mutable project configuration that may require restoration.
-        let pool = db::init(&project_dir).await?;
+        let (pool, upgrade) = db::init_with_upgrade_report(&project_dir).await?;
+        if upgrade.upgraded > 0 {
+            tracing::info!(upgraded = upgrade.upgraded, "Post records upgraded");
+        }
+        for (location, reason) in &upgrade.skipped {
+            tracing::warn!(%location, %reason, "Post record skipped by the upgrade");
+        }
         let (config, startup_gate) = load_configuration(&project_dir, &pool).await
             .map_err(|error| anyhow::anyhow!("Cannot load startup sources ({})", error.status()))?;
 
@@ -229,6 +235,7 @@ pub fn run(
             _ => {}
         }
 
+        let upgraded_files = crate::upgrade_documents::upgrade_files(&pool, &project_dir).await;
         db::posts::sync_from_dir(&pool, &content_dir).await?;
         restore_owned_exports(&pool, &content_dir).await?;
         for space in db::permissions::private_spaces_without_admins(&pool).await? {
@@ -243,6 +250,7 @@ pub fn run(
             pool.clone(),
             std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
         );
+        crate::upgrade_documents::commit_written(&pool, &commit_queue, &upgraded_files.written).await;
         let build_queue = crate::builder::BuildQueue::new(
             project_dir.clone(), output_dir.clone(), pool.clone(),
         );

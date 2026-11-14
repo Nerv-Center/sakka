@@ -1,7 +1,8 @@
 //! A one-time pass that brings documents saved under the earlier rules into the slot,
 //! version and file model; safe to run on every start.
 //! Each head is upgraded in its own transaction and only where data is missing; a head
-//! that cannot be read is reported and left as it is. Files are the engine's part.
+//! that cannot be read is reported and left as it is.
+//! File checks run in the engine; the functions they call here never touch files.
 use crate::post_documents::storage::{self, Head, Tx};
 use crate::post_documents::{
     DocumentError, NewVersion, PostLocation, VersionOrigin, addresses, catalog, slots, versions,
@@ -13,6 +14,128 @@ use sakka_content::content::{
 use std::collections::HashSet;
 
 const CANDIDATES: &str = "SELECT h.post_id,h.space,h.category,h.slug FROM post_document_heads h WHERE h.post_id>$1 AND (NOT EXISTS(SELECT 1 FROM post_document_draft_slots d WHERE d.post_id=h.post_id) OR h.draft_publish_hash IS NULL OR (h.live_version IS NULL AND (h.published_revision IS NOT NULL OR (h.legacy_baseline_revision IS NOT NULL AND h.deleted_at IS NULL))) OR (h.deleted_at IS NULL AND h.published_revision IS NULL AND h.live_version IS NULL AND h.legacy_baseline_revision IS NULL AND NOT EXISTS(SELECT 1 FROM posts p WHERE p.space=h.space AND p.category=h.category AND p.slug=h.slug))) ORDER BY h.post_id LIMIT 256";
+
+const UNTOUCHED: &str = "h.draft_revision=1 AND h.deleted_at IS NULL AND r.space=h.space AND r.category=h.category AND r.slug=h.slug
+AND NOT EXISTS(SELECT 1 FROM post_document_revisions x WHERE x.post_id=h.post_id AND x.revision<>1)
+AND NOT EXISTS(SELECT 1 FROM post_publication_resources x WHERE x.post_id=h.post_id)
+AND NOT EXISTS(SELECT 1 FROM post_document_schedules x WHERE x.post_id=h.post_id)
+AND NOT EXISTS(SELECT 1 FROM post_schedule_requests x WHERE x.post_id=h.post_id)
+AND NOT EXISTS(SELECT 1 FROM post_document_creation_receipts x WHERE x.post_id=h.post_id)
+AND NOT EXISTS(SELECT 1 FROM post_export_routes x WHERE x.post_id=h.post_id)
+AND NOT EXISTS(SELECT 1 FROM table_source_candidates x WHERE x.post_id=h.post_id)
+AND NOT EXISTS(SELECT 1 FROM table_source_candidates c JOIN authoring_sessions sess ON sess.owner_id=c.owner_id AND sess.space_slug=c.space_slug AND sess.draft_session_id=c.draft_session_id WHERE sess.adopted_post_id=h.post_id)";
+
+/// One active record, read by the startup check of its post file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordFile {
+    pub post_id: String,
+    pub location: PostLocation,
+    /// Revision 1's source hash while the record is still exactly what opening its file made.
+    pub untouched_hash: Option<String>,
+    /// `None` without a live copy, or after the post's file was removed.
+    pub live_hash: Option<String>,
+    pub live_is_legacy: bool,
+}
+
+pub async fn record_files(pool: &Pool, after: &str) -> Result<Vec<RecordFile>, DocumentError> {
+    let sql = format!(
+        "SELECT h.post_id,COALESCE(s.space,h.space),COALESCE(s.category,h.category),COALESCE(s.slug,h.slug),
+         CASE WHEN r.post_id IS NOT NULL AND {UNTOUCHED} THEN r.source_hash ELSE NULL END,
+         CASE WHEN h.file_removed THEN NULL ELSE v.source_hash END,
+         COALESCE(v.origin='legacy',FALSE)
+         FROM post_document_heads h
+         LEFT JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=1
+         LEFT JOIN post_published_sources s ON s.post_id=h.post_id
+         LEFT JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version
+         WHERE h.deleted_at IS NULL AND h.post_id>$1 ORDER BY h.post_id LIMIT 256"
+    );
+    let rows: Vec<(
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        bool,
+    )> = sqlx::query_as(sq(&sql)).bind(after).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(post_id, space, category, slug, untouched_hash, live_hash, live_is_legacy)| {
+                RecordFile {
+                    post_id,
+                    location: PostLocation {
+                        space,
+                        category,
+                        slug,
+                    },
+                    untouched_hash,
+                    live_hash,
+                    live_is_legacy,
+                }
+            },
+        )
+        .collect())
+}
+
+pub async fn is_known_source(
+    pool: &Pool,
+    post: &str,
+    source_hash: &str,
+) -> Result<bool, DocumentError> {
+    let found: Option<i64> = sqlx::query_scalar(sq(
+        "SELECT CAST(1 AS BIGINT) FROM post_document_revisions WHERE post_id=$1 AND source_hash=$2 UNION ALL SELECT CAST(1 AS BIGINT) FROM post_document_versions WHERE post_id=$3 AND source_hash=$4 LIMIT 1",
+    ))
+    .bind(post).bind(source_hash).bind(post).bind(source_hash).fetch_optional(pool).await?;
+    Ok(found.is_some())
+}
+
+pub async fn live_source_text(pool: &Pool, post: &str) -> Result<Option<String>, DocumentError> {
+    let row: Option<(String, String)> = sqlx::query_as(sq(
+        "SELECT v.raw_post,v.source_hash FROM post_document_heads h JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version WHERE h.post_id=$1 AND h.deleted_at IS NULL AND h.file_removed=FALSE",
+    )).bind(post).fetch_optional(pool).await?;
+    let Some((raw, source_hash)) = row else {
+        return Ok(None);
+    };
+    if storage::hash(raw.as_bytes()) != source_hash {
+        return Err(DocumentError::Storage(anyhow::anyhow!(
+            "Stored source hash mismatch"
+        )));
+    }
+    Ok(Some(raw))
+}
+
+pub async fn release_untouched_record(
+    pool: &Pool,
+    post: &str,
+    file_hash: &str,
+) -> Result<bool, DocumentError> {
+    let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    match storage::read_head(&mut **tx, post, true).await {
+        Ok(_) => {}
+        Err(DocumentError::Missing) => return Ok(false),
+        Err(error) => return Err(error),
+    }
+    let sql = format!(
+        "SELECT r.source_hash FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=1 WHERE h.post_id=$1 AND {UNTOUCHED}"
+    );
+    let hash: Option<String> = sqlx::query_scalar(sq(&sql))
+        .bind(post)
+        .fetch_optional(&mut **tx)
+        .await?;
+    if hash.as_deref() != Some(file_hash) {
+        return Ok(false);
+    }
+    crate::post_documents::retained::delete_record_rows_in(&mut tx, post).await?;
+    let changed = sqlx::query(sq("DELETE FROM post_document_heads WHERE post_id=$1 AND draft_revision=1 AND deleted_at IS NULL"))
+        .bind(post).execute(&mut **tx).await?;
+    if changed.rows_affected() != 1 {
+        return Err(DocumentError::Conflict);
+    }
+    tx.commit().await?;
+    Ok(true)
+}
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct UpgradeReport {
