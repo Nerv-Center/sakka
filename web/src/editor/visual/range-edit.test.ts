@@ -4,7 +4,7 @@ import { createSourceSession } from './source-session'
 import { projectionFixture, runsMatchBody } from './test-projections'
 import type { InlineRun } from './clipboard'
 import type { DocumentDraft, EditRejected, SourceSession } from './document-types'
-import type { Projection } from './types'
+import type { EditableNode, LiteralRun, Projection } from './types'
 
 const bytes = (value: string) => new TextEncoder().encode(value).length
 const text = (value: string): InlineRun => ({ kind: 'text', text: value })
@@ -55,6 +55,8 @@ const cases: Case[] = [
   { name: 'deletes a selection that contains an inline box holding a comment', source: 'inline-box-holding-comment', from: 1, to: 21, content: [], result: 'inline-box-deleted', body: 'af' },
   { name: 'escapes a retained period that a join leaves ending an enum marker', source: 'digit-and-period-paragraphs', from: 1, to: 5, content: [], result: 'digits-joined-before-period', body: '13\\. x' },
   { name: 'escapes a typed period that would end an enum marker', source: 'digit-and-period-paragraphs', from: 1, to: 3, content: [text('. ')], result: 'period-typed-after-digit', body: '1\\. a 3. x' },
+  { name: 'keeps a blank at a line start from making a list item', source: 'marker-after-line-start', from: 3, to: 5, content: [], result: 'marker-kept-off-line-start', body: 'ab\n\\u{20}- x' },
+  { name: 'keeps a blank at the body start from making an enum item', source: 'enum-after-first-word', from: 0, to: 3, content: [], result: 'enum-kept-off-body-start', body: '\\u{20}1. x' },
   { name: 'escapes a retained slash next to a written delimiter', source: 'bold-before-slash', from: 4, to: 7, content: [], result: 'bold-joined-at-slash', body: 'x *a*\\/cd' },
 ]
 function check(entry: Case): RangePlan {
@@ -102,6 +104,33 @@ describe('range edits across runs and paragraphs', () => {
     // From the end of the visible text, and from the end of the node after the comment.
     expect(plan(projection, body, rangeEdit(6, 15))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
     expect(plan(projection, body, rangeEdit(13, 15))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses a comment in the dropped suffix of the lower block', () => {
+    // The quote's `]` would be written after `// c` and become part of the comment.
+    const { body, projection } = projectionFixture('quote-and-paragraph-with-comment')
+    expect(plan(projection, body, rangeEdit(8, 11))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses a line break inside a code span', () => {
+    const { body, projection } = projectionFixture('code-span-in-paragraph')
+    expect(plan(projection, body, rangeEdit(4, 4, [text('p\nq')]))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses a copied closer that is not a delimiter', () => {
+    const { body, projection } = projectionFixture('bold-in-two-paragraphs')
+    const broken = structuredClone(projection), first = broken.nodes[0] as EditableNode
+    const run = first.children![1] as LiteralRun
+    // The mark claims the space after its `*`, so its closer would be `* `.
+    run.marks[0]!.range.to = 9
+    expect(plan(broken, body, rangeEdit(5, 17, [text('Q')]))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses a node with a stale structural revision', () => {
+    const { body, projection } = projectionFixture('two-paragraphs')
+    const stale = structuredClone(projection)
+    ;(stale.nodes[2] as EditableNode).structuralRevision = 7
+    expect(plan(stale, body, rangeEdit(5, 7))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
   it('refuses an end inside a table cell', () => {

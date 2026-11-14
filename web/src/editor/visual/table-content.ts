@@ -105,7 +105,8 @@ function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: Inli
     const pieces = value.split(/(\r\n|\r|\n)/)
     for (let i = 0; i < pieces.length; i++) {
       const piece = pieces[i]!
-      if (i % 2) { displayBytes--; linebreak(); continue }
+      // Raw code has no line breaks: `#linebreak()` there would be shown as text.
+      if (i % 2) { if (inCode(marks)) fail(); displayBytes--; linebreak(); continue }
       if (!piece) continue
       if (pending) pending.text += piece
       else pending = { text: piece, marks }
