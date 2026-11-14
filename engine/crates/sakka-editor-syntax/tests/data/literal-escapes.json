@@ -17,7 +17,7 @@
   { "name": "backtick", "prefix": "", "text": "`x`", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "\\`x\\`", "display": "`x`" },
   { "name": "line comment", "prefix": "", "text": "a // b", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "a \\// b", "display": "a // b" },
   { "name": "block comment", "prefix": "", "text": "a /* b", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "a /\\* b", "display": "a /* b" },
-  { "name": "link-like", "prefix": "", "text": "https://x.org/a", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "https\\:\\//x.org/a", "display": "https://x.org/a" },
+  { "name": "link-like", "prefix": "", "text": "https://x.org/a", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "https:\\//x.org/a", "display": "https://x.org/a" },
   { "name": "heading marker", "prefix": "", "text": "= no", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "\\= no", "display": "= no" },
   { "name": "list marker", "prefix": "", "text": "- no", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "\\- no", "display": "- no" },
   { "name": "enum marker", "prefix": "", "text": "+ no", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "\\+ no", "display": "+ no" },

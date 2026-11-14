@@ -3,6 +3,11 @@
 //! Each case in `tests/data/literal-escapes.json` is the raw spelling an encoder
 //! must produce for some typed text. Parsing it between its prefix and suffix
 //! must give one editable node whose literal runs show exactly the display text.
+//!
+//! Heading content counts as a line start: turning a heading into a paragraph
+//! drops the `= ` prefix and keeps the content bytes, so content must already
+//! carry the escapes it would need as a paragraph. Leading whitespace at a line
+//! start is a `\u{..}` escape: a literal space after a line break joins the break.
 use crate::EditorSource;
 use crate::projection::{InlineNode, MapKind, Projection, ProjectionNode};
 use serde::Deserialize;
