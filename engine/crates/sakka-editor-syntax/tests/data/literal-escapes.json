@@ -30,6 +30,6 @@
   { "name": "date", "prefix": "", "text": "2026-11-12", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "2026-11-12", "display": "2026-11-12" },
   { "name": "soft hyphen", "prefix": "", "text": "a-?b", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "a\\-?b", "display": "a-?b" },
   { "name": "double space", "prefix": "", "text": "a  b", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "a \\u{20}b", "display": "a  b" },
-  { "name": "heading content", "prefix": "= ", "text": "- x", "suffix": "", "context": { "before": "", "after": "", "lineStart": true }, "raw": "\\- x", "display": "- x" },
-  { "name": "quote content", "prefix": "#quote[", "text": "a]", "suffix": "]", "context": { "before": "", "after": "", "lineStart": true }, "raw": "a\\]", "display": "a]" }
+  { "name": "heading content", "prefix": "= ", "text": "- x", "suffix": "", "context": { "before": " ", "after": "", "lineStart": true }, "raw": "\\- x", "display": "- x" },
+  { "name": "quote content", "prefix": "#quote[", "text": "a]", "suffix": "]", "context": { "before": "[", "after": "]", "lineStart": true }, "raw": "a\\]", "display": "a]" }
 ]

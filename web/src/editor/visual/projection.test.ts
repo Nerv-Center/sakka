@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { advanceLiteralProjection, planVisualEdit } from './projection'
 import { runSourceCommand } from './source-commands'
+import { planImportTable } from './table-commands'
+import { tableSession } from './table-test-fixtures'
+import { advanceCommandProjection } from './tiptap-projection'
+import type { ParsedTable } from './clipboard'
 import { createSourceSession } from './source-session'
 import type { AppliedTransaction, DocumentDraft, DocumentTransaction, SourceSession } from './document-types'
 import type { ByteRange, EditableNode, LiteralRun, Projection, VisualIntent } from './types'
@@ -159,9 +163,15 @@ describe('literal lexical boundaries', () => {
   it('protects retained punctuation when deletion would create a Typst shorthand', () => {
     const owner = session('a -x- b'), projection = plain('a -x- b')
     const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 3, 4), kind: 'replace', text: '' })
-    expect(change.edits).toEqual([{ range: range(3, 4), expected: 'x', insert: '' }])
-    expect(change.document.body).toBe('a -- b')
+    expect(change.edits).toEqual([{ range: range(2, 4), expected: '-x', insert: '\\-' }])
+    expect(change.document.body).toBe('a \\-- b')
     expect((advanceLiteralProjection(projection, change) as Projection).nodes[0]).toMatchObject({ text: 'a -- b' })
+    for (const [body, from, stored, shown] of [['1 - 5', 3, '1 \\-5', '1 -5'], ['a .x.. b', 3, 'a \\... b', 'a ... b']] as const) {
+      const other = session(body), plainBody = plain(body)
+      const joined = apply(other, plainBody, { ...target(plainBody.nodes[0] as EditableNode, undefined, from, from + 1), kind: 'replace', text: '' })
+      expect(joined.document.body).toBe(stored)
+      expect((advanceLiteralProjection(plainBody, joined) as Projection).nodes[0]).toMatchObject({ text: shown })
+    }
   })
   it('preserves two literal spaces when deletion would collapse source whitespace', () => {
     const owner = session('a x b'), projection = plain('a x b')
@@ -228,7 +238,78 @@ describe('escapes only where Typst needs them', () => {
       { kind: 'identity', range: range(3, 4), display: range(2, 3) },
     ] }
     const node: EditableNode = { kind: 'editable', range: range(0, 4), text: 'a*b', children: [run] }
-    const change = apply(owner, { ...plain(body), nodes: [node] }, { ...target(node, run, 3), kind: 'replace', text: 'c' })
-    expect(change.document.body).toBe('a\\*bc')
+    const projection = { ...plain(body), nodes: [node] }
+    const change = apply(owner, projection, { ...target(node, run, 2), kind: 'replace', text: 'c' })
+    expect(change.document.body).toBe('a\\*cb')
+    expect((advanceLiteralProjection(projection, change) as Projection).nodes[0]).toMatchObject({ text: 'a*cb' })
+    const removed = apply(session(body), projection, { ...target(node, run, 2, 3), kind: 'replace', text: '' })
+    expect(removed.document.body).toBe('a\\*')
+  })
+})
+
+describe('escapes judged by the raw source next to the text', () => {
+  const display = (projection: Projection, change: AppliedTransaction) => ((advanceLiteralProjection(projection, change) as Projection).nodes[0] as EditableNode).text
+  function wrapped(body: string): { projection: Projection; node: EditableNode; run: LiteralRun } {
+    // One paragraph over a soft line break: the source newline displays as one space.
+    const at = body.indexOf('\n'), text = body.replace('\n', ' ')
+    const run: LiteralRun = { kind: 'text', range: range(0, bytes(body)), text, marks: [], maps: [
+      { kind: 'identity', range: range(0, at), display: range(0, at) }, { kind: 'space', range: range(at, at + 1), display: range(at, at + 1) },
+      { kind: 'identity', range: range(at + 1, bytes(body)), display: range(at + 1, text.length) },
+    ] }
+    const node: EditableNode = { kind: 'editable', range: range(0, bytes(body)), text, children: [run] }
+    return { projection: { ...plain(body), nodes: [node] }, node, run }
+  }
+  it('escapes a marker typed or exposed after a soft line break', () => {
+    const typed = wrapped('one\ntwo'), owner = session('one\ntwo')
+    const change = apply(owner, typed.projection, { ...target(typed.node, typed.run, 4), kind: 'replace', text: '- ' })
+    expect(change.document.body).toBe('one\n\\- two')
+    expect(display(typed.projection, change)).toBe('one - two')
+    const exposed = wrapped('one\nx- two')
+    const removal = apply(session('one\nx- two'), exposed.projection, { ...target(exposed.node, exposed.run, 4, 5), kind: 'replace', text: '' })
+    expect(removal.document.body).toBe('one\n\\- two')
+    expect(display(exposed.projection, removal)).toBe('one - two')
+  })
+  it('escapes a slash typed before a strong delimiter', () => {
+    const body = 'x *b* rest', owner = session(body)
+    const first: LiteralRun = { kind: 'text', range: range(0, 2), text: 'x ', marks: [], maps: [{ kind: 'identity', range: range(0, 2), display: range(0, 2) }] }
+    const strong: LiteralRun = { kind: 'text', range: range(3, 4), text: 'b', marks: [{ kind: 'strong', range: range(2, 5), contentRange: range(3, 4) }], maps: [{ kind: 'identity', range: range(3, 4), display: range(0, 1) }] }
+    const rest: LiteralRun = { kind: 'text', range: range(5, 10), text: ' rest', marks: [], maps: [{ kind: 'identity', range: range(5, 10), display: range(0, 5) }] }
+    const node: EditableNode = { kind: 'editable', range: range(0, 10), text: 'x b rest', children: [first, strong, rest] }
+    const projection = { ...plain(body), nodes: [node] }
+    const change = apply(owner, projection, { ...target(node, first, 2), kind: 'replace', text: '/' })
+    expect(change.document.body).toBe('x \\/*b* rest')
+    expect(display(projection, change)).toBe('x /b rest')
+  })
+  it('keeps code text as it displayed when its backticks are removed', () => {
+    for (const [body, before, code, stored, shown] of [['a`a/`/b', 'a', 'a/', 'aa\\//b', 'aa//b'], ['a.`..`', 'a.', '..', 'a.\\.\\.', 'a...']] as const) {
+      const owner = session(body), codeFrom = bytes(before) + 1, codeTo = codeFrom + bytes(code)
+      const head: LiteralRun = { kind: 'text', range: range(0, bytes(before)), text: before, marks: [], maps: [{ kind: 'identity', range: range(0, bytes(before)), display: range(0, before.length) }] }
+      const run: LiteralRun = { kind: 'text', range: range(codeFrom, codeTo), text: code, marks: [{ kind: 'code', range: range(codeFrom - 1, codeTo + 1), contentRange: range(codeFrom, codeTo) }],
+        maps: [{ kind: 'identity', range: range(codeFrom, codeTo), display: range(0, code.length) }] }
+      const tailText = body.slice(before.length + code.length + 2)
+      const children: LiteralRun[] = [head, run, ...(tailText ? [{ kind: 'text' as const, range: range(codeTo + 1, bytes(body)), text: tailText, marks: [], maps: [{ kind: 'identity' as const, range: range(codeTo + 1, bytes(body)), display: range(0, tailText.length) }] }] : [])]
+      const node: EditableNode = { kind: 'editable', range: range(0, bytes(body)), text: before + code + tailText, children }
+      const projection = { ...plain(body), nodes: [node] }, intent: VisualIntent = { ...target(node, run, 0, code.length), kind: 'inlineMark', mark: 'code', action: 'remove' }
+      const change = apply(owner, projection, intent)
+      expect(change.document.body).toBe(stored)
+      expect((advanceCommandProjection(projection, intent, change.edits, 1, body)?.nodes[0] as EditableNode).text).toBe(shown)
+    }
+  })
+  it('escapes a pasted cell slash before its bold delimiter', () => {
+    const input: ParsedTable = { header: false, rows: [[[{ kind: 'text', text: 'a/' }, { kind: 'strong', children: [{ kind: 'text', text: 'b' }] }]]] }
+    const owner = tableSession(''), plan = planImportTable(input, undefined, owner.snapshot())
+    expect(plan).not.toHaveProperty('kind', 'rejected')
+    expect(owner.transact(plan as DocumentTransaction).kind).toBe('applied')
+    expect(owner.snapshot().document.body).toContain('[a\\/*b*]')
+  })
+  it('escapes an enum period two scalars from the edit', () => {
+    const owner = session('x1. a'), projection = plain('x1. a')
+    const removal = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 0, 1), kind: 'replace', text: '' })
+    expect(removal.document.body).toBe('1\\. a')
+    expect(display(projection, removal)).toBe('1. a')
+    const other = session('a2. b'), base = plain('a2. b')
+    const replaced = apply(other, base, { ...target(base.nodes[0] as EditableNode, undefined, 0, 1), kind: 'replace', text: '1' })
+    expect(replaced.document.body).toBe('12\\. b')
+    expect(display(base, replaced)).toBe('12. b')
   })
 })

@@ -1,5 +1,5 @@
 import { TABLE_LIMITS, type InlineRun, type ParsedTable, type RichCell } from './clipboard'
-import { encodeLiteral, isolatedLiteral } from './projection'
+import { encodeLiteral } from './projection'
 import type { InlineMark, InlineNode } from './types'
 
 export type EncodedCell = { raw: string; text: string; children: InlineNode[] }
@@ -37,14 +37,33 @@ export function encodeTableInput(input: ParsedTable): EncodedTable | { code: 'un
 function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
   let raw = '', text = '', offset = 0, displayBytes = 0
   const children: InlineNode[] = []
-  const append = (value: string) => { raw += value; offset += bytes(value) }
+  // A piece waits until the source after it is known: the next delimiter, break or the cell's `]`.
+  let pending: { text: string; marks: InlineMark[] } | undefined
+  function append(value: string) { flush(value); raw += value; offset += bytes(value) }
+  function flush(next: string) {
+    if (!pending) return
+    const { text: piece, marks } = pending
+    pending = undefined
+    const code = marks.some(mark => mark.kind === 'code')
+    // Only the cell's first piece starts its line, right after the cell's `[`.
+    const encoded = encodeLiteral(piece, { before: raw ? raw.slice(-32) : '[', after: next, lineStart: raw === '' }, code)
+    if (!encoded) fail()
+    const from = offset
+    raw += encoded!.raw; offset += bytes(encoded!.raw); text += piece
+    const previous = children.at(-1)
+    const adjacent = previous?.kind === 'text' && previous.range.to === from && previous.marks.length === marks.length && previous.marks.every((mark, index) => mark === marks[index])
+    const display = adjacent ? previous.text.length : 0
+    const maps = encoded!.maps.map(map => ({ ...map, range: { from: from + map.range.from, to: from + map.range.to }, display: { from: display + map.display.from, to: display + map.display.to } }))
+    if (adjacent) { previous.text += piece; previous.range.to = offset; previous.maps.push(...maps) }
+    else children.push({ kind: 'text', range: { from, to: offset }, text: piece, marks: [...marks], maps })
+  }
   function count(value: string) {
     if (value.length > TABLE_LIMITS.maxCellBytes) fail('limit')
     displayBytes += bytes(value)
     if (displayBytes > TABLE_LIMITS.maxCellBytes) fail('limit')
   }
   function linebreak() {
-    count('\n'); const from = offset; append('#linebreak()'); text += '\n'
+    count('\n'); flush('#'); const from = offset; append('#linebreak()'); text += '\n'
     children.push({ kind: 'break', range: { from, to: offset } })
   }
   function literal(value: string, marks: InlineMark[]) {
@@ -56,17 +75,9 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
       const piece = pieces[i]!
       if (i % 2) { displayBytes--; linebreak(); continue }
       if (!piece) continue
-      const code = marks.some(mark => mark.kind === 'code')
-      const encoded = encodeLiteral(piece, isolatedLiteral, code)
-      if (!encoded) fail()
-      const from = offset
-      append(encoded!.raw); text += piece
-      const previous = children.at(-1)
-      const adjacent = previous?.kind === 'text' && previous.range.to === from && previous.marks.length === marks.length && previous.marks.every((mark, index) => mark === marks[index])
-      const display = adjacent ? previous.text.length : 0
-      const maps = encoded!.maps.map(map => ({ ...map, range: { from: from + map.range.from, to: from + map.range.to }, display: { from: display + map.display.from, to: display + map.display.to } }))
-      if (adjacent) { previous.text += piece; previous.range.to = offset; previous.maps.push(...maps) }
-      else children.push({ kind: 'text', range: { from, to: offset }, text: piece, marks: [...marks], maps })
+      if (pending && pending.marks !== marks) flush(piece)
+      if (pending) pending.text += piece
+      else pending = { text: piece, marks }
     }
   }
   function visit(runs: InlineRun[], marks: InlineMark[], depth: number) {
@@ -81,7 +92,7 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
       if (run.kind === 'link' && !safeLink(run.href)) fail()
       const opening = run.kind === 'strong' ? '*' : run.kind === 'emphasis' ? '_' : run.kind === 'code' ? '`' : `#link(${JSON.stringify((run as Extract<InlineRun, { kind: 'link' }>).href)})[`
       const closing = run.kind === 'link' ? ']' : opening
-      const from = offset; append(opening)
+      flush(opening); const from = offset; append(opening)
       const mark: InlineMark = { kind: run.kind as InlineMark['kind'], range: { from, to: 0 }, contentRange: { from: offset, to: 0 }, ...(run.kind === 'link' ? { href: run.href } : {}) }
       const nestedMarks = [...marks, mark]
       let span = run as Exclude<InlineRun, { kind: 'text' | 'break' }>
@@ -94,11 +105,13 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
         if (!next || next.kind !== run.kind || next.kind === 'link' && (run.kind !== 'link' || next.href !== run.href)) break
         charge(); index++; span = next as Exclude<InlineRun, { kind: 'text' | 'break' }>
       }
+      flush(closing)
       if (offset === mark.contentRange.from) fail()
       mark.contentRange.to = offset; append(closing); mark.range.to = offset
     }
   }
   visit(cell, [], 0)
+  flush(']')
   if (!children.length) children.push({ kind: 'text', text: '', range: { from: 0, to: 0 }, maps: [{ kind: 'identity', range: { from: 0, to: 0 }, display: { from: 0, to: 0 } }], marks: [] })
   return { raw, text, children }
 }

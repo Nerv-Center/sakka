@@ -96,8 +96,8 @@ describe('guarded literal table commands', () => {
   it('retains whitespace at adjacent rich-run boundaries without allowing source whitespace collapse', () => {
     const input: ParsedTable = { header: false, rows: [[[{ kind: 'text', text: 'a ' }, { kind: 'text', text: ' b' }], [{ kind: 'strong', children: [{ kind: 'text', text: ' padded ' }] }]]] }
     const owner = tableSession(''), result = apply(owner, planImportTable(input, undefined, owner.snapshot()))
-    expect(result).toContain('[a\\u{20}\\u{20}b]')
-    expect(result).toContain('[*\\u{20}padded\\u{20}*]')
+    expect(result).toContain('[a \\u{20}b]')
+    expect(result).toContain('[* padded *]')
   })
 
   it('rejects a style replacement that would erase comments inside its proved value', () => {
