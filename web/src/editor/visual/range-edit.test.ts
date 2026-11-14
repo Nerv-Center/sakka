@@ -51,6 +51,8 @@ const cases: Case[] = [
   { name: 'deletes a whole Typst block and one separator', source: 'typst-block-between-paragraphs', from: 3, to: 13, content: [], result: 'typst-block-deleted', body: 'a\n\nb' },
   { name: 'writes the quote closer again when a quote joins a Typst block below', source: 'quote-and-typst-block', from: 8, to: 21, content: [], result: 'quote-and-paragraph', body: '#quote[a]\n\nb' },
   { name: 'keeps the list marker when the edit starts in a Typst block', source: 'typst-block-and-list-item', from: 0, to: 16, content: [], result: 'list-item-after-deletion', body: '- c' },
+  { name: 'deletes a selection that contains a Typst block holding a link', source: 'typst-block-holding-link', from: 2, to: 42, content: [], result: 'typst-block-holding-link-deleted', body: 'Fiond' },
+  { name: 'deletes a selection that contains an inline box holding a comment', source: 'inline-box-holding-comment', from: 1, to: 21, content: [], result: 'inline-box-deleted', body: 'af' },
   { name: 'escapes a retained period that a join leaves ending an enum marker', source: 'digit-and-period-paragraphs', from: 1, to: 5, content: [], result: 'digits-joined-before-period', body: '13\\. x' },
   { name: 'escapes a typed period that would end an enum marker', source: 'digit-and-period-paragraphs', from: 1, to: 3, content: [text('. ')], result: 'period-typed-after-digit', body: '1\\. a 3. x' },
   { name: 'escapes a retained slash next to a written delimiter', source: 'bold-before-slash', from: 4, to: 7, content: [], result: 'bold-joined-at-slash', body: 'x *a*\\/cd' },

@@ -1790,5 +1790,166 @@
       "canAppendTable": true,
       "tableInsertionEnd": 3
     }
+  },
+  {
+    "name": "typst-block-holding-link",
+    "body": "First\n\n#youtube(\"https://youtu.be/x\")\n\nSecond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 45,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "First"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 39
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 39,
+            "to": 45
+          },
+          "text": "Second"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 45
+    }
+  },
+  {
+    "name": "typst-block-holding-link-deleted",
+    "body": "Fiond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 5,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "Fiond"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 5
+    }
+  },
+  {
+    "name": "inline-box-holding-comment",
+    "body": "ab #f(1 /* c */) cd ef",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 22,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 22
+          },
+          "text": "ab ￼ cd ef",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 3
+              },
+              "text": "ab ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "opaque",
+              "range": {
+                "from": 3,
+                "to": 16
+              },
+              "reason": "unsupported_syntax"
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 16,
+                "to": 22
+              },
+              "text": " cd ef",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 16,
+                    "to": 22
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 6
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ],
+          "capabilities": [
+            "replace"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 22
+    }
+  },
+  {
+    "name": "inline-box-deleted",
+    "body": "af",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 2,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 2
+          },
+          "text": "af"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 2
+    }
   }
 ]

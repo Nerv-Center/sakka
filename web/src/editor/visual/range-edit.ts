@@ -152,9 +152,7 @@ function resolve(raw: Uint8Array, nodes: ProjectionNode[], at: number, side: 'fr
   for (const index of order) {
     const node = nodes[index]!
     if (isTextNode(node) || at < node.range.from || at > node.range.to) continue
-    let first = node.range.from, last = node.range.to
-    while (first < last && blank(raw[first])) first++
-    while (last > first && blank(raw[last - 1])) last--
+    const { first, last } = trimmed(raw, node.range)
     if (first === last) continue
     if (side === 'from' && at <= first) return { index, at: first, node }
     if (side === 'to' && at >= last) return { index, at: last, node }
@@ -164,23 +162,36 @@ function resolve(raw: Uint8Array, nodes: ProjectionNode[], at: number, side: 'fr
 
 /**
  * Whether deleting `range` touches a comment: parser trivia overlapping it or a line comment
- * ending where it starts, or comment syntax in opaque source inside it.
+ * ending where it starts, or comment syntax in an opaque node it covers in part. An opaque
+ * node covered from its first to its last non-whitespace byte goes whole, comments included.
  */
 function holdsComment(raw: Uint8Array, nodes: ProjectionNode[], range: ByteRange): boolean {
   const syntax = (from: number, to: number) => {
     for (let at = from; at + 1 < to; at++) if (raw[at] === 47 && (raw[at + 1] === 47 || raw[at + 1] === 42)) return true
     return false
   }
+  function partial(box: ByteRange): boolean {
+    const from = Math.max(range.from, box.from), to = Math.min(range.to, box.to)
+    if (from >= to) return false
+    const { first, last } = trimmed(raw, box)
+    return !(range.from <= first && last <= range.to) && syntax(from, to)
+  }
   const touches = (trivia: ByteRange) => trivia.from < range.to && trivia.to > range.from || trivia.to === range.from && raw[trivia.from] === 47 && raw[trivia.from + 1] === 47
   for (const node of nodes) {
-    const from = Math.max(range.from, node.range.from), to = Math.min(range.to, node.range.to)
-    if (from > to) continue
-    if (node.kind === 'opaque') { if (syntax(from, to)) return true; continue }
+    if (Math.max(range.from, node.range.from) > Math.min(range.to, node.range.to)) continue
+    if (node.kind === 'opaque') { if (partial(node.range)) return true; continue }
     const trivia = isTable(node) ? [...node.table.trivia, ...(node.table.kind === 'literal' ? node.table.cells.flatMap(cell => cell.trivia ?? []) : [])] : node.trivia ?? []
     if (trivia.some(touches)) return true
-    if (!isTable(node) && inlineNodes(node).some(child => child.kind === 'opaque' && syntax(Math.max(from, child.range.from), Math.min(to, child.range.to)))) return true
+    if (!isTable(node) && inlineNodes(node).some(child => child.kind === 'opaque' && partial(child.range))) return true
   }
   return false
+}
+/** The first and the end of the last byte of `range` that are not whitespace. */
+function trimmed(raw: Uint8Array, range: ByteRange): { first: number; last: number } {
+  let first = range.from, last = range.to
+  while (first < last && blank(raw[first])) first++
+  while (last > first && blank(raw[last - 1])) last--
+  return { first, last }
 }
 
 type Merge = {
