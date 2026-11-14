@@ -13,6 +13,14 @@ const SELECT: &str = "SELECT h.post_id,h.space,h.category,h.slug,h.owner_id,r.ra
     FROM post_document_heads h JOIN post_document_revisions r \
     ON r.post_id=h.post_id AND r.revision=h.draft_revision WHERE h.deleted_at IS NULL";
 
+fn quoted_like(name: &str) -> (String, String) {
+    let escaped = name
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
+    (format!("%\"{escaped}\"%"), format!("\"{name}\""))
+}
+
 async fn openable(
     tx: &mut Tx<'_>,
     reader: &DocumentReader,
@@ -46,7 +54,8 @@ pub async fn drafts_using(
     filename: &str,
 ) -> Result<Vec<PostLocation>, DocumentError> {
     let mut tx = pool.begin().await?;
-    let rows = drafts_naming(&mut tx, filename).await?;
+    let names = [filename.to_string()];
+    let rows = drafts_naming(&mut tx, &names).await?;
     let result = openable(&mut tx, reader, rows).await?;
     tx.commit().await?;
     Ok(result.into_iter().map(|(location, _)| location).collect())
@@ -54,23 +63,31 @@ pub async fn drafts_using(
 
 async fn drafts_naming(
     tx: &mut Tx<'_>,
-    filename: &str,
+    names: &[String],
 ) -> Result<Vec<(String, PostLocation, Option<i64>, String)>, DocumentError> {
-    let escaped = filename
-        .replace('!', "!!")
-        .replace('%', "!%")
-        .replace('_', "!_");
-    let pattern = format!("%\"{escaped}\"%");
-    let needle = format!("\"{filename}\"");
-    let sql =
-        format!("{SELECT} AND r.raw_post LIKE $1 ESCAPE '!' ORDER BY h.space,h.category,h.slug");
-    let rows: Vec<(String, String, String, String, Option<i64>, String)> = sqlx::query_as(sq(&sql))
-        .bind(pattern)
-        .fetch_all(&mut **tx)
-        .await?;
+    let mut distinct = HashSet::new();
+    let quoted: Vec<_> = names
+        .iter()
+        .filter(|name| distinct.insert(name.as_str()))
+        .map(|name| quoted_like(name))
+        .collect();
+    if quoted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let predicates = (1..=quoted.len())
+        .map(|i| format!("r.raw_post LIKE ${i} ESCAPE '!'"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let sql = format!("{SELECT} AND ({predicates}) ORDER BY h.space,h.category,h.slug");
+    let mut query = sqlx::query_as(sq(&sql));
+    for (pattern, _) in &quoted {
+        query = query.bind(pattern);
+    }
+    let rows: Vec<(String, String, String, String, Option<i64>, String)> =
+        query.fetch_all(&mut **tx).await?;
     Ok(rows
         .into_iter()
-        .filter(|row| row.5.contains(&needle))
+        .filter(|row| quoted.iter().any(|(_, needle)| row.5.contains(needle)))
         .map(|(post_id, space, category, slug, owner, text)| {
             (
                 post_id,
@@ -135,36 +152,43 @@ pub async fn live_sources_naming_in(
     tx: &mut Transaction<'_>,
     names: &[String],
 ) -> Result<Vec<(PostLocation, String)>, DocumentError> {
+    let mut distinct = HashSet::new();
+    let quoted: Vec<_> = names
+        .iter()
+        .filter(|name| distinct.insert(name.as_str()))
+        .map(|name| quoted_like(name))
+        .collect();
+    if quoted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let predicates = (1..=quoted.len())
+        .map(|i| format!("v.raw_post LIKE ${i} ESCAPE '!'"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let sql = format!(
+        "SELECT h.post_id,s.space,s.category,s.slug,v.raw_post FROM post_document_heads h \
+         JOIN post_published_sources s ON s.post_id=h.post_id \
+         JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version \
+         WHERE h.deleted_at IS NULL AND h.live_version IS NOT NULL AND h.file_removed=FALSE \
+         AND ({predicates}) ORDER BY s.space,s.category,s.slug"
+    );
+    let mut query = sqlx::query_as(sq(&sql));
+    for (pattern, _) in &quoted {
+        query = query.bind(pattern);
+    }
+    let rows: Vec<(String, String, String, String, String)> = query.fetch_all(&mut **tx).await?;
     let mut seen = HashSet::new();
     let mut result = Vec::new();
-    for name in names {
-        let escaped = name
-            .replace('!', "!!")
-            .replace('%', "!%")
-            .replace('_', "!_");
-        let pattern = format!("%\"{escaped}\"%");
-        let needle = format!("\"{name}\"");
-        let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(sq(
-            "SELECT h.post_id,s.space,s.category,s.slug,v.raw_post FROM post_document_heads h \
-             JOIN post_published_sources s ON s.post_id=h.post_id \
-             JOIN post_document_versions v ON v.post_id=h.post_id AND v.version=h.live_version \
-             WHERE h.deleted_at IS NULL AND h.live_version IS NOT NULL AND h.file_removed=FALSE \
-             AND v.raw_post LIKE $1 ESCAPE '!' ORDER BY s.space,s.category,s.slug",
-        ))
-        .bind(pattern)
-        .fetch_all(&mut **tx)
-        .await?;
-        for (post_id, space, category, slug, raw) in rows {
-            if raw.contains(&needle) && seen.insert(post_id) {
-                result.push((
-                    PostLocation {
-                        space,
-                        category,
-                        slug,
-                    },
-                    raw,
-                ));
-            }
+    for (post_id, space, category, slug, raw) in rows {
+        if quoted.iter().any(|(_, needle)| raw.contains(needle)) && seen.insert(post_id) {
+            result.push((
+                PostLocation {
+                    space,
+                    category,
+                    slug,
+                },
+                raw,
+            ));
         }
     }
     result.sort_by(|(a, _), (b, _)| {
@@ -186,18 +210,14 @@ pub async fn rewrite_draft_media(
     renames: &[(String, String)],
 ) -> Result<DraftMediaRewrite, DocumentError> {
     let mut tx = pool.begin().await?;
-    let mut names = HashSet::new();
-    let mut posts = HashSet::new();
-    let mut candidates = Vec::new();
+    let mut distinct = HashSet::new();
+    let mut names = Vec::new();
     for (from, _) in renames {
-        if names.insert(from) {
-            for entry in drafts_naming(&mut tx, from).await? {
-                if posts.insert(entry.0.clone()) {
-                    candidates.push(entry);
-                }
-            }
+        if distinct.insert(from) {
+            names.push(from.clone());
         }
     }
+    let candidates = drafts_naming(&mut tx, &names).await?;
     tx.commit().await?;
     let mut result = DraftMediaRewrite {
         rewritten: Vec::new(),
