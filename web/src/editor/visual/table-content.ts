@@ -1,5 +1,5 @@
 import { TABLE_LIMITS, type InlineRun, type ParsedTable, type RichCell } from './clipboard'
-import { encodeLiteral } from './projection'
+import { encodeLiteral, type LiteralContext } from './projection'
 import type { InlineMark, InlineNode } from './types'
 
 export type EncodedCell = { raw: string; text: string; children: InlineNode[] }
@@ -35,18 +35,50 @@ export function encodeTableInput(input: ParsedTable): EncodedTable | { code: 'un
 }
 
 function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
+  // A cell's content block starts a line right after its `[`.
+  const result = encodeInline(cell, { before: '[', after: ']', lineStart: true }, [], { charge, maxBytes: TABLE_LIMITS.maxCellBytes })
+  if ('code' in result) fail(result.code)
+  const encoded = result as EncodedCell
+  if (!encoded.children.length) encoded.children.push({ kind: 'text', text: '', range: { from: 0, to: 0 }, maps: [{ kind: 'identity', range: { from: 0, to: 0 }, display: { from: 0, to: 0 } }], marks: [] })
+  return encoded
+}
+
+/** What one encoding may spend: `charge` runs once per input node and throws past its limit; `maxBytes` bounds the display text. */
+export type InlineBudget = { charge(): void; maxBytes: number }
+function defaultBudget(): InlineBudget {
+  let nodes = 0
+  return { charge() { if (++nodes > 65536) fail('limit') }, maxBytes: TABLE_LIMITS.maxInputBytes }
+}
+
+/**
+ * Encode rich inline runs as Typst markup with exact maps from offset 0. `context` is the raw
+ * source around the result; each piece is encoded against its own neighbours. Marks in
+ * `openMarks` are already open where the result goes: a nested mark of the same kind is
+ * dropped and its children kept, and an open code mark makes all text raw code.
+ */
+export function encodeInline(runs: InlineRun[], context: LiteralContext, openMarks: InlineMark['kind'][], budget: InlineBudget = defaultBudget()): EncodedCell | { code: 'unsupported_edit' | 'limit' } {
+  try {
+    return encodeRuns(runs, context, openMarks, budget)
+  } catch (error) {
+    if (error instanceof InvalidTable) return { code: error.code }
+    throw error
+  }
+}
+
+function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: InlineMark['kind'][], budget: InlineBudget): EncodedCell {
   let raw = '', text = '', offset = 0, displayBytes = 0
-  const children: InlineNode[] = []
-  // A piece waits until the source after it is known: the next delimiter, break or the cell's `]`.
+  const children: InlineNode[] = [], openCode = openMarks.includes('code')
+  const inCode = (marks: InlineMark[]) => openCode || marks.some(mark => mark.kind === 'code')
+  // A piece waits until the source after it is known: the next delimiter, break or the source after the result.
   let pending: { text: string; marks: InlineMark[] } | undefined
   function append(value: string) { flush(value); raw += value; offset += bytes(value) }
   function flush(next: string) {
     if (!pending) return
     const { text: piece, marks } = pending
     pending = undefined
-    const code = marks.some(mark => mark.kind === 'code')
-    // A piece starts a line right after the cell's `[` or a link's `[`: both open content blocks.
-    const encoded = encodeLiteral(piece, { before: raw ? raw.slice(-32) : '[', after: next, lineStart: /^$|\[[ \t]*$/.test(raw) }, code)
+    // A piece starts a line where the context does, or right after a link's `[`, which opens a content block.
+    const lineStart = raw ? /\[[ \t]*$/.test(raw) : context.lineStart
+    const encoded = encodeLiteral(piece, { before: (context.before + raw).slice(-32), after: next, lineStart }, inCode(marks))
     if (!encoded) fail()
     const from = offset
     raw += encoded!.raw; offset += bytes(encoded!.raw); text += piece
@@ -58,9 +90,9 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
     else children.push({ kind: 'text', range: { from, to: offset }, text: piece, marks: [...marks], maps })
   }
   function count(value: string) {
-    if (value.length > TABLE_LIMITS.maxCellBytes) fail('limit')
+    if (value.length > budget.maxBytes) fail('limit')
     displayBytes += bytes(value)
-    if (displayBytes > TABLE_LIMITS.maxCellBytes) fail('limit')
+    if (displayBytes > budget.maxBytes) fail('limit')
   }
   function linebreak() {
     count('\n'); flush('#'); const from = offset; append('#linebreak()'); text += '\n'
@@ -83,11 +115,13 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
     if (!Array.isArray(runs) || depth > 32) fail()
     for (let index = 0; index < runs.length; index++) {
       const run = runs[index]!
-      charge()
+      budget.charge()
       if (!run || typeof run !== 'object') fail()
       if (run.kind === 'text') { literal(run.text, marks); continue }
-      if (run.kind === 'break') { if (marks.some(mark => mark.kind === 'code')) fail(); linebreak(); continue }
-      if (!['strong', 'emphasis', 'code', 'link'].includes(run.kind) || marks.some(mark => mark.kind === run.kind || mark.kind === 'code')) fail()
+      if (run.kind === 'break') { if (inCode(marks)) fail(); linebreak(); continue }
+      if (!['strong', 'emphasis', 'code', 'link'].includes(run.kind)) fail()
+      if (openMarks.includes(run.kind)) { visit(run.children, marks, depth + 1); continue }
+      if (openCode || marks.some(mark => mark.kind === run.kind || mark.kind === 'code')) fail()
       if (run.kind === 'link' && !safeLink(run.href)) fail()
       const opening = run.kind === 'strong' ? '*' : run.kind === 'emphasis' ? '_' : run.kind === 'code' ? '`' : `#link(${JSON.stringify((run as Extract<InlineRun, { kind: 'link' }>).href)})[`
       const closing = run.kind === 'link' ? ']' : opening
@@ -102,16 +136,15 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
         visit(span.children, nestedMarks, depth + 1)
         const next = runs[index + 1]
         if (!next || next.kind !== run.kind || next.kind === 'link' && (run.kind !== 'link' || next.href !== run.href)) break
-        charge(); index++; span = next as Exclude<InlineRun, { kind: 'text' | 'break' }>
+        budget.charge(); index++; span = next as Exclude<InlineRun, { kind: 'text' | 'break' }>
       }
       flush(closing)
       if (offset === mark.contentRange.from) fail()
       mark.contentRange.to = offset; append(closing); mark.range.to = offset
     }
   }
-  visit(cell, [], 0)
-  flush(']')
-  if (!children.length) children.push({ kind: 'text', text: '', range: { from: 0, to: 0 }, maps: [{ kind: 'identity', range: { from: 0, to: 0 }, display: { from: 0, to: 0 } }], marks: [] })
+  visit(input, [], 0)
+  flush(context.after)
   return { raw, text, children }
 }
 function safeLink(value: string): boolean {

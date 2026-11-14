@@ -261,10 +261,10 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
     diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: shift(diagnostic.range) })) }
 }
 
-function displayText(nodes: InlineNode[]): string {
+export function displayText(nodes: InlineNode[]): string {
   return nodes.map(node => node.kind === 'text' ? node.text : node.kind === 'break' ? '\n' : '\ufffc').join('')
 }
-function sliceMaps(run: LiteralRun, from: number, to: number): LiteralMap[] {
+export function sliceMaps(run: LiteralRun, from: number, to: number): LiteralMap[] {
   if (from === to) return []
   return run.maps.flatMap(map => {
     const start = Math.max(map.display.from, from), end = Math.min(map.display.to, to)
@@ -274,7 +274,7 @@ function sliceMaps(run: LiteralRun, from: number, to: number): LiteralMap[] {
     return [{ kind: map.kind, range: { from: rawFrom, to: rawTo }, display: { from: start, to: end } }]
   })
 }
-function compactMaps(maps: LiteralMap[]): LiteralMap[] {
+export function compactMaps(maps: LiteralMap[]): LiteralMap[] {
   const result: LiteralMap[] = []
   for (const map of maps) {
     const prior = result.at(-1)
@@ -284,7 +284,7 @@ function compactMaps(maps: LiteralMap[]): LiteralMap[] {
   }
   return result
 }
-function verifyRun(run: LiteralRun, body: Uint8Array): boolean {
+export function verifyRun(run: LiteralRun, body: Uint8Array): boolean {
   let raw = run.range.from, display = 0
   if (!wellFormed(run.text) || !byteBoundary(body, raw) || !byteBoundary(body, run.range.to) || !run.maps.length) return false
   for (const map of run.maps) {
@@ -366,8 +366,8 @@ export function wordy(char: string): boolean {
 export function lineStartAt(body: string, at: number, node: EditableNode): boolean {
   return lineStartBytes(encoder.encode(body), at, node)
 }
-function lineStartBytes(raw: Uint8Array, at: number, node: EditableNode): boolean {
-  return lineStartIn(index => raw[index], at, node.contentRange?.from === at)
+export function lineStartBytes(raw: Uint8Array, at: number, node?: EditableNode): boolean {
+  return lineStartIn(index => raw[index], at, node?.contentRange?.from === at)
 }
 function lineStartIn(byte: (index: number) => number | undefined, at: number, contentStart: boolean): boolean {
   if (contentStart) return true
@@ -376,7 +376,7 @@ function lineStartIn(byte: (index: number) => number | undefined, at: number, co
   return index < 0 || byte(index) === 10 || byte(index) === 13 || byte(index) === 91
 }
 /** The raw context of a literal written over raw bytes [from, to). */
-export function literalContext(raw: Uint8Array, from: number, to: number, node: EditableNode): LiteralContext {
+export function literalContext(raw: Uint8Array, from: number, to: number, node?: EditableNode): LiteralContext {
   let start = from
   while (start > 0 && from - start < 32 && raw[start-1] !== 10 && raw[start-1] !== 13) start--
   while (start < from && (raw[start]! & 0xc0) === 0x80) start++
@@ -390,7 +390,7 @@ export function literalContext(raw: Uint8Array, from: number, to: number, node: 
  * the period or the line start. Returns the edits with that escape, and the period's byte
  * in the edited body before the escape, or the edits unchanged.
  */
-function guardEnumMarker(raw: Uint8Array, edits: RawEdit[], node: EditableNode): { edits: RawEdit[]; period?: number } {
+export function guardEnumMarker(raw: Uint8Array, edits: RawEdit[], node?: EditableNode): { edits: RawEdit[]; period?: number } {
   const inserts = edits.map(edit => encoder.encode(edit.insert))
   const starts: number[] = [], shifts: number[] = []
   let shift = 0
@@ -405,7 +405,7 @@ function guardEnumMarker(raw: Uint8Array, edits: RawEdit[], node: EditableNode):
     return raw[at - shift]
   }
   const digit = (value: number | undefined) => value !== undefined && value >= 48 && value <= 57
-  const content = node.contentRange?.from
+  const content = node?.contentRange?.from
   const contentFrom = content === undefined ? -1 : content + edits.reduce((sum, edit, index) => edit.range.from < content ? sum + inserts[index]!.length - edit.range.to + edit.range.from : sum, 0)
   for (let index = 0; index < edits.length; index++) {
     for (const probe of [starts[index]!, starts[index]! + inserts[index]!.length]) {
@@ -432,7 +432,7 @@ function guardEnumMarker(raw: Uint8Array, edits: RawEdit[], node: EditableNode):
   return { edits }
 }
 /** Join sorted edits that touch into one edit each. */
-function joinContiguous(raw: Uint8Array, edits: RawEdit[]): RawEdit[] {
+export function joinContiguous(raw: Uint8Array, edits: RawEdit[]): RawEdit[] {
   const result: RawEdit[] = []
   for (const edit of edits) {
     const prior = result.at(-1)
@@ -446,7 +446,7 @@ function joinContiguous(raw: Uint8Array, edits: RawEdit[]): RawEdit[] {
  * node's runs, so a joint next to it must escape it. Quotes stay as typed: they never
  * join a neighbour into a shorthand, and an escape would straighten them.
  */
-function jointByte(raw: Uint8Array, node: EditableNode, at: number): boolean {
+export function jointByte(raw: Uint8Array, node: EditableNode, at: number): boolean {
   if (at < 0 || at >= raw.length || !jointPunctuation(String.fromCharCode(raw[at]!))) return false
   return inlineNodes(node).some(run => run.kind === 'text' && run.maps.some(map => map.kind === 'identity' && map.range.from <= at && at < map.range.to))
 }
@@ -454,7 +454,7 @@ function jointPunctuation(value: string): boolean {
   return asciiPunctuation(value) && value !== "'" && value !== '"'
 }
 /** Join sorted edits into one edit over the source between them. */
-function joinEdits(raw: Uint8Array, edits: RawEdit[]): RawEdit {
+export function joinEdits(raw: Uint8Array, edits: RawEdit[]): RawEdit {
   let insert = ''
   for (const [index, edit] of edits.entries()) {
     if (index) insert += decoder.decode(raw.subarray(edits[index-1]!.range.to, edit.range.from))
@@ -470,7 +470,7 @@ function asciiPunctuation(value: string): boolean {
   const code = value.charCodeAt(0)
   return value.length === 1 && code >= 33 && code <= 126 && !((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122))
 }
-function lastScalar(text: string): string {
+export function lastScalar(text: string): string {
   if (!text) return ''
   const code = text.charCodeAt(text.length - 1)
   return code >= 0xdc00 && code <= 0xdfff && text.length >= 2 ? text.slice(-2) : text.slice(-1)
