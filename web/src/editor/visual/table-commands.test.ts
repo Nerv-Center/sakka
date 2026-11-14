@@ -20,7 +20,7 @@ describe('guarded literal table commands', () => {
     expect(body.endsWith(')\r\n\r\nafter')).toBe(true)
     expect(body).toContain('inset: 4pt,\r\n  /* keep styling */')
     expect(body).toContain('[A], [B], [], [], [],')
-    expect(body).toContain('[C], [0012], [2026\\-\\u{31}0\\-\\u{32}7], [\\=SUM\\(A1\\)], [\\#x],')
+    expect(body).toContain('[C], [0012], [2026-10-27], [\\=SUM(A1)], [\\#x],')
     expect(body).toContain('[], [😀], [\\[ok\\]], [left], [right]')
     expect(owner.undo()?.document.body).toBe(f.body)
   })
@@ -45,8 +45,8 @@ describe('guarded literal table commands', () => {
   it('keeps quoted CSV newlines, escaped quotes and empty cells as literal display values', () => {
     const owner = tableSession('')
     const body = apply(owner, planImportTable(parse('"a\r\nb","said ""yes""",\r\n0012,=SUM(A1),2026-10-27'), undefined, owner.snapshot()))
-    expect(body).toContain('[a#linebreak()b], [said \\"yes\\"], []')
-    expect(body).toContain('[0012], [\\=SUM\\(A1\\)], [2026\\-\\u{31}0\\-\\u{32}7]')
+    expect(body).toContain('[a#linebreak()b], [said "yes"], []')
+    expect(body).toContain('[0012], [\\=SUM(A1)], [2026-10-27]')
   })
   it('inserts and removes rows or columns using argument boundaries, preserving comments and header wrappers', () => {
     for (const command of [{ kind: 'row', action: 'insert', index: 1 }, { kind: 'column', action: 'insert', index: 1 }, { kind: 'row', action: 'remove', index: 1 }, { kind: 'column', action: 'remove', index: 1 }] as const) {
@@ -143,7 +143,7 @@ describe('guarded literal table commands', () => {
 
   it('bounds complex literal maps independently of compact cell count', () => {
     const owner = tableSession('')
-    const complex: ParsedTable = { header: false, rows: [Array.from({ length: 17 }, () => [{ kind: 'text', text: '!'.repeat(1000) }])] }
+    const complex: ParsedTable = { header: false, rows: [Array.from({ length: 17 }, () => [{ kind: 'text', text: '#'.repeat(1000) }])] }
     const result = planImportTable(complex, undefined, owner.snapshot())
     expect('code' in result ? result.code : undefined).toBe('limit')
     const compact: ParsedTable = { header: false, rows: Array.from({ length: 1000 }, () => Array.from({ length: 20 }, () => [{ kind: 'text', text: 'X' }])) }

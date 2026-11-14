@@ -13,7 +13,7 @@ test('a typed sentence survives save and reload', async ({ page }) => {
   const body = page.getByRole('textbox', { name: 'Document body' })
   await expect(body).toBeEditable(); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Typed.')
   await page.keyboard.press('Control+S')
-  await expect.poll(() => savedBody(store)).toMatch(/^Hello world Typed\\./)
+  await expect.poll(() => savedBody(store)).toMatch(/^Hello world Typed\./)
   await reloadStored(page, baseURL)
   await expect(body).toContainText('Hello world Typed.')
 })

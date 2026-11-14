@@ -69,7 +69,7 @@ describe('Enter at proved structural boundaries', () => {
     expect(f.bridge.redo()).toBe(true)
     expect(f.session.snapshot().document.body).toBe(expected + '\\#😀')
     type(f.editor, '!')
-    expect(f.session.snapshot().document.body).toBe(expected + '\\#😀\\!')
+    expect(f.session.snapshot().document.body).toBe(expected + '\\#😀!')
   })
   it.each([
     ['*', '*', 'strong'], ['_', '_', 'emphasis'], ['`', '`', 'code'], ['#link("https://example.test")[', ']', 'link'],
@@ -136,7 +136,7 @@ describe('Enter at proved structural boundaries', () => {
     expect(f.editor.state.doc.child(0).textContent).toBe('a b')
     expect(f.editor.state.doc.child(1).textContent).toBe('Xc d')
     select(f.editor, f.editor.state.doc.content.size - 1); type(f.editor, '!')
-    expect(f.session.snapshot().document.body).toBe('*a _b_*\n\n*_Xc_ d\\!*')
+    expect(f.session.snapshot().document.body).toBe('*a _b_*\n\n*_Xc_ d!*')
     expect(f.rejected).not.toHaveBeenCalled()
   })
   it('splits a heading in the middle and keeps the remainder as ordinary prose', () => {

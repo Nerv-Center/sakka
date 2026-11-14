@@ -94,19 +94,28 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
   if (intent.kind === 'replace') {
     if (!wellFormed(intent.text)) return reject('invalid_boundary')
     const code = run.marks.some(mark => mark.kind === 'code')
-    let start = displayFrom, rawFrom = from, value = intent.text
-    const left = run.text[displayFrom-1] ?? '', right = run.text[displayTo] ?? ''
-    // Removing a gap can form a shorthand, comment, marker or collapsed space.
-    // Quote one retained neighboring scalar within the same proved run.
-    if (!code && !value && left && right && (asciiPunctuation(left) || left === ' ' && right === ' ')) {
-      start--
-      const boundary = displayToRaw(run, start)
-      if (boundary === undefined) return reject('invalid_boundary')
-      rawFrom = boundary; value = left
+    const lineStart = lineStartBytes(raw, run.range.from, node)
+    // An edit can expose a retained neighbour to a new context (a star leaving a word,
+    // a marker reaching line start). One identity-spelled scalar on each side joins the
+    // edit when its new context needs an escape; existing escapes are never rewritten.
+    let start = displayFrom, end = displayTo, value = intent.text, typed = 0
+    if (!code) {
+      const previous = scalarBefore(run.text, start), following = scalarAfter(run.text, end)
+      const left = identitySpan(run, previous, start) ? previous : start, right = identitySpan(run, end, following) ? following : end
+      const prefix = run.text.slice(left, start), suffix = run.text.slice(end, right), middle = prefix.length + value.length
+      const whole = encodeLiteral(prefix + value + suffix, { before: run.text.slice(0, left), after: run.text.slice(right), lineStart }, false)
+      const respelled = (from: number, to: number) => from < to && !!whole?.maps.some(map => map.kind !== 'identity' && map.display.from < to && map.display.to > from)
+      if (respelled(0, prefix.length)) { typed = prefix.length; value = prefix + value; start = left }
+      if (respelled(middle, middle + suffix.length)) { value += suffix; end = right }
     }
-    const encoded = encodeLiteral(value, run.text.slice(0, start), run.text.slice(displayTo), code)
+    const rawFrom = displayToRaw(run, start), rawTo = displayToRaw(run, end)
+    if (rawFrom === undefined || rawTo === undefined) return reject('invalid_boundary')
+    const encoded = encodeLiteral(value, { before: run.text.slice(0, start), after: run.text.slice(end), lineStart }, code)
     if (!encoded) return reject('unsupported_edit')
-    return transaction([edit({ from: rawFrom, to }, encoded.raw)], caret(rawFrom + size(encoded.raw)))
+    const typedEnd = typed + intent.text.length
+    const offset = typedEnd ? displayToRaw({ kind: 'text', text: value, range: point(0), maps: encoded.maps, marks: [] }, typedEnd) : 0
+    if (offset === undefined) return reject('invalid_boundary')
+    return transaction([edit({ from: rawFrom, to: rawTo }, encoded.raw)], caret(rawFrom + offset))
   }
   if (intent.kind === 'paragraph') {
     const split = paragraphEdit(node, intent, session.document.body)
@@ -136,7 +145,7 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       const opening = edit({ from: existing.range.from, to: from }, ''), closing = edit({ from: to, to: existing.range.to }, '')
       if (opening.expected !== delimiter || closing.expected !== delimiter) return reject('unsupported_edit')
       if (intent.mark === 'code') {
-        const encoded = encodeLiteral(run.text.slice(displayFrom, displayTo), ' ', ' ', false)
+        const encoded = encodeLiteral(run.text.slice(displayFrom, displayTo), isolatedLiteral, false)
         if (!encoded) return reject('unsupported_edit')
         if (encoded.raw !== expected) return transaction([edit(existing.range, encoded.raw)])
       }
@@ -182,9 +191,10 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
   const inCode = target.run.marks.some(mark => mark.kind === 'code')
   const inserted = decodeEncoded(edit.insert, inCode)
   if (inserted === undefined) return needsParse
-  const encoded = encodeLiteral(inserted, target.run.text.slice(0, target.from), target.run.text.slice(target.to), inCode)
-  if (!encoded || encoded.raw !== edit.insert) return needsParse
   const raw = encoder.encode(change.document.body)
+  const encoded = encodeLiteral(inserted, { before: target.run.text.slice(0, target.from), after: target.run.text.slice(target.to),
+    lineStart: lineStartBytes(raw, target.run.range.from, target.node) }, inCode)
+  if (!encoded || encoded.raw !== edit.insert) return needsParse
   const delta = size(edit.insert) - (edit.range.to - edit.range.from)
   if (raw.length !== projection.byteLength + delta || !byteBoundary(raw, edit.range.from) || !byteBoundary(raw, edit.range.from + size(edit.insert))
     || decoder.decode(raw.subarray(edit.range.from, edit.range.from + size(edit.insert))) !== edit.insert) return needsParse
@@ -268,21 +278,33 @@ function verifyRun(run: LiteralRun, body: Uint8Array): boolean {
   }
   return raw === run.range.to && display === run.text.length
 }
-/** Encode known display text with exact maps; callers must supply its literal neighbors. */
-export function encodeLiteral(text: string, left: string, right: string, code: boolean): { raw: string; maps: LiteralMap[] } | undefined {
+/** Display text around an encoded literal: `lineStart` says whether `before` begins a Typst line. */
+export type LiteralContext = { before: string; after: string; lineStart: boolean }
+/**
+ * Context for text whose neighbours are delimiters or other runs (table cell pieces, code
+ * losing its backticks). It assumes the strictest ones: a line start before, a space after.
+ */
+export const isolatedLiteral: LiteralContext = { before: '', after: ' ', lineStart: true }
+
+/**
+ * Encode known display text with exact maps. A scalar is escaped only where the Typst
+ * markup lexer would read it as syntax next to its display neighbours: always for
+ * `\ # $ [ ] < @ ~` and the backtick, `*` and `_` outside a word, `/` before `/`,
+ * `-` before `?`, and markers, digit periods and whitespace at a line start. Typed
+ * quotes and the `...`, `--` and `---` shorthands stay as typed.
+ */
+export function encodeLiteral(text: string, context: LiteralContext, code: boolean): { raw: string; maps: LiteralMap[] } | undefined {
   if (!wellFormed(text) || text.includes('\n') || text.includes('\r') || (code && text.includes('`'))) return undefined
   let raw = '', display = 0, rawBytes = 0
   const maps: LiteralMap[] = []
-  const characters = [...text]
+  const characters = [...text], before = [...context.before], after = context.after ? String.fromCodePoint(context.after.codePointAt(0)!) : ''
+  // Only ASCII digits so far on the line: a period here would end an enum marker.
+  let digits = context.lineStart && before.every(asciiDigit)
   for (let index = 0; index < characters.length; index++) {
-    const value = characters[index]!, previous = index ? characters[index-1]! : left.at(-1) ?? '', next = characters[index+1] ?? right[0] ?? ''
-    let source = value
-    if (!code) {
-      const cp = value.codePointAt(0)!
-      if (cp >= 33 && cp <= 126 && !((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122))) source = '\\' + value
-      else if ((value.trim() === '' && (value !== ' ' || previous.trim() === '' && previous !== '' || next === ' ' || '=+-./'.includes(previous) && previous !== ''))
-        || (previous === '-' && cp >= 48 && cp <= 57)) source = `\\u{${cp.toString(16)}}`
-    }
+    const value = characters[index]!, previous = index ? characters[index-1]! : before.at(-1) ?? '', next = characters[index+1] ?? after
+    const position = before.length + index
+    const source = code ? value : spell(value, previous, next, context.lineStart && position === 0, digits && position > 0, index === characters.length - 1)
+    digits &&= asciiDigit(value)
     const from = rawBytes, kind = source === value ? 'identity' : 'escape'
     // Escapes are ASCII; one code point's UTF-8 length follows from its value.
     const cp = value.codePointAt(0)!
@@ -293,6 +315,55 @@ export function encodeLiteral(text: string, left: string, right: string, code: b
     display += value.length
   }
   return { raw, maps }
+}
+/** The raw spelling of one display scalar in markup, given its display neighbours. */
+function spell(value: string, previous: string, next: string, lineStart: boolean, afterDigits: boolean, last: boolean): string {
+  const blank = (scalar: string) => scalar !== '' && scalar.trim() === ''
+  if (blank(value)) {
+    // A literal space joins neighbouring source whitespace or a line break and would not display.
+    const literal = value === ' ' && !lineStart && !blank(previous) && !(last && blank(next))
+    return literal ? value : `\\u{${value.codePointAt(0)!.toString(16)}}`
+  }
+  const escaped = '\\' + value
+  if ('\\#$[]<@~`'.includes(value)) return escaped
+  if (value === '*' || value === '_') return wordy(previous) && wordy(next) ? value : escaped
+  if (lineStart && '=-+/'.includes(value)) return escaped
+  if (value === '.' && afterDigits) return escaped
+  if (value === '/' && next === '/' || value === '-' && next === '?') return escaped
+  return value
+}
+/** Typst's `in_word` test: letters and numbers, except scripts written without spaces. */
+export function wordy(char: string): boolean {
+  return /[\p{Alphabetic}\p{N}]/u.test(char) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)
+}
+/**
+ * Whether raw byte `at` starts a Typst line for markers: the node's content start, after
+ * only spaces and tabs since a line break, or right after a content block's `[`.
+ */
+export function lineStartAt(body: string, at: number, node: EditableNode): boolean {
+  return lineStartBytes(encoder.encode(body), at, node)
+}
+function lineStartBytes(raw: Uint8Array, at: number, node: EditableNode): boolean {
+  if (node.contentRange?.from === at) return true
+  let index = at - 1
+  while (index >= 0 && (raw[index] === 32 || raw[index] === 9)) index--
+  return index < 0 || raw[index] === 10 || raw[index] === 13 || raw[index] === 91
+}
+function asciiDigit(value: string): boolean {
+  return value >= '0' && value <= '9' && value.length === 1
+}
+function scalarBefore(text: string, at: number): number {
+  if (at <= 0) return 0
+  const code = text.charCodeAt(at-1)
+  return code >= 0xdc00 && code <= 0xdfff && at >= 2 && text.charCodeAt(at-2) >= 0xd800 && text.charCodeAt(at-2) <= 0xdbff ? at-2 : at-1
+}
+function scalarAfter(text: string, at: number): number {
+  if (at >= text.length) return at
+  return String.fromCodePoint(text.codePointAt(at)!).length + at
+}
+/** Whether display range [from, to) lies inside one identity map, so its raw bytes are the text. */
+function identitySpan(run: LiteralRun, from: number, to: number): boolean {
+  return from < to && run.maps.some(map => map.kind === 'identity' && map.display.from <= from && to <= map.display.to)
 }
 function decodeEncoded(raw: string, code: boolean): string | undefined {
   if (code) return wellFormed(raw) && !raw.includes('`') && !raw.includes('\r') && !raw.includes('\n') ? raw : undefined
@@ -350,9 +421,4 @@ function scalarBoundary(text: string, at: number): boolean {
 function byteBoundary(bytes: Uint8Array, at: number): boolean {
   return Number.isSafeInteger(at) && at >= 0 && at <= bytes.length && (at === bytes.length || (bytes[at]! & 0xc0) !== 0x80)
     && !(at > 0 && bytes[at-1] === 13 && bytes[at] === 10)
-}
-
-function asciiPunctuation(value: string): boolean {
-  const code = value.charCodeAt(0)
-  return code >= 33 && code <= 126 && !((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122))
 }

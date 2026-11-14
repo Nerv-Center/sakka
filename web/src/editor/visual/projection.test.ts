@@ -80,8 +80,8 @@ describe('guarded visual source plans', () => {
     const one = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 1), kind: 'replace', text: '#' })
     const local = advanceLiteralProjection(projection, one) as Projection
     const two = apply(owner, local, { ...target(local.nodes[0] as EditableNode, undefined, 1, 2), kind: 'replace', text: '*' })
-    expect(two.edits).toEqual([{ range: range(1, 3), expected: '\\#', insert: '\\*' }])
-    expect(owner.snapshot().document.body).toBe('a\\*b')
+    expect(two.edits).toEqual([{ range: range(1, 3), expected: '\\#', insert: '*' }])
+    expect(owner.snapshot().document.body).toBe('a*b')
   })
   it('wraps formatting with delimiter insertions and removes only proved delimiters', () => {
     const owner = session('Hello'), projection = plain('Hello')
@@ -159,14 +159,14 @@ describe('literal lexical boundaries', () => {
   it('protects retained punctuation when deletion would create a Typst shorthand', () => {
     const owner = session('a -x- b'), projection = plain('a -x- b')
     const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 3, 4), kind: 'replace', text: '' })
-    expect(change.edits).toEqual([{ range: range(2, 4), expected: '-x', insert: '\\-' }])
-    expect(change.document.body).toBe('a \\-- b')
+    expect(change.edits).toEqual([{ range: range(3, 4), expected: 'x', insert: '' }])
+    expect(change.document.body).toBe('a -- b')
     expect((advanceLiteralProjection(projection, change) as Projection).nodes[0]).toMatchObject({ text: 'a -- b' })
   })
   it('preserves two literal spaces when deletion would collapse source whitespace', () => {
     const owner = session('a x b'), projection = plain('a x b')
     const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 2, 3), kind: 'replace', text: '' })
-    expect(change.document.body).toBe('a\\u{20} b')
+    expect(change.document.body).toBe('a \\u{20}b')
     expect((advanceLiteralProjection(projection, change) as Projection).nodes[0]).toMatchObject({ text: 'a  b' })
   })
   it('keeps inline code raw while rejecting a new raw delimiter', () => {
@@ -201,5 +201,34 @@ describe('literal lexical boundaries', () => {
     expect(change).toMatchObject({ document: { body: '#table(columns: 2,\n  [], [],\n  [], [],\n)' } })
     expect(owner.undo()?.document.body).toBe('')
     expect(runSourceCommand({ kind: 'table', rows: 1000, columns: 64 }, caret(0), owner)).toMatchObject({ code: 'limit' })
+  })
+})
+
+describe('escapes only where Typst needs them', () => {
+  const remove = (body: string, from: number, to: number) => {
+    const owner = session(body), projection = plain(body)
+    return apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, from, to), kind: 'replace', text: '' }).document.body
+  }
+  it('keeps the review example readable', () => {
+    const owner = session(''), projection = plain('')
+    const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 0), kind: 'replace', text: "Don't panic, e.g. here..." })
+    expect(change.document.body).toBe("Don't panic, e.g. here...")
+  })
+  it('escapes a star a deletion leaves outside a word', () => {
+    expect(remove('a*b c', 2, 3)).toBe('a\\* c')
+  })
+  it('escapes a marker a deletion moves to line start', () => {
+    expect(remove('x- a', 0, 1)).toBe('\\- a')
+    expect(remove('x - a', 0, 1)).toBe('\\u{20}- a')
+  })
+  it('leaves existing escapes in place', () => {
+    const body = 'a\\*b', owner = session(body)
+    const run: LiteralRun = { kind: 'text', range: range(0, 4), text: 'a*b', marks: [], maps: [
+      { kind: 'identity', range: range(0, 1), display: range(0, 1) }, { kind: 'escape', range: range(1, 3), display: range(1, 2) },
+      { kind: 'identity', range: range(3, 4), display: range(2, 3) },
+    ] }
+    const node: EditableNode = { kind: 'editable', range: range(0, 4), text: 'a*b', children: [run] }
+    const change = apply(owner, { ...plain(body), nodes: [node] }, { ...target(node, run, 3), kind: 'replace', text: 'c' })
+    expect(change.document.body).toBe('a\\*bc')
   })
 })

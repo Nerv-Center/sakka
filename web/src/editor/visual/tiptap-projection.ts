@@ -1,6 +1,6 @@
 import { paragraphEdit } from './paragraph-edit'
 import { flattenTables, isTable } from './table-projection'
-import { displayToRaw, encodeLiteral, inlineNodes } from './projection'
+import { displayToRaw, encodeLiteral, inlineNodes, isolatedLiteral } from './projection'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, Projection, ProjectionNode, RawEdit, VisualIntent } from './types'
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
@@ -103,7 +103,7 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
     if (intent.kind === 'inlineMark' && intent.action === 'remove') {
       middle.marks = middle.marks.filter(value => value.kind !== intent.mark)
       if (intent.mark === 'code' && edits.length === 1) {
-        const encoded = encodeLiteral(middle.text, ' ', ' ', false)
+        const encoded = encodeLiteral(middle.text, isolatedLiteral, false)
         if (!encoded || encoded.raw !== edits[0]!.insert) return undefined
         const offset = point(edits[0]!.range.from, -1)
         middle.range = { from: offset, to: offset + bytes(encoded.raw) }

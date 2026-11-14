@@ -1,5 +1,5 @@
 import { TABLE_LIMITS, type InlineRun, type ParsedTable, type RichCell } from './clipboard'
-import { encodeLiteral } from './projection'
+import { encodeLiteral, isolatedLiteral } from './projection'
 import type { InlineMark, InlineNode } from './types'
 
 export type EncodedCell = { raw: string; text: string; children: InlineNode[] }
@@ -57,7 +57,7 @@ function encodeCell(cell: RichCell, charge: () => void): EncodedCell {
       if (i % 2) { displayBytes--; linebreak(); continue }
       if (!piece) continue
       const code = marks.some(mark => mark.kind === 'code')
-      const encoded = encodeLiteral(piece, ' ', ' ', code)
+      const encoded = encodeLiteral(piece, isolatedLiteral, code)
       if (!encoded) fail()
       const from = offset
       append(encoded!.raw); text += piece
