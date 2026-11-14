@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
+import { testLabels } from './test-labels'
 import { createSourceSession } from './source-session'
 import type { DocumentDraft } from './document-types'
 import type { EditableNode, Projection } from './types'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const wrappers: VueWrapper[] = []
 const live: { editor: Editor; destroy(): void }[] = []
 const bytes = (text: string) => new TextEncoder().encode(text).length
@@ -21,7 +25,7 @@ function fixture(body = 'Hello', initial = prose(body)) {
     visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
   const session = createSourceSession(doc)
   let projection = initial
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions(), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
   const destroy = () => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() }
   live.push({ editor, destroy })

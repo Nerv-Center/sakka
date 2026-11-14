@@ -4,6 +4,7 @@ import '../../src/styles/admin-tokens.css'
 import 'virtual:uno.css'
 import ManagedPostEditor from '../../src/components/editor/ManagedPostEditor.vue'
 import { documentFixture, ids, postFixture } from '../../src/composables/visual-post/test-fixtures'
+import i18n from '../../src/i18n'
 import { useAdminTheme } from '../../src/composables/useAdminTheme'
 import type { SourceSnapshot } from '../../src/editor/visual/document-types'
 import type { PostDocumentState } from '../../src/editor/visual/save-flight'
@@ -24,5 +25,5 @@ if (params.has('synced') && initial) {
 }
 let backEvents = 0
 useAdminTheme()
-createApp({ setup() { return () => h(ManagedPostEditor, { ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, initial, onBack: () => { backEvents++ } }) } }).mount('#app')
+createApp({ setup() { return () => h(ManagedPostEditor, { ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, initial, onBack: () => { backEvents++ } }) } }).use(i18n).mount('#app')
 ;(window as Window & { managedFixture: ManagedFixture }).managedFixture = { snapshot: () => editor.value?.owner?.snapshot.value, saved: () => editor.value?.owner?.saved.value, backEvents: () => backEvents }

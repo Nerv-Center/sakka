@@ -13,22 +13,32 @@ export type PreviewState = { status: 'idle' } | { status: 'loading' | 'current' 
 export type VisualRun = { from: number; to: number; block: EditableNode; run: LiteralRun; table?: { block: number; cell: number } }
 export type VisualFrame = { projection: Projection; doc: PMNode; runs: VisualRun[] }
 export type SourceLocator = { block: number; inline?: number }
-export type PresentationOptions = TableViewOptions & { requestSource?: (locator: SourceLocator) => void; sourceLabel?: string; editSourceLabel?: string }
+/** Every visible string the node views draw; the host supplies them already translated. */
+export type WritingViewLabels = {
+  source: string; editSource: string
+  table: string; syncedTable: string; editableTable: string; syncedTableData: string; editableTableData: string
+  tableOptions: string; tableSource: string; refresh: string; refreshing: string; retry: string
+  addRow: string; addRowAria: string; addColumn: string; addColumnAria: string; moreTableActions: string
+  removeRow: string; removeColumn: string; addHeaderRow: string; removeHeaderRow: string; deleteTable: string
+  style: string; tableStyle: string; syncedTableStyle: string; styleSimple: string; styleGrid: string; styleStriped: string
+  dataFromSource: string; updatedAt: string; tableUnavailable: string; tableFailed: string
+}
+export type PresentationOptions = TableViewOptions & { requestSource?: (locator: SourceLocator) => void }
 
 /** Presentation-only schema: no editor-owned history or automatic source transforms. */
-export function visualExtensions(options: PresentationOptions = {}): Extensions {
+export function visualExtensions(options: PresentationOptions): Extensions {
   function opaque(name: string, inline: boolean) {
     return Node.create({ name, group: inline ? 'inline' : 'block', inline, atom: true, isolating: true, selectable: true,
       addAttributes: () => ({ block: { default: 0 }, inline: { default: null } }),
       parseHTML: () => [{ tag: inline ? 'span[data-source-opaque]' : 'div[data-source-opaque]' }],
-      renderHTML: () => [inline ? 'span' : 'div', { 'data-source-opaque': '', contenteditable: 'false' }, options.sourceLabel ?? 'Typst'],
+      renderHTML: () => [inline ? 'span' : 'div', { 'data-source-opaque': '', contenteditable: 'false' }, options.labels.source],
       renderText: () => '\ufffc',
       addNodeView: () => ({ node }) => {
         const dom = document.createElement(inline ? 'span' : 'div')
         dom.dataset.sourceOpaque = ''; dom.contentEditable = 'false'
         dom.className = inline ? 'visual-opaque-inline' : 'visual-opaque-block'
-        const label = document.createElement('span'); label.textContent = options.sourceLabel ?? 'Typst'
-        const button = document.createElement('button'); button.type = 'button'; button.textContent = options.editSourceLabel ?? 'Edit source'
+        const label = document.createElement('span'); label.textContent = options.labels.source
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = options.labels.editSource
         button.addEventListener('click', () => options.requestSource?.({ block: Number(node.attrs.block), ...(node.attrs.inline === null ? {} : { inline: Number(node.attrs.inline) }) }))
         dom.append(label, button)
         return { dom, stopEvent: event => event.target instanceof Element && !!event.target.closest('button') }

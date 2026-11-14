@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
 import { parseClipboardTable, tableSizeLabel, TABLE_LIMITS, type InlineRun, type ParsedTable } from '../../editor/visual/clipboard'
 import { encodeTableInput } from '../../editor/visual/table-content'
 import type { ImportProvenance } from '../../editor/visual/types'
 
+const { t } = useWritingEditorI18n()
 defineProps<{ insertionError?: string }>()
 const emit = defineEmits<{ close: []; insert: [value: { input: ParsedTable; provenance?: ImportProvenance }] }>()
 const titleId = useId(), dataId = useId(), fileId = useId()
@@ -21,7 +23,7 @@ function selectTab(next: typeof tab.value) {
 function inputChanged() { pasted.value = undefined; error.value = '' }
 function parse(text: string, html?: string): ParsedTable | undefined {
   const result = parseClipboardTable({ text, html }, TABLE_LIMITS)
-  if ('kind' in result) { error.value = result.message.replace(/^Clipboard/, 'Table data'); return undefined }
+  if ('kind' in result) { error.value = result.message.replace(/^Clipboard/, t('table.dataName')); return undefined }
   return result
 }
 function paste(event: ClipboardEvent) {
@@ -35,18 +37,18 @@ async function loadFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0], current = ++generation
   error.value = ''; fileData.value = undefined; provenance.value = undefined; loading.value = false
   if (!file) return
-  if (file.size > TABLE_LIMITS.maxInputBytes) { error.value = 'Choose a file no larger than 1 MiB.'; return }
+  if (file.size > TABLE_LIMITS.maxInputBytes) { error.value = t('table.fileTooLarge'); return }
   loading.value = true
   try {
     const bytes = await file.arrayBuffer()
     if (current !== generation) return
-    if (bytes.byteLength > TABLE_LIMITS.maxInputBytes) { error.value = 'Choose a file no larger than 1 MiB.'; return }
+    if (bytes.byteLength > TABLE_LIMITS.maxInputBytes) { error.value = t('table.fileTooLarge'); return }
     let value: string
     try { value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
-    catch { error.value = 'The file is not valid UTF-8. Choose a UTF-8 CSV or TSV file.'; return }
+    catch { error.value = t('table.notUtf8'); return }
     const parsed = parse(value)
     if (parsed) { fileData.value = parsed; provenance.value = { label: file.name, importedAt: new Date().toISOString() } }
-  } catch { if (current === generation) error.value = 'Could not read the file. Choose the file again.' }
+  } catch { if (current === generation) error.value = t('table.unreadable') }
   finally { if (current === generation) loading.value = false }
 }
 function insert() {
@@ -54,14 +56,14 @@ function insert() {
   let input: ParsedTable | undefined
   if (tab.value === 'new') {
     if (!Number.isInteger(rows.value) || !Number.isInteger(columns.value) || rows.value < 1 || columns.value < 1 || rows.value > TABLE_LIMITS.maxRows || columns.value > TABLE_LIMITS.maxColumns || rows.value * columns.value > TABLE_LIMITS.maxCells) {
-      error.value = 'Use 1–1,000 rows and 1–64 columns, with no more than 20,000 cells.'; return
+      error.value = t('table.limits'); return
     }
     input = { header: header.value, rows: Array.from({ length: rows.value }, () => Array.from({ length: columns.value }, () => [])) }
   } else if (tab.value === 'paste') input = pasted.value ?? parse(text.value)
   else input = fileData.value
-  if (!input) { if (!error.value) error.value = 'Choose a CSV or TSV file.'; return }
+  if (!input) { if (!error.value) error.value = t('table.needsFile'); return }
   const encoded = encodeTableInput(input)
-  if ('code' in encoded) { error.value = encoded.code === 'limit' ? 'Table exceeds the size limit.' : 'Table formatting is unsupported. Paste plain text or edit the source.'; return }
+  if ('code' in encoded) { error.value = encoded.code === 'limit' ? t('table.tooLarge') : t('table.unsupported'); return }
   emit('insert', { input, ...(tab.value === 'import' && provenance.value ? { provenance: provenance.value } : {}) })
 }
 onMounted(async () => {
@@ -76,39 +78,39 @@ onBeforeUnmount(() => { generation++; dialog.value?.close(); if (returnFocus?.is
   <dialog ref="dialog" class="table-import-dialog" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
     <form @submit.prevent="insert">
       <div class="modal-heading">
-        <h2 :id="titleId">Insert table</h2>
-        <button type="button" class="close-button" aria-label="Close insert table" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button>
+        <h2 :id="titleId">{{ t('table.title') }}</h2>
+        <button type="button" class="close-button" :aria-label="t('table.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button>
       </div>
-      <div class="modal-tabs" aria-label="Table input">
-        <button type="button" data-tab="new" :aria-pressed="tab === 'new'" @click="selectTab('new')">New table</button>
-        <button type="button" data-tab="paste" :aria-pressed="tab === 'paste'" @click="selectTab('paste')">Paste data</button>
-        <button type="button" data-tab="import" :aria-pressed="tab === 'import'" @click="selectTab('import')">Import data</button>
+      <div class="modal-tabs" :aria-label="t('table.inputLabel')">
+        <button type="button" data-tab="new" :aria-pressed="tab === 'new'" @click="selectTab('new')">{{ t('table.tabNew') }}</button>
+        <button type="button" data-tab="paste" :aria-pressed="tab === 'paste'" @click="selectTab('paste')">{{ t('table.tabPaste') }}</button>
+        <button type="button" data-tab="import" :aria-pressed="tab === 'import'" @click="selectTab('import')">{{ t('table.tabImport') }}</button>
       </div>
       <div v-if="tab === 'new'">
         <div class="field-pair">
-          <label>Rows<input v-model.number="rows" aria-label="Rows" type="number" min="1" :max="TABLE_LIMITS.maxRows" required @input="error = ''"></label>
-          <label>Columns<input v-model.number="columns" aria-label="Columns" type="number" min="1" :max="TABLE_LIMITS.maxColumns" required @input="error = ''"></label>
+          <label>{{ t('table.rows') }}<input v-model.number="rows" :aria-label="t('table.rows')" type="number" min="1" :max="TABLE_LIMITS.maxRows" required @input="error = ''"></label>
+          <label>{{ t('table.columns') }}<input v-model.number="columns" :aria-label="t('table.columns')" type="number" min="1" :max="TABLE_LIMITS.maxColumns" required @input="error = ''"></label>
         </div>
-        <label class="check-label"><input v-model="header" type="checkbox">Header row</label>
+        <label class="check-label"><input v-model="header" type="checkbox">{{ t('table.header') }}</label>
       </div>
       <div v-else-if="tab === 'paste'">
-        <label :for="dataId">Table data</label>
-        <textarea :id="dataId" v-model="text" rows="6" placeholder="Paste rows from a spreadsheet or CSV" @input="inputChanged" @paste="paste"></textarea>
-        <p class="field-hint">CSV or tab-separated data</p>
+        <label :for="dataId">{{ t('table.data') }}</label>
+        <textarea :id="dataId" v-model="text" rows="6" :placeholder="t('table.pastePlaceholder')" @input="inputChanged" @paste="paste"></textarea>
+        <p class="field-hint">{{ t('table.pasteHint') }}</p>
       </div>
       <div v-else class="file-choice" :aria-busy="loading">
-        <label :for="fileId">Choose a CSV or TSV file</label>
+        <label :for="fileId">{{ t('table.chooseFile') }}</label>
         <input :id="fileId" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" @change="loadFile">
-        <p v-if="loading" class="import-status" role="status">Loading data…</p>
+        <p v-if="loading" class="import-status" role="status">{{ t('table.loading') }}</p>
         <div v-else-if="fileData" class="import-preview">
           <p>{{ tableSizeLabel(fileData.rows.length, fileData.rows[0]?.length ?? 0) }}</p>
-          <div class="preview-scroll"><table aria-label="Imported data preview"><tbody><tr v-for="(row, index) in preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody></table></div>
+          <div class="preview-scroll"><table :aria-label="t('table.previewLabel')"><tbody><tr v-for="(row, index) in preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody></table></div>
         </div>
       </div>
       <p v-if="error || insertionError" class="field-error" role="alert">{{ error || insertionError }}</p>
       <div class="modal-actions">
-        <button type="button" @click="emit('close')">Cancel</button>
-        <button class="primary" type="submit" :disabled="loading || (tab === 'import' && !fileData)">Insert table</button>
+        <button type="button" @click="emit('close')">{{ t('table.cancel') }}</button>
+        <button class="primary" type="submit" :disabled="loading || (tab === 'import' && !fileData)">{{ t('table.insert') }}</button>
       </div>
     </form>
   </dialog>

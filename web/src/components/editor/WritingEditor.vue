@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { createDocumentProjection } from '../../composables/visual-post/projection'
 import { insertSourceTable } from '../../composables/visual-post/source-table'
 import type { LspConfig } from '../../composables/useCodemirror'
@@ -19,6 +20,7 @@ import TableImportDialog from './TableImportDialog.vue'
 
 const props = defineProps<{ session: SourceSession; preview: EditorPreview; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean }>()
 const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
+const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
 const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'link' | 'preview'>(null), notice = ref('')
 const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref('')
@@ -41,7 +43,7 @@ async function switchMode(next?: 'visual' | 'source', range?: ByteRange) {
 }
 function restoreVisualSelection() { if (mode.value === 'visual' && pendingVisualSelection && visual.value?.restoreSelection(pendingVisualSelection)) { pendingVisualSelection = undefined; visual.value?.focus() } }
 watch(() => parser.projection.value, async () => { await nextTick(); restoreVisualSelection() })
-function editRejected(error: EditRejected) { notice.value = error.code === 'limit' ? 'This edit exceeds the document limit.' : 'This change needs Typst source. Open Typst to edit it.' }
+function editRejected(error: EditRejected) { notice.value = error.code === 'limit' ? t('editor.limitExceeded') : t('editor.needsTypst') }
 async function command(id: string) {
   await settled(); if (!active) return
   const session = props.session; notice.value = ''
@@ -76,7 +78,7 @@ function sourceParagraph() {
 }
 function insertLink() {
   const encoded = encodeTableInput({ header: false, rows: [[[ { kind: 'link', href: linkUrl.value, children: [{ kind: 'text', text: linkText.value }] } ]]] })
-  if ('code' in encoded || !linkText.value) { linkError.value = 'Enter link text and a valid HTTP, HTTPS, or email URL.'; return }
+  if ('code' in encoded || !linkText.value) { linkError.value = t('link.invalid'); return }
   const session = props.session, snapshot = session.snapshot(), coordinates = createCoordinates(snapshot.document.body)
   const from = Math.min(remembered.anchor, remembered.head), to = Math.max(remembered.anchor, remembered.head), a = coordinates.rawByteToUtf16(from), b = coordinates.rawByteToUtf16(to)
   if (typeof a !== 'number' || typeof b !== 'number') return
@@ -89,7 +91,7 @@ function importTable(value: { input: ParsedTable; provenance?: ImportProvenance 
   const inserted = mode.value === 'visual' ? visual.value?.importTable(value.input, value.provenance)
     : insertSourceTable(props.session, remembered, value.input, value.provenance).kind === 'applied'
   if (inserted) modal.value = null
-  else tableError.value = 'This table could not be inserted here. Open Typst to choose an insertion point.'
+  else tableError.value = t('table.insertionError')
 }
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
@@ -104,20 +106,20 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     <slot name="notices"></slot>
     <div v-if="notice" class="editor-notice" role="status"><span>{{ notice }}</span></div>
     <div class="editor-scroll">
-      <article v-show="mode === 'visual'" class="manuscript" aria-label="Article editor">
+      <article v-show="mode === 'visual'" class="manuscript" :aria-label="t('editor.label')">
         <slot name="head"></slot>
-        <p v-if="parser.loading.value" class="projection-status" role="status">Opening writing view…</p>
-        <div v-if="parser.error.value" class="projection-status" role="alert">{{ parser.error.value }} <button @click="switchMode('source')">Open Typst</button></div>
+        <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
+        <div v-if="parser.error.value" class="projection-status" role="alert">{{ parser.error.value }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
         <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :refresh-states="tableRefreshStates" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
     </div>
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
-    <ManagedEditorDialog v-if="modal === 'link'" title="Insert link" @close="closeModal"><form @submit.prevent="insertLink"><label>Text<input v-model="linkText" required></label><label>URL<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">Cancel</button><button class="primary" type="submit">Insert link</button></div></form></ManagedEditorDialog>
-    <ManagedEditorDialog v-if="modal === 'preview'" title="Article preview" wide @close="closeModal">
-      <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? 'Preview up to date' : preview.state.value.status === 'loading' ? 'Compiling preview…' : preview.state.value.status === 'error' ? (preview.html.value ? 'Preview failed. Showing the last successful preview.' : 'Preview failed.') : 'Preview is out of date.' }}</span><button @click="preview.compile">Refresh</button></div>
-      <details v-if="preview.state.value.status !== 'idle' && preview.state.value.diagnostics?.length"><summary>Preview errors</summary><p v-for="(diagnostic, index) in preview.state.value.diagnostics" :key="index">{{ diagnostic.message }}</p></details>
-      <iframe v-if="preview.html.value" class="article-preview" title="Article preview" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
+    <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
+    <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" wide @close="closeModal">
+      <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>
+      <details v-if="preview.state.value.status !== 'idle' && preview.state.value.diagnostics?.length"><summary>{{ t('preview.errors') }}</summary><p v-for="(diagnostic, index) in preview.state.value.diagnostics" :key="index">{{ diagnostic.message }}</p></details>
+      <iframe v-if="preview.html.value" class="article-preview" :title="t('preview.title')" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
     </ManagedEditorDialog>
   </div>
 </template>

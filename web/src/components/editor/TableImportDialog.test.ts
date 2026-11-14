@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import TableImportDialog from './TableImportDialog.vue'
 import { TABLE_LIMITS } from '../../editor/visual/clipboard'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const mounted: VueWrapper[] = []
 function fixture() { const wrapper = mount(TableImportDialog, { attachTo: document.body }); mounted.push(wrapper); return wrapper }
 afterEach(() => { for (const wrapper of mounted.splice(0)) wrapper.unmount(); vi.restoreAllMocks() })

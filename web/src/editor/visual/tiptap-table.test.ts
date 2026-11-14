@@ -1,20 +1,24 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
+import { testLabels } from './test-labels'
 import { tableFixture, tableSession, byteLength } from './table-test-fixtures'
 import { tableSizeLabel } from './clipboard'
 import type { Projection, TableNode } from './types'
 import type { TableBindingV1 } from './document-types'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const live: (() => void)[] = []
 afterEach(() => { for (const stop of live.splice(0)) stop(); vi.useRealTimers() })
 function fixture(f = tableFixture([['A', 'B'], ['C', 'D']], { header: true })) {
   const session = tableSession(f.body), rejected = vi.fn()
   let projection = f.projection
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions(), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
   live.push(() => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() })
   return { editor, bridge, session, rejected, parse(next: Projection) { projection = next; bridge.updateProjection() } }

@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import WritingEditor from './WritingEditor.vue'
 import writingEditor from './WritingEditor.vue?raw'
 import editorHost from '../../editor/visual/editor-host.ts?raw'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
 vi.mock('../../composables/visual-post/projection', () => ({
   createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
