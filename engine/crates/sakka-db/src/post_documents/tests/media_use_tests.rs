@@ -105,6 +105,55 @@ async fn a_post_whose_scheduled_revision_names_a_file_is_listed_once() {
 }
 
 #[tokio::test]
+async fn draft_texts_include_a_waiting_scheduled_revision() {
+    let (pool, author) = fixture().await;
+    let post = scheduled_media_post(&pool, &author).await;
+    let texts = draft_texts(&pool, &author.reader(), Some(&post.location))
+        .await
+        .unwrap();
+    assert_eq!(
+        texts.len(),
+        1,
+        "a schedule on the draft adds no second entry"
+    );
+    let mut document = post.document.clone();
+    document.body = "No image".into();
+    save_document_once(
+        &pool,
+        author.grant(),
+        &post.post_id,
+        &post.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+        document,
+        SaveMode {
+            kind: SaveKind::Automatic,
+            edit_session: Some("media-use".into()),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    for location in [None, Some(&post.location)] {
+        let texts: Vec<_> = draft_texts(&pool, &author.reader(), location)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|(found, _)| found == &post.location)
+            .map(|(_, text)| text)
+            .collect();
+        assert!(
+            texts.iter().any(|text| text.contains("No image")),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("#media(\"a.png\")")),
+            "{texts:?}"
+        );
+    }
+    cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn a_rename_rewrites_the_scheduled_revision_and_leaves_the_schedule_off_automatic_saves() {
     let (pool, author) = fixture().await;
     let post = scheduled_media_post(&pool, &author).await;

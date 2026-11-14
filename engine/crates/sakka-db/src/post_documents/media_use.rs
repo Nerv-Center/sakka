@@ -131,30 +131,37 @@ async fn texts_naming(
         .collect())
 }
 
-/// Read active draft texts the reader may open, optionally at one exact address.
+/// Read active draft texts and waiting scheduled revisions the reader may
+/// open, optionally at one exact address. A post has two entries when its
+/// schedule points at a revision other than its draft.
 pub async fn draft_texts(
     pool: &Pool,
     reader: &DocumentReader,
     location: Option<&PostLocation>,
 ) -> Result<Vec<(PostLocation, String)>, DocumentError> {
     let mut tx = pool.begin().await?;
-    let rows: Vec<(String, String, String, String, Option<i64>, String)> = match location {
-        Some(location) => {
-            let sql = format!(
-                "{SELECT} AND h.space=$1 AND h.category=$2 AND h.slug=$3 ORDER BY h.space,h.category,h.slug"
-            );
-            sqlx::query_as(sq(&sql))
-                .bind(&location.space)
-                .bind(&location.category)
-                .bind(&location.slug)
-                .fetch_all(&mut *tx)
-                .await?
-        }
-        None => {
-            let sql = format!("{SELECT} ORDER BY h.space,h.category,h.slug");
-            sqlx::query_as(sq(&sql)).fetch_all(&mut *tx).await?
-        }
-    };
+    let mut rows: Vec<(String, String, String, String, Option<i64>, String)> = Vec::new();
+    let other_scheduled = format!("{SCHEDULED_SELECT} AND sc.saved_revision<>h.draft_revision");
+    for select in [SELECT, other_scheduled.as_str()] {
+        let part: Vec<_> = match location {
+            Some(location) => {
+                let sql = format!(
+                    "{select} AND h.space=$1 AND h.category=$2 AND h.slug=$3 ORDER BY h.space,h.category,h.slug"
+                );
+                sqlx::query_as(sq(&sql))
+                    .bind(&location.space)
+                    .bind(&location.category)
+                    .bind(&location.slug)
+                    .fetch_all(&mut *tx)
+                    .await?
+            }
+            None => {
+                let sql = format!("{select} ORDER BY h.space,h.category,h.slug");
+                sqlx::query_as(sq(&sql)).fetch_all(&mut *tx).await?
+            }
+        };
+        rows.extend(part);
+    }
     let rows = rows
         .into_iter()
         .map(|(post_id, space, category, slug, owner, text)| {
