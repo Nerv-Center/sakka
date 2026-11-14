@@ -130,7 +130,7 @@ describe('range edits across runs and paragraphs', () => {
     const { body, projection } = projectionFixture('two-paragraphs')
     const stale = structuredClone(projection)
     ;(stale.nodes[2] as EditableNode).structuralRevision = 7
-    expect(plan(stale, body, rangeEdit(5, 7))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+    expect(plan(stale, body, rangeEdit(5, 7))).toMatchObject({ kind: 'rejected', code: 'stale_revision' })
   })
 
   it('refuses an end inside a table cell', () => {

@@ -88,7 +88,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   }
   const affected = nodes.slice(lo, hi + 1)
   // A block built locally has no fresh source proof of its structure until the parser returns.
-  if (affected.some(node => node.kind === 'editable' && node.structuralRevision !== undefined && node.structuralRevision !== projection.revision)) return reject('unsupported_edit')
+  if (affected.some(node => node.kind === 'editable' && node.structuralRevision !== undefined && node.structuralRevision !== projection.revision)) return reject('stale_revision')
   if (holdsComment(raw, affected, { from: deleteFrom, to: deleteTo }) || moveSuffix && holdsComment(raw, affected, lowerSuffix)) return reject('unsupported_edit')
 
   const make = (range: ByteRange, text: string): RawEdit => ({ range, expected: source(range), insert: text })
