@@ -191,6 +191,17 @@ async fn seed_live_version(tx: &mut Tx<'_>, head: &mut Head) -> Result<bool, Doc
         .legacy_baseline_revision
         .filter(|_| head.deleted_at.is_none())
     {
+        let exists: Option<i64> = sqlx::query_scalar(sq(
+            "SELECT CAST(1 AS BIGINT) FROM post_published_sources WHERE post_id=$1",
+        ))
+        .bind(&head.post_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if exists.is_some() {
+            return Err(DocumentError::Storage(anyhow::anyhow!(
+                "Published source already exists"
+            )));
+        }
         let source: Option<(String, String, String, String, String, i64)> = sqlx::query_as(sq("SELECT raw_post,source_hash,space,category,slug,created_at FROM post_document_revisions WHERE post_id=$1 AND revision=$2"))
             .bind(&head.post_id).bind(base).fetch_optional(&mut **tx).await?;
         let (raw, source_hash, space, category, slug, created_at) =

@@ -418,3 +418,57 @@ async fn catalog_backfill_skips_a_broken_head() {
     assert_eq!(rows, 1);
     cleanup(p).await;
 }
+
+#[tokio::test]
+async fn upgrade_skips_a_baseline_whose_published_source_already_exists() {
+    let (p, a) = fixture().await;
+    let post = crate::test_support::insert_baseline_head(
+        &p,
+        &PostLocation {
+            space: "news".into(),
+            category: "articles".into(),
+            slug: "adopted".into(),
+        },
+        RAW,
+        Some(a.user_id),
+        a.user_id,
+    )
+    .await;
+    sqlx::query(crate::sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,1,'{}',NULL,NULL,'news','articles','adopted')"))
+        .bind(&post).execute(&p).await.unwrap();
+    let healthy = create_document(&p, a.grant(), request())
+        .await
+        .unwrap()
+        .post_id;
+    forget_upgrade_data(&p, &healthy).await;
+
+    let report = upgrade_documents(&p).await.unwrap();
+    assert_eq!(
+        report,
+        UpgradeReport {
+            upgraded: 1,
+            skipped: vec![(
+                "news/articles/adopted".into(),
+                "Published source already exists".into()
+            )],
+        }
+    );
+    let head: (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(crate::sq(
+        "SELECT legacy_baseline_revision,published_revision,live_version FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(&post)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(head, (Some(1), None, None));
+    let versions: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM post_document_versions WHERE post_id=$1",
+    ))
+    .bind(&post)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(versions, 0);
+    assert_eq!(slots(&p, &healthy).await.len(), 1);
+    cleanup(p).await;
+}
