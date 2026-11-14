@@ -31,11 +31,11 @@ pub(super) async fn store_upload(
     tokio::spawn(async move {
         let backend = state.backend(&original.backend).cloned()
             .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
-        for candidate in names::candidates(&original.filename) {
+        for (index, candidate) in names::candidates(&original.filename).enumerate() {
             let row = MediaRow { filename: candidate, ..original.clone() };
             sakka_media::local_identity::validate(backend.as_ref(), &row.filename).await
                 .map_err(|_| ApiError::bad_request("invalid local media filename"))?;
-            if uploads::name_taken(&state.pool, &row.filename).await? {
+            if index != 0 && uploads::name_taken(&state.pool, &row.filename).await? {
                 continue;
             }
             let actor = if user_id == 0 {

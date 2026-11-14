@@ -394,3 +394,44 @@ async fn a_file_with_an_upload_claim_is_not_reused() {
         );
     }
 }
+
+#[tokio::test]
+async fn retrying_an_uncertain_upload_keeps_its_name() {
+    use sha2::{Digest, Sha256};
+
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let data = picture(false);
+    let (user_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE username = 'uploader'")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let row = MediaRow {
+        filename: "vault/photo.png".into(),
+        content_type: "image/png".into(),
+        size: data.len() as i64,
+        sha256: Sha256::digest(&data)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        uploaded_at: chrono::Utc::now().timestamp(),
+        uploaded_by: Some(user_id),
+        backend: "local".into(),
+        is_private: false,
+        probe_json: None,
+    };
+    let (claim, _) = uploads::reserve(&state.pool, &row, Some(user_id), false)
+        .await
+        .unwrap()
+        .unwrap();
+    claim.uncertain().await.unwrap();
+
+    let uploaded = upload_picture(&state, "vault", &data).await;
+    assert_eq!(uploaded[0]["name"], "vault/photo.png");
+    assert!(
+        sakka_db::media::find(&state.pool, "vault/photo-2.png")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
