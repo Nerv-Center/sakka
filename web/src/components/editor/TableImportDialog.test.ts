@@ -83,4 +83,13 @@ describe('table import dialog', () => {
     wrapper.get('textarea').element.dispatchEvent(event); await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('Table data contains no rows.')
   })
+  it('names the table data when the pasted data cannot be parsed', async () => {
+    const wrapper = fixture(); await tab(wrapper, 'paste')
+    const create = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((name: string, options?: ElementCreationOptions) => { if (name === 'template') throw new Error('parser failed'); return create(name, options) })
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? '<table><tr><td>a</td></tr></table>' : '' } })
+    wrapper.get('textarea').element.dispatchEvent(event); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Table data could not be parsed.')
+  })
 })

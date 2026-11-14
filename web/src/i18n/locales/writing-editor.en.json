@@ -28,6 +28,7 @@
     "limitExceeded": "This edit exceeds the document limit.",
     "needsTypst": "This change needs Typst source. Open Typst to edit it.",
     "opening": "Opening writing view…",
+    "visualUnavailable": "Visual editing is unavailable. Open Typst to continue.",
     "openTypst": "Open Typst",
     "documentBody": "Document body"
   },
@@ -101,7 +102,7 @@
       "tooManyColumnsOrCells": "Table exceeds the column or cell limit.",
       "mergedCells": "Merged cells are unsupported.",
       "invalidLimits": "Invalid table limits.",
-      "unparsable": "{source} table could not be parsed."
+      "unparsable": "{source} could not be parsed."
     },
     "rowCount": "{n} row | {n} rows",
     "columnCount": "{n} column | {n} columns",

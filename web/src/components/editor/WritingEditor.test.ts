@@ -11,7 +11,7 @@ import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
 vi.mock('../../composables/visual-post/projection', () => ({
-  createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
+  createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), failed: ref(false), loading: ref(false), dispose() {} }),
 }))
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.

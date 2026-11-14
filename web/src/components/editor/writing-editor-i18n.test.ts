@@ -27,9 +27,10 @@ vi.mock('@/i18n/locales/writing-editor.en.json', async importOriginal => {
   const original = await importOriginal<{ default: object }>()
   return { default: wrap(original.default) }
 })
+const projectionState = vi.hoisted(() => ({ failed: false, loading: false }))
 vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 vi.mock('../../composables/visual-post/projection', () => ({
-  createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), error: ref(''), loading: ref(false), dispose() {} }),
+  createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), failed: ref(projectionState.failed), loading: ref(projectionState.loading), dispose() {} }),
 }))
 
 const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection'], setup(_, { expose }) {
@@ -38,7 +39,7 @@ const surface = (name: string) => defineComponent({ name, inheritAttrs: false, e
 } })
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor') } }
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
+afterEach(() => { Object.assign(projectionState, { failed: false, loading: false }); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
 
 /** Text nodes and the attributes a reader sees or hears; icons and glyphs marked aria-hidden are skipped. */
 function visibleStrings(root: Element): string[] {
@@ -61,7 +62,23 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
   wrapper.get('textarea').element.dispatchEvent(event)
   await wrapper.vm.$nextTick()
 }
+function mountWritingEditor() {
+  const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
+  return keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview }, global, attachTo: document.body }))
+}
 const components: [string, () => Promise<Element>][] = [
+  ['WritingEditor while the writing view opens', async () => {
+    projectionState.loading = true
+    const wrapper = mountWritingEditor()
+    expect(wrapper.find('.projection-status').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['WritingEditor when the writing view is unavailable', async () => {
+    projectionState.failed = true
+    const wrapper = mountWritingEditor()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    return wrapper.element
+  }],
   ['ManagedSourceEditor', async () => {
     const wrapper = keep(mount(ManagedSourceEditor, { props: { session: createSourceSession(documentFixture('')), active: true }, global, attachTo: document.body }))
     await new Promise(resolve => setTimeout(resolve, 50))
