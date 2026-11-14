@@ -2362,5 +2362,644 @@
       "canAppendTable": true,
       "tableInsertionEnd": 17
     }
+  },
+  {
+    "name": "two-spaces-before-marker",
+    "body": "ab\ncd  - x",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 10,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 10
+          },
+          "text": "ab cd - x",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 10
+              },
+              "text": "ab cd - x",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 2,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 5
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 5,
+                    "to": 7
+                  },
+                  "display": {
+                    "from": 5,
+                    "to": 6
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 7,
+                    "to": 10
+                  },
+                  "display": {
+                    "from": 6,
+                    "to": 9
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 10
+    }
+  },
+  {
+    "name": "tab-before-marker",
+    "body": "ab\ncd\t- x",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 9,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 9
+          },
+          "text": "ab cd - x",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 9
+              },
+              "text": "ab cd - x",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 2,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 5
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 5,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 5,
+                    "to": 6
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 6,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 6,
+                    "to": 9
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 9
+    }
+  },
+  {
+    "name": "two-spaces-before-enum",
+    "body": "One  1. x",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 9,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 9
+          },
+          "text": "One 1. x",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 9
+              },
+              "text": "One 1. x",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 4
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 4,
+                    "to": 8
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 9
+    }
+  },
+  {
+    "name": "newline-after-deleted-word",
+    "body": "ab\ncd\nef",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 8
+          },
+          "text": "ab cd ef",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 8
+              },
+              "text": "ab cd ef",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 2,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 5
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 5,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 5,
+                    "to": 6
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 6,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 6,
+                    "to": 8
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "blank-kept-off-line-start",
+    "body": "ab\n\\u{20}ef",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 11,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 11
+          },
+          "text": "ab  ef",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 11
+              },
+              "text": "ab  ef",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 2,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 3,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 4
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 9,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 4,
+                    "to": 6
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 11
+    }
+  },
+  {
+    "name": "link-with-content-argument",
+    "body": "a #link(\"https://x\", [ab]) c\n\nd e",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 33,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "text": "a ab c",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 2
+              },
+              "text": "a ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 22,
+                "to": 24
+              },
+              "text": "ab",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 22,
+                    "to": 24
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "link",
+                  "range": {
+                    "from": 2,
+                    "to": 26
+                  },
+                  "contentRange": {
+                    "from": 22,
+                    "to": 24
+                  },
+                  "href": "https://x"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 26,
+                "to": 28
+              },
+              "text": " c",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 26,
+                    "to": 28
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 28,
+            "to": 30
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 30,
+            "to": 33
+          },
+          "text": "d e"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 33
+    }
+  },
+  {
+    "name": "link-with-content-argument-joined",
+    "body": "a #link(\"https://x\", [a])e",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 26,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 26
+          },
+          "text": "a ae",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 2
+              },
+              "text": "a ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 22,
+                "to": 23
+              },
+              "text": "a",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 22,
+                    "to": 23
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "link",
+                  "range": {
+                    "from": 2,
+                    "to": 25
+                  },
+                  "contentRange": {
+                    "from": 22,
+                    "to": 23
+                  },
+                  "href": "https://x"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 25,
+                "to": 26
+              },
+              "text": "e",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 25,
+                    "to": 26
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 26
+    }
   }
 ]

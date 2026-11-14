@@ -52,7 +52,8 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   const closers = closing.map(mark => source({ from: mark.contentRange.to, to: mark.range.to }))
   const openers = opening.map(mark => source({ from: mark.range.from, to: mark.contentRange.from }))
   // Delimiters are copied from the source, so they must be delimiters there.
-  if (!closers.every(value => /^(\*|_|`+|\])$/.test(value)) || !openers.every(value => /^(\*|_|`+|#link\(.*\)\[)$/s.test(value))) return reject('unsupported_edit')
+  // A link closes with `]` or, when its content is an argument, with `])`.
+  if (!closers.every(value => /^(\*|_|`+|\](\s*\))?)$/.test(value)) || !openers.every(value => /^(\*|_|`+|#link\(.*\[)$/s.test(value))) return reject('unsupported_edit')
   const suffix = S ? source({ from: contentOf(S).to, to: S.range.to }) : ''
   const lowerSuffix: ByteRange = E ? { from: contentOf(E).to, to: E.range.to } : point(to)
   const moveSuffix = !!S && start.node !== end.node && source(lowerSuffix) !== suffix
@@ -103,14 +104,23 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   if (retained(start, deleteFrom - 1)) joints.add(deleteFrom - 1)
   if (retained(end, deleteTo)) joints.add(deleteTo)
   if (moveSuffix && lowerSuffix.from - 1 >= deleteTo && retained(end, lowerSuffix.from - 1)) joints.add(lowerSuffix.from - 1)
-  const spellings = new Map([...joints].map(at => [at, '\\' + String.fromCharCode(raw[at]!)]))
-  // A deletion from a line start must not leave a blank there: Typst skips it and reads what follows as a marker.
-  const space = String.fromCharCode(raw[deleteTo] ?? 0)
-  if (!insert && end.text && (space === ' ' || space === '\t') && lineStartBytes(raw, contentFrom, S ?? E) && !inCode(end, deleteTo)
-    && end.text.children.some(child => child.kind === 'text' && child.maps.some(map => map.kind === 'identity' && map.range.from <= deleteTo && deleteTo < map.range.to))) {
-    spellings.set(deleteTo, encodeLiteral(space, { before: '', after: '', lineStart: true }, false)!.raw)
+  // Each respelled source byte range, by its start: a joint's one byte, or a blank run.
+  const spellings = new Map([...joints].map(at => [at, { length: 1, spelling: '\\' + String.fromCharCode(raw[at]!) }]))
+  // A deletion from a line start must not leave blanks there: Typst skips spaces, tabs and a single
+  // line break at a line start and reads what follows as a marker or a new paragraph. The retained
+  // run, shown as one space, becomes one escaped space when text of the same block follows it.
+  if (!insert && end.text && lineStartBytes(raw, contentFrom, S ?? E)) {
+    const contentEnd = contentOf(end.text.node).to
+    let runEnd = deleteTo
+    while (runEnd < contentEnd && blank(raw[runEnd])) runEnd++
+    const owner = end.text.children.find((child): child is LiteralRun => child.kind === 'text' && child.range.from <= deleteTo && runEnd <= child.range.to)
+    if (runEnd > deleteTo && runEnd < contentEnd && owner && !inCode(end, deleteTo)) {
+      const from = rawToDisplay(owner, deleteTo), to = rawToDisplay(owner, runEnd)
+      if (from === undefined || to !== from + 1 || owner.text[from] !== ' ') return reject('unsupported_edit')
+      spellings.set(deleteTo, { length: runEnd - deleteTo, spelling: encodeLiteral(' ', { before: '', after: '', lineStart: true }, false)!.raw })
+    }
   }
-  const escapes = [...spellings].map(([at, spelling]) => make({ from: at, to: at + 1 }, spelling))
+  const escapes = [...spellings].map(([at, { length, spelling }]) => make({ from: at, to: at + length }, spelling))
   const planned = joinContiguous(raw, [...base, ...escapes].sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to))
   const guarded = guardEnumMarker(raw, planned, S ?? E)
   let edits = joinContiguous(raw, guarded.edits)
@@ -129,9 +139,9 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   const contentAt = keepPrefix ? deleteFrom + size(prefix) : deleteFrom
   let middle: ProjectionNode[] | undefined = mergedNodes({ start, end, A, B, closing, opening, closers, openers, encoded, deleteFrom, deleteTo, contentAt,
     delta, suffixDelta, insertSize: size(insert), suffix: moveSuffix ? suffix : '', revision: projection.revision })
-  const respelled = [...spellings].map(([at, spelling]) => ({ at: at < deleteFrom ? at : at + delta, width: size(spelling) })).sort((a, b) => b.at - a.at)
-  for (const { at, width } of respelled) middle = middle && escapeAt(middle, at, width)
-  if (middle && guarded.period !== undefined) middle = escapeAt(middle, guarded.period, 2)
+  const respelled = [...spellings].map(([at, { length, spelling }]) => ({ at: at < deleteFrom ? at : at + delta, length, width: size(spelling) })).sort((a, b) => b.at - a.at)
+  for (const { at, length, width } of respelled) middle = middle && escapeAt(middle, at, length, width)
+  if (middle && guarded.period !== undefined) middle = escapeAt(middle, guarded.period, 1, 2)
   if (!middle) return reject('unsupported_edit')
   const map = editMapper(edits)
   const after = nodes.slice(hi + 1).map(node => shiftNode(node, grown, map))
@@ -305,25 +315,25 @@ function joinRuns(children: InlineNode[]): InlineNode[] {
   return result
 }
 /**
- * Respell the identity-spelled ASCII byte at `at` as an escape `width` bytes long: its map
- * becomes an escape map and every later byte moves. Undefined when no run spells `at` as itself.
+ * Respell the `length` source bytes at `at` as one escape `width` bytes long: the maps over those
+ * bytes become one escape map and every later byte moves. Undefined when no literal run holds
+ * the range on display boundaries.
  */
-function escapeAt(nodes: ProjectionNode[], at: number, width: number): ProjectionNode[] | undefined {
-  const moved = (value: number) => value > at ? value + width - 1 : value
+function escapeAt(nodes: ProjectionNode[], at: number, length: number, width: number): ProjectionNode[] | undefined {
+  const end = at + length, shift = width - length
+  const moved = (value: number) => value >= end ? value + shift : value
   const range = (value: ByteRange): ByteRange => ({ from: moved(value.from), to: moved(value.to) })
   let found = false
   function maps(run: LiteralRun): LiteralMap[] {
-    return run.maps.flatMap((map): LiteralMap[] => {
-      if (map.kind !== 'identity' || at < map.range.from || at >= map.range.to) return [{ ...map, range: range(map.range) }]
-      found = true
-      let bytes = map.range.from, display = map.display.from
-      while (bytes < at) { const scalar = String.fromCodePoint(run.text.codePointAt(display)!); bytes += size(scalar); display += scalar.length }
-      return [
-        ...(at > map.range.from ? [{ kind: 'identity' as const, range: { from: map.range.from, to: at }, display: { from: map.display.from, to: display } }] : []),
-        { kind: 'escape', range: { from: at, to: at + width }, display: { from: display, to: display + 1 } },
-        ...(at + 1 < map.range.to ? [{ kind: 'identity' as const, range: { from: at + width, to: map.range.to + width - 1 }, display: { from: display + 1, to: map.display.to } }] : []),
-      ]
-    })
+    const from = run.range.from <= at && end <= run.range.to ? rawToDisplay(run, at) : undefined
+    const to = from === undefined ? undefined : rawToDisplay(run, end)
+    if (from === undefined || to === undefined || to <= from) return run.maps.map(map => ({ ...map, range: range(map.range) }))
+    found = true
+    return compactMaps([
+      ...sliceMaps(run, 0, from),
+      { kind: 'escape', range: { from: at, to: at + width }, display: { from, to } },
+      ...sliceMaps(run, to, run.text.length).map(map => ({ ...map, range: range(map.range) })),
+    ])
   }
   const result = nodes.map((node): ProjectionNode => {
     if (node.kind !== 'editable') return { ...node, range: range(node.range) }

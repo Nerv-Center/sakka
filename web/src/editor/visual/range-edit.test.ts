@@ -57,6 +57,11 @@ const cases: Case[] = [
   { name: 'escapes a typed period that would end an enum marker', source: 'digit-and-period-paragraphs', from: 1, to: 3, content: [text('. ')], result: 'period-typed-after-digit', body: '1\\. a 3. x' },
   { name: 'keeps a blank at a line start from making a list item', source: 'marker-after-line-start', from: 3, to: 5, content: [], result: 'marker-kept-off-line-start', body: 'ab\n\\u{20}- x' },
   { name: 'keeps a blank at the body start from making an enum item', source: 'enum-after-first-word', from: 0, to: 3, content: [], result: 'enum-kept-off-body-start', body: '\\u{20}1. x' },
+  { name: 'keeps two blanks at a line start from making a list item', source: 'two-spaces-before-marker', from: 3, to: 5, content: [], result: 'marker-kept-off-line-start', body: 'ab\n\\u{20}- x' },
+  { name: 'keeps a tab at a line start from making a list item', source: 'tab-before-marker', from: 3, to: 5, content: [], result: 'marker-kept-off-line-start', body: 'ab\n\\u{20}- x' },
+  { name: 'keeps two blanks at the body start from making an enum item', source: 'two-spaces-before-enum', from: 0, to: 3, content: [], result: 'enum-kept-off-body-start', body: '\\u{20}1. x' },
+  { name: 'keeps a line break at a line start from ending the paragraph', source: 'newline-after-deleted-word', from: 3, to: 5, content: [], result: 'blank-kept-off-line-start', body: 'ab\n\\u{20}ef' },
+  { name: 'closes a link written with its content inside the parentheses', source: 'link-with-content-argument', from: 23, to: 32, content: [], result: 'link-with-content-argument-joined', body: 'a #link("https://x", [a])e' },
   { name: 'escapes a retained slash next to a written delimiter', source: 'bold-before-slash', from: 4, to: 7, content: [], result: 'bold-joined-at-slash', body: 'x *a*\\/cd' },
 ]
 function check(entry: Case): RangePlan {
