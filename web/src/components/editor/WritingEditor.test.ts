@@ -55,10 +55,6 @@ it('renders the head and notices slots', () => {
 })
 
 it('imports no blog data layer', () => {
-  // Only the imports and the props are checked: option values elsewhere may use these words.
-  const surface = (source: string) => [...source.match(/^import .*$/gm) ?? [], ...source.match(/defineProps<[\s\S]*?>\(\)/) ?? []].join('\n')
-  for (const source of [writingEditor, editorHost]) {
-    expect(surface(source)).not.toBe('')
-    expect(surface(source)).not.toMatch(/\b(category|slug|schedule|cover|licen[cs]e|sticky)\b|PostDocumentState|api\/post-documents|api\/client/)
-  }
+  for (const source of [writingEditor, editorHost])
+    expect(source).not.toMatch(/category|slug|schedule|cover|licen[cs]e|sticky|PostDocumentState|api\/post-documents|api\/client/)
 })
