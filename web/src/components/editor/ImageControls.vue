@@ -3,7 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import type { MediaChange, MediaControlState } from '../../editor/visual/media-edit'
-import { modKey } from '../../editor/visual/tiptap-adapter'
+import { modKey } from '../../editor/visual/shortcut-keys'
 import SegmentedControl, { type SegmentOption } from '../ui/SegmentedControl.vue'
 import RangeSlider from '../ui/RangeSlider.vue'
 

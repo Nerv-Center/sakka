@@ -5,7 +5,8 @@ import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
 import { isTable } from './table-projection'
-import { isiOS, isMacOS, type Editor } from '@tiptap/core'
+import type { Editor } from '@tiptap/core'
+import { modKey } from './shortcut-keys'
 import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
@@ -602,10 +603,6 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       session.closeHistoryGroup()
     },
   }
-}
-/** The platform's Mod key as the editor's own `Mod-` shortcuts read it: Cmd on Apple systems, Ctrl elsewhere. */
-export function modKey(event: KeyboardEvent): boolean {
-  return isMacOS() || isiOS() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
 }
 function findRun(frame: VisualFrame, from: number, to: number, marks?: readonly Mark[]): VisualRun | undefined {
   const candidates = frame.runs.filter(item => from >= item.from && to <= item.to)
