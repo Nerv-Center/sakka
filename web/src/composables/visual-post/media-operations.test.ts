@@ -1,15 +1,25 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { listSpaceMedia } from '../../api/media'
-import { createPostMediaOperations } from './media-operations'
+import { uploadMediaFile } from '../../api/media-upload'
+import { HttpError, SignedOutError } from '../../api/http-error'
+import { MediaUploadError } from '../../editor/visual/editor-host'
+import { createPostMediaOperations, nextMediaName } from './media-operations'
 import { deferred } from './test-fixtures'
 import type { SpaceMediaEntry } from '../../api/types'
 
 vi.mock('../../api/media', () => ({ listSpaceMedia: vi.fn() }))
+vi.mock('../../api/media-upload', async original => ({ ...await original<typeof import('../../api/media-upload')>(), uploadMediaFile: vi.fn() }))
 const list = vi.mocked(listSpaceMedia)
+const upload = vi.mocked(uploadMediaFile)
 const entry = (filename: string, content_type: string, size = 10): SpaceMediaEntry => ({ filename, url: `/media/${filename}`, size, content_type, is_private: false })
 const entries = [entry('blog/cat.jpg', 'image/jpeg', 11), entry('blog/clip.mp4', 'video/mp4', 22), entry('blog/old.MOV', 'application/octet-stream', 33), entry('blog/notes.pdf', 'application/pdf')]
-beforeEach(() => { list.mockReset(); list.mockResolvedValue(entries) })
-const operations = () => createPostMediaOperations({ space: 'blog', namePrefix: () => 'blog/' })
+beforeEach(() => {
+  list.mockReset(); list.mockResolvedValue(entries)
+  upload.mockReset(); upload.mockImplementation(async ({ name }) => ({ name: `blog/${name}`, size: 3, url: `/media/blog/${name}` }))
+})
+const operations = (namePrefix = 'my-trip') => createPostMediaOperations({ space: 'blog', namePrefix: () => namePrefix })
+const picture = (name = 'image.png', type = 'image/png', size = 3) => { const file = new File([new Uint8Array(3)], name, { type }); if (size !== 3) Object.defineProperty(file, 'size', { value: size }); return file }
+const failure = async (promise: Promise<unknown>) => { const error = await promise.catch((cause: unknown) => cause); expect(error).toBeInstanceOf(MediaUploadError); return error as MediaUploadError }
 
 it('resolves library names, https links, not http links', async () => {
   const media = operations()
@@ -64,4 +74,92 @@ it('cannot tell a missing name from one past the first 500 files', async () => {
   await expect(operations().resolve('blog/old.jpg')).rejects.toThrow('not in the first 500 files')
   list.mockResolvedValueOnce(entries.slice(0, 3))
   expect(await operations().resolve('blog/old.jpg')).toBeUndefined()
+})
+
+it('takes the smallest free number, ignoring case', () => {
+  expect(nextMediaName('my-trip', 'png', new Set())).toBe('my-trip-1.png')
+  expect(nextMediaName('my-trip', 'png', new Set(['my-trip-1.png', 'MY-TRIP-2.PNG', 'my-trip-4.png']))).toBe('my-trip-3.png')
+  expect(nextMediaName('my-trip', 'png', new Set(['my-trip-1.jpg']))).toBe('my-trip-1.png')
+})
+
+it('names a nameless picture after the post with the next free number', async () => {
+  list.mockResolvedValue([...entries, entry('blog/my-trip-1.png', 'image/png'), entry('other/my-trip-2.png', 'image/png'), entry('blog/My-Trip-3.PNG', 'image/png')])
+  const media = operations(), file = picture()
+  expect(await media.upload({ file })).toEqual({ name: 'blog/my-trip-2.png', url: '/media/blog/my-trip-2.png', size: 3, kind: 'image' })
+  expect(upload).toHaveBeenCalledWith(expect.objectContaining({ file, name: 'my-trip-2.png', space: 'blog' }), undefined)
+  // The stored file joins the list, so the next picture gets the next number.
+  expect(await media.upload({ file })).toMatchObject({ name: 'blog/my-trip-4.png' })
+  expect(list).toHaveBeenCalledTimes(1)
+})
+
+it('names it image-1 when the post has no address yet', async () => {
+  expect(await operations('').upload({ file: picture('clip', 'video/quicktime') })).toEqual({ name: 'blog/image-1.mov', url: '/media/blog/image-1.mov', size: 3, kind: 'video' })
+})
+
+it('keeps a given name', async () => {
+  const media = operations(), onProgress = vi.fn(), signal = new AbortController().signal
+  expect(await media.upload({ file: picture(), name: 'Cat Photo.PNG', onProgress }, signal)).toMatchObject({ name: 'blog/Cat Photo.PNG', kind: 'image' })
+  expect(upload).toHaveBeenCalledWith({ file: expect.any(File), name: 'Cat Photo.PNG', space: 'blog', onProgress }, signal)
+  expect(list).not.toHaveBeenCalled()
+})
+
+it('adds the stored item to the cached list, replacing one of the same name', async () => {
+  const media = operations()
+  await media.list('image')
+  upload.mockResolvedValueOnce({ name: 'blog/cat.jpg', size: 99, url: '/media/blog/cat.jpg?v=2' })
+  await media.upload({ file: picture('cat.jpg', 'image/jpeg'), name: 'cat.jpg' })
+  expect(await media.list('image')).toEqual([{ name: 'blog/cat.jpg', url: '/media/blog/cat.jpg?v=2', size: 99, kind: 'image' }])
+  expect(await media.resolve('blog/cat.jpg')).toBe('/media/blog/cat.jpg?v=2')
+})
+
+it('takes the extension from the file name when the type is unknown', async () => {
+  const media = operations()
+  expect(await media.upload({ file: picture('song.OGG', 'audio/ogg') })).toMatchObject({ name: 'blog/my-trip-1.ogg', kind: 'video' })
+  expect((await failure(media.upload({ file: picture('notes.pdf', 'application/pdf') }))).code).toBe('unsupported_type')
+  expect((await failure(media.upload({ file: picture('blob', '') }))).code).toBe('unsupported_type')
+  expect(upload).toHaveBeenCalledTimes(1)
+})
+
+it('refuses a file over 50 MiB without uploading', async () => {
+  expect((await failure(operations().upload({ file: picture('big.png', 'image/png', 50 * 1024 * 1024 + 1) }))).code).toBe('too_large')
+  expect(upload).not.toHaveBeenCalled()
+  await operations().upload({ file: picture('fits.png', 'image/png', 50 * 1024 * 1024) })
+  expect(upload).toHaveBeenCalledTimes(1)
+})
+
+it('maps a 413 to too_large', async () => {
+  upload.mockRejectedValueOnce(new HttpError('Payload too large', 413))
+  expect((await failure(operations().upload({ file: picture(), name: 'a.png' }))).code).toBe('too_large')
+})
+
+it('maps the other failures to codes', async () => {
+  const cases: [unknown, string, string | undefined][] = [
+    [new SignedOutError(), 'signed_out', undefined],
+    [new HttpError('Name taken', 409), 'name_taken', undefined],
+    [new HttpError('Wrong type', 415), 'unsupported_type', undefined],
+    [new HttpError("File type 'exe' is not allowed", 400), 'server', "File type 'exe' is not allowed"],
+    [new TypeError('Network request failed'), 'no_response', undefined],
+    [new Error('odd'), 'server', undefined],
+  ]
+  for (const [cause, code, detail] of cases) {
+    upload.mockRejectedValueOnce(cause)
+    const error = await failure(operations().upload({ file: picture(), name: 'a.png' }))
+    expect([error.code, error.detail]).toEqual([code, detail])
+  }
+})
+
+it('rethrows an abort unchanged', async () => {
+  const controller = new AbortController(), reason = new DOMException('Stopped', 'AbortError')
+  upload.mockImplementationOnce((_request, signal) => new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))))
+  const pending = operations().upload({ file: picture(), name: 'a.png' }, controller.signal)
+  controller.abort(reason)
+  await expect(pending).rejects.toBe(reason)
+
+  // An abort while the list loads stops before uploading.
+  const waiting = deferred<SpaceMediaEntry[]>(), early = new AbortController()
+  list.mockReturnValueOnce(waiting.promise)
+  const nameless = operations().upload({ file: picture() }, early.signal)
+  early.abort()
+  await expect(nameless).rejects.toMatchObject({ name: 'AbortError' })
+  expect(upload).toHaveBeenCalledTimes(1)
 })

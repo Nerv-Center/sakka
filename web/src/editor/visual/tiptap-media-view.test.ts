@@ -16,7 +16,7 @@ const live: (() => void)[] = []
 afterEach(() => { for (const stop of live.splice(0)) stop(); vi.restoreAllMocks() })
 
 function operations(urls: Record<string, string> = {}, extra: Partial<EditorMediaOperations> = {}) {
-  return { list: vi.fn(async () => []), resolve: vi.fn(async (name: string) => urls[name]), ...extra }
+  return { list: vi.fn(async () => []), resolve: vi.fn(async (name: string) => urls[name]), upload: vi.fn(async () => { throw new Error('no uploads in tests') }), ...extra }
 }
 function show(name: string, media: EditorMediaOperations, change?: (projection: Projection) => void) {
   const { body, projection } = projectionFixture(name)

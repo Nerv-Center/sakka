@@ -9,4 +9,4 @@ const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: messages 
 export const testLabels = writingViewLabels(i18n.global.t)
 
 /** A media library with nothing in it, for tests that mount the writing view without media. */
-export const testMedia: EditorMediaOperations = { list: async () => [], resolve: async () => undefined }
+export const testMedia: EditorMediaOperations = { list: async () => [], resolve: async () => undefined, upload: async () => { throw new Error('no uploads in tests') } }

@@ -32,8 +32,7 @@ const loading = ref(true), loadError = ref(''), feedback = ref(''), modal = ref<
 const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false)
 const theme = useAdminTheme()
-// Uploads land in the library under the space's folder.
-const media = createPostMediaOperations({ space: props.space, namePrefix: () => `${props.space}/` })
+const media = createPostMediaOperations({ space: props.space, namePrefix: () => slug.value })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends no slug when
