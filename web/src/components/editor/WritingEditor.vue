@@ -48,6 +48,7 @@ function restoreVisualSelection() { if (mode.value === 'visual' && pendingVisual
 watch(() => parser.projection.value, async () => { await nextTick(); restoreVisualSelection() })
 function editRejected(error: EditRejected) { notice.value = error.code === 'limit' ? t('editor.limitExceeded') : t('editor.needsTypst') }
 async function command(id: string) {
+  if ((id === 'undo' || id === 'redo') && imageWait) imageWait.cancelled = true
   await settled(); if (!active) return
   const session = props.session; notice.value = ''
   if (id === 'undo' || id === 'redo') { if (mode.value === 'visual') visual.value?.[id](); else session[id](); return }
@@ -146,21 +147,29 @@ function selectImage(value: MediaSelection | undefined) {
 }
 
 /**
- * Runs one change, Replace or Remove from the image controls on the selected picture, once the writing
- * view is current. Input that arrives while one waits for its parse is ignored, and the controls show the
- * source again once it lands.
+ * Runs one change, Replace or Remove from the image controls once the writing view is current, on the
+ * picture it was made for. It runs only when that picture is still selected after the wait and no Undo or
+ * Redo came in between. Input that arrives while one waits is ignored, and the controls show the source
+ * again afterwards.
  */
 const imageBusy = ref(false)
+// The action waiting for the view to catch up, cancelled by an Undo or Redo made meanwhile.
+let imageWait: { cancelled: boolean } | undefined
 async function runImageAction(action: (view: InstanceType<typeof VisualDocument>, block: number) => boolean) {
-  if (imageBusy.value) return
+  const target = selectedImage.value
+  if (!target || imageBusy.value) return
   imageBusy.value = true
+  const wait = imageWait = { cancelled: false }
   try {
     await visual.value?.current()
+    imageWait = undefined
     const view = visual.value, selected = selectedImage.value
-    if (!active || mode.value !== 'visual' || !view || !selected) return
+    if (!active || wait.cancelled || mode.value !== 'visual' || !view || !selected) return
+    if (selected.block !== target.block || selected.state.name !== target.state.name) return
     notice.value = ''
-    if (action(view, selected.block)) await view.current()
+    if (action(view, target.block)) await view.current()
   } finally {
+    if (imageWait === wait) imageWait = undefined
     imageBusy.value = false
     await nextTick()
     if (imageControlsShown.value) controls.value?.reset()
@@ -175,7 +184,7 @@ function removeImage() {
   })
 }
 function closeImageControls() { imageControlsClosed.value = true; visual.value?.focus() }
-function openReplace() { imageNames.value = postImages(); modal.value = 'replace' }
+function openReplace() { if (imageBusy.value) return; imageNames.value = postImages(); modal.value = 'replace' }
 function replaceImage(item: MediaItem) {
   modal.value = null
   changeImage({ name: 'source', value: item.name })

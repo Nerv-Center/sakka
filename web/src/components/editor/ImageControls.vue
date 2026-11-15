@@ -33,6 +33,11 @@ const stateWidth = () => props.state.widthPercent ?? 100
 const width = draft(stateWidth), alt = draft(() => props.state.alt), caption = draft(() => props.state.caption)
 const widthValue = width.value, altText = alt.value, captionText = caption.value
 function moveWidth(value: number) { width.hold(); widthValue.value = value }
+/** A release at the source width changes nothing, and the slider follows the source again. */
+function releaseWidth(percent: number) {
+  if (percent === stateWidth()) width.reset()
+  else emit('change', { name: 'width', percent })
+}
 
 const aligns = computed<SegmentOption[]>(() => [
   { value: 'left', label: t('imageControls.left'), icon: 'i-carbon-text-align-left' },
@@ -97,7 +102,7 @@ function handleKeydown(event: KeyboardEvent) {
         <span>{{ t('imageControls.fit') }}</span>
         <SegmentedControl :model-value="state.fit" :options="fits" :aria-label="t('imageControls.fit')" @update:model-value="value => commit(value, state.fit, { name: 'fit', value: value as MediaControlState['fit'] })" />
       </div>
-      <RangeSlider :model-value="widthValue" :min="1" :max="100" :step="1" unit="%" :snaps="SNAPS" :label="t('imageControls.width')" :range-error="t('imageControls.widthRange')" :step-error="t('imageControls.widthStep')" :aria-label="t('imageControls.width')" compact @update:model-value="moveWidth" @change="percent => commit(percent, stateWidth(), { name: 'width', percent })" />
+      <RangeSlider :model-value="widthValue" :min="1" :max="100" :step="1" unit="%" :snaps="SNAPS" :label="t('imageControls.width')" :range-error="t('imageControls.widthRange')" :step-error="t('imageControls.widthStep')" :aria-label="t('imageControls.width')" compact @update:model-value="moveWidth" @change="releaseWidth" />
       <div class="image-controls-row">
         <span>{{ t('imageControls.scaling') }}</span>
         <SegmentedControl :model-value="state.scaling" :options="scalings" :aria-label="t('imageControls.scaling')" @update:model-value="value => commit(value, state.scaling, { name: 'scaling', value: value as MediaControlState['scaling'] })" />

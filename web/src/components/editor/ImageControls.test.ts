@@ -112,6 +112,13 @@ it('keeps the slider at the value the writer moved it to until reset', async () 
   await wrapper.setProps({ state: { ...state, widthPercent: 30 } })
   expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(30)
 })
+it('emits nothing for a slider released at the source width, and follows the state again', async () => {
+  const wrapper = mountControls({ state: { ...state, widthPercent: 50 } })
+  await drag(wrapper, '70'); await drag(wrapper, '50'); await wrapper.get('input[type="range"]').trigger('change')
+  expect(wrapper.emitted('change')).toBeUndefined()
+  await wrapper.setProps({ state: { ...state, widthPercent: undefined } })
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(100)
+})
 it('keeps a text draft while the field has focus, and shows the state once it has not', async () => {
   const wrapper = mountControls()
   const caption = field(wrapper, 'Caption'), input = caption.element as HTMLInputElement

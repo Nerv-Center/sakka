@@ -251,6 +251,110 @@ describe('image controls', () => {
     expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
   })
 
+  // An edit from outside the writing view, as the Typst view makes: paragraph `b` between the pictures becomes `c`.
+  // The writing view falls behind until the parse of the new body arrives. `selected` is the selection after it.
+  const twoPictures = projectionFixture('media-edit-two-pictures').body
+  const secondPicture = { anchor: twoPictures.indexOf('#media("y.jpg"'), head: twoPictures.length }
+  function editOutside(session: SourceSession, selected = { anchor: 0, head: 0 }) {
+    const snapshot = session.snapshot(), at = snapshot.document.body.indexOf('\n\nb\n\n') + 2
+    const result = session.transact({ baseRevision: snapshot.revision, origin: 'source', edits: [{ range: { from: at, to: at + 1 }, expected: 'b', insert: 'c' }],
+      selection: { ...selected, affinity: 'after' }, historyGroup: 'outside' })
+    expect(result.kind).toBe('applied')
+  }
+  /** Installs the parse of the two-picture body after `editOutside`. */
+  async function parseOutside(session: SourceSession) {
+    const { body, projection } = projectionFixture('media-edit-two-pictures')
+    expect(session.snapshot().document.body).toBe(body.replace('\n\nb\n\n', '\n\nc\n\n'))
+    parsed.current!.value = { ...projection, revision: session.snapshot().revision,
+      nodes: projection.nodes.map(node => node.kind === 'editable' && node.text === 'b' ? { ...node, text: 'c' } : node) }
+    await flushPromises()
+  }
+  const captions = (session: SourceSession) => [...session.snapshot().document.body.matchAll(/#media\([^)]*\)/g)].map(match => match[0])
+
+  it('does not apply a caption to the picture selected when the view catches up', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-two-pictures')
+    editOutside(session, secondPicture)
+    await captionField(wrapper).setValue('Mine'); await flushPromises()
+    await parseOutside(session)
+    expect(captions(session)).toEqual(['#media("x.jpg")', '#media("y.jpg", caption: [Sunset])'])
+    expect(wrapper.find('.editor-notice').exists()).toBe(false)
+  })
+
+  it('does not apply a caption once the writer selected another picture during the wait', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-two-pictures')
+    editOutside(session, secondPicture)
+    await captionField(wrapper).setValue('Mine'); await flushPromises()
+    await wrapper.findAll('figure.visual-media')[1]!.trigger('mousedown', { button: 0 }); await flushPromises()
+    await parseOutside(session)
+    expect(captions(session)).toEqual(['#media("x.jpg")', '#media("y.jpg", caption: [Sunset])'])
+    expect((captionField(wrapper).element as HTMLInputElement).value).toBe('Sunset')
+  })
+
+  it('drops a waiting change when Undo comes first', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-two-pictures')
+    editOutside(session)
+    await release(wrapper, '50')
+    await wrapper.get('button[title="Undo"]').trigger('click'); await flushPromises()
+    await parse(session, 'media-edit-two-pictures')
+    expect(session.snapshot().document.body).toBe(body)
+  })
+
+  it('starts the next picture with its own slider value', async () => {
+    const { wrapper } = await selectPicture('media-edit-two-pictures')
+    const range = wrapper.get('.image-controls input[type="range"]')
+    ;(range.element as HTMLInputElement).value = '60'; await range.trigger('input')
+    await wrapper.findAll('figure.visual-media')[1]!.trigger('mousedown', { button: 0 }); await flushPromises()
+    expect(slider(wrapper)).toBe('100')
+  })
+
+  it('does not open Replace while a change waits for its parse', async () => {
+    const { wrapper } = await selectPicture('media-edit-text-after')
+    await release(wrapper, '50')
+    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Replace')!.trigger('click'); await flushPromises()
+    expect(wrapper.findComponent(InsertImageDialog).exists()).toBe(false)
+  })
+
+  it('drops a waiting change when the writer switches to Typst, and takes changes again after coming back', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-two-pictures')
+    editOutside(session)
+    const after = session.snapshot().document.body
+    await captionField(wrapper).setValue('Mine'); await flushPromises()
+    const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+    toolbar.vm.$emit('mode'); await flushPromises()
+    await parseOutside(session)
+    expect(session.snapshot().document.body).toBe(after)
+    toolbar.vm.$emit('mode'); await flushPromises()
+    await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 }); await flushPromises()
+    await release(wrapper, '50')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
+  })
+
+  it('ignores Remove while a change waits for its parse', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-text-after')
+    await release(wrapper, '50')
+    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Remove')!.trigger('click'); await flushPromises()
+    await parse(session, 'media-edit-text-after-width')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(true)
+  })
+
+  it('drops a waiting change when the editor closes', async () => {
+    const errors = vi.spyOn(console, 'error'), warnings = vi.spyOn(console, 'warn')
+    const rejections: unknown[] = [], onRejection = (reason: unknown) => { rejections.push(reason) }
+    process.on('unhandledRejection', onRejection)
+    try {
+      const { wrapper, session } = await selectPicture('media-edit-two-pictures')
+      editOutside(session)
+      const after = session.snapshot().document.body
+      await captionField(wrapper).setValue('Mine'); await flushPromises()
+      wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+      await parseOutside(session)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(session.snapshot().document.body).toBe(after)
+      expect([errors.mock.calls, warnings.mock.calls, rejections]).toEqual([[], [], []])
+    } finally { process.off('unhandledRejection', onRejection); errors.mockRestore(); warnings.mockRestore() }
+  })
+
   it('shows the source caption again after a refused caption', async () => {
     const { wrapper, body, session } = await selectPicture('media-edit-text-after')
     const caption = wrapper.findAll('.image-controls label').find(label => label.text().startsWith('Caption'))!.get('input')
