@@ -219,3 +219,12 @@ it('shows an upload that finished during the first list load in later lists', as
   await early
   expect((await media.list('image')).map(item => item.name)).toEqual(['blog/cat.jpg', 'blog/new.png'])
 })
+
+it('replaces only a media extension in a given name', async () => {
+  const media = operations()
+  await media.upload({ file: picture('x', 'image/png'), name: 'Screenshot 2026.11.15' })
+  await media.upload({ file: picture('x', 'image/png'), name: 'photo.jpg' })
+  await media.upload({ file: picture('x', 'image/png'), name: 'notes.txt' })
+  await media.upload({ file: picture('x', 'video/quicktime'), name: 'clip.MOV' })
+  expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['Screenshot 2026.11.15.png', 'photo.png', 'notes.txt.png', 'clip.MOV'])
+})

@@ -61,7 +61,8 @@ function namedForType(file: File, name: string): string {
   const typed = MEDIA_TYPE_EXTENSIONS.get(file.type)
   if (!typed) { acceptedExtension(name); return name }
   const own = nameExtension(name)
-  if (own === undefined) return `${name}.${typed}`
+  // Text after a dot that is not a media extension is part of the name (`Screenshot 2026.11.15`).
+  if (own === undefined || !UPLOAD_EXTENSIONS.includes(own)) return `${name}.${typed}`
   return sameExtension(own, typed) ? name : `${name.slice(0, name.length - own.length)}${typed}`
 }
 
