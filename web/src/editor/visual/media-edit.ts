@@ -1,6 +1,6 @@
 // Plans image argument changes and media block removal as source edits on the parser's ranges.
 import { typstString } from '../typst-string'
-import { mediaAttributes } from './media-attributes'
+import { readMediaArguments } from './media-attributes'
 import { encodeLiteral } from './projection'
 import { MAX_BODY_BYTES } from './source-session'
 import type { DocumentTransaction, EditRejected, SourceSnapshot } from './document-types'
@@ -23,7 +23,7 @@ const reject = (snapshot: SourceSnapshot, code: EditRejected['code'] = 'unsuppor
 
 /** The image controls' values, read as `sakka.typ` reads the arguments. */
 export function mediaControls(node: MediaNode): MediaControlState {
-  const shown = mediaAttributes(0, node.media)
+  const shown = readMediaArguments(node.media)
   const value = (name: string) => node.media.arguments.find(argument => argument.name === name)?.value
   const fit = value('fit'), scaling = value('scaling')
   return { name: node.media.source.value, align: shown.align,
@@ -61,24 +61,34 @@ export function planMediaChange(projection: Projection, block: number, change: M
 }
 
 /**
- * Deletes a media block with the whitespace after it, or the whitespace before it when only
- * whitespace follows. A comment or any other text next to the block stays.
+ * Deletes a media block with one of the whitespace runs beside it: the run after at the body
+ * start, the run before at the body end, otherwise the run with fewer line breaks (the run
+ * after on a tie), so the paragraph break between the blocks around it stays. A comment or any
+ * other text next to the block stays.
  */
 export function planMediaRemove(projection: Projection, block: number, snapshot: SourceSnapshot): DocumentTransaction | EditRejected {
   const node = mediaNode(projection, block)
   if (!node) return reject(snapshot)
   const checked = verified(projection, node, snapshot)
   if ('kind' in checked) return checked
-  let from = node.range.from, to = node.range.to
-  while (to < checked.length && whitespace(checked.body[to])) to++
-  if (to === checked.length) {
-    to = node.range.to
-    while (from > 0 && whitespace(checked.body[from - 1])) from--
-  }
+  const body = checked.body
+  let before = node.range.from, after = node.range.to
+  while (before > 0 && whitespace(body[before - 1])) before--
+  while (after < body.length && whitespace(body[after])) after++
+  const takeAfter = before === 0 || after !== body.length
+    && lineBreaks(body, node.range.to, after) <= lineBreaks(body, before, node.range.from)
+  const from = takeAfter ? node.range.from : before, to = takeAfter ? after : node.range.to
   return { baseRevision: snapshot.revision, origin: 'toolbar', edits: [checked.edit({ from, to }, '')],
     selection: { anchor: node.range.from, head: node.range.to, affinity: 'after' },
     selectionAfter: { anchor: from, head: from, affinity: 'after' },
     historyGroup: `media:remove:${snapshot.revision}` }
+}
+
+/** Line breaks in `body[from, to)`, a CR LF counted once. */
+function lineBreaks(body: Uint8Array, from: number, to: number): number {
+  let count = 0
+  for (let at = from; at < to; at++) if (body[at] === 10 || body[at] === 13 && body[at + 1] !== 10) count++
+  return count
 }
 
 function mediaNode(projection: Projection, block: number): MediaNode | undefined {
@@ -113,8 +123,11 @@ function verified(projection: Projection, node: MediaNode, snapshot: SourceSnaps
   const stale = reject(snapshot, 'stale_revision')
   if (projection.revision !== snapshot.revision || node.structuralRevision !== undefined) return stale
   const body = encoder.encode(snapshot.document.body)
+  // Checked for empty ranges too, such as the append point, where decoding cannot fail.
+  const boundary = (at: number) => at === body.length || (body[at]! & 0xc0) !== 0x80
   const text = (range: ByteRange): string | undefined => {
-    if (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 || range.to < range.from || range.to > body.length) return undefined
+    if (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 0 || range.to < range.from || range.to > body.length
+      || !boundary(range.from) || !boundary(range.to)) return undefined
     try { return decoder.decode(body.subarray(range.from, range.to)) } catch { return undefined }
   }
   const media = node.media, quoted = text(media.source.valueRange)

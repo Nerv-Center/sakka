@@ -11,9 +11,14 @@ export type MediaAttributes = {
 const aligns: readonly string[] = ['left', 'center', 'right']
 
 export function mediaAttributes(block: number, media: MediaDetails): MediaAttributes {
+  return { block, ...readMediaArguments(media) }
+}
+
+/** The call, source and shown arguments of a media block, without its block index. */
+export function readMediaArguments(media: MediaDetails): Omit<MediaAttributes, 'block'> {
   const value = (name: string): MediaValue | undefined => media.arguments.find(argument => argument.name === name)?.value
   const alt = value('alt'), caption = value('caption'), align = value('align'), width = value('width')
-  return { block, kind: media.kind, call: media.call, source: media.source.value,
+  return { kind: media.kind, call: media.call, source: media.source.value,
     alt: alt?.kind === 'string' ? alt.value : '',
     caption: caption?.kind === 'string' ? caption.value : caption?.kind === 'content' ? caption.text : null,
     // `sakka.typ` also takes the alignment as a string.

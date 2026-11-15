@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mediaControls, planMediaChange, planMediaRemove, type MediaChange } from './media-edit'
+import { moveMedia } from './projection-offsets'
 import { createSourceSession } from './source-session'
 import { projectionFixture } from './test-projections'
 import type { AppliedTransaction, DocumentDraft, DocumentTransaction, EditRejected, SourceSession } from './document-types'
@@ -13,6 +14,7 @@ function session(body: string): SourceSession {
       visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null } }
   return createSourceSession(document)
 }
+const captionOf = (projection: Projection) => (projection.nodes.find(node => node.kind === 'editable' && node.role === 'media') as MediaNode | undefined)?.media.arguments.find(argument => argument.name === 'caption')?.value
 const blockOf = (projection: Projection) => projection.nodes.findIndex(node => node.kind === 'editable' && node.role === 'media')
 function fixture(name: string) {
   const { body, projection } = projectionFixture(name), owner = session(body), block = blockOf(projection)
@@ -76,6 +78,25 @@ describe('planMediaChange', () => {
   it('writes a caption as escaped content', () => {
     expect(change('media-edit-bare', { name: 'caption', text: 'costs $5 [draft]' }).body).toBe(IMPORT + '#media("a.jpg", caption: [costs \\$5 \\[draft\\]])')
   })
+  it('writes a caption with a shorthand that reads back as its character', () => {
+    const { body } = change('media-edit-bare', { name: 'caption', text: 'Wait...' })
+    expect(body).toBe(IMPORT + '#media("a.jpg", caption: [Wait...])')
+    const parsed = projectionFixture('media-edit-caption-shorthand')
+    expect(parsed.body).toBe(body)
+    expect(captionOf(parsed.projection)).toEqual({ kind: 'content', text: 'Wait' + String.fromCharCode(0x2026) })
+  })
+  it('writes captions that parse back to the text entered', () => {
+    const cases: [string, string][] = [
+      ['leading-space', ' lead'], ['leading-minus', '-x'], ['leading-plus', '+x'], ['leading-equals', '= x'], ['leading-slash', '/ x'],
+      ['enum', '1. one'], ['trailing-backslash', 'a\\'], ['stars', '*bold*'], ['underscores', '_x_'], ['url', 'https://x.org'],
+      ['comment', '/*x*/'], ['tab', 'tab\tx'], ['nbsp', String.fromCharCode(0xa0) + 'nb'], ['double-space', 'a  b'],
+    ]
+    for (const [name, text] of cases) {
+      const parsed = projectionFixture(`media-edit-caption-${name}`)
+      expect(change('media-edit-bare', { name: 'caption', text }).body, name).toBe(parsed.body)
+      expect(captionOf(parsed.projection), name).toEqual({ kind: 'content', text })
+    }
+  })
   it('refuses a caption with a line break', () => {
     const { projection, owner, block } = fixture('media-edit-bare')
     for (const text of ['a\nb', 'a\rb', 'a\u000bb', 'a\u000cb', 'a\u0085b', 'a\u2028b', 'a\u2029b'])
@@ -111,6 +132,12 @@ describe('planMediaChange', () => {
     const local = { ...projection, nodes: projection.nodes.map(value => value === node ? { ...node, structuralRevision: 0 } : value) }
     expect(rejected(planMediaChange(local, block, { name: 'align', value: 'right' }, session(projectionFixture('media-edit-align').body).snapshot()))).toBe('stale_revision')
   })
+  it('refuses an append point inside a character', () => {
+    const { projection, owner, block, node } = fixture('media-edit-multibyte')
+    const inside = bytes(IMPORT + '#media("a.jpg", alt: "') + 1
+    const forged = { ...projection, nodes: projection.nodes.map(value => value === node ? { ...node, media: { ...node.media, appendAt: inside } } : value) }
+    expect(rejected(planMediaChange(forged, block, { name: 'width', percent: 50 }, owner.snapshot()))).toBe('stale_revision')
+  })
 })
 
 describe('planMediaRemove', () => {
@@ -124,6 +151,25 @@ describe('planMediaRemove', () => {
   })
   it('takes the separator before a block at the end', () => {
     expect(remove('media-edit-remove-last').body).toBe(IMPORT + 'a\n')
+  })
+  it('keeps the blank line when the line break before is single', () => {
+    expect(remove('media-edit-remove-single-break').body).toBe(IMPORT + 'a\n\nb')
+  })
+  it('counts a CRLF as one line break', () => {
+    expect(remove('media-edit-remove-crlf').body).toBe('#import "sakka.typ": media\r\n\r\na\r\n\r\nb')
+  })
+  it('takes the run after on a tie', () => {
+    const { planned } = remove('media-edit-remove')
+    expect(planned.edits.map(edit => edit.range)).toEqual([{ from: bytes(IMPORT + 'a\n\n'), to: bytes(IMPORT + 'a\n\n#media("x.jpg")\n\n') }])
+  })
+  it('takes the run after a block at the body start', () => {
+    // Parsed bodies always hold the import first, so this projection is the parsed block moved to byte 0.
+    const { projection, node } = fixture('media-edit-remove'), offset = -node.range.from
+    const body = '#media("x.jpg")\n\nb', owner = session(body)
+    const moved: MediaNode = { ...node, range: { from: 0, to: node.range.to + offset }, contentRange: { from: node.range.to + offset, to: node.range.to + offset }, media: moveMedia(node.media, offset) }
+    const local: Projection = { ...projection, byteLength: bytes(body), nodes: [moved], sakkaImport: undefined }
+    const planned = planMediaRemove(local, 0, owner.snapshot()) as DocumentTransaction
+    expect((owner.transact(planned) as AppliedTransaction).document.body).toBe('b')
   })
   it('removes a youtube block and keeps the import', () => {
     expect(remove('media-youtube').body).toBe('#import "sakka.typ": youtube')
