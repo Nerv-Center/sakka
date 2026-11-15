@@ -1,8 +1,8 @@
 import { listSpaceMedia } from '../../api/media'
-import { MAX_MEDIA_FILE_BYTES, MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS, uploadMediaFile } from '../../api/media-upload'
+import { MAX_MEDIA_FILE_BYTES, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError } from '../../api/http-error'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaKind, type MediaUpload } from '../../editor/visual/editor-host'
-import { VIDEO_EXTENSIONS } from '../../editor/visual/video-link'
+import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS, VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 
 function kindOf(name: string, contentType: string): MediaKind | undefined {
   if (contentType.startsWith('video/') || VIDEO_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension))) return 'video'
@@ -40,7 +40,7 @@ export function nextMediaName(base: string, extension: string, taken: ReadonlySe
 
 /** The stored extension for a file: from its content type, else from the name it is sent under. */
 function uploadExtension(file: File, name: string): string {
-  const fromType = MEDIA_TYPE_EXTENSIONS[file.type]
+  const fromType = MEDIA_TYPE_EXTENSIONS.get(file.type)
   if (fromType) return fromType
   const dot = name.lastIndexOf('.'), fromName = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
   if (UPLOAD_EXTENSIONS.includes(fromName)) return fromName

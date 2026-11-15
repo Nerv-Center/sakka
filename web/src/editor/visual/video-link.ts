@@ -1,7 +1,6 @@
 // Video links and file names as `sakka.typ` reads them.
 
-/** The extensions `sakka.typ` draws as a video, whatever the stored content type says. Same list as `_video-exts` in sakka_helpers.typ. */
-export const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.ogg', '.ogv'] as const
+export { VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 
 /** A YouTube video id. */
 export const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HttpError, SignedOutError } from './http-error'
-import { MAX_MEDIA_FILE_BYTES, UPLOAD_EXTENSIONS, uploadMediaFile } from './media-upload'
+import { MAX_MEDIA_FILE_BYTES, uploadMediaFile } from './media-upload'
+import { UPLOAD_EXTENSIONS } from '@/utils/media-extensions'
 import { contractMode } from './validate'
 import { removeToken } from '@/utils/auth'
 

@@ -6,23 +6,9 @@ import { HttpError } from './http-error'
 import { validateResponse } from './validate'
 import { MediaEntry as MediaEntrySchema } from './generated'
 import type { ApiError, MediaEntry } from './types'
-import { VIDEO_EXTENSIONS } from '../editor/visual/video-link'
 
 /** The largest file the server stores: `MAX_FILE_SIZE` in engine/src/api/media/validation.rs. */
 export const MAX_MEDIA_FILE_BYTES = 50 * 1024 * 1024
-
-/** The extension a media file of each content type is stored with. */
-export const MEDIA_TYPE_EXTENSIONS: Readonly<Record<string, string>> = {
-  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg',
-  'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogv',
-}
-
-/** The file extensions an upload accepts, without the dot. */
-export const UPLOAD_EXTENSIONS: readonly string[] = [
-  ...Object.entries(MEDIA_TYPE_EXTENSIONS).filter(([type]) => type.startsWith('image/')).map(([, extension]) => extension),
-  'jpeg',
-  ...VIDEO_EXTENSIONS.map(extension => extension.slice(1)),
-]
 
 export type MediaFileUpload = { file: File; name: string; space: string; onProgress?(loaded: number, total: number): void }
 
