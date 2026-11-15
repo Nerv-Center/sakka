@@ -128,7 +128,7 @@ it('shows a YouTube frame with the link as title when the host has no title', as
   expect(media.resolve).not.toHaveBeenCalled()
   expect(document.querySelector('iframe, img, video')).toBeNull()
 
-  const titled = show('media-youtube', operations({}, { videoTitle: vi.fn(async () => 'Walking the east wing') })).block()
+  const titled = show('media-youtube', operations({}, { videoTitle: vi.fn(async () => 'Walking the east wing') }), rename('https://youtu.be/dQw4w9WgXcQ')).block()
   await settle()
   expect(titled.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('YouTube video: Walking the east wing')
   expect(titled.querySelector('.visual-youtube-title')!.textContent).toBe('Walking the east wing')
@@ -136,6 +136,21 @@ it('shows a YouTube frame with the link as title when the host has no title', as
   const videoTitle = vi.fn(async () => undefined)
   show('media-youtube', operations({}, { videoTitle }), rename('https://www.youtube.com/watch?v=dQw4w9WgXcQ'))
   expect(videoTitle).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(AbortSignal))
+})
+
+it('asks for the title of a youtu.be link by its video id', () => {
+  const videoTitle = vi.fn(async () => undefined)
+  show('media-youtube', operations({}, { videoTitle }), rename('https://youtu.be/dQw4w9WgXcQ?si=x'))
+  expect(videoTitle).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(AbortSignal))
+})
+
+it('asks no title for a link that names no YouTube video and shows the link as written', () => {
+  const videoTitle = vi.fn(async () => 'Not this')
+  for (const source of ['https://youtu.be/x', 'https://vimeo.com/123', 'https://evil.example/youtube.com/watch?v=dQw4w9WgXcQ']) {
+    const frame = show('media-youtube', operations({}, { videoTitle }), rename(source)).block().querySelector<HTMLElement>('[role="img"]')!
+    expect(frame.querySelector('.visual-youtube-title')!.textContent).toBe(source)
+  }
+  expect(videoTitle).not.toHaveBeenCalled()
 })
 
 it('shows the name of an image the library does not have', async () => {

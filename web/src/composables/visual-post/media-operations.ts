@@ -1,9 +1,7 @@
 import { listSpaceMedia } from '../../api/media'
 import type { SpaceMediaEntry } from '../../api/types'
 import type { EditorMediaOperations, MediaItem, MediaKind } from '../../editor/visual/editor-host'
-
-/** The extensions `sakka.typ` draws as a video, whatever the stored content type says. */
-const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.ogg', '.ogv']
+import { VIDEO_EXTENSIONS } from '../../editor/visual/video-link'
 
 function kindOf(entry: SpaceMediaEntry): MediaKind | undefined {
   if (entry.content_type.startsWith('video/') || VIDEO_EXTENSIONS.some(extension => entry.filename.toLowerCase().endsWith(extension))) return 'video'

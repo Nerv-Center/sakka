@@ -5,6 +5,7 @@ import type { EditorView, NodeView, ViewMutationRecord } from '@tiptap/pm/view'
 import type { EditorMediaOperations } from './editor-host'
 import type { WritingViewLabels } from './tiptap-presentation'
 import type { MediaAttributes } from './media-attributes'
+import { youtubeId } from './video-link'
 
 export type MediaViewOptions = { media: EditorMediaOperations; labels: WritingViewLabels }
 
@@ -18,13 +19,6 @@ export function mediaExtension(options: MediaViewOptions) {
     renderText: () => '\ufffc',
     addNodeView: () => ({ node, view, getPos }) => mediaView(node, view, getPos, options),
   })
-}
-
-/** The video id passed to `videoTitle`, from a YouTube link or a bare id. */
-export function youtubeId(source: string): string {
-  if (!source.includes('youtu')) return source
-  const tail = source.includes('v=') ? source.split('v=').at(-1)! : source.split('/').at(-1)!
-  return tail.split(/[&?]/)[0]!
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
@@ -98,7 +92,8 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
     frame.classList.add('visual-youtube'); frame.setAttribute('role', 'img'); frame.dataset.state = 'loaded'
     play.append(icon('i-carbon-play-filled-alt')); name.textContent = labels.youtube
     frame.append(title, play, name); label(source)
-    options.media.videoTitle?.(youtubeId(source), signal).then(found => { if (current() && typeof found === 'string' && found) label(found) }, () => {})
+    const id = youtubeId(source)
+    if (id) options.media.videoTitle?.(id, signal).then(found => { if (current() && typeof found === 'string' && found) label(found) }, () => {})
   }
   function draw() {
     controller?.abort(); controller = new AbortController()
