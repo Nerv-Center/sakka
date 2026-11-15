@@ -13338,5 +13338,584 @@
         "wildcard": false
       }
     }
+  },
+  {
+    "name": "offsets-bold-period-before-media",
+    "body": "#import \"sakka.typ\": media\n\n*1.* x\n\n#media(\"a.jpg\", alt: \"x\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 61,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 34
+          },
+          "text": "1. x",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 29,
+                "to": 31
+              },
+              "text": "1.",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 29,
+                    "to": 31
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 28,
+                    "to": 32
+                  },
+                  "contentRange": {
+                    "from": 29,
+                    "to": 31
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 32,
+                "to": 34
+              },
+              "text": " x",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 32,
+                    "to": 34
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 34,
+            "to": 36
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 36,
+            "to": 61
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 61,
+            "to": 61
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 43,
+                "to": 50
+              }
+            },
+            "arguments": [
+              {
+                "name": "alt",
+                "range": {
+                  "from": 52,
+                  "to": 60
+                },
+                "valueRange": {
+                  "from": 57,
+                  "to": 60
+                },
+                "removeRange": {
+                  "from": 50,
+                  "to": 60
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "x"
+                }
+              }
+            ],
+            "appendAt": 60
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 61,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "offsets-unbold-period-before-media",
+    "body": "#import \"sakka.typ\": media\n\n1\\. x\n\n#media(\"a.jpg\", alt: \"x\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 60,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 33
+          },
+          "text": "1. x",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 28,
+                "to": 33
+              },
+              "text": "1. x",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 28,
+                    "to": 29
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 29,
+                    "to": 31
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 31,
+                    "to": 33
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 33,
+            "to": 35
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 35,
+            "to": 60
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 60,
+            "to": 60
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 42,
+                "to": 49
+              }
+            },
+            "arguments": [
+              {
+                "name": "alt",
+                "range": {
+                  "from": 51,
+                  "to": 59
+                },
+                "valueRange": {
+                  "from": 56,
+                  "to": 59
+                },
+                "removeRange": {
+                  "from": 49,
+                  "to": 59
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "x"
+                }
+              }
+            ],
+            "appendAt": 59
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 60,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "offsets-bracket-before-media",
+    "body": "#import \"sakka.typ\": media\n\na [b] c\n\n#media(\"a.jpg\", alt: \"x\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 62,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 35
+          },
+          "text": "a [b] c"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 35,
+            "to": 37
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 37,
+            "to": 62
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 62,
+            "to": 62
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 44,
+                "to": 51
+              }
+            },
+            "arguments": [
+              {
+                "name": "alt",
+                "range": {
+                  "from": 53,
+                  "to": 61
+                },
+                "valueRange": {
+                  "from": 58,
+                  "to": 61
+                },
+                "removeRange": {
+                  "from": 51,
+                  "to": 61
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "x"
+                }
+              }
+            ],
+            "appendAt": 61
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 62,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "offsets-bold-bracket-before-media",
+    "body": "#import \"sakka.typ\": media\n\n*a \\[b*\\] c\n\n#media(\"a.jpg\", alt: \"x\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 66,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 39
+          },
+          "text": "a [b] c",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 29,
+                "to": 34
+              },
+              "text": "a [b",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 29,
+                    "to": 31
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 31,
+                    "to": 33
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 33,
+                    "to": 34
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 28,
+                    "to": 35
+                  },
+                  "contentRange": {
+                    "from": 29,
+                    "to": 34
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 35,
+                "to": 39
+              },
+              "text": "] c",
+              "maps": [
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 35,
+                    "to": 37
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 37,
+                    "to": 39
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 39,
+            "to": 41
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 41,
+            "to": 66
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 66,
+            "to": 66
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 48,
+                "to": 55
+              }
+            },
+            "arguments": [
+              {
+                "name": "alt",
+                "range": {
+                  "from": 57,
+                  "to": 65
+                },
+                "valueRange": {
+                  "from": 62,
+                  "to": 65
+                },
+                "removeRange": {
+                  "from": 55,
+                  "to": 65
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "x"
+                }
+              }
+            ],
+            "appendAt": 65
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 66,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
   }
 ]

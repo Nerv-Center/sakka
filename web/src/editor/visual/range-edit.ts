@@ -365,6 +365,8 @@ export function escapeAt(nodes: ProjectionNode[], at: number, length: number, wi
     if (node.contentRange) value.contentRange = range(node.contentRange)
     if (node.prefixRange) value.prefixRange = range(node.prefixRange)
     if (node.trivia) value.trivia = node.trivia.map(range)
+    // A media block is an atom, so an escape never falls inside one; its details move with its start.
+    if (node.media) value.media = moveMedia(node.media, moved(node.range.from) - node.range.from)
     return value
   })
   return found ? result : undefined

@@ -74,6 +74,20 @@ describe('media and import offsets in local projections', () => {
     expect(local).toBeDefined()
     expectOffsets(local!, change.document.body, 'offsets-heading-before-media')
   })
+  it('move after removing bold escapes a period above an image', () => {
+    const { body, projection } = projectionFixture('offsets-bold-period-before-media'), owner = session(body)
+    const from = bytes('#import "sakka.typ": media\n\n'), to = from + 4
+    const plan = planned(planMarkEdit(projection, { from, to, mark: 'strong', action: 'remove', selection: { anchor: from, head: to, affinity: 'after' }, historyGroup: 'mark' }, owner.snapshot()))
+    const change = owner.transact(plan.transaction) as AppliedTransaction
+    expectOffsets(plan.projection, change.document.body, 'offsets-unbold-period-before-media')
+  })
+  it('move after bolding across a bracket above an image', () => {
+    const { body, projection } = projectionFixture('offsets-bracket-before-media'), owner = session(body)
+    const from = bytes('#import "sakka.typ": media\n\n'), to = from + 4
+    const plan = planned(planMarkEdit(projection, { from, to, mark: 'strong', action: 'add', selection: { anchor: from, head: to, affinity: 'after' }, historyGroup: 'mark' }, owner.snapshot()))
+    const change = owner.transact(plan.transaction) as AppliedTransaction
+    expectOffsets(plan.projection, change.document.body, 'offsets-bold-bracket-before-media')
+  })
   it('move after adding a table row above an image', () => {
     const { body, projection } = projectionFixture('offsets-table-before-media'), owner = session(body)
     const node = projection.nodes.find((value): value is TableNode => value.kind === 'editable' && value.role === 'table')!
