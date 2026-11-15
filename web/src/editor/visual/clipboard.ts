@@ -166,16 +166,18 @@ function parseDelimited(input: string, limits: TableLimits): ParsedTable {
 }
 
 /** Absolute HTTP(S) and mailto links only; no credentials, control/space characters or relative resolution. */
-function safeLink(href: string): string {
+export function isSafeLink(href: string): boolean {
   if (!/^(https?:\/\/|mailto:)/i.test(href) || Array.from(href).some(char => char.charCodeAt(0) <= 32 || (char.charCodeAt(0) >= 127 && char.charCodeAt(0) <= 159)) || href.includes('\\')) {
-    fail('unsafe_url', 'unsafeLink', 'Table contains an unsupported link URL.')
+    return false
   }
   try {
     const url = new URL(href)
-    if (url.username || url.password || (url.protocol !== 'mailto:' && !url.hostname)) {
-      fail('unsafe_url', 'unsafeLink', 'Table contains an unsupported link URL.')
-    }
-  } catch { fail('unsafe_url', 'unsafeLink', 'Table contains an unsupported link URL.') }
+    return !(url.username || url.password || (url.protocol !== 'mailto:' && !url.hostname))
+  } catch { return false }
+}
+
+function safeLink(href: string): string {
+  if (!isSafeLink(href)) fail('unsafe_url', 'unsafeLink', 'Table contains an unsupported link URL.')
   return href
 }
 
