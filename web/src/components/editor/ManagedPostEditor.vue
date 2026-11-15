@@ -5,6 +5,7 @@ import { emptyArticle, useVisualPostDocument, type VisualPostDocument } from '..
 import { createDocumentPreview } from '../../composables/visual-post/preview'
 import { createDocumentActions } from '../../composables/visual-post/actions'
 import { createTableRefresh } from '../../composables/visual-post/refresh'
+import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
 import { getPostDocument, movePostDocument, restorePostDocument } from '../../api/post-documents'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
@@ -31,6 +32,8 @@ const loading = ref(true), loadError = ref(''), feedback = ref(''), modal = ref<
 const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false)
 const theme = useAdminTheme()
+// Uploads land in the library under the space's folder.
+const media = createPostMediaOperations({ space: props.space, namePrefix: () => `${props.space}/` })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends no slug when
@@ -185,7 +188,7 @@ defineExpose({ canLeave, owner })
         <div class="document-path"><span>Blog</span><span aria-hidden="true">/</span><span>{{ spaceName }}</span><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? 'Published' : 'Draft' }}</span></div>
         <div class="document-actions"><span class="save-status" role="status">{{ status }}</span><button :disabled="!owner || blocked" @click="save(!!owner?.pendingSave.value)">{{ owner?.pendingSave.value ? 'Retry save' : 'Save draft' }}</button><button class="primary" :disabled="!owner || blocked" @click="modal = 'publish'">Publish now<span class="i-carbon-arrow-right" aria-hidden="true"></span></button></div>
       </header>
-      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
+      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
         </template>

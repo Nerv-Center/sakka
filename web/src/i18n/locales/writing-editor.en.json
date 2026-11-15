@@ -142,6 +142,12 @@
     "tableUnavailable": "Table data unavailable",
     "tableFailed": "Table data could not be displayed.",
     "sourceEditor": "Typst source editor",
-    "sourceContent": "Typst source"
+    "sourceContent": "Typst source",
+    "youtube": "YouTube"
+  },
+  "media": {
+    "imageNotFound": "Image not found: {name}",
+    "videoNotFound": "Video not found: {name}",
+    "youtubeVideo": "YouTube video: {title}"
   }
 }

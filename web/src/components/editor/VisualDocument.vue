@@ -8,10 +8,10 @@ import { visualExtensions, type PreviewState, type SourceLocator } from '../../e
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState, TableViewAction } from '../../editor/visual/tiptap-table-view'
 import type { ParsedTable } from '../../editor/visual/clipboard'
-import type { PasteMode } from '../../editor/visual/editor-host'
+import type { EditorMediaOperations, PasteMode } from '../../editor/visual/editor-host'
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
 
-const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
+const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
 const { t } = useWritingEditorI18n()
 const editor = shallowRef<Editor>(), composing = ref(false)
@@ -57,7 +57,8 @@ function attach() {
 }
 onMounted(() => {
   editor.value = new Editor({
-    extensions: visualExtensions({ labels: writingViewLabels(t), requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) } }), content: '', injectCSS: false,
+    extensions: visualExtensions({ labels: writingViewLabels(t), requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) },
+      get media() { return props.media } }), content: '', injectCSS: false,
     enableInputRules: false, enablePasteRules: false,
     editorProps: { attributes: { role: 'textbox', 'aria-label': t('editor.documentBody'), 'aria-multiline': 'true', spellcheck: 'true' } },
   })
@@ -180,6 +181,20 @@ defineExpose({ composing, run,
 .visual-body :deep(.visual-data-table .selectedCell::after) { position: absolute; inset: 0; pointer-events: none; content: ''; background: var(--admin-accent-soft); outline: 2px solid var(--admin-accent); outline-offset: -2px; }
 .visual-body :deep(.visual-table-foot) { margin-top: 8px; color: var(--admin-muted); font-size: 11px; }
 .visual-body :deep(.visual-table-error) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--admin-danger); font-size: 13px; }
+
+.visual-body :deep(.visual-media) { margin: 28px 0; white-space: normal; cursor: default; }
+.visual-body :deep(.visual-media-frame) { position: relative; box-sizing: border-box; max-width: 100%; border-radius: 3px; overflow: hidden; background: var(--admin-accent-soft); }
+.visual-body :deep(.visual-media-frame[data-state='loaded']) { background: transparent; }
+.visual-body :deep(.visual-media-frame img), .visual-body :deep(.visual-media-frame video) { display: block; width: 100%; height: auto; }
+.visual-body :deep(.visual-media-frame [hidden]) { display: none; }
+.visual-body :deep(.visual-media-missing) { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: var(--admin-muted); font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; text-align: center; overflow-wrap: anywhere; }
+.visual-body :deep(.visual-media-missing .i-carbon-image) { flex-shrink: 0; font-size: 20px; }
+.visual-body :deep(.visual-media-play) { position: absolute; top: 50%; left: 50%; display: grid; width: 56px; height: 56px; margin: -28px 0 0 -28px; place-items: center; border-radius: 50%; background: #000a; color: #fff; font-size: 26px; pointer-events: none; }
+.visual-body :deep(.visual-media figcaption) { margin-top: 10px; color: var(--admin-muted); font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; text-align: center; }
+.visual-body :deep(.visual-youtube) { background: linear-gradient(160deg, #1d2633, #0b0f15); color: #fff; }
+.visual-body :deep(.visual-youtube-title) { position: absolute; top: 0; right: 0; left: 0; padding: 14px 16px 26px; background: linear-gradient(#000a, #0000); font: 500 15px/1.4 ui-sans-serif, system-ui, sans-serif; overflow-wrap: anywhere; }
+.visual-body :deep(.visual-youtube-play) { position: absolute; top: 50%; left: 50%; display: grid; width: 68px; height: 48px; margin: -24px 0 0 -34px; place-items: center; border-radius: 12px; background: #c4302b; font-size: 22px; }
+.visual-body :deep(.visual-youtube-name) { position: absolute; bottom: 12px; left: 16px; color: #ffffffc0; font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; }
 
 @media (max-width: 700px) {
   .visual-body :deep(.visual-table-head), .visual-body :deep(.visual-table-foot) { flex-wrap: wrap; }

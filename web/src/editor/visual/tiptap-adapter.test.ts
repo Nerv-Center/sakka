@@ -6,7 +6,7 @@ import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor, modKey, type VisualEditorOptions } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
-import { testLabels } from './test-labels'
+import { testLabels, testMedia } from './test-labels'
 import { projectionFixture } from './test-projections'
 import { createSourceSession } from './source-session'
 import type { DocumentDraft } from './document-types'
@@ -562,7 +562,7 @@ describe('isolated visual document surface', () => {
   it('shows exact projected content and exposes composition settling for save and mode switches', async () => {
     vi.useFakeTimers()
     const { session } = fixture('Hello')
-    const wrapper = mount(VisualDocument, { props: { session, projection: prose('Hello'), preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection: prose('Hello'), preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     const textbox = wrapper.get('[role="textbox"]')
     expect(textbox.attributes('aria-label')).toBe('Document body')
@@ -580,7 +580,7 @@ describe('isolated visual document surface', () => {
   it('waits for composition before attaching a replacement source session', async () => {
     vi.useFakeTimers()
     const first = fixture('first'), second = fixture('second')
-    const wrapper = mount(VisualDocument, { props: { session: first.session, projection: prose('first'), preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session: first.session, projection: prose('first'), preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     const textbox = wrapper.get('[role="textbox"]')
     await textbox.trigger('compositionstart')
@@ -595,7 +595,7 @@ describe('isolated visual document surface', () => {
   it('keeps a source-only fallback accessible without fabricating editable content', async () => {
     const body = '#custom(9)', projection: Projection = { ...prose(body), mode: 'source', nodes: [] }
     const { session } = fixture(body, projection)
-    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     expect(wrapper.get('[role="textbox"]').attributes('contenteditable')).toBe('false')
     await wrapper.get('button').trigger('click')
@@ -605,7 +605,7 @@ describe('isolated visual document surface', () => {
   it('makes opaque source keyboard-accessible and leaves whole-document preview rendering outside', async () => {
     const body = '#custom(9)', projection: Projection = { ...prose(body), nodes: [{ kind: 'opaque', range: range(0, 10), reason: 'unsupported_syntax' }] }
     const { session } = fixture(body, projection)
-    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'current', revision: 0, dependencyKey: 'preview', lastGood: { revision: 0, dependencyKey: 'preview', html: '<p>Compiler output</p>' } } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'current', revision: 0, dependencyKey: 'preview', lastGood: { revision: 0, dependencyKey: 'preview', html: '<p>Compiler output</p>' } }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     const button = wrapper.get('button')
     expect(button.text()).toBe('Edit source')

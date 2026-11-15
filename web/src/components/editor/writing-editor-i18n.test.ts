@@ -7,7 +7,7 @@ import { Editor } from '@tiptap/core'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import { visualExtensions, type WritingViewLabels } from '../../editor/visual/tiptap-presentation'
-import { testLabels } from '../../editor/visual/test-labels'
+import { testLabels, testMedia } from '../../editor/visual/test-labels'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
@@ -64,7 +64,7 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
 }
 function mountWritingEditor() {
   const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
-  return keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview }, global, attachTo: document.body }))
+  return keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview, media: testMedia }, global, attachTo: document.body }))
 }
 const components: [string, () => Promise<Element>][] = [
   ['WritingEditor while the writing view opens', async () => {
@@ -97,7 +97,7 @@ const components: [string, () => Promise<Element>][] = [
   }],
   ['WritingEditor', async () => {
     const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
-    const wrapper = keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview }, global, attachTo: document.body }))
+    const wrapper = keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview, media: testMedia }, global, attachTo: document.body }))
     wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('editRejected', { kind: 'rejected', code: 'limit' })
     await wrapper.vm.$nextTick()
     return wrapper.element
@@ -119,4 +119,11 @@ it('passes translated labels to the node views', () => {
     expect(block.querySelector('span')!.textContent).toBe('⟦source⟧')
     expect(block.querySelector('button')!.textContent).toBe('⟦editSource⟧')
   } finally { editor.destroy() }
+})
+
+it('passes translated media labels to the media node views', () => {
+  expect(testLabels.imageNotFound('old-cat.jpg')).toBe('⟦Image not found: old-cat.jpg⟧')
+  expect(testLabels.videoNotFound('clip.mp4')).toBe('⟦Video not found: clip.mp4⟧')
+  expect(testLabels.youtube).toBe('⟦YouTube⟧')
+  expect(testLabels.youtubeVideo('A walk')).toBe('⟦YouTube video: A walk⟧')
 })

@@ -1,3 +1,4 @@
+import { testMedia } from '../../editor/visual/test-labels'
 import { afterEach, expect, it, vi } from 'vitest'
 import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
@@ -24,7 +25,7 @@ const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 function mountEditor(slots: Record<string, string> = {}) {
   const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
-  const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview }, slots, global: { stubs } })
+  const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview, media: testMedia }, slots, global: { stubs } })
   wrappers.push(wrapper)
   return wrapper
 }

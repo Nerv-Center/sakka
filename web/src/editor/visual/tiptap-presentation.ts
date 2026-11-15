@@ -1,4 +1,5 @@
 import { tableExtensions, type TableViewOptions } from './tiptap-table-view'
+import { mediaAttributes, mediaExtension, type MediaViewOptions } from './tiptap-media-view'
 import { cellNode, isTable } from './table-projection'
 import type { TableBindingV1 } from './document-types'
 import { Node, type Extensions } from '@tiptap/core'
@@ -25,8 +26,9 @@ export type WritingViewLabels = {
   style: string; tableStyle: string; syncedTableStyle: string; styleSimple: string; styleGrid: string; styleStriped: string
   dataFromSource: string; updatedAt: string; tableUnavailable: string; tableFailed: string
   tableSize: (rows: number, columns: number) => string; rowCount: (rows: number) => string
+  youtube: string; imageNotFound: (name: string) => string; videoNotFound: (name: string) => string; youtubeVideo: (title: string) => string
 }
-export type PresentationOptions = TableViewOptions & { requestSource?: (locator: SourceLocator) => void }
+export type PresentationOptions = TableViewOptions & MediaViewOptions & { requestSource?: (locator: SourceLocator) => void }
 
 /** Presentation-only schema: no editor-owned history or automatic source transforms. */
 export function visualExtensions(options: PresentationOptions): Extensions {
@@ -50,7 +52,7 @@ export function visualExtensions(options: PresentationOptions): Extensions {
   }
   return [StarterKit.configure({ undoRedo: false, trailingNode: false, codeBlock: false, heading: { levels: [1, 2, 3] },
     link: { autolink: false, openOnClick: false, linkOnPaste: false, HTMLAttributes: { target: null, rel: null } } }),
-  opaque('sourceOpaque', false), opaque('sourceOpaqueInline', true), ...tableExtensions(options)]
+  opaque('sourceOpaque', false), opaque('sourceOpaqueInline', true), ...tableExtensions(options), mediaExtension(options)]
 }
 
 /** The only document builder is from proved source projection, never editor HTML. */
@@ -73,6 +75,10 @@ export function present(projection: Projection, schema: Schema, body: string, bi
     if (projection.mode === 'visual' && whitespace && node.range.from !== node.range.to && (node.kind === 'opaque' || projection.nodes.length > 1)) continue
     if (node.kind === 'opaque') {
       const block = schema.nodes.sourceOpaque!.create({ block: blockIndex })
+      record(blockIndex, block); blocks.push(block); position += block.nodeSize; enumeration = 0; continue
+    }
+    if (node.role === 'media' && node.media) {
+      const block = schema.nodes.sourceMedia!.create(mediaAttributes(blockIndex, node.media))
       record(blockIndex, block); blocks.push(block); position += block.nodeSize; enumeration = 0; continue
     }
     if (node.role === 'rule') {

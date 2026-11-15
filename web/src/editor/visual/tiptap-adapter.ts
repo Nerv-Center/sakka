@@ -499,6 +499,10 @@ function applyPlannedEdits(body: string, edits: RawEdit[]): string {
 function samePresentation(source: PMNode, proposed: PMNode): boolean {
   if (source.type !== proposed.type) return false
   if (source.type.name === 'sourceOpaque' || source.type.name === 'sourceOpaqueInline') return true
+  if (source.type.name === 'sourceMedia') {
+    const { block: _sourceBlock, ...sourceAttrs } = source.attrs, { block: _proposedBlock, ...proposedAttrs } = proposed.attrs
+    return JSON.stringify(sourceAttrs) === JSON.stringify(proposedAttrs)
+  }
   const table = source.type.name === 'table'
   if (table) {
     const { block: _sourceBlock, structuralFresh: _sourceFresh, ...sourceAttrs } = source.attrs

@@ -5,7 +5,7 @@ import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
-import { testLabels } from './test-labels'
+import { testLabels, testMedia } from './test-labels'
 import { tableFixture, tableSession, byteLength } from './table-test-fixtures'
 import type { Projection, TableNode } from './types'
 import type { TableBindingV1 } from './document-types'
@@ -70,7 +70,7 @@ describe('literal table editor pipeline', () => {
   })
   it('connects the actual Vue row button to one source transaction', async () => {
     const f = tableFixture([['A'], ['B']]), session = tableSession(f.body)
-    const wrapper = mount(VisualDocument, { props: { session, projection: f.projection, preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection: f.projection, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     live.push(() => wrapper.unmount()); await flushPromises()
     const at = f.table.cells[1]!.contentRange.from
     expect(wrapper.vm.restoreSelection({ anchor: at, head: at, affinity: 'after' })).toBe(true)
@@ -178,7 +178,7 @@ describe('exact synced table presentation', () => {
     const binding = (csvUtf8: string): TableBindingV1 => ({ version: 1, id: bindingId, connectionId: bindingId, connectionRevision: '1', resolution: 'linked', snapshot: { id: bindingId, csvUtf8, sha256: 'a'.repeat(64), fetchedAt: '2026-10-27T00:00:00Z' } })
     const refresh = (csv: string) => session.transact({ baseRevision: session.snapshot().revision, origin: 'refresh', edits: [], envelope: { tableSources: [binding(csv)] }, selection: { anchor: 0, head: 0, affinity: 'after' }, historyGroup: `snapshot:${session.snapshot().revision}` })
     refresh('A,B,C\nx,y,z\n')
-    const wrapper = mount(VisualDocument, { props: { session, projection: { ...projection, revision: 1 }, preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection: { ...projection, revision: 1 }, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     live.push(() => wrapper.unmount()); await flushPromises()
     expect(wrapper.findAll('th')).toHaveLength(3)
     await wrapper.get('button[aria-label="Refresh"]').trigger('click'); await flushPromises()
