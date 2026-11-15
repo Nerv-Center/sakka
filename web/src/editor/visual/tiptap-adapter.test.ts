@@ -309,6 +309,12 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe(body)
     expect(rejected).not.toHaveBeenCalled()
   })
+  it('Bold with a collapsed caret reports the refusal', () => {
+    const { editor, session, rejected } = fixture('one two')
+    select(editor, 2, 2); ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe('one two')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ kind: 'rejected', code: 'unsupported_edit' }))
+  })
   it('Mod-b uses Cmd on macOS', () => {
     const control = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }), command = new KeyboardEvent('keydown', { key: 'b', metaKey: true })
     expect([modKey(control), modKey(command)]).toEqual([true, false])

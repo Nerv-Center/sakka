@@ -181,8 +181,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /** Bold or italic over PM positions [from, to), which may cross runs and blocks; a stale refusal stays silent as for range edits. */
   function format(mark: MarkEdit['mark'], action: MarkEdit['action'], from: number, to: number): boolean {
-    // Spaces alone have nothing to format: no edit and no message.
-    if (!editor.state.doc.textBetween(from, to, ' ', '\ufffc').trim()) return false
+    // Selected spaces alone have nothing to format: no edit and no message. A collapsed caret is refused below.
+    if (from < to && !editor.state.doc.textBetween(from, to, ' ', '\ufffc').trim()) return false
     const rawFrom = pointToRaw(frame, from, 'start'), rawTo = pointToRaw(frame, to, 'end')
     if (rawFrom === undefined || rawTo === undefined || rawFrom >= rawTo) { report('unsupported_edit'); return false }
     const forward = editor.state.selection.anchor <= editor.state.selection.head

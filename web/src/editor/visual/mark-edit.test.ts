@@ -52,6 +52,10 @@ const cases: Case[] = [
   { name: 'bolds both sides of a forced line break', source: 'forced-break-paragraph', from: 0, to: 9, action: 'toggle', result: 'bold-around-forced-break', body: '*one *\\\n*two*' },
   { name: 'escapes an enum period that removing bold exposes', source: 'bold-enum-text', from: 1, to: 5, action: 'toggle', result: 'enum-text-escaped', body: '1\\. x' },
   { name: 'escapes a list marker that removing bold exposes', source: 'bold-list-text', from: 1, to: 4, action: 'toggle', result: 'list-text-escaped', body: '\\- x' },
+  { name: 'escapes a less-than before new italic', source: 'less-than-before-parentheses', from: 3, to: 6, action: 'toggle', mark: 'emphasis', result: 'italic-after-less-than', body: 'x \\<_(y)_ z' },
+  { name: 'escapes an at sign before new italic', source: 'at-before-parentheses', from: 3, to: 6, action: 'toggle', mark: 'emphasis', result: 'italic-after-at', body: 'x \\@_(y)_ z' },
+  { name: 'escapes any other mark next to new italic', source: 'plus-before-parentheses', from: 3, to: 6, action: 'toggle', mark: 'emphasis', result: 'italic-after-plus', body: 'x \\+_(y)_ z' },
+  { name: 'escapes brackets that removing bold leaves after a link', source: 'link-then-bold-brackets', from: 22, to: 25, action: 'toggle', result: 'link-then-escaped-brackets', body: '#link("https://x")[a]\\[b\\]' },
 ]
 function check(entry: Case): RangePlan {
   const { body, projection } = projectionFixture(entry.source), owner = session(body)
@@ -107,7 +111,8 @@ describe('bold and italic across runs and paragraphs', () => {
   })
 
   it('refuses new bold around a bracket with no partner', () => {
-    // Inside bold an open `[` would hold the closer back.
+    // A lone `[` moved into a span would leave any later top-level `]`, such as one in the next
+    // paragraph, without its partner, so the move is refused even when no `]` follows.
     expect(plan('open-bracket-in-paragraph', markEdit(2, 5, 'toggle'))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 

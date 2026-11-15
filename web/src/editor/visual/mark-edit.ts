@@ -113,12 +113,14 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
     }
   }
 
-  // Retained identity-spelled punctuation next to a delimiter is escaped where it would change
-  // meaning. A removed delimiter joins its neighbours, so punctuation on both sides is escaped
-  // (`-` reaching a line start, `-` and `-` making `--`); brackets are left to the pair rule
-  // below. Next to a written delimiter only `/` beside `*` (`*/`, `/*`) and `*` or `_` (no longer
-  // inside a word) change meaning. Raw code text has no escapes.
-  const escapes = new Set<number>()
+  // Retained identity-spelled ASCII punctuation (quotes aside) next to a delimiter is escaped
+  // where it could change meaning. A removed delimiter joins its neighbours, so punctuation on
+  // both sides is escaped, brackets included (`-` reaching a line start, `-` and `-` making `--`,
+  // `[` after a link's `]` becoming a second argument); the pair rule below escapes a bracket's
+  // partner. Next to a written delimiter every mark is escaped (`*/`, `<_` starting a label,
+  // `@_` a reference) except sentence punctuation, and brackets, which the pair rule handles.
+  // Raw code text has no escapes.
+  const escapes = new Set<number>(), sentencePunctuation = ',.;:!?()-[]'
   for (const block of blocks) {
     const gone = block.deleted.map(token => token.range)
     const inside = (at: number) => gone.find(range => range.from <= at && at < range.to)
@@ -137,7 +139,7 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
       for (const at of [before, after]) {
         if (!jointByte(raw, block.node, at) || code(at)) continue
         const byte = raw[at]!
-        if (written ? byte === 42 || byte === 95 || byte === 47 && token.text === '*' : byte !== 91 && byte !== 93) escapes.add(at)
+        if (!written || !sentencePunctuation.includes(String.fromCharCode(byte))) escapes.add(at)
       }
     }
   }

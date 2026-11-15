@@ -5732,5 +5732,606 @@
       "canAppendTable": true,
       "tableInsertionEnd": 5
     }
+  },
+  {
+    "name": "less-than-before-parentheses",
+    "body": "x <(y) z",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 8
+          },
+          "text": "x <(y) z"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "italic-after-less-than",
+    "body": "x \\<_(y)_ z",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 11,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 11
+          },
+          "text": "x <(y) z",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 4
+              },
+              "text": "x <",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 2,
+                    "to": 4
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 5,
+                "to": 8
+              },
+              "text": "(y)",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 4,
+                    "to": 9
+                  },
+                  "contentRange": {
+                    "from": 5,
+                    "to": 8
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 9,
+                "to": 11
+              },
+              "text": " z",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 9,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 11
+    }
+  },
+  {
+    "name": "at-before-parentheses",
+    "body": "x @(y) z",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 8
+          },
+          "text": "x @(y) z"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "italic-after-at",
+    "body": "x \\@_(y)_ z",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 11,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 11
+          },
+          "text": "x @(y) z",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 4
+              },
+              "text": "x @",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 2,
+                    "to": 4
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 5,
+                "to": 8
+              },
+              "text": "(y)",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 4,
+                    "to": 9
+                  },
+                  "contentRange": {
+                    "from": 5,
+                    "to": 8
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 9,
+                "to": 11
+              },
+              "text": " z",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 9,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 11
+    }
+  },
+  {
+    "name": "plus-before-parentheses",
+    "body": "x +(y) z",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 8
+          },
+          "text": "x +(y) z"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "italic-after-plus",
+    "body": "x \\+_(y)_ z",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 11,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 11
+          },
+          "text": "x +(y) z",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 4
+              },
+              "text": "x +",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 2,
+                    "to": 4
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 5,
+                "to": 8
+              },
+              "text": "(y)",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 4,
+                    "to": 9
+                  },
+                  "contentRange": {
+                    "from": 5,
+                    "to": 8
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 9,
+                "to": 11
+              },
+              "text": " z",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 9,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 11
+    }
+  },
+  {
+    "name": "link-then-bold-brackets",
+    "body": "#link(\"https://x\")[a]*[b]*",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 26,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 26
+          },
+          "text": "a[b]",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 19,
+                "to": 20
+              },
+              "text": "a",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 19,
+                    "to": 20
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "link",
+                  "range": {
+                    "from": 0,
+                    "to": 21
+                  },
+                  "contentRange": {
+                    "from": 19,
+                    "to": 20
+                  },
+                  "href": "https://x"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 22,
+                "to": 25
+              },
+              "text": "[b]",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 22,
+                    "to": 25
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 21,
+                    "to": 26
+                  },
+                  "contentRange": {
+                    "from": 22,
+                    "to": 25
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 26
+    }
+  },
+  {
+    "name": "link-then-escaped-brackets",
+    "body": "#link(\"https://x\")[a]\\[b\\]",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 26,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 26
+          },
+          "text": "a[b]",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 19,
+                "to": 20
+              },
+              "text": "a",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 19,
+                    "to": 20
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "link",
+                  "range": {
+                    "from": 0,
+                    "to": 21
+                  },
+                  "contentRange": {
+                    "from": 19,
+                    "to": 20
+                  },
+                  "href": "https://x"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 21,
+                "to": 26
+              },
+              "text": "[b]",
+              "maps": [
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 21,
+                    "to": 23
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 23,
+                    "to": 24
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 24,
+                    "to": 26
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 26
+    }
   }
 ]
