@@ -1,0 +1,131 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import ImageControls from './ImageControls.vue'
+import RangeSlider from '../ui/RangeSlider.vue'
+import SegmentedControl from '../ui/SegmentedControl.vue'
+import type { MediaControlState } from '../../editor/visual/media-edit'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+
+const state: MediaControlState = { name: 'blog/karens-prison-1.png', align: 'center', fit: 'contain', widthPercent: 75, scaling: 'smooth', alt: 'The east wing', caption: 'Wait…' }
+const wrappers: VueWrapper[] = []
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
+function mountControls(props: { state?: MediaControlState; anchor?: DOMRect } = {}) {
+  const wrapper = mount(ImageControls, { props: { state: props.state ?? state, anchor: props.anchor ?? new DOMRect(100, 120, 400, 300) }, attachTo: document.body })
+  wrappers.push(wrapper)
+  return wrapper
+}
+const segments = (wrapper: VueWrapper, label: string) => wrapper.findAllComponents(SegmentedControl).find(control => control.props('ariaLabel') === label)!
+/** Moves the slider without releasing it: `input` events only. */
+async function drag(wrapper: VueWrapper, value: string) {
+  const slider = wrapper.get('input[type="range"]')
+  ;(slider.element as HTMLInputElement).value = value
+  await slider.trigger('input')
+}
+const field = (wrapper: VueWrapper, label: string) => wrapper.findAll('label').find(item => item.text().startsWith(label))!.get('input')
+
+it('shows the name and all six controls', () => {
+  const wrapper = mountControls()
+  const group = wrapper.get('[role="group"]')
+  expect(group.attributes('aria-label')).toBe('karens-prison-1.png')
+  const name = wrapper.get('.image-controls-name')
+  expect(name.text()).toBe('karens-prison-1.png')
+  expect(name.attributes('title')).toBe('blog/karens-prison-1.png')
+  expect(wrapper.find('button[aria-label="Close"] .i-carbon-close').exists()).toBe(true)
+  const align = segments(wrapper, 'Align')
+  expect(align.props('modelValue')).toBe('center')
+  expect(align.props('options')).toEqual([
+    { value: 'left', label: 'Left', icon: 'i-carbon-text-align-left' },
+    { value: 'center', label: 'Centre', icon: 'i-carbon-text-align-center' },
+    { value: 'right', label: 'Right', icon: 'i-carbon-text-align-right' }])
+  expect(segments(wrapper, 'Fit').props()).toMatchObject({ modelValue: 'contain', options: [{ value: 'contain', label: 'Contain' }, { value: 'cover', label: 'Cover' }, { value: 'stretch', label: 'Stretch' }] })
+  expect(segments(wrapper, 'Scaling').props()).toMatchObject({ modelValue: 'smooth', options: [{ value: 'smooth', label: 'Smooth' }, { value: 'pixelated', label: 'Pixelated' }] })
+  expect(wrapper.getComponent(RangeSlider).props()).toMatchObject({ modelValue: 75, min: 1, max: 100, step: 1, unit: '%', snaps: [25, 50, 75, 100], label: 'Width' })
+  expect((field(wrapper, 'Alt text').element as HTMLInputElement).value).toBe('The east wing')
+  expect((field(wrapper, 'Caption').element as HTMLInputElement).value).toBe('Wait…')
+  expect(wrapper.findAll('.image-controls-actions button').map(button => button.text())).toEqual(['Replace', 'Remove'])
+})
+
+it('draws a width the slider cannot show at 100', () => {
+  const { widthPercent: _, ...auto } = state
+  expect(mountControls({ state: auto }).getComponent(RangeSlider).props('modelValue')).toBe(100)
+})
+
+it('emits one width change when the slider is released', async () => {
+  const wrapper = mountControls()
+  for (const value of ['60', '55', '50']) await drag(wrapper, value)
+  expect(wrapper.emitted('change')).toBeUndefined()
+  await wrapper.get('input[type="range"]').trigger('change')
+  expect(wrapper.emitted('change')).toEqual([[{ name: 'width', percent: 50 }]])
+})
+
+it('emits alt text on change, not per keystroke', async () => {
+  const wrapper = mountControls()
+  const alt = field(wrapper, 'Alt text')
+  for (const text of ['T', 'Th', 'The yard']) { (alt.element as HTMLInputElement).value = text; await alt.trigger('input') }
+  expect(wrapper.emitted('change')).toBeUndefined()
+  await alt.trigger('change')
+  const caption = field(wrapper, 'Caption')
+  await caption.setValue('The east wing at dusk')
+  expect(wrapper.emitted('change')).toEqual([[{ name: 'alt', text: 'The yard' }], [{ name: 'caption', text: 'The east wing at dusk' }]])
+})
+
+it('emits each choice of align, fit and scaling at once', async () => {
+  const wrapper = mountControls()
+  await segments(wrapper, 'Align').get('button[aria-label="Right"]').trigger('click')
+  await segments(wrapper, 'Fit').findAll('button').find(button => button.text() === 'Stretch')!.trigger('click')
+  await segments(wrapper, 'Scaling').findAll('button').find(button => button.text() === 'Pixelated')!.trigger('click')
+  expect(wrapper.emitted('change')).toEqual([[{ name: 'align', value: 'right' }], [{ name: 'fit', value: 'stretch' }], [{ name: 'scaling', value: 'pixelated' }]])
+})
+
+it('emits no change for a value equal to the one shown', async () => {
+  const wrapper = mountControls()
+  await segments(wrapper, 'Align').get('button[aria-label="Centre"]').trigger('click')
+  await segments(wrapper, 'Fit').findAll('button').find(button => button.text() === 'Contain')!.trigger('click')
+  await segments(wrapper, 'Scaling').findAll('button').find(button => button.text() === 'Smooth')!.trigger('click')
+  await drag(wrapper, '40'); await drag(wrapper, '75')
+  await wrapper.get('input[type="range"]').trigger('change')
+  await field(wrapper, 'Alt text').trigger('change')
+  // The caption shows `Wait…` for the source `[Wait...]`; leaving it as shown rewrites nothing.
+  await field(wrapper, 'Caption').trigger('change')
+  const auto = mountControls({ state: { ...state, widthPercent: undefined } })
+  await auto.get('input[type="range"]').trigger('change')
+  expect(wrapper.emitted('change')).toBeUndefined()
+  expect(auto.emitted('change')).toBeUndefined()
+})
+
+it('shows the new state after a change', async () => {
+  const wrapper = mountControls()
+  await field(wrapper, 'Alt text').setValue('Draft')
+  await wrapper.setProps({ state: { ...state, alt: 'Saved', widthPercent: 50 } })
+  expect((field(wrapper, 'Alt text').element as HTMLInputElement).value).toBe('Saved')
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(50)
+})
+
+it('emits replace, remove and close', async () => {
+  const wrapper = mountControls()
+  const [replace, remove] = wrapper.findAll('.image-controls-actions button')
+  await replace!.trigger('click'); await remove!.trigger('click')
+  await wrapper.get('button[aria-label="Close"]').trigger('click')
+  await field(wrapper, 'Caption').trigger('keydown', { key: 'Escape' })
+  expect(wrapper.emitted('replace')).toEqual([[]])
+  expect(wrapper.emitted('remove')).toEqual([[]])
+  expect(wrapper.emitted('close')).toEqual([[], []])
+})
+
+it('sits right of the picture, top-aligned, when it fits', () => {
+  vi.stubGlobal('innerWidth', 1280); vi.stubGlobal('innerHeight', 800)
+  const style = (mountControls({ anchor: new DOMRect(100, 120, 600, 300) }).get('[role="group"]').element as HTMLElement).style
+  expect([style.left, style.top]).toEqual(['716px', '120px'])
+})
+
+it('is placed on the left when there is no room on the right, and never outside the viewport', () => {
+  vi.stubGlobal('innerWidth', 1000); vi.stubGlobal('innerHeight', 600)
+  const left = (mountControls({ anchor: new DOMRect(400, -200, 560, 300) }).get('[role="group"]').element as HTMLElement).style
+  expect([left.left, left.top]).toEqual(['104px', '16px'])
+  // No room on either side: below the picture, kept inside the viewport.
+  vi.stubGlobal('innerWidth', 700)
+  const below = (mountControls({ anchor: new DOMRect(200, 100, 480, 900) }).get('[role="group"]').element as HTMLElement).style
+  expect([below.left, below.top]).toEqual(['200px', '584px'])
+})

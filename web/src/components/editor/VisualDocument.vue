@@ -3,6 +3,7 @@ import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { writingViewLabels } from '../../composables/writing-view-labels'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Editor, EditorContent } from '@tiptap/vue-3'
+import { NodeSelection } from '@tiptap/pm/state'
 import { attachVisualEditor, type VisualCommand, type VisualEditorAdapter } from '../../editor/visual/tiptap-adapter'
 import { visualExtensions, type PreviewState, type SourceLocator } from '../../editor/visual/tiptap-presentation'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
@@ -11,13 +12,17 @@ import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { EditorMediaOperations, PasteMode } from '../../editor/visual/editor-host'
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
 import type { MediaInsert } from '../../editor/visual/media-insert'
+import type { MediaChange } from '../../editor/visual/media-edit'
 
 const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
-const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
+type MediaSelection = { block: number; element: HTMLElement }
+const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
+  mediaSelection: [value: MediaSelection | undefined] }>()
 const { t } = useWritingEditorI18n()
 const editor = shallowRef<Editor>(), composing = ref(false)
 let bridge: VisualEditorAdapter | undefined
 const refreshListeners = new Set<() => void>()
+let mediaSelected: MediaSelection | undefined
 watch(() => props.refreshStates, () => { for (const listener of refreshListeners) listener() })
 
 async function requestSource(locator: SourceLocator) {
@@ -45,6 +50,21 @@ async function tableAction(block: number, action: TableViewAction) {
   else command = { kind: 'style', preset: action }
   if (attached.table(command, block) && command.kind !== 'style') editor.value?.view.focus()
 }
+/**
+ * Reports the selected `#media` image block and its element, or undefined for any other selection. A change
+ * to the document while the image stays selected reports it again, so the controls read its new arguments.
+ */
+function reportMediaSelection(docChanged: boolean) {
+  const view = editor.value?.view, selected = view?.state.selection
+  let next: MediaSelection | undefined
+  if (selected instanceof NodeSelection && selected.node.type.name === 'sourceMedia' && selected.node.attrs.call === 'media' && selected.node.attrs.kind === 'image') {
+    const element = view!.nodeDOM(selected.from)
+    if (element instanceof HTMLElement) next = { block: Number(selected.node.attrs.block), element }
+  }
+  if (next?.block === mediaSelected?.block && next?.element === mediaSelected?.element && !(next && docChanged)) return
+  mediaSelected = next
+  emit('mediaSelection', next)
+}
 function attach() {
   bridge?.destroy()
   composing.value = false
@@ -63,6 +83,7 @@ onMounted(() => {
     enableInputRules: false, enablePasteRules: false,
     editorProps: { attributes: { role: 'textbox', 'aria-label': t('editor.documentBody'), 'aria-multiline': 'true', spellcheck: 'true' } },
   })
+  editor.value.on('transaction', ({ transaction }) => reportMediaSelection(transaction.docChanged))
   attach()
 })
 watch(() => props.session, async () => {
@@ -71,7 +92,10 @@ watch(() => props.session, async () => {
   if (attached === bridge) attach()
 })
 watch(() => props.projection, () => bridge?.updateProjection())
-onBeforeUnmount(() => { bridge?.destroy(); bridge = undefined; editor.value?.destroy() })
+onBeforeUnmount(() => {
+  bridge?.destroy(); bridge = undefined; editor.value?.destroy()
+  mediaSelected = undefined; emit('mediaSelection', undefined)
+})
 
 function run(command: VisualCommand): boolean {
   const accepted = bridge?.run(command) ?? false
@@ -83,6 +107,8 @@ defineExpose({ composing, run,
   importTable: (input: ParsedTable, provenance?: ImportProvenance) => bridge?.importTable(input, provenance) ?? false,
   pasteTable: (input: ParsedTable) => bridge?.pasteTable(input) ?? false,
   insertMedia: (insert: MediaInsert) => bridge?.insertMedia(insert) ?? false,
+  changeMedia: (block: number, change: MediaChange) => bridge?.changeMedia(block, change) ?? false,
+  removeMedia: (block: number) => bridge?.removeMedia(block) ?? false,
   settled: () => bridge?.settled() ?? Promise.resolve(),
   selection: () => bridge?.selection(),
   restoreSelection: (selection: RawSelection) => bridge?.restoreSelection(selection) ?? false,

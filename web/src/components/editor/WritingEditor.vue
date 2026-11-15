@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { createDocumentProjection } from '../../composables/visual-post/projection'
 import { insertSourceTable } from '../../composables/visual-post/source-table'
@@ -7,9 +7,10 @@ import type { LspConfig } from '../../composables/useCodemirror'
 import { runSourceCommand } from '../../editor/visual/source-commands'
 import { createCoordinates } from '../../editor/visual/source-coordinates'
 import { encodeTableInput } from '../../editor/visual/table-content'
+import { mediaControls, type MediaChange } from '../../editor/visual/media-edit'
 import type { EditorMediaOperations, EditorPreview, MediaItem, PasteMode } from '../../editor/visual/editor-host'
 import type { ParsedTable } from '../../editor/visual/clipboard'
-import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
+import type { ByteRange, ImportProvenance, MediaNode } from '../../editor/visual/types'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState } from '../../editor/visual/tiptap-table-view'
 import VisualDocument from './VisualDocument.vue'
@@ -18,12 +19,13 @@ import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import TableImportDialog from './TableImportDialog.vue'
 import InsertImageDialog from './InsertImageDialog.vue'
+import ImageControls from './ImageControls.vue'
 
 const props = withDefaults(defineProps<{ session: SourceSession; preview: EditorPreview; media: EditorMediaOperations; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
 const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
-const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'link' | 'preview'>(null), notice = ref('')
+const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'replace' | 'link' | 'preview'>(null), notice = ref('')
 const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref(''), imageNames = ref<string[]>([])
 const parser = createDocumentProjection(props.session)
 let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
@@ -105,10 +107,52 @@ async function insertImage(item: MediaItem) {
   await settled(); if (!active) return
   if (visual.value?.insertMedia({ call: 'media', name: item.name })) visual.value?.focus()
 }
+
+// The selected picture, and whether its controls were closed while it stayed selected.
+const selectedImage = shallowRef<{ block: number; element: HTMLElement }>(), imageControlsClosed = ref(false), imageAnchor = shallowRef<DOMRect>()
+const imageState = computed(() => {
+  const selected = selectedImage.value, node = selected && parser.projection.value.nodes[selected.block]
+  return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined
+})
+const imageControlsShown = computed(() => mode.value === 'visual' && !!imageState.value && !!imageAnchor.value && !imageControlsClosed.value)
+let anchorFrame = 0
+function measureImage() { anchorFrame = 0; imageAnchor.value = selectedImage.value?.element.getBoundingClientRect() }
+function measureSoon() { if (!anchorFrame) anchorFrame = requestAnimationFrame(measureImage) }
+/** Follows the picture while its controls are shown: scrolling anywhere or resizing moves them. */
+function trackImage(on: boolean) {
+  if (on) { window.addEventListener('scroll', measureSoon, true); window.addEventListener('resize', measureSoon); return }
+  window.removeEventListener('scroll', measureSoon, true); window.removeEventListener('resize', measureSoon)
+  if (anchorFrame) { cancelAnimationFrame(anchorFrame); anchorFrame = 0 }
+}
+watch(imageControlsShown, trackImage)
+function selectImage(value: { block: number; element: HTMLElement } | undefined) {
+  // Closed controls come back when the selection moves to another picture, or leaves this one and returns.
+  if (!value || value.block !== selectedImage.value?.block) imageControlsClosed.value = false
+  selectedImage.value = value
+  measureImage()
+}
+async function changeImage(change: MediaChange) {
+  const block = selectedImage.value?.block
+  await settled(); if (!active || block === undefined) return
+  notice.value = ''
+  visual.value?.changeMedia(block, change)
+}
+async function removeImage() {
+  const block = selectedImage.value?.block
+  await settled(); if (!active || block === undefined) return
+  notice.value = ''
+  if (visual.value?.removeMedia(block)) { imageControlsClosed.value = true; visual.value?.focus() }
+}
+function closeImageControls() { imageControlsClosed.value = true; visual.value?.focus() }
+function openReplace() { imageNames.value = postImages(); modal.value = 'replace' }
+async function replaceImage(item: MediaItem) {
+  modal.value = null
+  await changeImage({ name: 'source', value: item.name })
+}
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
 function focus() { if (mode.value === 'source') source.value?.focus(); else visual.value?.focus() }
-onBeforeUnmount(() => { active = false; stopSession(); parser.dispose() })
+onBeforeUnmount(() => { active = false; stopSession(); parser.dispose(); trackImage(false) })
 defineExpose({ selection, settled, composing, undo: () => { void command('undo') }, redo: () => { void command('redo') }, focus })
 </script>
 
@@ -122,12 +166,14 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
     </div>
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
     <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
+    <InsertImageDialog v-if="modal === 'replace'" :media="media" :used-names="imageNames" :title="t('imageControls.replaceTitle')" :confirm-label="t('imageControls.replaceConfirm')" @close="closeModal" @insert="replaceImage" />
+    <ImageControls v-if="imageControlsShown" :state="imageState!" :anchor="imageAnchor!" @change="changeImage" @replace="openReplace" @remove="removeImage" @close="closeImageControls" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>

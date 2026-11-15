@@ -12654,6 +12654,162 @@
     }
   },
   {
+    "name": "media-edit-width-changed",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"a.jpg\", width: 50%)",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 55,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 55
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 55,
+            "to": 55
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 35,
+                "to": 42
+              }
+            },
+            "arguments": [
+              {
+                "name": "width",
+                "range": {
+                  "from": 44,
+                  "to": 54
+                },
+                "valueRange": {
+                  "from": 51,
+                  "to": 54
+                },
+                "removeRange": {
+                  "from": 42,
+                  "to": 54
+                },
+                "value": {
+                  "kind": "ratio",
+                  "percent": 50.0
+                }
+              }
+            ],
+            "appendAt": 54
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 55,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-youtube-after-text",
+    "body": "#import \"sakka.typ\": youtube\n\nText\n\n#youtube(\"https://youtu.be/x\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 66,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 30
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 30,
+            "to": 34
+          },
+          "text": "Text"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 34,
+            "to": 36
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 36,
+            "to": 66
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 66,
+            "to": 66
+          },
+          "capabilities": [],
+          "media": {
+            "call": "youtube",
+            "kind": "youtube",
+            "source": {
+              "value": "https://youtu.be/x",
+              "valueRange": {
+                "from": 45,
+                "to": 65
+              }
+            },
+            "arguments": [],
+            "appendAt": 65
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 66,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 28
+        },
+        "itemsEnd": 28,
+        "names": [
+          "youtube"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
     "name": "media-edit-bare",
     "body": "#import \"sakka.typ\": media\n\n#media(\"a.jpg\")",
     "projection": {

@@ -797,3 +797,74 @@ describe('caret and focus after a change that waits for the parse', () => {
     expect(editor.view.hasFocus()).toBe(false)
   })
 })
+
+describe('selected media blocks', () => {
+  function selectMedia(editor: Editor) {
+    let at = -1
+    editor.state.doc.forEach((node, offset) => { if (node.type.name === 'sourceMedia') at = offset })
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
+    return at
+  }
+  const mediaBlock = (projection: Projection) => projection.nodes.findIndex(node => node.kind === 'editable' && node.role === 'media')
+  it('restores a raw block range as a selected media block', () => {
+    const { body, projection } = projectionFixture('media-edit-bare')
+    const node = projection.nodes[mediaBlock(projection)]!
+    for (const [anchor, head] of [[node.range.from, node.range.to], [node.range.to, node.range.from]]) {
+      const { editor, bridge } = fixture(body, projection)
+      expect(bridge.restoreSelection({ anchor: anchor!, head: head!, affinity: 'after' })).toBe(true)
+      expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+      expect((editor.state.selection as NodeSelection).node.type.name).toBe('sourceMedia')
+    }
+  })
+  it('keeps the picture selected after a width change once the parse arrives', () => {
+    const { body, projection } = projectionFixture('media-edit-bare')
+    const { editor, session, bridge, parse, rejected } = fixture(body, projection)
+    const at = selectMedia(editor)
+    expect(bridge.changeMedia(mediaBlock(projection), { name: 'width', percent: 50 })).toBe(true)
+    expect(rejected).not.toHaveBeenCalled()
+    const changed = projectionFixture('media-edit-width-changed')
+    expect(session.snapshot().document.body).toBe(changed.body)
+    expect(parse({ ...changed.projection, revision: session.snapshot().revision })).toBe(true)
+    const selected = editor.state.selection
+    expect(selected).toBeInstanceOf(NodeSelection)
+    expect(selected.from).toBe(at)
+    expect((selected as NodeSelection).node.attrs.widthPercent).toBe(50)
+    expect(session.undo()?.document.body).toBe(body)
+  })
+  it('reports a refused change and leaves the body unchanged', () => {
+    const { body, projection } = projectionFixture('media-youtube')
+    const { session, bridge, rejected } = fixture(body, projection)
+    expect(bridge.changeMedia(mediaBlock(projection), { name: 'width', percent: 50 })).toBe(false)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+    expect(session.snapshot().document.body).toBe(body)
+  })
+  it('removes a picture as one undo step', () => {
+    const { body, projection } = projectionFixture('media-edit-remove')
+    const { session, bridge } = fixture(body, projection)
+    expect(bridge.removeMedia(mediaBlock(projection))).toBe(true)
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\na\n\nb')
+    expect(session.undo()?.document.body).toBe(body)
+  })
+  it('Backspace on a selected YouTube block removes it', () => {
+    const { body, projection } = projectionFixture('media-youtube-after-text')
+    const { editor, session } = fixture(body, projection)
+    selectMedia(editor)
+    const event = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })
+    editor.view.dom.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": youtube\n\nText')
+  })
+  it('Delete on a selected picture removes it', () => {
+    const { body, projection } = projectionFixture('media-edit-remove')
+    const { editor, session } = fixture(body, projection)
+    selectMedia(editor); key(editor, 'Delete')
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\na\n\nb')
+  })
+  it('Backspace on a picture between a list item and an indented line leaves both as written', () => {
+    const { body, projection } = projectionFixture('media-edit-remove-indent')
+    const { editor, session, rejected } = fixture(body, projection)
+    selectMedia(editor); key(editor, 'Backspace')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
+})

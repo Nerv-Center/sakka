@@ -1,5 +1,6 @@
 import { prepareTableImport } from './table-import'
 import { planMediaInsert, type InsertPoint, type MediaInsert } from './media-insert'
+import { planMediaChange, planMediaRemove, type MediaChange } from './media-edit'
 import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
@@ -17,7 +18,7 @@ import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
 import type { PasteMode } from './editor-host'
-import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
+import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
 export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'link'; href: string }
@@ -29,6 +30,10 @@ export interface VisualEditorAdapter {
   requestSource(block: number, inline?: number): ByteRange | undefined
   tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
   insertMedia(insert: MediaInsert): boolean
+  /** Rewrites one argument of the image at `block`, or its source. */
+  changeMedia(block: number, change: MediaChange): boolean
+  /** Deletes the media block at `block`. */
+  removeMedia(block: number): boolean
   /** Focuses the view, or once the pending parse makes it editable again. */
   focus(): void
 }
@@ -72,8 +77,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const anchor = selected ? mappedPosition(selected.anchor) : undefined, head = selected ? mappedPosition(selected.head) : undefined
     let transaction = editor.state.tr
     if (!editor.state.doc.eq(next.doc)) transaction = transaction.replaceWith(0, editor.state.doc.content.size, next.doc.content)
-    if (selected && anchor !== undefined && head !== undefined) transaction = selectRaw(transaction, selected, anchor, head)
-    else if (transaction.docChanged) {
+    // A range over a whole atom block, such as the one a media change leaves, selects that block.
+    const blockSelected = !!selected && selectBlock(transaction, next, selected)
+    if (!blockSelected && selected && anchor !== undefined && head !== undefined) transaction = selectRaw(transaction, selected, anchor, head)
+    else if (!blockSelected && transaction.docChanged) {
       // A collapsed caret that maps to no run, such as the end of a media call, goes beside the nearest block.
       let placed = false
       if (selected && selected.anchor === selected.head) placed = caretBeside(transaction, next, selected.anchor)
@@ -90,6 +97,19 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       const active = view.dom.ownerDocument.activeElement
       if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus()
     }
+  }
+  /**
+   * Selects an atom block whole when a raw selection spans exactly its source, in either direction,
+   * such as the range a media change leaves. Returns false, leaving the selection alone, otherwise.
+   */
+  function selectBlock(transaction: Transaction, next: VisualFrame, raw: RawSelection): boolean {
+    if (raw.anchor === raw.head) return false
+    const from = Math.min(raw.anchor, raw.head), to = Math.max(raw.anchor, raw.head)
+    const entry = next.blocks.find(block => block.source.from === from && block.source.to === to)
+    if (!entry || !transaction.doc.nodeAt(entry.from)?.isAtom) return false
+    transaction.setSelection(NodeSelection.create(transaction.doc, entry.from))
+    selectionHint = undefined
+    return true
   }
   /**
    * Places a raw caret that maps to no run:
@@ -401,9 +421,23 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if (!priorSelection) { report('unsupported_edit'); return false }
       point = { kind: 'caret', selection: priorSelection }
     }
-    const snapshot = session.snapshot(), plan = planMediaInsert(frame.projection, insert, point, snapshot)
+    return transactOutside(planMediaInsert(frame.projection, insert, point, session.snapshot()))
+  }
+  function changeMedia(block: number, change: MediaChange): boolean {
+    if (destroyed || composition) return false
+    return transactOutside(planMediaChange(frame.projection, block, change, session.snapshot()))
+  }
+  function removeMedia(block: number): boolean {
+    if (destroyed || composition) return false
+    return transactOutside(planMediaRemove(frame.projection, block, session.snapshot()))
+  }
+  /**
+   * Applies a planned media edit as its own undo step. It is not `committing`: the session's
+   * subscription keeps the planned selection pending and installs the parsed projection when it arrives.
+   */
+  function transactOutside(plan: DocumentTransaction | EditRejected): boolean {
     if ('kind' in plan) { options.onRejected?.(plan); return false }
-    session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
+    session.closeHistoryGroup(); remember(session.snapshot().document.body, frame.projection)
     try {
       const result = session.transact(plan)
       if (result.kind === 'rejected') { options.onRejected?.(result); return false }
@@ -483,6 +517,11 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       }
       if (event.key === 'Backspace' || event.key === 'Delete') {
         synchronizeDOMSelection()
+        // A selected picture, video or YouTube block goes with its whole call.
+        const selected = editor.state.selection
+        if (selected instanceof NodeSelection && selected.node.type.name === 'sourceMedia') {
+          event.preventDefault(); removeMedia(Number(selected.node.attrs.block)); return true
+        }
         const backward = event.key === 'Backspace'
         const edit = boundaryEdit(frame, editor.state, backward ? 'backward' : 'forward', `visual-range:${sequence + 1}`)
         if (edit === undefined) return originalKeydown?.(view, event) ?? false
@@ -518,12 +557,14 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia,
+  return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, changeMedia, removeMedia,
     table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
     settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
     focus() { if (editor.isEditable) view.focus(); else refocus = true },
     restoreSelection(selected) {
       if (composition) return false
+      const transaction = editor.state.tr
+      if (selectBlock(transaction, frame, selected)) { originalDispatch(transaction); return true }
       const anchor = mappedPosition(selected.anchor), head = mappedPosition(selected.head)
       if (anchor === undefined || head === undefined) return false
       originalDispatch(selectRaw(editor.state.tr, selected, anchor, head)); return true

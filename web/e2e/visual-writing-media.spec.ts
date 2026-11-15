@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { deflateSync } from 'node:zlib'
 import { documentFixture, postFixture } from '../src/composables/visual-post/test-fixtures'
 import { createDocumentStore, reloadStored, routeEditorApi, savedBody, startFixtureServer, type DocumentStore } from './support/visual-writing'
@@ -202,4 +202,69 @@ test('uploads an image from the dialog and inserts it', async ({ page }) => {
   await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("blog/new.png")\n\nxSecond')
   await reloadStored(page, baseURL)
   await expect(editor.locator('figure.visual-media img')).toBeVisible()
+})
+
+const wing = { filename: 'blog/wing.png', url: '/media/blog/wing.png', size: 2048, content_type: 'image/png', is_private: false }
+/** Opens a stored post with the body `text` and wing.png and cat.png in the library, and selects its picture. */
+async function selectPicture(page: Page, text: string) {
+  store.record(postFixture(documentFixture(text)))
+  store.media = [wing, { ...wing, filename: 'blog/cat.png', url: '/media/blog/cat.png' }]
+  await page.route('**/media/blog/*.png', route => route.fulfill({ body: png(320, 200), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  await editor.locator('figure.visual-media img').click()
+  await expect(editor.locator('figure.visual-media')).toHaveClass(/ProseMirror-selectednode/)
+  return { editor, controls: page.getByRole('group', { name: 'wing.png' }) }
+}
+
+test('centres, resizes and captions an image', async ({ page }) => {
+  const { editor, controls } = await selectPicture(page, '#import "sakka.typ": media\n\nBefore.\n\n#media("blog/wing.png", alt: "The east wing")\n\nAfter.')
+  await expect(controls.getByRole('radio', { name: 'Left' })).toBeChecked()
+  await controls.getByRole('radio', { name: 'Centre' }).click()
+  await expect(controls.getByRole('radio', { name: 'Centre' })).toBeChecked()
+  await controls.locator('input[type="range"]').fill('50')
+  await expect(editor.locator('.visual-media-frame')).toHaveAttribute('style', /width: 50%/)
+  await controls.getByLabel('Caption').fill('The east wing at dusk')
+  await controls.getByLabel('Caption').press('Enter')
+  await expect(editor.locator('figure.visual-media figcaption')).toHaveText('The east wing at dusk')
+  // Each change came back from the parse with the picture still selected.
+  await expect(editor.locator('figure.visual-media')).toHaveClass(/ProseMirror-selectednode/)
+  await expect(controls).toBeVisible()
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nBefore.\n\n#media("blog/wing.png", alt: "The east wing", align: "center", width: 50%, caption: [The east wing at dusk])\n\nAfter.')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media figcaption')).toHaveText('The east wing at dusk')
+  const column = (await editor.boundingBox())!, picture = (await editor.locator('figure.visual-media img').boundingBox())!
+  expect(Math.abs(picture.width - column.width / 2)).toBeLessThan(2)
+  expect(Math.abs(picture.x - column.x - column.width / 4)).toBeLessThan(2)
+})
+
+test('Replace swaps only the file name', async ({ page }) => {
+  const text = '#import "sakka.typ": media\n\nBefore.\n\n#media("blog/wing.png", alt: "The east wing", width: 50%, align: center, caption: [The east wing at dusk])\n\nAfter.'
+  const { editor, controls } = await selectPicture(page, text)
+  await controls.getByRole('button', { name: 'Replace' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Replace image' })
+  await dialog.locator('.image-card', { hasText: 'cat.png' }).click()
+  await dialog.getByRole('button', { name: 'Replace', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(editor.locator('figure.visual-media img')).toHaveAttribute('src', /cat\.png$/)
+  await expect(page.getByRole('group', { name: 'cat.png' })).toBeVisible()
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe(text.replace('blog/wing.png', 'blog/cat.png'))
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toHaveAttribute('src', /cat\.png$/)
+  await expect(editor.locator('figure.visual-media figcaption')).toHaveText('The east wing at dusk')
+})
+
+test('Remove deletes the image block', async ({ page }) => {
+  const { editor, controls } = await selectPicture(page, '#import "sakka.typ": media\n\nBefore.\n\n#media("blog/wing.png", alt: "The east wing")\n\nAfter.')
+  await controls.getByRole('button', { name: 'Remove' }).click()
+  await expect(editor.locator('figure.visual-media')).toHaveCount(0)
+  await expect(controls).toBeHidden()
+  await expect(editor.locator('p')).toHaveText(['Before.', 'After.'])
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nBefore.\n\nAfter.')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media')).toHaveCount(0)
+  await expect(editor.locator('p')).toHaveText(['Before.', 'After.'])
 })

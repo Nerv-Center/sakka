@@ -1,5 +1,5 @@
 import { testMedia } from '../../editor/visual/test-labels'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
 import { createSourceSession } from '../../editor/visual/source-session'
@@ -13,11 +13,18 @@ import { projectionFixture } from '../../editor/visual/test-projections'
 import type { EditorMediaOperations } from '../../editor/visual/editor-host'
 import type { Projection } from '../../editor/visual/types'
 import InsertImageDialog from './InsertImageDialog.vue'
+import ImageControls from './ImageControls.vue'
+import VisualDocument from './VisualDocument.vue'
+import type { SourceSession } from '../../editor/visual/document-types'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
-const parsed = vi.hoisted(() => ({ projection: undefined as Projection | undefined }))
+const parsed = vi.hoisted(() => ({ projection: undefined as Projection | undefined, current: undefined as { value: Projection } | undefined }))
 vi.mock('../../composables/visual-post/projection', () => ({
-  createDocumentProjection: () => ({ projection: shallowRef(parsed.projection ?? { revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), failed: ref(false), loading: ref(false), dispose() {} }),
+  createDocumentProjection: () => {
+    const projection = shallowRef<Projection>(parsed.projection ?? { revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] })
+    parsed.current = projection
+    return { projection, failed: ref(false), loading: ref(false), dispose() {} }
+  },
 }))
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
@@ -27,7 +34,7 @@ const surface = (name: string) => defineComponent({ name, inheritAttrs: false, e
 } })
 const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor') }
 const wrappers: VueWrapper[] = []
-afterEach(() => { parsed.projection = undefined; wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
+afterEach(() => { parsed.projection = undefined; parsed.current = undefined; wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
 function mountEditor(slots: Record<string, string> = {}, options: { body?: string; media?: EditorMediaOperations; visual?: boolean } = {}) {
   const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
   const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture(options.body ?? 'a')), preview, media: options.media ?? testMedia }, slots,
@@ -121,4 +128,110 @@ it('has no Image button in the Typst view', async () => {
   await wrapper.findAll('button').find(button => button.text() === 'Show Typst')!.trigger('click')
   await flushPromises()
   expect(wrapper.find('button[title="Image"]').exists()).toBe(false)
+})
+
+describe('image controls', () => {
+  /** Opens the writing view on the named parser fixture and selects its picture with a click. */
+  async function selectPicture(name: string, media: EditorMediaOperations = testMedia) {
+    const { body, projection } = projectionFixture(name)
+    parsed.projection = projection
+    const wrapper = mountEditor({}, { body, media, visual: true })
+    await flushPromises()
+    await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 })
+    await flushPromises()
+    return { wrapper, body, session: wrapper.props('session') as SourceSession }
+  }
+  /** Installs the parser's projection of the session's current body, as the parse would. */
+  async function parse(session: SourceSession, name: string) {
+    const { body, projection } = projectionFixture(name)
+    expect(session.snapshot().document.body).toBe(body)
+    parsed.current!.value = { ...projection, revision: session.snapshot().revision }
+    await flushPromises()
+  }
+  async function release(wrapper: VueWrapper, value: string) {
+    const slider = wrapper.get('.image-controls input[type="range"]')
+    ;(slider.element as HTMLInputElement).value = value
+    await slider.trigger('input'); await slider.trigger('change'); await flushPromises()
+  }
+
+  it('keeps the panel on the picture after a width change and shows the new width', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-bare')
+    expect(wrapper.findComponent(ImageControls).props('state')).toMatchObject({ name: 'a.jpg' })
+    await release(wrapper, '50')
+    expect(session.snapshot().document.body).toBe(body.replace('#media("a.jpg")', '#media("a.jpg", width: 50%)'))
+    await parse(session, 'media-edit-width-changed')
+    const controls = wrapper.findComponent(ImageControls)
+    expect(controls.exists()).toBe(true)
+    expect(controls.props('state').widthPercent).toBe(50)
+    expect((wrapper.get('.image-controls input[type="range"]').element as HTMLInputElement).value).toBe('50')
+  })
+
+  it('Replace changes only the file name', async () => {
+    const dog = { name: 'blog/dog.png', url: '/media/blog/dog.png', size: 2048, kind: 'image' as const }
+    const { wrapper, body, session } = await selectPicture('media-edit-controls', { ...testMedia, list: async () => [dog] })
+    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Replace')!.trigger('click')
+    await flushPromises()
+    const dialog = wrapper.findComponent(InsertImageDialog)
+    expect(dialog.props()).toMatchObject({ title: 'Replace image', confirmLabel: 'Replace', usedNames: ['cat.png'] })
+    await dialog.get('.image-card').trigger('click')
+    await dialog.findAll('button').find(button => button.text() === 'Replace')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(InsertImageDialog).exists()).toBe(false)
+    expect(session.snapshot().document.body).toBe(body.replace('"cat.png"', '"blog/dog.png"'))
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(true)
+  })
+
+  it('Remove deletes the image block', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-remove')
+    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Remove')!.trigger('click')
+    await flushPromises()
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\na\n\nb')
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+  })
+
+  it('shows the editor notice when a change is refused', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-bare')
+    await release(wrapper, '50')
+    const changed = session.snapshot().document.body
+    // The first change waits for its parse, so a second one is refused.
+    await release(wrapper, '60')
+    expect(session.snapshot().document.body).toBe(changed)
+    expect(wrapper.get('.editor-notice').text()).toBe('This change needs Typst source. Open Typst to edit it.')
+  })
+
+  it('Close hides the panel until the selection comes back to the picture', async () => {
+    const { wrapper } = await selectPicture('media-edit-remove')
+    await wrapper.get('.image-controls button[aria-label="Close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+    const editor = wrapper.get('[role="textbox"]').element
+    expect(document.activeElement).toBe(editor)
+    await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 }); await flushPromises()
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+    // The selection leaves the picture for the caret after `a`, and comes back.
+    expect(wrapper.findComponent(VisualDocument).vm.restoreSelection({ anchor: 29, head: 29, affinity: 'after' })).toBe(true)
+    await flushPromises()
+    await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 }); await flushPromises()
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(true)
+  })
+
+  it('moves the panel with the picture on scroll until it closes', async () => {
+    const { wrapper } = await selectPicture('media-edit-remove')
+    const figure = wrapper.get('figure.visual-media').element
+    const moved = new DOMRect(40, 300, 500, 200)
+    vi.spyOn(figure, 'getBoundingClientRect').mockReturnValue(moved)
+    const removed = vi.spyOn(window, 'removeEventListener')
+    document.dispatchEvent(new Event('scroll'))
+    await new Promise(resolve => requestAnimationFrame(resolve)); await flushPromises()
+    expect(wrapper.getComponent(ImageControls).props('anchor')).toBe(moved)
+    await wrapper.get('.image-controls button[aria-label="Close"]').trigger('click'); await flushPromises()
+    expect(removed).toHaveBeenCalledWith('scroll', expect.any(Function), true)
+    expect(removed).toHaveBeenCalledWith('resize', expect.any(Function))
+  })
+
+  it('has no controls for a YouTube block', async () => {
+    const { wrapper } = await selectPicture('media-youtube-after-text')
+    expect(wrapper.find('figure.visual-media.ProseMirror-selectednode').exists()).toBe(true)
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+  })
 })

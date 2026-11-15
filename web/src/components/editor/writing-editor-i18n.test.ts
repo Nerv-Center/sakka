@@ -16,6 +16,7 @@ import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
 import InsertImageDialog from './InsertImageDialog.vue'
+import ImageControls from './ImageControls.vue'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
 // The build compiles locale JSON to message ASTs: static text, or items that mix text and named parameters.
@@ -68,7 +69,8 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
 }
 // File names and sizes in the image dialog are data, not locale strings.
 const images: MediaItem[] = [{ name: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, kind: 'image' }]
-const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png']
+// So are the image controls' file name, the width slider's marks and its unit.
+const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png', '25', '50', '75', '100', '%']
 async function mountImageDialog(list: () => Promise<MediaItem[]>, after?: (wrapper: VueWrapper) => Promise<void>, upload: EditorMediaOperations['upload'] = async () => { throw new MediaUploadError('too_large') }) {
   const media: EditorMediaOperations = { list, resolve: async () => undefined, upload }
   const wrapper = keep(mount(InsertImageDialog, { props: { media, usedNames: ['blog/cat.png'], title: '⟦Insert image⟧', confirmLabel: '⟦Insert⟧' }, global, attachTo: document.body }))
@@ -133,6 +135,8 @@ const components: [string, () => Promise<Element>][] = [
   ['InsertImageDialog while loading', () => mountImageDialog(() => new Promise(() => {}))],
   ['InsertImageDialog when loading failed', () => mountImageDialog(async () => { throw new Error('offline') })],
   ['InsertImageDialog empty', () => mountImageDialog(async () => [])],
+  ['ImageControls', async () => keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
+    anchor: new DOMRect(0, 0, 400, 300) }, global, attachTo: document.body })).element],
 ]
 
 it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {

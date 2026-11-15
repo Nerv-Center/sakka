@@ -169,6 +169,27 @@
     "loadFailed": "Could not load images.",
     "retry": "Retry"
   },
+  "imageControls": {
+    "close": "Close",
+    "align": "Align",
+    "left": "Left",
+    "centre": "Centre",
+    "right": "Right",
+    "fit": "Fit",
+    "contain": "Contain",
+    "cover": "Cover",
+    "stretch": "Stretch",
+    "width": "Width",
+    "scaling": "Scaling",
+    "smooth": "Smooth",
+    "pixelated": "Pixelated",
+    "alt": "Alt text",
+    "caption": "Caption",
+    "replace": "Replace",
+    "remove": "Remove",
+    "replaceTitle": "Replace image",
+    "replaceConfirm": "Replace"
+  },
   "upload": {
     "failed": "Upload failed: {reason}.",
     "reason": {
