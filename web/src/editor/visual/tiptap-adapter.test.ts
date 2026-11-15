@@ -4,7 +4,7 @@ import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { TextSelection } from '@tiptap/pm/state'
-import { attachVisualEditor } from './tiptap-adapter'
+import { attachVisualEditor, modKey } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
 import { testLabels } from './test-labels'
 import { projectionFixture } from './test-projections'
@@ -301,6 +301,27 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe('_one_ two')
     editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
     expect(session.snapshot().document.body).toBe('_one_ two')
+  })
+  it('Ctrl+B on a selected space inside bold changes nothing and reports nothing', () => {
+    const { body, projection } = projectionFixture('bold-pair-merged')
+    const { editor, session, rejected } = fixture(body, projection)
+    select(editor, 2, 3); ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('Mod-b uses Cmd on macOS', () => {
+    const control = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }), command = new KeyboardEvent('keydown', { key: 'b', metaKey: true })
+    expect([modKey(control), modKey(command)]).toEqual([true, false])
+    // The editor's own keymap reads the platform once when it loads, so Ctrl+B on a stubbed
+    // Mac still reaches it; Cmd+B shows that this handler follows the platform.
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    try {
+      expect([modKey(control), modKey(command)]).toEqual([false, true])
+      const { editor, session } = fixture('one two')
+      select(editor, 1, 4)
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', metaKey: true, bubbles: true, cancelable: true }))
+      expect(session.snapshot().document.body).toBe('*one* two')
+    } finally { platform.mockRestore() }
   })
   it('drops a mark edit on a locally built block without a message', () => {
     const { editor, session, bridge, rejected } = fixture('one two')

@@ -113,25 +113,58 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
     }
   }
 
-  // Retained punctuation directly next to a written or removed delimiter is escaped so it keeps
-  // its display (`*/` ends a comment, `a_*` opens emphasis); raw code text has no escapes.
+  // Retained identity-spelled punctuation next to a delimiter is escaped where it would change
+  // meaning. A removed delimiter joins its neighbours, so punctuation on both sides is escaped
+  // (`-` reaching a line start, `-` and `-` making `--`); brackets are left to the pair rule
+  // below. Next to a written delimiter only `/` beside `*` (`*/`, `/*`) and `*` or `_` (no longer
+  // inside a word) change meaning. Raw code text has no escapes.
   const escapes = new Set<number>()
   for (const block of blocks) {
     const gone = block.deleted.map(token => token.range)
     const inside = (at: number) => gone.find(range => range.from <= at && at < range.to)
     const left = (at: number) => { for (let range = inside(at); range; range = inside(at)) at = range.from - 1; return at }
     const right = (at: number) => { for (let range = inside(at); range; range = inside(at)) at = range.to; return at }
-    const changed = [...block.items.filter((item): item is Token => item.kind === 'token' && item.added).map(token => token.range), ...gone]
+    const changed = [...block.items.filter((item): item is Token => item.kind === 'token' && item.added), ...block.deleted]
     const code = (at: number) => block.items.some(item => item.kind === 'piece' && item.run.range.from <= at && at < item.run.range.to && item.run.marks.some(value => value.kind === 'code'))
-    for (const range of changed) {
-      const before = left(range.from - 1), after = right(range.to)
-      // A delimiter after an embedded expression or a break could extend it (`#x_`, `\*`).
+    for (const token of changed) {
+      const before = left(token.range.from - 1), after = right(token.range.to), written = token.added
+      // Only a break child is accepted beside a delimiter (any other embedded child takes away the
+      // block's mark capability), and a delimiter right after its `\` would be escaped by it.
       const owner = block.items.find((item): item is Other => item.kind === 'other' && item.node.range.from <= before && before < item.node.range.to)
-      if (owner && raw[before] !== 93 && raw[before] !== 41) return reject('unsupported_edit')
+      if (owner && (owner.node.kind !== 'break' || raw[before] === 92)) return reject('unsupported_edit')
       // Typst skips blanks at a line start: a removed opener must not leave one there.
-      if (range.from < range.to && blank(raw[after]) && lineStartBytes(raw, before + 1, block.node)) return reject('unsupported_edit')
-      for (const at of [before, after]) if (jointByte(raw, block.node, at) && !code(at)) escapes.add(at)
+      if (!written && blank(raw[after]) && lineStartBytes(raw, before + 1, block.node)) return reject('unsupported_edit')
+      for (const at of [before, after]) {
+        if (!jointByte(raw, block.node, at) || code(at)) continue
+        const byte = raw[at]!
+        if (written ? byte === 42 || byte === 95 || byte === 47 && token.text === '*' : byte !== 91 && byte !== 93) escapes.add(at)
+      }
     }
+  }
+  // A literal `[` and `]` pair counts as nesting in Typst markup, and a `]` ends a bold or italic
+  // span early. A pair that a span now separates, or whose other bracket is escaped, is escaped
+  // whole; a bracket with no partner inside a new or changed span is refused.
+  for (const block of blocks) {
+    const closers = new Map(block.items.flatMap(item => item.kind === 'token' && !item.open ? [[item.pair!, item] as const] : []))
+    const changedSpan = (opener: Token) => { const closer = closers.get(opener); return opener.added || !closer || closer.added || closer.source !== opener.source }
+    const brackets: { at: number; open: boolean; spans: Token[] }[] = [], stack: Token[] = []
+    for (const item of block.items) {
+      if (item.kind === 'token') { if (item.open) stack.push(item); else stack.pop(); continue }
+      if (item.kind !== 'piece' || item.run.marks.some(value => value.kind === 'code')) continue
+      for (const map of item.run.maps) {
+        if (map.kind !== 'identity') continue
+        for (let at = map.range.from; at < map.range.to; at++) if (raw[at] === 91 || raw[at] === 93) brackets.push({ at, open: raw[at] === 91, spans: [...stack] })
+      }
+    }
+    const open: typeof brackets = [], lone: typeof brackets = []
+    for (const bracket of brackets) {
+      if (bracket.open) { open.push(bracket); continue }
+      const partner = open.pop()
+      if (!partner) { lone.push(bracket); continue }
+      const split = partner.spans.length !== bracket.spans.length || partner.spans.some((span, index) => span !== bracket.spans[index])
+      if (split || escapes.has(partner.at) !== escapes.has(bracket.at)) { escapes.add(partner.at); escapes.add(bracket.at) }
+    }
+    if ([...lone, ...open].some(bracket => bracket.spans.some(changedSpan))) return reject('unsupported_edit')
   }
   const respelled = [...escapes].map(at => ({ range: { from: at, to: at + 1 }, expected: String.fromCharCode(raw[at]!), insert: '\\' + String.fromCharCode(raw[at]!) }))
   let edits = joinContiguous(raw, [...marked, ...respelled].sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to))
@@ -213,8 +246,19 @@ function sequence(node: EditableNode, from: number, to: number, source: (range: 
 /** Wrap each selected piece that lacks the mark in a new pair of delimiters. */
 function wrap(block: Block, mark: 'strong' | 'emphasis'): boolean {
   for (let index = 0; index < block.items.length; index++) {
-    const item = block.items[index]!
+    let item = block.items[index]!
     if (item.kind !== 'piece' || !item.selected || item.run.marks.some(value => value.kind === mark)) continue
+    // After a forced line break the opener goes after the blanks that follow it, never right after its `\`.
+    const previous = block.items[index - 1]
+    if (previous?.kind === 'other' && previous.node.kind === 'break') {
+      const blanks = /^\s*/.exec(item.run.text)![0].length
+      if (blanks === item.run.text.length) continue
+      if (blanks) {
+        const rest: Piece = { kind: 'piece', run: sliceRun(item.run, blanks, item.run.text.length), selected: true }
+        block.items.splice(index, 1, { kind: 'piece', run: sliceRun(item.run, 0, blanks), selected: true }, rest)
+        item = rest; index++
+      }
+    }
     const opener: Token = { kind: 'token', open: true, mark, text: delimiters[mark], range: point(item.run.range.from), added: true }
     const closer: Token = { kind: 'token', open: false, mark, text: delimiters[mark], range: point(item.run.range.to), added: true, pair: opener }
     block.items.splice(index, 1, opener, item, closer); index += 2

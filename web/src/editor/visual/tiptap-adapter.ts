@@ -3,7 +3,7 @@ import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
 import { isTable } from './table-projection'
-import type { Editor } from '@tiptap/core'
+import { isiOS, isMacOS, type Editor } from '@tiptap/core'
 import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
@@ -181,6 +181,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /** Bold or italic over PM positions [from, to), which may cross runs and blocks; a stale refusal stays silent as for range edits. */
   function format(mark: MarkEdit['mark'], action: MarkEdit['action'], from: number, to: number): boolean {
+    // Spaces alone have nothing to format: no edit and no message.
+    if (!editor.state.doc.textBetween(from, to, ' ', '\ufffc').trim()) return false
     const rawFrom = pointToRaw(frame, from, 'start'), rawTo = pointToRaw(frame, to, 'end')
     if (rawFrom === undefined || rawTo === undefined || rawFrom >= rawTo) { report('unsupported_edit'); return false }
     const forward = editor.state.selection.anchor <= editor.state.selection.head
@@ -369,7 +371,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { redo(); event.preventDefault(); return true }
       if (event.key === 'Tab' && tabCell(event.shiftKey)) { event.preventDefault(); return true }
       // Ctrl+Shift+B stays with the editor's own shortcuts.
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && (event.key.toLowerCase() === 'b' || event.key.toLowerCase() === 'i')) {
+      if (modKey(event) && !event.shiftKey && !event.altKey && (event.key.toLowerCase() === 'b' || event.key.toLowerCase() === 'i')) {
         synchronizeDOMSelection()
         run({ kind: 'inlineMark', mark: event.key.toLowerCase() === 'b' ? 'strong' : 'emphasis', action: 'toggle' })
         event.preventDefault(); return true
@@ -432,6 +434,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       session.closeHistoryGroup()
     },
   }
+}
+/** The platform's Mod key as the editor's own `Mod-` shortcuts read it: Cmd on Apple systems, Ctrl elsewhere. */
+export function modKey(event: KeyboardEvent): boolean {
+  return isMacOS() || isiOS() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
 }
 function findRun(frame: VisualFrame, from: number, to: number, marks?: readonly Mark[]): VisualRun | undefined {
   const candidates = frame.runs.filter(item => from >= item.from && to <= item.to)

@@ -44,6 +44,14 @@ const cases: Case[] = [
   { name: 'escapes a slash after new bold', source: 'slash-after-word', from: 2, to: 4, action: 'toggle', result: 'bold-slash-after', body: 'x *a\\/* y' },
   { name: 'escapes an underscore next to new bold', source: 'underscore-in-word', from: 2, to: 4, action: 'toggle', result: 'bold-underscore-in-word', body: 'x *a\\_*b y' },
   { name: 'bolds a table cell', source: 'table-after-paragraph', from: 23, to: 24, action: 'toggle', result: 'table-cell-bold', body: 'a\n\n#table(columns: 1, [*b*])' },
+  { name: 'keeps a bracket pair inside new bold as it is', source: 'brackets-in-paragraph', from: 2, to: 7, action: 'toggle', result: 'bold-around-brackets', body: 'x *[a] y*' },
+  { name: 'escapes a bracket pair that new bold splits at its end', source: 'brackets-in-paragraph', from: 3, to: 7, action: 'toggle', result: 'bold-splitting-brackets-end', body: 'x \\[*a\\] y*' },
+  { name: 'escapes a bracket pair that new bold splits at its start', source: 'brackets-in-paragraph', from: 0, to: 3, action: 'toggle', result: 'bold-splitting-brackets-start', body: '*x \\[*a\\] y' },
+  { name: 'leaves a comma after new bold as it is', source: 'comma-after-word', from: 6, to: 11, action: 'toggle', result: 'bold-before-comma', body: 'Hello *world*, then' },
+  { name: 'leaves parentheses around new bold as they are', source: 'parenthesised-word', from: 1, to: 5, action: 'toggle', result: 'bold-in-parentheses', body: '(*more*).' },
+  { name: 'bolds both sides of a forced line break', source: 'forced-break-paragraph', from: 0, to: 9, action: 'toggle', result: 'bold-around-forced-break', body: '*one *\\\n*two*' },
+  { name: 'escapes an enum period that removing bold exposes', source: 'bold-enum-text', from: 1, to: 5, action: 'toggle', result: 'enum-text-escaped', body: '1\\. x' },
+  { name: 'escapes a list marker that removing bold exposes', source: 'bold-list-text', from: 1, to: 4, action: 'toggle', result: 'list-text-escaped', body: '\\- x' },
 ]
 function check(entry: Case): RangePlan {
   const { body, projection } = projectionFixture(entry.source), owner = session(body)
@@ -96,6 +104,11 @@ describe('bold and italic across runs and paragraphs', () => {
   it("refuses a removal that leaves another mark's delimiter inside a word", () => {
     // "_a_b": the italic closer would sit between two letters and become text.
     expect(plan('italic-then-bold', markEdit(4, 5, 'remove'))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses new bold around a bracket with no partner', () => {
+    // Inside bold an open `[` would hold the closer back.
+    expect(plan('open-bracket-in-paragraph', markEdit(2, 5, 'toggle'))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
   it('refuses a selection that holds code', () => {
