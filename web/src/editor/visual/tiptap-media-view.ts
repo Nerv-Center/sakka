@@ -5,7 +5,7 @@ import type { EditorView, NodeView, ViewMutationRecord } from '@tiptap/pm/view'
 import type { EditorMediaOperations } from './editor-host'
 import type { WritingViewLabels } from './tiptap-presentation'
 import type { MediaAttributes } from './media-attributes'
-import { youtubeId } from './video-link'
+import { YOUTUBE_ID, youtubeId } from './video-link'
 
 export type MediaViewOptions = { media: EditorMediaOperations; labels: WritingViewLabels }
 
@@ -92,7 +92,8 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
     frame.classList.add('visual-youtube'); frame.setAttribute('role', 'img'); frame.dataset.state = 'loaded'
     play.append(icon('i-carbon-play-filled-alt')); name.textContent = labels.youtube
     frame.append(title, play, name); label(source)
-    const id = youtubeId(source)
+    // `sakka.typ` also takes a bare video id.
+    const id = youtubeId(source) ?? (YOUTUBE_ID.test(source) ? source : undefined)
     if (id) options.media.videoTitle?.(id, signal).then(found => { if (current() && typeof found === 'string' && found) label(found) }, () => {})
   }
   function draw() {

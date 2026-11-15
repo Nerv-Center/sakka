@@ -2,6 +2,7 @@
 import { typstString } from '../typst-string'
 import { inlineNodes, planVisualEdit, rawToDisplay } from './projection'
 import { tableInsertionPadding } from './table-authoring'
+import { YOUTUBE_ID } from './video-link'
 import type { DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { EditableNode, LiteralRun, Projection, RawEdit } from './types'
 
@@ -9,15 +10,20 @@ export type MediaInsert = { call: 'media'; name: string } | { call: 'youtube'; v
 /** `before` names a top-level node; `block === nodes.length` means the end of the body. */
 export type InsertPoint = { kind: 'caret'; selection: RawSelection } | { kind: 'before'; block: number }
 
-const size = (text: string) => new TextEncoder().encode(text).length
-const videoId = /^[A-Za-z0-9_-]{11}$/
+const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
+const size = (text: string) => encoder.encode(text).length
+const label = /^<[^\s<>]+>$/
+const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
 
 /**
  * Inserts the call as its own block:
  * - a collapsed caret in an unmarked run of a plain paragraph splits the paragraph there, or goes
  *   before or after it at its edges;
  * - a caret anywhere else goes after the top-level block holding it;
- * - a drop point goes at the start of the named block, or at the end of the body.
+ * - a drop point goes at the start of the named block's line when only indentation precedes it, at
+ *   the block's start otherwise, or at the end of the body.
+ * Labels that follow the chosen point belong to the element before it, so the call goes after them;
+ * text after the last label on its line refuses the insert.
  * Missing paragraph breaks around the block are added. When no earlier `sakka.typ` import binds the
  * call, its import list is extended, or a new import is written at the start of the body.
  * Insertion after a point where `media` or `youtube` is rebound is refused.
@@ -27,9 +33,11 @@ export function planMediaInsert(projection: Projection, insert: MediaInsert, poi
   if (projection.revision !== snapshot.revision || projection.mode !== 'visual') return reject('stale_revision')
   const call = callText(insert)
   if (call === undefined) return reject()
-  const body = snapshot.document.body
-  const at = point.kind === 'caret' ? caretPoint(projection, point.selection, snapshot) : dropPoint(projection, point.block)
-  if (typeof at !== 'number') return at ?? reject()
+  const body = snapshot.document.body, raw = encoder.encode(body)
+  const chosen = point.kind === 'caret' ? caretPoint(projection, point.selection, snapshot) : dropPoint(projection, point.block, raw)
+  if (typeof chosen !== 'number') return chosen ?? reject()
+  const at = passLabels(raw, chosen)
+  if (at === undefined) return reject()
   if (projection.mediaInsertionEnd !== undefined && at > projection.mediaInsertionEnd) return reject()
   const padding = tableInsertionPadding(body, at)
   if (!padding) return reject('invalid_boundary')
@@ -49,7 +57,7 @@ export function planMediaInsert(projection: Projection, insert: MediaInsert, poi
 
 function callText(insert: MediaInsert): string | undefined {
   if (insert.call === 'media') return typeof insert.name === 'string' && insert.name ? `#media(${typstString(insert.name)})` : undefined
-  if (insert.call === 'youtube') return typeof insert.videoId === 'string' && videoId.test(insert.videoId) ? `#youtube("https://www.youtube.com/watch?v=${insert.videoId}")` : undefined
+  if (insert.call === 'youtube') return typeof insert.videoId === 'string' && YOUTUBE_ID.test(insert.videoId) ? `#youtube("https://www.youtube.com/watch?v=${insert.videoId}")` : undefined
   return undefined
 }
 
@@ -60,11 +68,15 @@ function caretPoint(projection: Projection, selection: RawSelection, snapshot: S
   const holds = (node: { range: { from: number; to: number } }) => node.range.from <= head && head <= node.range.to
   if (selection.anchor === head) {
     const paragraph = projection.nodes.find((node): node is EditableNode => node.kind === 'editable' && node.role === undefined && holds(node))
-    const run = paragraph && inlineNodes(paragraph).find((run): run is LiteralRun => run.kind === 'text' && !run.marks.length && rawToDisplay(run, head) !== undefined)
-    if (paragraph && run) {
+    let run: LiteralRun | undefined, display: number | undefined
+    for (const child of paragraph ? inlineNodes(paragraph) : []) {
+      if (child.kind !== 'text' || child.marks.length) continue
+      display = rawToDisplay(child, head)
+      if (display !== undefined) { run = child; break }
+    }
+    if (paragraph && run && display !== undefined) {
       if (head === paragraph.range.from) return head
       if (head === paragraph.range.to) return head
-      const display = rawToDisplay(run, head)!
       const proved = planVisualEdit(projection, { kind: 'paragraph', nodeRange: paragraph.range,
         selection: { runRange: run.range, anchor: display, head: display, affinity: selection.affinity } }, snapshot)
       return 'kind' in proved ? proved : head
@@ -74,9 +86,37 @@ function caretPoint(projection: Projection, selection: RawSelection, snapshot: S
   return node?.range.to
 }
 
-function dropPoint(projection: Projection, block: number): number | undefined {
+/** The byte offset for a drop point, at the start of its line when only indentation precedes the block. */
+function dropPoint(projection: Projection, block: number, raw: Uint8Array): number | undefined {
   if (!Number.isInteger(block) || block < 0 || block > projection.nodes.length) return undefined
   if (block === projection.nodes.length) return projection.byteLength
   const node = projection.nodes[block]!
-  return node.kind === 'opaque' && node.reason === 'paragraph_separator' ? undefined : node.range.from
+  if (node.kind === 'opaque' && node.reason === 'paragraph_separator') return undefined
+  let line = node.range.from
+  while (line > 0 && (raw[line - 1] === 32 || raw[line - 1] === 9)) line--
+  return line === 0 || raw[line - 1] === 10 || raw[line - 1] === 13 ? line : node.range.from
+}
+
+/**
+ * The offset after the labels that follow `at` across spaces and line breaks, or `at` when none do.
+ * Undefined when text follows the last label on its line: the call cannot go between them.
+ */
+function passLabels(raw: Uint8Array, at: number): number | undefined {
+  let end = at
+  for (;;) {
+    let from = end
+    while (from < raw.length && blank(raw[from])) from++
+    if (raw[from] !== 60) break
+    let to = from + 1
+    while (to < raw.length && !blank(raw[to]) && raw[to] !== 60 && raw[to] !== 62) to++
+    if (raw[to] !== 62) break
+    let text: string
+    try { text = decoder.decode(raw.subarray(from, to + 1)) } catch { break }
+    if (!label.test(text)) break
+    end = to + 1
+  }
+  if (end === at) return at
+  let rest = end
+  while (rest < raw.length && (raw[rest] === 32 || raw[rest] === 9)) rest++
+  return rest === raw.length || raw[rest] === 10 || raw[rest] === 13 ? end : undefined
 }

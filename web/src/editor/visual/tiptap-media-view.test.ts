@@ -138,6 +138,12 @@ it('shows a YouTube frame with the link as title when the host has no title', as
   expect(videoTitle).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(AbortSignal))
 })
 
+it('asks for the title of a bare video id', () => {
+  const videoTitle = vi.fn(async () => undefined)
+  show('media-youtube', operations({}, { videoTitle }), rename('dQw4w9WgXcQ'))
+  expect(videoTitle).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(AbortSignal))
+})
+
 it('asks for the title of a youtu.be link by its video id', () => {
   const videoTitle = vi.fn(async () => undefined)
   show('media-youtube', operations({}, { videoTitle }), rename('https://youtu.be/dQw4w9WgXcQ?si=x'))

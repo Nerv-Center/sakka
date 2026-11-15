@@ -44,6 +44,20 @@ const afterCall = (body: string, call: string): RawSelection => {
   return { anchor: at, head: at, affinity: 'after' }
 }
 
+/**
+ * `body` is the named fixture's body, and in its parsed projection the label sits in the gap right
+ * after the `role` block, ahead of the media block.
+ */
+function expectLabelOn(name: string, body: string, label: string, role: 'heading' | 'paragraph') {
+  const parsed = projectionFixture(name)
+  expect(body).toBe(parsed.body)
+  const nodes = parsed.projection.nodes, media = nodes.findIndex(node => node.kind === 'editable' && node.role === 'media')
+  const gap = nodes[media - 1]!, owner = nodes[media - 2]!
+  expect(gap.kind).toBe('opaque')
+  expect(new TextDecoder().decode(new TextEncoder().encode(body).subarray(gap.range.from, gap.range.to)).trim()).toBe(label)
+  expect(owner.kind === 'editable' ? owner.role ?? 'paragraph' : owner.kind).toBe(role)
+}
+
 describe('planMediaInsert', () => {
   it('splits a plain paragraph at the caret', () => {
     const { planned, body, after } = insert('media-insert-paragraph', CAT, caret(1))
@@ -127,6 +141,53 @@ describe('planMediaInsert', () => {
   })
   it('refuses a split that would start a list item', () => {
     expect(refused('media-insert-list-marker', CAT, caret(2))).toBe('unsupported_edit')
+  })
+  it('returns the refusal of the paragraph split proof', () => {
+    const { body, projection } = projectionFixture('media-insert-split-comment'), owner = session(body)
+    const node = projection.nodes[0] as EditableNode
+    const proof = planVisualEdit(projection, { kind: 'paragraph', nodeRange: node.range, selection: { runRange: node.children![0]!.range, anchor: 2, head: 2, affinity: 'after' } }, owner.snapshot())
+    expect(rejected(proof)).toBe('unsupported_edit')
+    expect(refused('media-insert-split-comment', CAT, caret(2))).toBe('unsupported_edit')
+  })
+  it('keeps a label after a heading on the heading', () => {
+    for (const point of [caret(3), before(1)]) {
+      const { body } = insert('media-insert-heading-label', CAT, point)
+      expect(body).toBe(IMPORT + '= Title <intro>\n\n#media("cat.png")\n\nSee @intro.')
+      expectLabelOn('media-inserted-heading-label', body, '<intro>', 'heading')
+    }
+  })
+  it('keeps a label on the next line on the heading', () => {
+    const { body } = insert('media-insert-heading-label-line', CAT, caret(3))
+    expect(body).toBe(IMPORT + '= Title\n<intro>\n\n#media("cat.png")\n\nBody')
+    expectLabelOn('media-inserted-heading-label-line', body, '<intro>', 'heading')
+  })
+  it('keeps a label after a paragraph break on the paragraph', () => {
+    for (const point of [caret(4), before(1)]) {
+      const { body } = insert('media-insert-paragraph-label', CAT, point)
+      expect(body).toBe(IMPORT + 'Text\n\n<l>\n\n#media("cat.png")\n\nBody')
+      expectLabelOn('media-inserted-paragraph-label', body, '<l>', 'paragraph')
+    }
+  })
+  it('refuses a label followed by more text on its line', () => {
+    expect(refused('media-insert-heading-label-text', CAT, caret(3))).toBe('unsupported_edit')
+  })
+  it('merges the import item and the call at the end of an import-only body', () => {
+    for (const point of [caret(bytes('#import "sakka.typ": youtube')), before(1)]) {
+      const { body, planned } = insert('media-insert-import-only', CAT, point)
+      expect(planned.edits).toEqual([{ range: { from: 28, to: 28 }, expected: '', insert: ', media\n\n#media("cat.png")\n\n' }])
+      expect(body).toBe('#import "sakka.typ": youtube, media\n\n#media("cat.png")\n\n')
+      expect(planned.selectionAfter).toEqual(afterCall(body, '#media("cat.png")'))
+    }
+  })
+  it('accepts an insertion at the start of a binding that shadows media', () => {
+    const { body, projection } = projectionFixture('media-insert-binding-paragraph')
+    expect(projection.mediaInsertionEnd).toBe(projection.nodes[3]!.range.from)
+    expect(insert('media-insert-binding-paragraph', CAT, before(3)).body).toBe(body.replace('#let', '#media("cat.png")\n\n#let'))
+    expect(insert('media-insert-shadowed', CAT, before(2)).body).toBe('#import "sakka.typ": media\n\nText\n\n#media("cat.png")\n\n#let media = 1\n\nAfter')
+  })
+  it('keeps the indentation of the block a drop point names', () => {
+    const { body } = insert('media-insert-indented', CAT, before(2))
+    expect(body).toBe(IMPORT + 'First\n\n#media("cat.png")\n\n  Second')
   })
   it('refuses a caret with no block', () => {
     expect(refused('media-insert-paragraph', CAT, caret(3))).toBe('unsupported_edit')

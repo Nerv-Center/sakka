@@ -17,11 +17,11 @@ describe('youtubeId', () => {
       'https://music.youtube.com/watch?v=dQw4w9WgXcQ', 'javascript:alert(1)', 'https://user@www.youtube.com/watch?v=dQw4w9WgXcQ',
       'https://user:pass@youtu.be/dQw4w9WgXcQ', 'https://www.youtube.com:8443/watch?v=dQw4w9WgXcQ', 'ftp://youtu.be/dQw4w9WgXcQ',
       'https://youtu.be/dQw4w9WgXcQ//', 'https://youtube.com/shorts/dQw4w9WgXcQ/extra', 'https://youtu.be/embed/dQw4w9WgXcQ',
-      'https://youtube-nocookie.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/watch', 'dQw4w9WgXcQ', '', 'not a link'])
+      'https://youtube-nocookie.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/watch', 'https://www.youtube.com/watchlater?v=dQw4w9WgXcQ', 'dQw4w9WgXcQ', '', 'not a link'])
       expect(youtubeId(link), link).toBeUndefined()
   })
 })
 
-it('lists the video extensions sakka.typ draws as a video', () => {
+it('pins the video extension list', () => {
   expect(VIDEO_EXTENSIONS).toEqual(['.mp4', '.webm', '.mov', '.ogg', '.ogv'])
 })

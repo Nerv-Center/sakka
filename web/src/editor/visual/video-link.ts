@@ -3,7 +3,8 @@
 /** The extensions `sakka.typ` draws as a video, whatever the stored content type says. Same list as `_video-exts` in sakka_helpers.typ. */
 export const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.ogg', '.ogv'] as const
 
-const videoId = /^[A-Za-z0-9_-]{11}$/
+/** A YouTube video id. */
+export const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/
 const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com'])
 const nocookieHosts = new Set(['youtube-nocookie.com', 'www.youtube-nocookie.com'])
 
@@ -26,5 +27,5 @@ export function youtubeId(link: string): string | undefined {
   if (youtubeHosts.has(host)) id = path === '/watch' ? url.searchParams.get('v') : segment('/shorts/') ?? segment('/embed/')
   else if (host === 'youtu.be') id = segment('/')
   else if (nocookieHosts.has(host)) id = segment('/embed/')
-  return id && videoId.test(id) ? id : undefined
+  return id && YOUTUBE_ID.test(id) ? id : undefined
 }
