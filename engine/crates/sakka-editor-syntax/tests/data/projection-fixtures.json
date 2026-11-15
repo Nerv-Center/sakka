@@ -17551,5 +17551,27 @@
       "canAppendTable": true,
       "tableInsertionEnd": 0
     }
+  },
+  {
+    "name": "media-insert-list-marker",
+    "body": "A - B",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 5,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "A - B"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 5
+    }
   }
 ]

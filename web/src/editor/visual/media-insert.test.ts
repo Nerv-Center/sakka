@@ -125,6 +125,9 @@ describe('planMediaInsert', () => {
     expect(refused('media-insert-paragraph', CAT, caret(1), projection => { projection.revision = 1 })).toBe('stale_revision')
     expect(refused('media-insert-paragraph', CAT, caret(1), projection => { projection.mode = 'source' })).toBe('stale_revision')
   })
+  it('refuses a split that would start a list item', () => {
+    expect(refused('media-insert-list-marker', CAT, caret(2))).toBe('unsupported_edit')
+  })
   it('refuses a caret with no block', () => {
     expect(refused('media-insert-paragraph', CAT, caret(3))).toBe('unsupported_edit')
   })

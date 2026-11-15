@@ -7,6 +7,8 @@ const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: t
 const bytes = (text: string) => encoder.encode(text).length
 const same = (a: ByteRange, b: ByteRange) => a.from === b.from && a.to === b.to
 const point = (at: number): ByteRange => ({ from: at, to: at })
+/** Markers that start a heading, list, enum or term at a line start. */
+const lineStartMarker = /^(?:=+|[-+/]|[0-9]+\.)(?:[ \t\r\n]|$)/
 type Split = { edit: RawEdit; caret: number; nodes: ProjectionNode[] }
 type Wrapper = { range: ByteRange; contentRange: ByteRange; open: string; close: string; mark?: InlineMark }
 
@@ -49,6 +51,8 @@ export function paragraphEdit(node: EditableNode, intent: VisualIntent, body: st
     if (from === wrapper.contentRange.from) editFrom = Math.min(editFrom, wrapper.range.from)
     if (to === wrapper.contentRange.to) editTo = Math.max(editTo, wrapper.range.to)
   }
+  // The second half starts a line: a heading, list, enum or term marker there would change its structure.
+  if (lineStartMarker.test(source({ from: editTo, to: Math.max(editTo, content.to) }).replace(/^[ \t]+/, ''))) return undefined
   const leftClose = [...left].reverse().map(wrapper => wrapper.close).join('')
   const rightOpen = right.map(wrapper => wrapper.open).join('')
   let continuation = ''
