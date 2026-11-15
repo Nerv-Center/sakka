@@ -4,29 +4,9 @@ import { NodeSelection } from '@tiptap/pm/state'
 import type { EditorView, NodeView, ViewMutationRecord } from '@tiptap/pm/view'
 import type { EditorMediaOperations } from './editor-host'
 import type { WritingViewLabels } from './tiptap-presentation'
-import type { MediaDetails, MediaValue } from './types'
+import type { MediaAttributes } from './media-attributes'
 
 export type MediaViewOptions = { media: EditorMediaOperations; labels: WritingViewLabels }
-type Align = 'left' | 'center' | 'right'
-/** What the view draws for a media block, with `sakka.typ`'s defaults filled in. */
-export type MediaAttributes = {
-  block: number; kind: MediaDetails['kind']; call: MediaDetails['call']; source: string
-  alt: string; caption: string | null; align: Align; widthPercent: number | null
-}
-
-const aligns: readonly string[] = ['left', 'center', 'right']
-
-export function mediaAttributes(block: number, media: MediaDetails): MediaAttributes {
-  const value = (name: string): MediaValue | undefined => media.arguments.find(argument => argument.name === name)?.value
-  const alt = value('alt'), caption = value('caption'), align = value('align'), width = value('width')
-  return { block, kind: media.kind, call: media.call, source: media.source.value,
-    alt: alt?.kind === 'string' ? alt.value : '',
-    caption: caption?.kind === 'string' ? caption.value : caption?.kind === 'content' ? caption.text : null,
-    // `sakka.typ` also takes the alignment as a string.
-    align: (align?.kind === 'align' || align?.kind === 'string') && aligns.includes(align.value) ? align.value as Align : 'left',
-    // Lengths, strings and `auto` show at the full column; a ratio shows at its percent.
-    widthPercent: width?.kind === 'ratio' ? Math.min(100, Math.max(1, width.percent)) : null }
-}
 
 /** Media blocks are atoms: the view draws them and selects them, and never edits the source. */
 export function mediaExtension(options: MediaViewOptions) {

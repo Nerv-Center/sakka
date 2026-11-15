@@ -1,4 +1,5 @@
 import { parser } from './typst-parser.js'
+import { typstString } from './typst-string'
 
 /**
  * Parsed parameters of a #media() call.
@@ -25,13 +26,6 @@ export function parseMediaCall(line: string): MediaParams | null {
 const keys = ['align', 'width', 'height', 'fit', 'scaling', 'alt', 'caption'] as const
 type ParamKey = typeof keys[number]
 const nativeSize = /^(?:auto|(?:\d+(?:\.\d*)?|\.\d+)(?:%|pt|mm|cm|in|em))$/
-
-function quote(value: string): string {
-  return '"' + Array.from(value, ch => {
-    if (ch === '"' || ch === '\\') return '\\' + ch
-    return ch.charCodeAt(0) < 32 ? '\\u{' + ch.charCodeAt(0).toString(16) + '}' : ch
-  }).join('') + '"'
-}
 
 function literal(source: string): string | null {
   if (!/^"(?:[^"\\\r\n]|\\(?:["\\nrt]|u\{[0-9a-fA-F]{1,6}\}))*"$/.test(source)) return null
@@ -117,7 +111,7 @@ function argument(key: ParamKey, value: string | undefined): string | null {
     (key === 'scaling' && value === 'smooth') || (key === 'alt' && value === '')) return null
   const native = key === 'align' ? /^(left|center|right)$/.test(value) :
     (key === 'width' || key === 'height') && nativeSize.test(value)
-  return key + ': ' + (native ? value : quote(value))
+  return key + ': ' + (native ? value : typstString(value))
 }
 
 /**
@@ -125,7 +119,7 @@ function argument(key: ParamKey, value: string | undefined): string | null {
  * Only includes non-default parameters.
  */
 export function buildMediaCall(params: MediaParams): string {
-  const args = [quote(params.filename), ...keys.map(key => argument(key, params[key])).filter(value => value !== null)]
+  const args = [typstString(params.filename), ...keys.map(key => argument(key, params[key])).filter(value => value !== null)]
   return `#media(${args.join(', ')})`
 }
 
@@ -135,7 +129,7 @@ export function buildMediaCall(params: MediaParams): string {
 export function replaceMediaOnLine(line: string, params: MediaParams): string {
   const call = mediaCall(line)
   if (!call || call.params.filename !== params.filename) return line
-  const args = [quote(params.filename)]
+  const args = [typstString(params.filename)]
   for (const [key, old] of call.named) {
     if (!keys.includes(key as ParamKey) || !Object.hasOwn(params, key) || params[key as ParamKey] === call.params[key as ParamKey]) {
       args.push(old.raw)

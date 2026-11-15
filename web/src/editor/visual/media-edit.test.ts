@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest'
+import { mediaControls, planMediaChange, planMediaRemove, type MediaChange } from './media-edit'
+import { createSourceSession } from './source-session'
+import { projectionFixture } from './test-projections'
+import type { AppliedTransaction, DocumentDraft, DocumentTransaction, EditRejected, SourceSession } from './document-types'
+import type { MediaNode, Projection } from './types'
+
+const IMPORT = '#import "sakka.typ": media\n\n'
+const bytes = (value: string) => new TextEncoder().encode(value).length
+function session(body: string): SourceSession {
+  const document: DocumentDraft = { body, frontmatter: { raw: '# keep', bodySeparator: '\n\n' }, tableSources: [],
+    metadata: { title: 'Title', tags: [], summary: '', byline: '', draft: true, date: '', publishAt: null,
+      visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null } }
+  return createSourceSession(document)
+}
+const blockOf = (projection: Projection) => projection.nodes.findIndex(node => node.kind === 'editable' && node.role === 'media')
+function fixture(name: string) {
+  const { body, projection } = projectionFixture(name), owner = session(body), block = blockOf(projection)
+  return { body, projection, owner, block, node: projection.nodes[block] as MediaNode }
+}
+/** Plans the change on the named fixture and applies it; returns the plan and the resulting body. */
+function change(name: string, value: MediaChange) {
+  const { projection, owner, block, node } = fixture(name)
+  const planned = planMediaChange(projection, block, value, owner.snapshot())
+  if ('kind' in planned) throw new Error(`rejected: ${planned.code}`)
+  const applied = owner.transact(planned)
+  expect(applied.kind).toBe('applied')
+  return { planned, node, body: (applied as AppliedTransaction).document.body }
+}
+function remove(name: string) {
+  const { projection, owner, block } = fixture(name)
+  const planned = planMediaRemove(projection, block, owner.snapshot())
+  if ('kind' in planned) throw new Error(`rejected: ${planned.code}`)
+  const applied = owner.transact(planned)
+  expect(applied.kind).toBe('applied')
+  return { planned, body: (applied as AppliedTransaction).document.body }
+}
+const rejected = (value: DocumentTransaction | EditRejected) => 'kind' in value ? value.code : 'planned'
+
+describe('planMediaChange', () => {
+  it('changes only the align value', () => {
+    const { planned, node, body } = change('media-edit-align', { name: 'align', value: 'right' })
+    expect(body).toBe(IMPORT + '#media("a.jpg", align: "right", alt: "x")')
+    const align = node.media.arguments.find(argument => argument.name === 'align')!
+    expect(planned.edits).toEqual([{ range: align.valueRange, expected: 'left', insert: '"right"' }])
+  })
+  it('appends a missing argument', () => {
+    expect(change('media-edit-bare', { name: 'width', percent: 50 }).body).toBe(IMPORT + '#media("a.jpg", width: 50%)')
+    expect(change('media-edit-trailing-comma', { name: 'width', percent: 50 }).body).toBe(IMPORT + '#media("a.jpg", width: 50%,)')
+  })
+  it('replaces a present width and writes fit and scaling as strings', () => {
+    expect(change('media-edit-alt-width', { name: 'width', percent: 100 }).body).toBe(IMPORT + '#media("a.jpg", alt: "x", width: 100%)')
+    expect(change('media-edit-bare', { name: 'fit', value: 'contain' }).body).toBe(IMPORT + '#media("a.jpg", fit: "contain")')
+    expect(change('media-edit-bare', { name: 'scaling', value: 'pixelated' }).body).toBe(IMPORT + '#media("a.jpg", scaling: "pixelated")')
+  })
+  it('refuses a width that is not a whole percent from 1 to 100', () => {
+    const { projection, owner, block } = fixture('media-edit-bare')
+    for (const percent of [0, 101, 50.5, Number.NaN]) expect(rejected(planMediaChange(projection, block, { name: 'width', percent }, owner.snapshot()))).toBe('unsupported_edit')
+  })
+  it('removes an emptied alt text with its comma', () => {
+    expect(change('media-edit-alt-width', { name: 'alt', text: '' }).body).toBe(IMPORT + '#media("a.jpg", width: 50%)')
+  })
+  it('records nothing for an unchanged value or an emptied absent argument', () => {
+    for (const [name, value] of [['media-edit-alt-width', { name: 'alt', text: 'x' }], ['media-edit-alt-width', { name: 'width', percent: 50 }],
+      ['media-edit-bare', { name: 'caption', text: '' }]] as const) {
+      const { projection, owner, block } = fixture(name)
+      const planned = planMediaChange(projection, block, value, owner.snapshot()) as DocumentTransaction
+      expect(planned.edits).toEqual([])
+      expect(owner.transact(planned).kind).toBe('applied')
+      expect(owner.undo()).toBeUndefined()
+    }
+  })
+  it('writes alt text as an escaped string', () => {
+    expect(change('media-edit-alt-width', { name: 'alt', text: 'say "hi" \\ ok' }).body).toBe(IMPORT + '#media("a.jpg", alt: "say \\"hi\\" \\\\ ok", width: 50%)')
+  })
+  it('writes a caption as escaped content', () => {
+    expect(change('media-edit-bare', { name: 'caption', text: 'costs $5 [draft]' }).body).toBe(IMPORT + '#media("a.jpg", caption: [costs \\$5 \\[draft\\]])')
+  })
+  it('refuses a caption with a line break', () => {
+    const { projection, owner, block } = fixture('media-edit-bare')
+    for (const text of ['a\nb', 'a\rb', 'a\u000bb', 'a\u000cb', 'a\u0085b', 'a\u2028b', 'a\u2029b'])
+      expect(rejected(planMediaChange(projection, block, { name: 'caption', text }, owner.snapshot()))).toBe('unsupported_edit')
+  })
+  it('replaces the source name only', () => {
+    const { planned, node, body } = change('media-edit-alt-width', { name: 'source', value: 'b.png' })
+    expect(body).toBe(IMPORT + '#media("b.png", alt: "x", width: 50%)')
+    expect(planned.edits).toEqual([{ range: node.media.source.valueRange, expected: '"a.jpg"', insert: '"b.png"' }])
+    const { projection, owner, block } = fixture('media-edit-bare')
+    expect(rejected(planMediaChange(projection, block, { name: 'source', value: '' }, owner.snapshot()))).toBe('unsupported_edit')
+  })
+  it('keeps the block selected as one undo step', () => {
+    const { planned, node } = change('media-edit-bare', { name: 'width', percent: 50 })
+    expect(planned).toMatchObject({ origin: 'toolbar', historyGroup: 'media:change:0',
+      selection: { anchor: node.range.from, head: node.range.to, affinity: 'after' },
+      selectionAfter: { anchor: node.range.from, head: node.range.to + bytes(', width: 50%'), affinity: 'after' } })
+  })
+  it('accepts only an image media block', () => {
+    const youtube = projectionFixture('media-youtube'), video = projectionFixture('media-video')
+    expect(rejected(planMediaChange(youtube.projection, blockOf(youtube.projection), { name: 'align', value: 'left' }, session(youtube.body).snapshot()))).toBe('unsupported_edit')
+    expect(rejected(planMediaChange(video.projection, blockOf(video.projection), { name: 'align', value: 'left' }, session(video.body).snapshot()))).toBe('unsupported_edit')
+    const { projection, owner } = fixture('media-edit-bare')
+    for (const block of [0, -1, 2, 0.5]) expect(rejected(planMediaChange(projection, block, { name: 'align', value: 'left' }, owner.snapshot()))).toBe('unsupported_edit')
+  })
+  it('refuses a stale projection', () => {
+    const { projection, owner, block, node } = fixture('media-edit-align')
+    owner.transact({ baseRevision: 0, origin: 'source', edits: [{ range: { from: 0, to: 0 }, expected: '', insert: 'x' }], selection: { anchor: 0, head: 0, affinity: 'after' }, historyGroup: 'source' })
+    expect(rejected(planMediaChange(projection, block, { name: 'align', value: 'right' }, owner.snapshot()))).toBe('stale_revision')
+    // Same revision, but the body no longer has the call at the node's offsets.
+    const moved = session('x' + projectionFixture('media-edit-align').body)
+    expect(rejected(planMediaChange(projection, block, { name: 'align', value: 'right' }, moved.snapshot()))).toBe('stale_revision')
+    const local = { ...projection, nodes: projection.nodes.map(value => value === node ? { ...node, structuralRevision: 0 } : value) }
+    expect(rejected(planMediaChange(local, block, { name: 'align', value: 'right' }, session(projectionFixture('media-edit-align').body).snapshot()))).toBe('stale_revision')
+  })
+})
+
+describe('planMediaRemove', () => {
+  it('removes the block and one separator', () => {
+    const { planned, body } = remove('media-edit-remove')
+    expect(body).toBe(IMPORT + 'a\n\nb')
+    expect(planned).toMatchObject({ origin: 'toolbar', historyGroup: 'media:remove:0', selectionAfter: { anchor: bytes(IMPORT + 'a\n\n'), head: bytes(IMPORT + 'a\n\n'), affinity: 'after' } })
+  })
+  it('keeps a comment next to a removed block', () => {
+    expect(remove('media-edit-remove-comment').body).toBe(IMPORT + 'a\n\n// note\n\nb')
+  })
+  it('takes the separator before a block at the end', () => {
+    expect(remove('media-edit-remove-last').body).toBe(IMPORT + 'a\n')
+  })
+  it('removes a youtube block and keeps the import', () => {
+    expect(remove('media-youtube').body).toBe('#import "sakka.typ": youtube')
+  })
+  it('refuses a stale projection or a block that is not media', () => {
+    const { projection, owner, block } = fixture('media-edit-remove')
+    expect(rejected(planMediaRemove(projection, 0, owner.snapshot()))).toBe('unsupported_edit')
+    expect(rejected(planMediaRemove(projection, 1, owner.snapshot()))).toBe('unsupported_edit')
+    expect(rejected(planMediaRemove({ ...projection, revision: 1 }, block, owner.snapshot()))).toBe('stale_revision')
+  })
+})
+
+describe('mediaControls', () => {
+  it('reads every control as sakka.typ does', () => {
+    expect(mediaControls(fixture('media-edit-controls').node)).toEqual({ name: 'cat.png', align: 'center', fit: 'contain', widthPercent: 34, scaling: 'pixelated', alt: 'A cat', caption: 'On the mat' })
+  })
+  it('fills in the defaults', () => {
+    expect(mediaControls(fixture('media-edit-bare').node)).toEqual({ name: 'a.jpg', align: 'left', fit: 'cover', scaling: 'smooth', alt: '', caption: '' })
+    expect(mediaControls(fixture('media-edit-align').node)).toMatchObject({ align: 'left', alt: 'x' })
+  })
+})

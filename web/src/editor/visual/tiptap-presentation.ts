@@ -1,5 +1,6 @@
 import { tableExtensions, type TableViewOptions } from './tiptap-table-view'
-import { mediaAttributes, mediaExtension, type MediaViewOptions } from './tiptap-media-view'
+import { mediaAttributes } from './media-attributes'
+import { mediaExtension, type MediaViewOptions } from './tiptap-media-view'
 import { cellNode, isTable } from './table-projection'
 import type { TableBindingV1 } from './document-types'
 import { Node, type Extensions } from '@tiptap/core'
