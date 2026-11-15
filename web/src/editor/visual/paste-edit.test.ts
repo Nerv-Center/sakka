@@ -118,6 +118,18 @@ const cases: Case[] = [
     result: 'pasted-section-before-word', body: '== Trip notes\n\nDayXYZ', caret: 18 },
   { name: 'pastes one heading inline before the text of a line', source: 'three-letters', from: 0, blocks: [h(2, 'Trip notes')],
     result: 'pasted-heading-before-word', body: 'Trip notesXYZ', caret: 10 },
+  // A space before a kept `*` leaves it an opener.
+  { name: 'pastes paragraphs before bold text after a space', source: 'bold-word', from: 0, blocks: [p('x'), p('D ')],
+    result: 'pasted-before-bold-after-space', body: 'x\n\nD *bold*', caret: 5 },
+  // The paragraph holds its trailing line ending as a space; the line ending stays after the new block.
+  { name: 'pastes one heading over the visible text of the last line', source: 'paragraph-then-line', from: 3, to: 4, blocks: [h(2, 'T')],
+    result: 'pasted-heading-over-last-line', body: 'A\n\n== T\n', caret: 7 },
+  { name: 'pastes one heading over a line before a heading', source: 'line-then-heading', from: 0, to: 1, blocks: [h(2, 'T')],
+    result: 'pasted-heading-over-line-before-heading', body: '== T\n= H', caret: 4 },
+  { name: 'pastes one list item over a line before a list', source: 'list-paragraph-list', from: 5, to: 6, blocks: [li(false, 'y')],
+    result: 'pasted-list-item-over-line-before-list', body: '- a\n\n- y\n- b', caret: 8 },
+  { name: 'pastes one heading over a line and its trailing line ending', source: 'paragraph-then-line', from: 3, to: 5, blocks: [h(2, 'T')],
+    result: 'pasted-heading-over-line-and-break', body: 'A\n\n== T', caret: 7 },
 ]
 function check(entry: Case): RangePlan {
   const { body, projection } = projectionFixture(entry.source), owner = session(body), to = entry.to ?? entry.from
@@ -211,6 +223,13 @@ describe('paste into the writing view', () => {
 
   it('refuses a cut inside a link that runs onto the next line', () => {
     expect(plan('link-across-lines', 2, 2, [p('x'), li(false, 'y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses pasted text ending in a letter before kept bold text', () => {
+    // `*` between two word characters is text to Typst, so the bold run would be left unclosed.
+    for (const [name, at, blocks] of [['bold-word', 0, [p('x'), p('D')]], ['word-then-bold', 2, [p('x'), p('D')]], ['bold-word', 0, [h(2, 'T'), p('D')]]] as const) {
+      expect(plan(name, at, at, [...blocks]), `${name} at ${at}`).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+    }
   })
 
   it('refuses a stale projection', () => {

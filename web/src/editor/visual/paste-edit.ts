@@ -1,9 +1,10 @@
 /**
  * Plans pasted blocks into the source as one edit, with the projection of its result built without
- * the parser. One block goes in inline through the range planner; several blocks split the block
- * they land in. Pasted text is always escaped as text, never read as Typst.
+ * the parser. One block goes in inline through the range planner, except a heading or list item
+ * over a paragraph's whole visible text, which turns the paragraph into it; several blocks split
+ * the block they land in. Pasted text is always escaped as text, never read as Typst.
  */
-import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
+import { displayText, guardEnumMarker, inlineNodes, joinEdits, lastScalar, literalContext, rawToDisplay, verifyRun, wordy } from './projection'
 import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
 import { moveProjectionOffsets } from './projection-offsets'
 import { createCoordinates } from './source-coordinates'
@@ -34,8 +35,8 @@ type Kind = { role?: 'heading' | 'listItem'; level?: number; ordered?: boolean; 
  * `from` and that block keeps its role, except in a paragraph with no text before `from`: there the
  * first block keeps its own kind. Middle blocks become new blocks; the last block's content is
  * followed by the text after `to` and that block takes the last pasted block's kind. One block goes
- * in inline, except a heading or list item over a paragraph's whole text, which turns the paragraph
- * into it. Inside a list item, pasted paragraphs and headings become items of its kind. The first
+ * in inline, except a heading or list item over a paragraph's whole visible text, which turns the
+ * paragraph into it; a trailing line ending the paragraph holds stays after it. Inside a list item, pasted paragraphs and headings become items of its kind. The first
  * block's content takes the marks open at `from` and the last block's content those open at `to`.
  */
 export function planPaste(projection: Projection, range: { from: number; to: number }, blocks: PastedBlock[], snapshot: SourceSnapshot, selection: RawSelection, historyGroup: string): RangePlan | EditRejected {
@@ -54,10 +55,10 @@ export function planPaste(projection: Projection, range: { from: number; to: num
 
   const start = resolve(raw, projection.nodes, range.from, 'from'), end = resolve(raw, projection.nodes, range.to, 'to')
   const inCode = (value: End | undefined) => !!value?.text?.run?.marks.some(mark => mark.kind === 'code')
-  // A lone heading or list item over a paragraph's whole text turns the paragraph into it.
+  // A lone heading or list item over a paragraph's whole visible text turns the paragraph into it.
   const S = start?.text?.node
   const line = pasted.length === 1 && pasted[0]!.kind !== 'paragraph' && !!S && !S.role && S === end?.text?.node
-    && range.from === contentOf(S).from && range.to === contentOf(S).to && !inCode(start) && !inCode(end)
+    && range.from === contentOf(S).from && (range.to === contentOf(S).to || range.to === visibleEnd(raw, S))
   if (pasted.length === 1 && !line) {
     let content = pasted[0]!.content
     // Raw code holds one line of text: marks are dropped, and a link keeps only its text.
@@ -71,10 +72,18 @@ export function planPaste(projection: Projection, range: { from: number; to: num
   if (!start || !end) return reject('invalid_boundary')
   if (inCode(start) || inCode(end)) return reject('unsupported_edit')
   if (projection.nodes.some(node => isTable(node) && [range.from, range.to].some(at => node.range.from < at && at < node.range.to))) return reject('unsupported_edit')
-  return planBlocks({ projection, raw, start, end, blocks: pasted, snapshot, selection, historyGroup }, reject)
+  return planBlocks({ projection, raw, start, end, blocks: pasted, line, snapshot, selection, historyGroup }, reject)
 }
 
-type Plan = { projection: Projection; raw: Uint8Array; start: End; end: End; blocks: PastedBlock[]; snapshot: SourceSnapshot; selection: RawSelection; historyGroup: string }
+/** Where a paragraph's visible text ends: before the single trailing line ending its node holds and shows as a space. */
+function visibleEnd(raw: Uint8Array, node: EditableNode): number {
+  const to = contentOf(node).to, last = inlineNodes(node).at(-1)
+  const map = last?.kind === 'text' ? last.maps.at(-1) : undefined
+  return map?.kind === 'space' && map.range.to === to && raw.subarray(map.range.from, to).some(lineEnd) ? map.range.from : to
+}
+
+/** `line`: one heading or list item that turns the paragraph holding the paste into it. */
+type Plan = { projection: Projection; raw: Uint8Array; start: End; end: End; blocks: PastedBlock[]; line: boolean; snapshot: SourceSnapshot; selection: RawSelection; historyGroup: string }
 
 function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditRejected): RangePlan | EditRejected {
   const { projection, raw, start, end, blocks } = plan, revision = projection.revision
@@ -92,6 +101,10 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
 
   // Marks open at `from` close after the first block; marks open at `to` reopen before the last block's content.
   // A closer is followed by a line ending and an opener follows a line start or a prefix, so none sits inside a word.
+  // The text kept after `to` can start with an opener of its own; `*` and `_` between two word
+  // characters are text to Typst, so the last block's text must not end in one before it.
+  const keptOpener = (raw[to] === 42 || raw[to] === 95) && end.text.children.some(child => child.kind === 'text'
+    && child.marks.some(mark => (mark.kind === 'strong' || mark.kind === 'emphasis') && mark.range.from === to))
   const A = start.text.run?.marks ?? [], B = end.text.run?.marks ?? []
   const closing = [...A].reverse(), closers = closing.map(mark => source({ from: mark.contentRange.to, to: mark.range.to }))
   const openers = B.map(mark => source({ from: mark.range.from, to: mark.contentRange.from }))
@@ -102,9 +115,8 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
   const kinds = blocks.map(block => kindOf(block, S))
   const ending = lineEnding(projection, end, raw, kinds.at(-1)!)
   if (!ending) return reject('unsupported_edit')
-  // With nothing of a paragraph before `from`, the first block keeps its own kind; one block is then the last as well.
-  const own = !S.role && from === contentOf(S).from, single = blocks.length === 1
-  if (single && (!own || A.length)) return reject('unsupported_edit')
+  // With nothing of a paragraph before `from`, the first block keeps its own kind; one block on the line route is then the last as well.
+  const own = !S.role && from === contentOf(S).from, single = plan.line
   const roles = [own ? kinds[0]!.role : S.role as Kind['role'], ...kinds.slice(1).map(kind => kind.role)]
   // Neighbouring list items are one list; every other pair of blocks is separated by a blank line.
   const separators = roles.map((role, index) => index && roles[index - 1] === 'listItem' && role === 'listItem' ? eol : eol + eol)
@@ -129,6 +141,7 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
       ? { before: lead, after: around.after, lineStart: !opened || /\[[ \t]*$/.test(opened) }
       : { before: lead, after: separators[index + 1]!, lineStart: true }, last ? B.map(mark => mark.kind) : [])
     if ('code' in encoded) return reject(encoded.code)
+    if (last && keptOpener && wordy(lastScalar(encoded.raw || opened))) return reject('unsupported_edit')
     insert += separator + lead + encoded.raw
     const contentFrom = blockFrom + size(kind.prefix), encodedAt = blockFrom + size(lead)
     at = encodedAt + size(encoded.raw)
