@@ -56,6 +56,11 @@ const cases: Case[] = [
   { name: 'escapes an at sign before new italic', source: 'at-before-parentheses', from: 3, to: 6, action: 'toggle', mark: 'emphasis', result: 'italic-after-at', body: 'x \\@_(y)_ z' },
   { name: 'escapes any other mark next to new italic', source: 'plus-before-parentheses', from: 3, to: 6, action: 'toggle', mark: 'emphasis', result: 'italic-after-plus', body: 'x \\+_(y)_ z' },
   { name: 'escapes brackets that removing bold leaves after a link', source: 'link-then-bold-brackets', from: 22, to: 25, action: 'toggle', result: 'link-then-escaped-brackets', body: '#link("https://x")[a]\\[b\\]' },
+  { name: 'escapes a hyphen before a digit after new bold', source: 'hyphen-digit-after-word', from: 0, to: 1, action: 'toggle', result: 'bold-before-hyphen-digit', body: '*x*\\-1 y' },
+  { name: 'escapes a hyphen before a digit inside new bold', source: 'hyphen-digit-in-word', from: 1, to: 3, action: 'toggle', result: 'bold-hyphen-digit', body: 'a*\\-1* y' },
+  { name: 'escapes a hyphen before a digit after new italic', source: 'digit-range', from: 0, to: 1, action: 'toggle', mark: 'emphasis', result: 'italic-before-digit-range', body: '_3_\\-5' },
+  { name: 'leaves a hyphen before a letter as it is', source: 'hyphenated-word', from: 0, to: 3, action: 'toggle', result: 'bold-before-hyphen-word', body: '*foo*-bar' },
+  { name: 'escapes the partner of a bracket that removing bold escapes', source: 'brackets-then-bold', from: 4, to: 5, action: 'toggle', result: 'escaped-brackets-then-text', body: '\\[a\\]b' },
 ]
 function check(entry: Case): RangePlan {
   const { body, projection } = projectionFixture(entry.source), owner = session(body)
@@ -114,6 +119,11 @@ describe('bold and italic across runs and paragraphs', () => {
     // A lone `[` moved into a span would leave any later top-level `]`, such as one in the next
     // paragraph, without its partner, so the move is refused even when no `]` follows.
     expect(plan('open-bracket-in-paragraph', markEdit(2, 5, 'toggle'))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses escaping a bracket whose partner is in another paragraph', () => {
+    // Typst pairs `[y` with the `]` after the paragraph break; escaping only `[` leaves that `]` unmatched.
+    expect(plan('bold-then-bracket-across-paragraphs', markEdit(1, 2, 'toggle'))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
   it('refuses a selection that holds code', () => {

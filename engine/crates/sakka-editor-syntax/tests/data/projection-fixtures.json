@@ -6333,5 +6333,723 @@
       "canAppendTable": true,
       "tableInsertionEnd": 26
     }
+  },
+  {
+    "name": "hyphen-digit-after-word",
+    "body": "x-1 y",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 5,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "x-1 y"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 5
+    }
+  },
+  {
+    "name": "bold-before-hyphen-digit",
+    "body": "*x*\\-1 y",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 8
+          },
+          "text": "x-1 y",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 1,
+                "to": 2
+              },
+              "text": "x",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 1,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 0,
+                    "to": 3
+                  },
+                  "contentRange": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 3,
+                "to": 8
+              },
+              "text": "-1 y",
+              "maps": [
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "hyphen-digit-in-word",
+    "body": "a-1 y",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 5,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "a-1 y"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 5
+    }
+  },
+  {
+    "name": "bold-hyphen-digit",
+    "body": "a*\\-1* y",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 8
+          },
+          "text": "a-1 y",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 1
+              },
+              "text": "a",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 1
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 2,
+                "to": 5
+              },
+              "text": "-1",
+              "maps": [
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 2,
+                    "to": 4
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 4,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 1,
+                    "to": 6
+                  },
+                  "contentRange": {
+                    "from": 2,
+                    "to": 5
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 6,
+                "to": 8
+              },
+              "text": " y",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 6,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "digit-range",
+    "body": "3-5",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 3,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "3-5"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 3
+    }
+  },
+  {
+    "name": "italic-before-digit-range",
+    "body": "_3_\\-5",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 6,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 6
+          },
+          "text": "3-5",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 1,
+                "to": 2
+              },
+              "text": "3",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 1,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 0,
+                    "to": 3
+                  },
+                  "contentRange": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 3,
+                "to": 6
+              },
+              "text": "-5",
+              "maps": [
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 6
+    }
+  },
+  {
+    "name": "hyphenated-word",
+    "body": "foo-bar",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 7,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 7
+          },
+          "text": "foo-bar"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 7
+    }
+  },
+  {
+    "name": "bold-before-hyphen-word",
+    "body": "*foo*-bar",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 9,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 9
+          },
+          "text": "foo-bar",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 1,
+                "to": 4
+              },
+              "text": "foo",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 1,
+                    "to": 4
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 0,
+                    "to": 5
+                  },
+                  "contentRange": {
+                    "from": 1,
+                    "to": 4
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 5,
+                "to": 9
+              },
+              "text": "-bar",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 9
+    }
+  },
+  {
+    "name": "bold-then-bracket-across-paragraphs",
+    "body": "*a*[y\n\nz] w",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 11,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "a[y",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 1,
+                "to": 2
+              },
+              "text": "a",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 1,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 0,
+                    "to": 3
+                  },
+                  "contentRange": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 3,
+                "to": 5
+              },
+              "text": "[y",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 11
+          },
+          "text": "z] w"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 11
+    }
+  },
+  {
+    "name": "brackets-then-bold",
+    "body": "[a]*b*",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 6,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 6
+          },
+          "text": "[a]b",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 3
+              },
+              "text": "[a]",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 4,
+                "to": 5
+              },
+              "text": "b",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 4,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 3,
+                    "to": 6
+                  },
+                  "contentRange": {
+                    "from": 4,
+                    "to": 5
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 6
+    }
+  },
+  {
+    "name": "escaped-brackets-then-text",
+    "body": "\\[a\\]b",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 6,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 6
+          },
+          "text": "[a]b",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 6
+              },
+              "text": "[a]b",
+              "maps": [
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 0,
+                    "to": 2
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 2,
+                    "to": 3
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 3,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 6
+    }
   }
 ]

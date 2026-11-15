@@ -4,7 +4,7 @@ import { editMapper, flattenTables } from './table-projection'
 import type { EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralRun, Projection, ProjectionNode, RawEdit } from './types'
 
-const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
+const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true }), lenient = new TextDecoder()
 const size = (text: string) => encoder.encode(text).length
 const point = (at: number): ByteRange => ({ from: at, to: at })
 const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
@@ -119,6 +119,7 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
   // `[` after a link's `]` becoming a second argument); the pair rule below escapes a bracket's
   // partner. Next to a written delimiter every mark is escaped (`*/`, `<_` starting a label,
   // `@_` a reference) except sentence punctuation, and brackets, which the pair rule handles.
+  // A `-` right after a written delimiter is escaped too when a numeric character follows it.
   // Raw code text has no escapes.
   const escapes = new Set<number>(), sentencePunctuation = ',.;:!?()-[]'
   for (const block of blocks) {
@@ -139,7 +140,9 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
       for (const at of [before, after]) {
         if (!jointByte(raw, block.node, at) || code(at)) continue
         const byte = raw[at]!
-        if (!written || !sentencePunctuation.includes(String.fromCharCode(byte))) escapes.add(at)
+        // A token starting with `-` and a numeric character is the minus shorthand.
+        const minus = at === after && byte === 45 && /^\p{N}/u.test(lenient.decode(raw.subarray(at + 1, at + 5)))
+        if (!written || minus || !sentencePunctuation.includes(String.fromCharCode(byte))) escapes.add(at)
       }
     }
   }
@@ -166,7 +169,9 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
       const split = partner.spans.length !== bracket.spans.length || partner.spans.some((span, index) => span !== bracket.spans[index])
       if (split || escapes.has(partner.at) !== escapes.has(bracket.at)) { escapes.add(partner.at); escapes.add(bracket.at) }
     }
-    if ([...lone, ...open].some(bracket => bracket.spans.some(changedSpan))) return reject('unsupported_edit')
+    // Typst also pairs brackets across paragraphs, so an escaped bracket whose partner is not in
+    // this block would leave that partner unmatched.
+    if ([...lone, ...open].some(bracket => escapes.has(bracket.at) || bracket.spans.some(changedSpan))) return reject('unsupported_edit')
   }
   const respelled = [...escapes].map(at => ({ range: { from: at, to: at + 1 }, expected: String.fromCharCode(raw[at]!), insert: '\\' + String.fromCharCode(raw[at]!) }))
   let edits = joinContiguous(raw, [...marked, ...respelled].sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to))
