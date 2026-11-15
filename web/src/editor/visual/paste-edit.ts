@@ -5,6 +5,7 @@
  */
 import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
 import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
+import { moveProjectionOffsets } from './projection-offsets'
 import { createCoordinates } from './source-coordinates'
 import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline } from './table-content'
@@ -148,7 +149,7 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
   return {
     transaction: { baseRevision: plan.snapshot.revision, origin: 'visual', edits, selection: plan.selection, selectionAfter: { anchor: caret, head: caret, affinity: 'after' }, historyGroup: plan.historyGroup },
     projection: { ...projection, revision: revision + 1, byteLength: raw.length + grown, nodes: [...projection.nodes.slice(0, start.index), ...middle, ...after],
-      tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : map.point(projection.tableInsertionEnd, 1),
+      ...moveProjectionOffsets(projection, map.point),
       diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: map.range(diagnostic.range) })) },
   }
 }

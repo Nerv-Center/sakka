@@ -1,4 +1,5 @@
 import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, rawToDisplay, sliceMaps, verifyRun, wordy } from './projection'
+import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline, type EncodedCell } from './table-content'
 import { editMapper, isTable, mapTableNode, offsetInline } from './table-projection'
@@ -153,7 +154,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   return {
     transaction: { baseRevision: snapshot.revision, origin: 'visual', edits, selection: edit.selection, selectionAfter: { anchor: caret, head: caret, affinity: 'after' }, historyGroup: edit.historyGroup },
     projection: { ...projection, revision: projection.revision + 1, byteLength: raw.length + grown, nodes: [...nodes.slice(0, lo), ...middle, ...after],
-      tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : map.point(projection.tableInsertionEnd, 1),
+      ...moveProjectionOffsets(projection, map.point),
       diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: map.range(diagnostic.range) })) },
   }
 }
@@ -378,5 +379,6 @@ export function shiftNode(node: ProjectionNode, offset: number, map: ReturnType<
   if (node.prefixRange) result.prefixRange = range(node.prefixRange)
   if (node.trivia) result.trivia = node.trivia.map(range)
   if (node.children) result.children = node.children.map(child => offsetInline(child, offset))
+  if (node.media) result.media = moveMedia(node.media, offset)
   return result
 }

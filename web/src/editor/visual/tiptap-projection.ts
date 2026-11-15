@@ -1,6 +1,7 @@
 import { paragraphEdit } from './paragraph-edit'
 import { flattenTables, isTable } from './table-projection'
 import { displayToRaw, inlineNodes } from './projection'
+import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, Projection, ProjectionNode, RawEdit, VisualIntent } from './types'
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
@@ -58,6 +59,7 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
     if (value.contentRange) result.contentRange = range(value.contentRange, contains)
     if (value.prefixRange) result.prefixRange = range(value.prefixRange)
     if (value.trivia) result.trivia = value.trivia.map(value => range(value))
+    if (value.media) result.media = moveMedia(value.media, point(value.range.from, 1) - value.range.from)
     if (contains) result.structuralRevision = projection.revision
     return result
   }
@@ -123,7 +125,7 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
     replacement = [result]
   } else return undefined
   return { ...projection, revision, byteLength: projection.byteLength + edits.reduce((sum, edit) => sum + bytes(edit.insert) - edit.range.to + edit.range.from, 0),
-    tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : point(projection.tableInsertionEnd, 1),
+    ...moveProjectionOffsets(projection, point),
     nodes: projection.nodes.flatMap(value => value === active ? replacement : value.kind === 'editable' ? [node(value)] : [{ ...value, range: range(value.range) }]),
     diagnostics: projection.diagnostics.map(value => ({ ...value, range: range(value.range) })) }
 }

@@ -1,4 +1,5 @@
 import { capabilities, displayText, guardEnumMarker, inWord, inlineNodes, joinContiguous, jointByte, lineStartBytes, rawToDisplay, verifyRun } from './projection'
+import { moveProjectionOffsets } from './projection-offsets'
 import { escapeAt, isMark, isTextNode, joinRuns, shiftNode, sliceRun, type RangePlan } from './range-edit'
 import { editMapper, flattenTables } from './table-projection'
 import type { EditRejected, RawSelection, SourceSnapshot } from './document-types'
@@ -207,7 +208,7 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
     transaction: { baseRevision: snapshot.revision, origin: 'visual', edits, selection: edit.selection,
       selectionAfter: { anchor: forward ? start : end, head: forward ? end : start, affinity: 'after' }, historyGroup: edit.historyGroup },
     projection: { ...projection, revision: projection.revision + 1, byteLength: raw.length + grown, nodes: restored.nodes,
-      tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : final.point(projection.tableInsertionEnd, 1),
+      ...moveProjectionOffsets(projection, final.point),
       diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: final.range(diagnostic.range) })) },
   }
 }

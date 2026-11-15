@@ -1,4 +1,5 @@
 import { paragraphEdit } from './paragraph-edit'
+import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { editMapper, flattenTables, isTable } from './table-projection'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, NeedsParse, Projection, ProjectionCapability, RawEdit, VisualIntent } from './types'
@@ -250,6 +251,7 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
     if (node.contentRange) result.contentRange = shift(node.contentRange, active)
     if (node.prefixRange) result.prefixRange = shift(node.prefixRange)
     if (node.trivia) result.trivia = node.trivia.map(range => shift(range))
+    if (node.media) result.media = moveMedia(node.media, node.range.from >= edit.range.to ? delta : 0)
     if (active) result.structuralRevision = node.structuralRevision ?? projection.revision
     if (children.length === 1 && children[0]?.kind === 'text' && children[0].marks.length === 0 && children[0].maps.length === 1
       && children[0].maps[0]?.kind === 'identity' && same(children[0].range, result.contentRange ?? result.range)) delete result.children
@@ -257,7 +259,7 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
     return result
   })
   return { ...projection, revision: change.revision, byteLength: raw.length, nodes,
-    tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : editMapper(change.edits).point(projection.tableInsertionEnd, 1),
+    ...moveProjectionOffsets(projection, editMapper(change.edits).point),
     diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: shift(diagnostic.range) })) }
 }
 
