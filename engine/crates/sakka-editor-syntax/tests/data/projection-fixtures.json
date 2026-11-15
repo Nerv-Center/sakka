@@ -17174,5 +17174,382 @@
         "wildcard": false
       }
     }
+  },
+  {
+    "name": "media-insert-paragraph",
+    "body": "AB",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 2,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 2
+          },
+          "text": "AB"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 2
+    }
+  },
+  {
+    "name": "media-insert-youtube-import",
+    "body": "#import \"sakka.typ\": youtube\n\nText",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 34,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 30
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 30,
+            "to": 34
+          },
+          "text": "Text"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 34,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 28
+        },
+        "itemsEnd": 28,
+        "names": [
+          "youtube"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-insert-wildcard",
+    "body": "#import \"sakka.typ\": *\n\nText",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 28,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 24
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 24,
+            "to": 28
+          },
+          "text": "Text"
+        }
+      ],
+      "diagnostics": [],
+      "tableInsertionEnd": 0,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 22
+        },
+        "itemsEnd": 22,
+        "names": [],
+        "wildcard": true
+      }
+    }
+  },
+  {
+    "name": "media-insert-heading",
+    "body": "= Title\n\nBody",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 13,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 7
+          },
+          "text": "Title",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 7
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 7,
+            "to": 9
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 9,
+            "to": 13
+          },
+          "text": "Body"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 13
+    }
+  },
+  {
+    "name": "media-insert-shadowed",
+    "body": "#import \"sakka.typ\": media\n\nText\n\n#let media = 1\n\nAfter",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 55,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 32
+          },
+          "text": "Text"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 32,
+            "to": 50
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 50,
+            "to": 55
+          },
+          "text": "After"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 55,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      },
+      "mediaInsertionEnd": 34
+    }
+  },
+  {
+    "name": "media-insert-renamed-module",
+    "body": "#import \"sakka.typ\" as media: media\n\nText",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 41,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 37
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 37,
+            "to": 41
+          },
+          "text": "Text"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 41,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 35
+        },
+        "itemsEnd": 35,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      },
+      "mediaInsertionEnd": 0
+    }
+  },
+  {
+    "name": "media-insert-crlf",
+    "body": "First\r\n\r\nSecond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 15,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "First"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 9
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 9,
+            "to": 15
+          },
+          "text": "Second"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 15
+    }
+  },
+  {
+    "name": "media-insert-import-after",
+    "body": "Text\n\n#import \"sakka.typ\": media\n\n#media(\"a.jpg\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 49,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "Text"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 4,
+            "to": 34
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 34,
+            "to": 49
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 49,
+            "to": 49
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 41,
+                "to": 48
+              }
+            },
+            "arguments": [],
+            "appendAt": 48
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 49,
+      "sakkaImport": {
+        "range": {
+          "from": 6,
+          "to": 32
+        },
+        "itemsEnd": 32,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-insert-empty",
+    "body": "",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 0,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 0
+          },
+          "text": ""
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 0
+    }
   }
 ]
