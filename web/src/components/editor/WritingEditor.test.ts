@@ -137,6 +137,8 @@ describe('image controls', () => {
     parsed.projection = projection
     const wrapper = mountEditor({}, { body, media, visual: true })
     await flushPromises()
+    // happy-dom lays nothing out; the scroll area gets a window-sized rect so a moved picture stays in view.
+    vi.spyOn(wrapper.get('.editor-scroll').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 768))
     await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 })
     await flushPromises()
     return { wrapper, body, session: wrapper.props('session') as SourceSession }
@@ -288,6 +290,81 @@ describe('image controls', () => {
     await wrapper.get('.image-controls button[aria-label="Close"]').trigger('click'); await flushPromises()
     expect(removed).toHaveBeenCalledWith('scroll', expect.any(Function), true)
     expect(removed).toHaveBeenCalledWith('resize', expect.any(Function))
+  })
+
+  const frame = async () => { await new Promise(resolve => requestAnimationFrame(resolve)); await flushPromises() }
+  it('moves the panel when the editor notice appears above the picture', async () => {
+    const { wrapper } = await selectPicture('media-edit-remove')
+    const moved = new DOMRect(40, 340, 500, 200)
+    vi.spyOn(wrapper.get('figure.visual-media').element, 'getBoundingClientRect').mockReturnValue(moved)
+    wrapper.findComponent(VisualDocument).vm.$emit('editRejected', { kind: 'rejected', code: 'limit' })
+    await flushPromises()
+    expect(wrapper.find('.editor-notice').exists()).toBe(true)
+    expect(wrapper.getComponent(ImageControls).props('anchor')).toBe(moved)
+  })
+
+  it('measures the picture again when the writing view comes back from Typst', async () => {
+    const { wrapper } = await selectPicture('media-edit-remove')
+    const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+    toolbar.vm.$emit('mode'); await flushPromises()
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+    const moved = new DOMRect(40, 120, 500, 200)
+    vi.spyOn(wrapper.get('figure.visual-media').element, 'getBoundingClientRect').mockReturnValue(moved)
+    toolbar.vm.$emit('mode'); await flushPromises()
+    expect(wrapper.getComponent(ImageControls).props('anchor')).toBe(moved)
+  })
+
+  it('follows a picture or a scroll area that changes size, and stops when the panel closes', async () => {
+    const observers: { callback: () => void; targets: Element[]; disconnected: boolean }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      entry: { callback: () => void; targets: Element[]; disconnected: boolean }
+      constructor(callback: () => void) { this.entry = { callback, targets: [], disconnected: false }; observers.push(this.entry) }
+      observe(target: Element) { this.entry.targets.push(target) }
+      unobserve() {}
+      disconnect() { this.entry.disconnected = true }
+    })
+    try {
+      const { wrapper } = await selectPicture('media-edit-remove')
+      const figure = wrapper.get('figure.visual-media').element, scroll = wrapper.get('.editor-scroll').element
+      const tracker = observers.find(entry => entry.targets.includes(figure))!
+      expect(tracker.targets).toContain(scroll)
+      const moved = new DOMRect(40, 300, 500, 260)
+      vi.spyOn(figure, 'getBoundingClientRect').mockReturnValue(moved)
+      tracker.callback(); await frame()
+      expect(wrapper.getComponent(ImageControls).props('anchor')).toBe(moved)
+      await wrapper.get('.image-controls button[aria-label="Close"]').trigger('click'); await flushPromises()
+      expect(tracker.disconnected).toBe(true)
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('hides the panel while the picture is scrolled out of the editor, and shows it when it comes back', async () => {
+    const { wrapper } = await selectPicture('media-edit-remove')
+    const figure = wrapper.get('figure.visual-media').element
+    vi.spyOn(wrapper.get('.editor-scroll').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 800, 500))
+    const place = vi.spyOn(figure, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, -300, 500, 200))
+    document.dispatchEvent(new Event('scroll')); await frame()
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+    const back = new DOMRect(40, 0, 500, 200)
+    place.mockReturnValue(back)
+    document.dispatchEvent(new Event('scroll')); await frame()
+    expect(wrapper.getComponent(ImageControls).props('anchor')).toBe(back)
+  })
+
+  it('undoes and redoes a change from the panel with the keyboard', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-text-after')
+    await release(wrapper, '50')
+    await parse(session, 'media-edit-text-after-width')
+    const align = wrapper.get('.image-controls button[aria-label="Right"]')
+    await align.trigger('keydown', { key: 'z', ctrlKey: true }); await flushPromises()
+    expect(session.snapshot().document.body).toBe(body)
+    await wrapper.get('.image-controls button[aria-label="Right"]').trigger('keydown', { key: 'y', ctrlKey: true }); await flushPromises()
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
+  })
+
+  it('has no controls for a video', async () => {
+    const { wrapper } = await selectPicture('media-video')
+    expect(wrapper.find('figure.visual-media.ProseMirror-selectednode').exists()).toBe(true)
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
   })
 
   it('has no controls for a YouTube block', async () => {

@@ -110,18 +110,34 @@ async function insertImage(item: MediaItem) {
 
 // The selected picture, and whether its controls were closed while it stayed selected.
 const selectedImage = shallowRef<MediaSelection>(), imageControlsClosed = ref(false), imageAnchor = shallowRef<DOMRect>()
-const controls = ref<InstanceType<typeof ImageControls>>()
-const imageControlsShown = computed(() => mode.value === 'visual' && !!selectedImage.value && !!imageAnchor.value && !imageControlsClosed.value)
-let anchorFrame = 0
-function measureImage() { anchorFrame = 0; imageAnchor.value = selectedImage.value?.element.getBoundingClientRect() }
-function measureSoon() { if (!anchorFrame) anchorFrame = requestAnimationFrame(measureImage) }
-/** Follows the picture while its controls are shown: scrolling anywhere or resizing moves them. */
-function trackImage(on: boolean) {
-  if (on) { window.addEventListener('scroll', measureSoon, true); window.addEventListener('resize', measureSoon); return }
-  window.removeEventListener('scroll', measureSoon, true); window.removeEventListener('resize', measureSoon)
-  if (anchorFrame) { cancelAnimationFrame(anchorFrame); anchorFrame = 0 }
+const controls = ref<InstanceType<typeof ImageControls>>(), scroller = ref<HTMLElement>(), imageInView = ref(true)
+// The picture is followed while its controls are open, also while it is scrolled out of view and they are hidden.
+const imageTracked = computed(() => mode.value === 'visual' && !!selectedImage.value && !imageControlsClosed.value)
+const imageControlsShown = computed(() => imageTracked.value && !!imageAnchor.value && imageInView.value)
+let anchorFrame = 0, resizes: ResizeObserver | undefined
+function measureImage() {
+  anchorFrame = 0
+  const anchor = selectedImage.value?.element.getBoundingClientRect(), view = scroller.value?.getBoundingClientRect()
+  imageAnchor.value = anchor
+  imageInView.value = !anchor || !view || !(anchor.bottom < view.top || anchor.top > view.bottom || anchor.right < view.left || anchor.left > view.right)
 }
-watch(imageControlsShown, trackImage)
+function measureSoon() { if (!anchorFrame) anchorFrame = requestAnimationFrame(measureImage) }
+/** Follows the picture: scrolling anywhere, resizing the window, the picture or the scroll area moves the controls. */
+function trackImage(element: HTMLElement | undefined) {
+  window.removeEventListener('scroll', measureSoon, true); window.removeEventListener('resize', measureSoon)
+  resizes?.disconnect(); resizes = undefined
+  if (anchorFrame) { cancelAnimationFrame(anchorFrame); anchorFrame = 0 }
+  if (!element) return
+  window.addEventListener('scroll', measureSoon, true); window.addEventListener('resize', measureSoon)
+  if (typeof ResizeObserver !== 'undefined') {
+    resizes = new ResizeObserver(measureSoon)
+    resizes.observe(element)
+    if (scroller.value) resizes.observe(scroller.value)
+  }
+  measureImage()
+}
+watch(() => imageTracked.value ? selectedImage.value?.element : undefined, trackImage, { flush: 'post' })
+watch(notice, measureImage, { flush: 'post' })
 function selectImage(value: MediaSelection | undefined) {
   // Closed controls come back when the selection moves to another picture, or leaves this one and returns.
   if (!value || value.block !== selectedImage.value?.block) imageControlsClosed.value = false
@@ -189,7 +205,7 @@ function replaceImage(item: MediaItem) {
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
 function focus() { if (mode.value === 'source') source.value?.focus(); else visual.value?.focus() }
-onBeforeUnmount(() => { active = false; stopSession(); parser.dispose(); trackImage(false) })
+onBeforeUnmount(() => { active = false; stopSession(); parser.dispose(); trackImage(undefined) })
 defineExpose({ selection, settled, composing, undo: () => { void command('undo') }, redo: () => { void command('redo') }, focus })
 </script>
 
@@ -198,7 +214,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     <ManagedWritingToolbar :mode="mode" :disabled="disabled" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
     <slot name="notices"></slot>
     <div v-if="notice" class="editor-notice" role="status"><span>{{ notice }}</span></div>
-    <div class="editor-scroll">
+    <div ref="scroller" class="editor-scroll">
       <article v-show="mode === 'visual'" class="manuscript" :aria-label="t('editor.label')">
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
@@ -210,7 +226,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
     <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
     <InsertImageDialog v-if="modal === 'replace'" :media="media" :used-names="imageNames" :title="t('imageControls.replaceTitle')" :confirm-label="t('imageControls.replaceConfirm')" @close="closeModal" @insert="replaceImage" />
-    <ImageControls v-if="imageControlsShown" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" @change="change => queueImageAction({ kind: 'change', change })" @replace="openReplace" @remove="queueImageAction({ kind: 'remove' })" @close="closeImageControls" />
+    <ImageControls v-if="imageControlsShown" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" @change="change => queueImageAction({ kind: 'change', change })" @replace="openReplace" @remove="queueImageAction({ kind: 'remove' })" @close="closeImageControls" @undo="command('undo')" @redo="command('redo')" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>

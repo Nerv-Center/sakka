@@ -180,6 +180,8 @@
     "cover": "Cover",
     "stretch": "Stretch",
     "width": "Width",
+    "widthRange": "Enter a width from 1 to 100%.",
+    "widthStep": "Use whole numbers.",
     "scaling": "Scaling",
     "smooth": "Smooth",
     "pixelated": "Pixelated",

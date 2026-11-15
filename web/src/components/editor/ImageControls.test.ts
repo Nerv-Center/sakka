@@ -142,12 +142,43 @@ it('sits right of the picture, top-aligned, when it fits', () => {
   expect([style.left, style.top]).toEqual(['716px', '120px'])
 })
 
-it('is placed on the left when there is no room on the right, and never outside the viewport', () => {
+it('is placed on the left when there is no room on the right, and never outside the viewport', async () => {
   vi.stubGlobal('innerWidth', 1000); vi.stubGlobal('innerHeight', 600)
   const left = (mountControls({ anchor: new DOMRect(400, -200, 560, 300) }).get('[role="group"]').element as HTMLElement).style
   expect([left.left, left.top]).toEqual(['104px', '16px'])
-  // No room on either side: below the picture, kept inside the viewport.
+  // No room on either side: below the picture, kept inside the viewport with the whole panel's height.
   vi.stubGlobal('innerWidth', 700)
-  const below = (mountControls({ anchor: new DOMRect(200, 100, 480, 900) }).get('[role="group"]').element as HTMLElement).style
-  expect([below.left, below.top]).toEqual(['200px', '584px'])
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400)
+  try {
+    const wrapper = mountControls({ anchor: new DOMRect(200, 100, 480, 900) })
+    await wrapper.vm.$nextTick()
+    const below = (wrapper.get('[role="group"]').element as HTMLElement).style
+    expect([below.left, below.top]).toEqual(['200px', '184px'])
+  } finally { height.mockRestore() }
+})
+
+it('sends undo and redo keys outside the text fields to the document', async () => {
+  const wrapper = mountControls()
+  const mod = { ctrlKey: true }
+  const align = segments(wrapper, 'Align').get('button[aria-label="Right"]')
+  await align.trigger('keydown', { key: 'z', ...mod })
+  await align.trigger('keydown', { key: 'Z', shiftKey: true, ...mod })
+  await wrapper.get('input[type="range"]').trigger('keydown', { key: 'y', ...mod })
+  await wrapper.get('.image-controls-actions button').trigger('keydown', { key: 'z', ...mod })
+  expect(wrapper.emitted('undo')).toEqual([[], []])
+  expect(wrapper.emitted('redo')).toEqual([[], []])
+})
+
+it('leaves undo in the text fields to the field', async () => {
+  const wrapper = mountControls()
+  for (const label of ['Alt text', 'Caption']) {
+    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })
+    field(wrapper, label).element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  }
+  const number = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true })
+  wrapper.get('input[type="number"]').element.dispatchEvent(number)
+  expect(number.defaultPrevented).toBe(false)
+  expect(wrapper.emitted('undo')).toBeUndefined()
+  expect(wrapper.emitted('redo')).toBeUndefined()
 })

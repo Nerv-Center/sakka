@@ -71,6 +71,10 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
 const images: MediaItem[] = [{ name: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, kind: 'image' }]
 // So are the image controls' file name, the width slider's marks and its unit.
 const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png', '25', '50', '75', '100', '%']
+async function mountImageControls() {
+  return keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
+    anchor: new DOMRect(0, 0, 400, 300) }, global, attachTo: document.body }))
+}
 async function mountImageDialog(list: () => Promise<MediaItem[]>, after?: (wrapper: VueWrapper) => Promise<void>, upload: EditorMediaOperations['upload'] = async () => { throw new MediaUploadError('too_large') }) {
   const media: EditorMediaOperations = { list, resolve: async () => undefined, upload }
   const wrapper = keep(mount(InsertImageDialog, { props: { media, usedNames: ['blog/cat.png'], title: '⟦Insert image⟧', confirmLabel: '⟦Insert⟧' }, global, attachTo: document.body }))
@@ -135,8 +139,13 @@ const components: [string, () => Promise<Element>][] = [
   ['InsertImageDialog while loading', () => mountImageDialog(() => new Promise(() => {}))],
   ['InsertImageDialog when loading failed', () => mountImageDialog(async () => { throw new Error('offline') })],
   ['InsertImageDialog empty', () => mountImageDialog(async () => [])],
-  ['ImageControls', async () => keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
-    anchor: new DOMRect(0, 0, 400, 300) }, global, attachTo: document.body })).element],
+  ['ImageControls', async () => (await mountImageControls()).element],
+  ['ImageControls with a Width error', async () => {
+    const wrapper = await mountImageControls()
+    await wrapper.get('input[type="number"]').setValue('0')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    return wrapper.element
+  }],
 ]
 
 it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {

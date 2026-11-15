@@ -592,6 +592,18 @@ describe('isolated visual document surface', () => {
     expect(wrapper.get('[role="textbox"]').text()).toBe('second')
     expect(first.session.snapshot().document.body).toBe('first')
   })
+  it('reports no selected picture once it is unmounted', async () => {
+    const { body, projection } = projectionFixture('media-edit-remove')
+    const { session } = fixture(body, projection)
+    const reported: unknown[] = []
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media: testMedia, onMediaSelection: (value: unknown) => reported.push(value) }, attachTo: document.body })
+    await nextTick(); await nextTick()
+    await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 }); await nextTick()
+    expect(reported.at(-1)).toMatchObject({ state: { name: 'x.jpg' } })
+    wrapper.unmount()
+    expect(reported.at(-1)).toBeUndefined()
+    expect(reported.length).toBeGreaterThan(1)
+  })
   it('keeps a source-only fallback accessible without fabricating editable content', async () => {
     const body = '#custom(9)', projection: Projection = { ...prose(body), mode: 'source', nodes: [] }
     const { session } = fixture(body, projection)
