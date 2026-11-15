@@ -14,7 +14,7 @@ import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../.
 import type { MediaInsert } from '../../editor/visual/media-insert'
 import type { MediaChange } from '../../editor/visual/media-edit'
 import { createUploadQueue, uploadableFiles, uploadNames, type UploadQueue, type UploadSlot } from '../../editor/visual/media-uploads'
-import { dropBoundary, uploadPlugin, uploadPluginKey } from '../../editor/visual/tiptap-upload-view'
+import { dropBoundary, uploadPlugin, uploadPluginKey, type UploadView } from '../../editor/visual/tiptap-upload-view'
 import type { EditorView } from '@tiptap/pm/view'
 
 const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode
@@ -140,6 +140,12 @@ function uploadAction(event: MouseEvent) {
   if (button.dataset.uploadAction === 'retry') uploads?.retry(id)
   else uploads?.remove(id)
 }
+/** What the placeholders show; the body is read only when one is drawn. */
+function uploadView(): UploadView | undefined {
+  const attached = bridge, session = attachedSession
+  if (!attached || !session) return undefined
+  return { frame: attached.frame, body: () => session.snapshot().document.body, current: attached.frame.projection.revision === revision, slots, dropAt }
+}
 function attach() {
   bridge?.destroy()
   uploads?.dispose(); unsubscribeRevision?.(); slots = []; dropAt = undefined
@@ -169,7 +175,7 @@ onMounted(() => {
   })
   // A plugin, not editor props: the editor sets its props again whenever it turns editing on or off, which would
   // drop the adapter's own DOM handlers. It goes first so a file drag shows the drop line, not the drop cursor.
-  editor.value.registerPlugin(uploadPlugin(() => bridge && attachedSession && { frame: bridge.frame, body: attachedSession.snapshot().document.body, current: bridge.frame.projection.revision === revision, slots, dropAt }, labels, fileDrags),
+  editor.value.registerPlugin(uploadPlugin(uploadView, labels, fileDrags),
     (plugin, plugins) => [plugin, ...plugins])
   editor.value.on('transaction', ({ transaction }) => reportMediaSelection(transaction.docChanged))
   attach()

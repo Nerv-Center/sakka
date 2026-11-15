@@ -139,8 +139,11 @@ export function dropBoundary(view: EditorView, frame: VisualFrame, coords: { lef
   return next ? nodes[next.node]!.range.from : end
 }
 
-/** What the placeholders show: the installed frame and the body it shows, whether it is at the source's revision, the slots and the drop point. */
-export type UploadView = UploadScene & { current: boolean }
+/**
+ * What the placeholders show: the installed frame, whether it is at the source's revision, the slots and the drop
+ * point. `body` is read only while a slot or the drop line is shown, since it copies the document.
+ */
+export type UploadView = Omit<UploadScene, 'body'> & { body(): string; current: boolean }
 export const uploadPluginKey = new PluginKey<DecorationSet>('uploads')
 
 /**
@@ -157,7 +160,7 @@ export function uploadPlugin(view: () => UploadView | undefined, labels: Writing
       apply(transaction, shown, _before, state) {
         const next = view()
         if (!next || (!next.slots.length && next.dropAt === undefined)) { placeholders.clear(); return DecorationSet.empty }
-        if (next.current && state.doc.eq(next.frame.doc)) return uploadDecorations(next, labels, placeholders)
+        if (next.current && state.doc.eq(next.frame.doc)) return uploadDecorations({ frame: next.frame, body: next.body(), slots: next.slots, dropAt: next.dropAt }, labels, placeholders)
         const ids = new Set(next.slots.map(slot => slot.id)), mapped = shown.map(transaction.mapping, transaction.doc)
         return mapped.remove(mapped.find(undefined, undefined, spec => spec.slot === undefined ? next.dropAt === undefined : !ids.has(spec.slot as string)))
       },

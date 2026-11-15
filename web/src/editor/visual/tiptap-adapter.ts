@@ -79,8 +79,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   const behind: (() => void)[] = []
   // The edits of the session's changes after the installed frame's revision, in order.
   let unshown: { revision: number; edits: readonly RawEdit[] }[] = []
-  const isCurrent = () => !composition && frame.projection.revision === session.snapshot().revision
-  function releaseCurrent() { if (isCurrent()) for (const resolve of behind.splice(0)) resolve() }
+  const isCurrent = (revision = session.snapshot().revision) => !composition && frame.projection.revision === revision
+  function releaseCurrent(revision?: number) { if (isCurrent(revision)) for (const resolve of behind.splice(0)) resolve() }
   const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
   function remember(body: string, projection: Projection) {
     const existing = cache.findIndex(entry => entry.body === body)
@@ -100,7 +100,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   function install(next: VisualFrame, selected?: RawSelection): void {
     frame = next
-    if (next.projection.revision === session.snapshot().revision) unshown = []
+    const revision = session.snapshot().revision
+    if (next.projection.revision === revision) unshown = []
     const anchor = selected ? mappedPosition(selected.anchor) : undefined, head = selected ? mappedPosition(selected.head) : undefined
     let transaction = editor.state.tr
     if (!editor.state.doc.eq(next.doc)) transaction = transaction.replaceWith(0, editor.state.doc.content.size, next.doc.content)
@@ -124,7 +125,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       const active = view.dom.ownerDocument.activeElement
       if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus()
     }
-    releaseCurrent()
+    releaseCurrent(revision)
   }
   /**
    * Selects an atom block whole when a raw selection spans exactly its source, in either direction,

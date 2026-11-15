@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import type { Editor } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 import en from '@/i18n/locales/en.json'
 import VisualDocument from './VisualDocument.vue'
 import { createSourceSession } from '../../editor/visual/source-session'
@@ -9,6 +10,8 @@ import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import { projectionFixture } from '../../editor/visual/test-projections'
 import type { EditorMediaOperations, MediaItem, MediaUpload } from '../../editor/visual/editor-host'
 import type { Projection, TableNode } from '../../editor/visual/types'
+import type { SourceSession } from '../../editor/visual/document-types'
+import { destroyFixtures, fixture } from '../../editor/visual/tiptap-adapter-test-support'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const wrappers: VueWrapper[] = []
@@ -187,5 +190,28 @@ describe('file drags over node views', () => {
     const section = dom.querySelector('.visual-table')!
     expect(drag(section, 'dragover').defaultPrevented).toBe(true)
     expect(drag(section, 'dragover', { files: [] }).defaultPrevented).toBe(false)
+  })
+})
+
+describe('cost of the placeholders while none is shown', () => {
+  /** Snapshots the session takes while ten characters are typed at the end of First. */
+  function snapshotsWhileTyping(editor: Editor, session: SourceSession): number {
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 6)))
+    const snapshot = vi.spyOn(session, 'snapshot')
+    for (const character of 'abcdefghij') editor.view.dispatch(editor.state.tr.insertText(character))
+    const count = snapshot.mock.calls.length
+    snapshot.mockRestore()
+    return count
+  }
+  it('reads the session no more often than the writing view alone', async () => {
+    const { editor, session } = await mounted()
+    const withPlaceholders = snapshotsWhileTyping(editor, session)
+    expect(session.snapshot().document.body).toBe('Firstabcdefghij\n\nSecond')
+    const { body, projection } = projectionFixture('two-paragraphs')
+    const alone = fixture(body, projection)
+    try {
+      expect(withPlaceholders).toBe(snapshotsWhileTyping(alone.editor, alone.session))
+      expect(alone.session.snapshot().document.body).toBe('Firstabcdefghij\n\nSecond')
+    } finally { destroyFixtures() }
   })
 })
