@@ -263,6 +263,8 @@ fn caption_reads_shorthands_as_characters() {
         ("[a -- b]", "a \u{2013} b"),
         ("[costs -5]", "costs \u{2212}5"),
         ("[x---y]", "x\u{2014}y"),
+        ("[a~b]", "a\u{a0}b"),
+        ("[co-?op]", "co\u{ad}op"),
     ] {
         assert_eq!(
             argument_value(
