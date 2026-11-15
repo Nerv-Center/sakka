@@ -14,7 +14,7 @@ export type MediaItem = { name: string; url: string; size: number; kind: MediaKi
 /** How the writing view finds the media a document refers to. Every call stops waiting when its signal aborts. */
 export interface EditorMediaOperations {
   list(kind: MediaKind, signal?: AbortSignal): Promise<MediaItem[]>
-  /** The URL to show for a source as written in the document, or undefined when the host cannot show it. */
+  /** The URL to show for a source as written in the document; undefined when the library has no such file. Rejects when the host cannot tell or will not load it. */
   resolve(name: string, signal?: AbortSignal): Promise<string | undefined>
   /** The title of a YouTube video, when the host can find it without the view contacting YouTube. */
   videoTitle?(videoId: string, signal?: AbortSignal): Promise<string | undefined>

@@ -16,7 +16,7 @@ it('resolves library names, https links, not http links', async () => {
   expect(await media.resolve('blog/cat.jpg')).toBe('/media/blog/cat.jpg')
   expect(await media.resolve('blog/clip.mp4')).toBe('/media/blog/clip.mp4')
   expect(await media.resolve('https://example.com/a.png')).toBe('https://example.com/a.png')
-  expect(await media.resolve('http://example.com/a.png')).toBeUndefined()
+  await expect(media.resolve('http://x/a.png')).rejects.toThrow()
   expect(await media.resolve('cat.jpg')).toBeUndefined()
   expect(await media.resolve('old-cat.jpg')).toBeUndefined()
   expect(media.videoTitle).toBeUndefined()
@@ -57,4 +57,11 @@ it('loads the space list once', async () => {
   await expect(aborted).rejects.toMatchObject({ name: 'AbortError' })
   shared.resolve(entries)
   expect(await kept).toBe('/media/blog/cat.jpg')
+})
+
+it('cannot tell a missing name from one past the first 500 files', async () => {
+  list.mockResolvedValueOnce(Array.from({ length: 500 }, (_, index) => entry(`blog/${index}.jpg`, 'image/jpeg')))
+  await expect(operations().resolve('blog/old.jpg')).rejects.toThrow('not in the first 500 files')
+  list.mockResolvedValueOnce(entries.slice(0, 3))
+  expect(await operations().resolve('blog/old.jpg')).toBeUndefined()
 })

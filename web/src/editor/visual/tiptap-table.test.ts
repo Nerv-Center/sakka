@@ -17,7 +17,7 @@ afterEach(() => { for (const stop of live.splice(0)) stop(); vi.useRealTimers() 
 function fixture(f = tableFixture([['A', 'B'], ['C', 'D']], { header: true })) {
   const session = tableSession(f.body), rejected = vi.fn()
   let projection = f.projection
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
   live.push(() => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() })
   return { editor, bridge, session, rejected, parse(next: Projection) { projection = next; bridge.updateProjection() } }

@@ -11,6 +11,15 @@ function kindOf(entry: SpaceMediaEntry): MediaKind | undefined {
   return undefined
 }
 
+/**
+ * The most files one space listing returns: `list_in_space` clamps its limit to 500
+ * (engine/crates/sakka-db/src/media/listing.rs) and the space media handler asks for 500
+ * (engine/src/api/media/listing.rs). A name missing from a full listing may still exist.
+ */
+const SPACE_MEDIA_LIST_LIMIT = 500
+
+type Library = { items: MediaItem[]; complete: boolean }
+
 function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise
   if (signal.aborted) return Promise.reject(signal.reason)
@@ -27,19 +36,23 @@ function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
  * `namePrefix` is the prefix new uploads get in the library.
  */
 export function createPostMediaOperations(options: { space: string; namePrefix: () => string }): EditorMediaOperations {
-  let loading: Promise<MediaItem[]> | undefined
-  function library(): Promise<MediaItem[]> {
+  let loading: Promise<Library> | undefined
+  function library(): Promise<Library> {
     loading ??= listSpaceMedia(options.space).then(
-      entries => entries.flatMap(entry => { const kind = kindOf(entry); return kind ? [{ name: entry.filename, url: entry.url, size: entry.size, kind }] : [] }),
+      entries => ({ complete: entries.length < SPACE_MEDIA_LIST_LIMIT,
+        items: entries.flatMap(entry => { const kind = kindOf(entry); return kind ? [{ name: entry.filename, url: entry.url, size: entry.size, kind }] : [] }) }),
       error => { loading = undefined; throw error })
     return loading
   }
   return {
-    async list(kind, signal) { return (await abortable(library(), signal)).filter(item => item.kind === kind) },
+    async list(kind, signal) { return (await abortable(library(), signal)).items.filter(item => item.kind === kind) },
     async resolve(name, signal) {
       if (name.startsWith('https://')) return name
-      if (name.startsWith('http://')) return undefined
-      return (await abortable(library(), signal)).find(item => item.name === name)?.url
+      // The view never loads plain http.
+      if (name.startsWith('http://')) throw new Error('http sources are not loaded')
+      const { items, complete } = await abortable(library(), signal), found = items.find(item => item.name === name)
+      if (!found && !complete) throw new Error(`not in the first ${SPACE_MEDIA_LIST_LIMIT} files`)
+      return found?.url
     },
   }
 }

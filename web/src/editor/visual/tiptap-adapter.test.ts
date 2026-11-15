@@ -26,7 +26,7 @@ function fixture(body = 'Hello', initial = prose(body), options: VisualEditorOpt
     visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
   const session = createSourceSession(doc)
   let projection = initial
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { ...options, onRejected: rejected })
   const destroy = () => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() }
   live.push({ editor, destroy })

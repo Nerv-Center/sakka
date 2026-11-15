@@ -8,6 +8,9 @@ import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import { visualExtensions, type WritingViewLabels } from '../../editor/visual/tiptap-presentation'
 import { testLabels, testMedia } from '../../editor/visual/test-labels'
+import { projectionFixture } from '../../editor/visual/test-projections'
+import { attachVisualEditor } from '../../editor/visual/tiptap-adapter'
+import type { EditorMediaOperations } from '../../editor/visual/editor-host'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
@@ -113,7 +116,7 @@ it.each(components)('%s takes every visible string from the locale', async (_, m
 
 it('passes translated labels to the node views', () => {
   const labels = Object.fromEntries(Object.keys(testLabels).map(key => [key, `⟦${key}⟧`])) as unknown as WritingViewLabels
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels }), content: '<div data-source-opaque></div>', injectCSS: false })
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels, media: testMedia }), content: '<div data-source-opaque></div>', injectCSS: false })
   try {
     const block = editor.view.dom.querySelector('.visual-opaque-block')!
     expect(block.querySelector('span')!.textContent).toBe('⟦source⟧')
@@ -121,9 +124,31 @@ it('passes translated labels to the node views', () => {
   } finally { editor.destroy() }
 })
 
-it('passes translated media labels to the media node views', () => {
+it('passes translated media labels to the media node views', async () => {
   expect(testLabels.imageNotFound('old-cat.jpg')).toBe('⟦Image not found: old-cat.jpg⟧')
   expect(testLabels.videoNotFound('clip.mp4')).toBe('⟦Video not found: clip.mp4⟧')
+  expect(testLabels.couldNotLoadImage('a.jpg')).toBe('⟦Could not load image: a.jpg⟧')
+  expect(testLabels.couldNotLoadVideo('clip.mp4')).toBe('⟦Could not load video: clip.mp4⟧')
   expect(testLabels.youtube).toBe('⟦YouTube⟧')
   expect(testLabels.youtubeVideo('A walk')).toBe('⟦YouTube video: A walk⟧')
+
+  const pseudo = Object.fromEntries(Object.entries(testLabels).map(([key, value]) =>
+    [key, typeof value === 'function' ? (...args: unknown[]) => `⟦${key}:${args.join(',')}⟧` : `⟦${key}⟧`])) as unknown as WritingViewLabels
+  const media: EditorMediaOperations = { list: async () => [], resolve: async name => { if (name === 'cat.jpg') throw new Error('offline'); return undefined } }
+  const view = (name: string) => {
+    const { body, projection } = projectionFixture(name)
+    const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: pseudo, media }), content: '', injectCSS: false })
+    const bridge = attachVisualEditor(editor, createSourceSession(documentFixture(body)), () => projection)
+    return { block: editor.view.dom.querySelector('.visual-media')!, destroy() { bridge.destroy(); editor.destroy() } }
+  }
+  const shown = ['media-image', 'media-caption-content', 'media-video', 'media-youtube'].map(view)
+  try {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const [missing, failed, video, youtube] = shown.map(item => item.block)
+    expect(missing!.querySelector('.visual-media-missing')!.textContent).toBe('⟦imageNotFound:a.jpg⟧')
+    expect(failed!.querySelector('.visual-media-missing')!.textContent).toBe('⟦couldNotLoadImage:cat.jpg⟧')
+    expect(video!.querySelector('.visual-media-missing')!.textContent).toBe('⟦videoNotFound:clip.mp4⟧')
+    expect(youtube!.querySelector('.visual-youtube-name')!.textContent).toBe('⟦youtube⟧')
+    expect(youtube!.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('⟦youtubeVideo:https://youtu.be/x⟧')
+  } finally { shown.forEach(item => item.destroy()) }
 })

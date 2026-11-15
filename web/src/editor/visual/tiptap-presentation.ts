@@ -27,6 +27,7 @@ export type WritingViewLabels = {
   dataFromSource: string; updatedAt: string; tableUnavailable: string; tableFailed: string
   tableSize: (rows: number, columns: number) => string; rowCount: (rows: number) => string
   youtube: string; imageNotFound: (name: string) => string; videoNotFound: (name: string) => string; youtubeVideo: (title: string) => string
+  couldNotLoadImage: (name: string) => string; couldNotLoadVideo: (name: string) => string
 }
 export type PresentationOptions = TableViewOptions & MediaViewOptions & { requestSource?: (locator: SourceLocator) => void }
 

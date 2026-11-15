@@ -148,6 +148,8 @@
   "media": {
     "imageNotFound": "Image not found: {name}",
     "videoNotFound": "Video not found: {name}",
+    "couldNotLoadImage": "Could not load image: {name}",
+    "couldNotLoadVideo": "Could not load video: {name}",
     "youtubeVideo": "YouTube video: {title}"
   }
 }

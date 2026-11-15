@@ -3,7 +3,7 @@ import { Editor } from '@tiptap/core'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
-import { testLabels } from './test-labels'
+import { testLabels, testMedia } from './test-labels'
 import { createSourceSession } from './source-session'
 import { projectionFixture } from './test-projections'
 import type { DocumentDraft } from './document-types'
@@ -19,7 +19,7 @@ function fixture(name: string) {
       visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null } }
   const session = createSourceSession(document)
   const element = globalThis.document.body.appendChild(globalThis.document.createElement('div'))
-  const editor = new Editor({ element, extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element, extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
   live.push(() => { bridge.destroy(); editor.destroy(); element.remove() })
   return { editor, session, bridge, rejected, body: () => session.snapshot().document.body }

@@ -496,7 +496,7 @@ function applyPlannedEdits(body: string, edits: RawEdit[]): string {
   return parts.join('')
 }
 /** Opaque locator indices may change when a known command splits its preceding run. */
-function samePresentation(source: PMNode, proposed: PMNode): boolean {
+export function samePresentation(source: PMNode, proposed: PMNode): boolean {
   if (source.type !== proposed.type) return false
   if (source.type.name === 'sourceOpaque' || source.type.name === 'sourceOpaqueInline') return true
   if (source.type.name === 'sourceMedia') {

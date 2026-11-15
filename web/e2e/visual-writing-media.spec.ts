@@ -85,3 +85,24 @@ test('shows an image, a video, a YouTube frame and Typst boxes', async ({ page }
   expect(store.saves).toEqual([])
   expect(hosts.filter(host => /(^|\.)(youtube\.com|youtu\.be|ytimg\.com|googlevideo\.com|youtube-nocookie\.com)$/.test(host))).toEqual([])
 })
+
+test('typing next to an image keeps the picture', async ({ page }) => {
+  let requests = 0
+  store.record(postFixture(documentFixture('#import "sakka.typ": media\n\nBefore.\n\n#media("blog/wing.png", alt: "The east wing", width: 50%)\n\nAfter.')))
+  store.media = [{ filename: 'blog/wing.png', url: '/media/blog/wing.png', size: 100, content_type: 'image/png', is_private: false }]
+  await page.route('**/media/blog/wing.png', route => { requests++; return route.fulfill({ body: png(320, 200), contentType: 'image/png' }) })
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  const image = editor.getByRole('img', { name: 'The east wing', exact: true })
+  await expect(image).toBeVisible()
+  const before = await image.elementHandle()
+  for (const [text, typed] of [['Before.', 'abc'], ['After.', 'xyz']] as const) {
+    await editor.locator('p', { hasText: text }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(typed)
+  }
+  await expect(editor.locator('p')).toHaveText(['Before.abc', 'After.xyz'])
+  await expect(image).toBeVisible()
+  expect(await page.evaluate(element => element === document.querySelector('figure.visual-media img') && element!.isConnected, before)).toBe(true)
+  expect(requests).toBe(1)
+})

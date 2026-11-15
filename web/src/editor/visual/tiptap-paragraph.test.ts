@@ -3,7 +3,7 @@ import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
-import { testLabels } from './test-labels'
+import { testLabels, testMedia } from './test-labels'
 import { createSourceSession } from './source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import type { EditableNode, InlineMark, Projection } from './types'
@@ -17,7 +17,7 @@ function fixture(body: string, block: EditableNode, suffix = '') {
   let projection: Projection = { revision: 0, mode: 'visual', byteLength: bytes(body + suffix), diagnostics: [], nodes: [block,
     ...(suffix ? [{ kind: 'opaque' as const, range: range(bytes(body), bytes(body + suffix)), reason: 'unsupported_syntax' }] : [])] }
   const element = document.body.appendChild(document.createElement('div'))
-  const editor = new Editor({ element, extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element, extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
   live.push(() => { bridge.destroy(); editor.destroy(); element.remove() })
   return { editor, session, bridge, rejected, parse(next: Projection) { projection = next; return bridge.updateProjection() } }

@@ -6,7 +6,7 @@ import type { EditorMediaOperations } from './editor-host'
 import type { WritingViewLabels } from './tiptap-presentation'
 import type { MediaDetails, MediaValue } from './types'
 
-export type MediaViewOptions = { media?: EditorMediaOperations; labels: WritingViewLabels }
+export type MediaViewOptions = { media: EditorMediaOperations; labels: WritingViewLabels }
 type Align = 'left' | 'center' | 'right'
 /** What the view draws for a media block, with `sakka.typ`'s defaults filled in. */
 export type MediaAttributes = {
@@ -35,12 +35,12 @@ export function mediaExtension(options: MediaViewOptions) {
       alt: { default: '' }, caption: { default: null }, align: { default: 'left' }, widthPercent: { default: null } }),
     parseHTML: () => [{ tag: 'figure[data-source-media]' }],
     renderHTML: () => ['figure', { 'data-source-media': '', contenteditable: 'false' }],
-    renderText: () => '￼',
+    renderText: () => '\ufffc',
     addNodeView: () => ({ node, view, getPos }) => mediaView(node, view, getPos, options),
   })
 }
 
-/** The video id `sakka.typ`'s `youtube` embeds for a link or a bare id. */
+/** The video id passed to `videoTitle`, from a YouTube link or a bare id. */
 export function youtubeId(source: string): string {
   if (!source.includes('youtu')) return source
   const tail = source.includes('v=') ? source.split('v=').at(-1)! : source.split('/').at(-1)!
@@ -73,16 +73,23 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
     caption.textContent = text ?? ''
     if (text) dom.append(caption); else caption.remove()
   }
+  /** A video element keeps its file open until its source is dropped and reloaded. */
+  function release() {
+    for (const video of frame.querySelectorAll('video')) { video.removeAttribute('src'); video.load() }
+  }
   function reset(signal: AbortSignal) {
-    frame.replaceChildren(); frame.removeAttribute('role'); frame.removeAttribute('aria-label')
+    release(); frame.replaceChildren(); frame.removeAttribute('role'); frame.removeAttribute('aria-label')
     frame.classList.remove('visual-youtube'); frame.style.aspectRatio = '16 / 9'
     frame.dataset.state = 'pending'
     return () => !signal.aborted
   }
-  function missing() {
-    const { kind, source } = attrs()
-    frame.style.aspectRatio = '16 / 9'; frame.dataset.state = 'missing'
-    const message = element('span'); message.textContent = kind === 'video' ? labels.videoNotFound(source) : labels.imageNotFound(source)
+  /** `missing` when the library has no such file; `failed` when it could not be asked or the file did not load. */
+  function unavailable(reason: 'missing' | 'failed') {
+    const { kind, source } = attrs(), video = kind === 'video'
+    release()
+    frame.style.aspectRatio = '16 / 9'; frame.dataset.state = reason
+    const message = element('span')
+    message.textContent = reason === 'missing' ? (video ? labels.videoNotFound(source) : labels.imageNotFound(source)) : (video ? labels.couldNotLoadVideo(source) : labels.couldNotLoadImage(source))
     frame.replaceChildren(element('span', 'visual-media-missing'))
     frame.firstElementChild!.append(icon('i-carbon-image'), message)
   }
@@ -91,16 +98,17 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
     if (attrs().kind === 'video') {
       const video = element('video'); video.preload = 'metadata'; video.muted = true; video.defaultMuted = true
       video.controls = false; video.autoplay = false; video.hidden = true; video.tabIndex = -1
+      video.setAttribute('referrerpolicy', 'no-referrer')
       video.addEventListener('loadedmetadata', () => { if (current()) { video.hidden = false; loaded() } })
-      video.addEventListener('error', () => { if (current()) missing() })
+      video.addEventListener('error', () => { if (current()) unavailable('failed') })
       video.src = url
       frame.append(video, element('span', 'visual-media-play'))
       frame.lastElementChild!.append(icon('i-carbon-play-filled-alt'))
       return
     }
-    const image = element('img'); image.alt = attrs().alt; image.draggable = false; image.hidden = true
+    const image = element('img'); image.alt = attrs().alt; image.draggable = false; image.hidden = true; image.referrerPolicy = 'no-referrer'
     image.addEventListener('load', () => { if (current()) { image.hidden = false; loaded() } })
-    image.addEventListener('error', () => { if (current()) missing() })
+    image.addEventListener('error', () => { if (current()) unavailable('failed') })
     image.src = url
     frame.append(image)
   }
@@ -110,14 +118,13 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
     frame.classList.add('visual-youtube'); frame.setAttribute('role', 'img'); frame.dataset.state = 'loaded'
     play.append(icon('i-carbon-play-filled-alt')); name.textContent = labels.youtube
     frame.append(title, play, name); label(source)
-    options.media?.videoTitle?.(youtubeId(source), signal).then(found => { if (current() && typeof found === 'string' && found) label(found) }, () => {})
+    options.media.videoTitle?.(youtubeId(source), signal).then(found => { if (current() && typeof found === 'string' && found) label(found) }, () => {})
   }
   function draw() {
     controller?.abort(); controller = new AbortController()
     const signal = controller.signal, current = reset(signal), { kind, source } = attrs()
     if (kind === 'youtube') { youtube(current, signal); return }
-    const resolving = options.media ? options.media.resolve(source, signal) : Promise.resolve(undefined)
-    resolving.then(url => { if (current()) { if (url) picture(url, current); else missing() } }, () => { if (current()) missing() })
+    options.media.resolve(source, signal).then(url => { if (current()) { if (url) picture(url, current); else unavailable('missing') } }, () => { if (current()) unavailable('failed') })
   }
   function select(event: MouseEvent) {
     if (event.button !== 0) return
@@ -143,6 +150,6 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
     },
     stopEvent: event => /^(mouse|click|dblclick|pointer|drag)/.test(event.type),
     ignoreMutation: (mutation: ViewMutationRecord) => mutation.type !== 'selection',
-    destroy() { controller?.abort() },
+    destroy() { controller?.abort(); release() },
   }
 }

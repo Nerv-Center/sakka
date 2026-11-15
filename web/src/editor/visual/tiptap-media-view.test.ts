@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
-import { attachVisualEditor } from './tiptap-adapter'
+import { attachVisualEditor, samePresentation } from './tiptap-adapter'
+import { mediaAttributes } from './tiptap-media-view'
 import { visualExtensions } from './tiptap-presentation'
 import { testLabels } from './test-labels'
 import { projectionFixture } from './test-projections'
@@ -9,7 +10,7 @@ import { isProjection } from './projection-validation'
 import { tableSession } from './table-test-fixtures'
 import { deferred } from '../../composables/visual-post/test-fixtures'
 import type { EditorMediaOperations } from './editor-host'
-import type { Projection } from './types'
+import type { MediaArgument, MediaDetails, MediaValue, Projection } from './types'
 
 const live: (() => void)[] = []
 afterEach(() => { for (const stop of live.splice(0)) stop(); vi.restoreAllMocks() })
@@ -77,9 +78,43 @@ it('shows the first frame of a video with a play icon', async () => {
   expect(video.autoplay).toBe(false)
   expect(figure.querySelector('.i-carbon-play-filled-alt')!.getAttribute('aria-hidden')).toBe('true')
   expect(figure.querySelector('figcaption')!.textContent).toBe('Clip')
-  video.dispatchEvent(new Event('error'))
-  expect(figure.textContent).toContain('Video not found: clip.mp4')
   expect(play).not.toHaveBeenCalled()
+})
+
+it('tells a video the library does not have from one that could not load', async () => {
+  const missing = show('media-video', operations()).block()
+  await settle()
+  expect(missing.textContent).toContain('Video not found: clip.mp4')
+
+  const failed = show('media-video', operations({ 'clip.mp4': '/media/clip.mp4' })).block()
+  await settle()
+  failed.querySelector('video')!.dispatchEvent(new Event('error'))
+  expect(failed.querySelector('video')).toBeNull()
+  expect(failed.textContent).toContain('Could not load video: clip.mp4')
+  expect(failed.textContent).not.toContain('not found')
+
+  const rejected = show('media-video', operations({}, { resolve: vi.fn(async () => { throw new Error('offline') }) })).block()
+  await settle()
+  expect(rejected.querySelector('.i-carbon-image')).not.toBeNull()
+  expect(rejected.textContent).toContain('Could not load video: clip.mp4')
+})
+
+it('releases the video file when its view is destroyed', async () => {
+  const { editor, bridge, block } = show('media-video', operations({ 'clip.mp4': '/media/clip.mp4' }))
+  await settle()
+  const video = block().querySelector('video')!
+  const load = vi.spyOn(video, 'load').mockImplementation(() => {})
+  bridge.destroy(); editor.destroy()
+  expect(video.hasAttribute('src')).toBe(false)
+  expect(load).toHaveBeenCalled()
+})
+
+it('loads pictures and videos with no referrer', async () => {
+  const image = show('media-image', operations({ 'a.jpg': 'https://example.com/a.jpg' })).block()
+  const video = show('media-video', operations({ 'clip.mp4': 'https://example.com/clip.mp4' })).block()
+  await settle()
+  expect(image.querySelector('img')!.referrerPolicy).toBe('no-referrer')
+  expect(video.querySelector('video')!.getAttribute('referrerpolicy')).toBe('no-referrer')
 })
 
 it('shows a YouTube frame with the link as title when the host has no title', async () => {
@@ -97,6 +132,10 @@ it('shows a YouTube frame with the link as title when the host has no title', as
   await settle()
   expect(titled.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('YouTube video: Walking the east wing')
   expect(titled.querySelector('.visual-youtube-title')!.textContent).toBe('Walking the east wing')
+
+  const videoTitle = vi.fn(async () => undefined)
+  show('media-youtube', operations({}, { videoTitle }), rename('https://www.youtube.com/watch?v=dQw4w9WgXcQ'))
+  expect(videoTitle).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(AbortSignal))
 })
 
 it('shows the name of an image the library does not have', async () => {
@@ -110,11 +149,36 @@ it('shows the name of an image the library does not have', async () => {
   await settle()
   failed.querySelector('img')!.dispatchEvent(new Event('error'))
   expect(failed.querySelector('img')).toBeNull()
-  expect(failed.textContent).toContain('Image not found: a.jpg')
+  expect(failed.textContent).toContain('Could not load image: a.jpg')
+  expect(failed.textContent).not.toContain('not found')
 
   const rejected = show('media-image', operations({}, { resolve: vi.fn(async () => { throw new Error('offline') }) })).block()
   await settle()
-  expect(rejected.textContent).toContain('Image not found: a.jpg')
+  expect(rejected.querySelector('.i-carbon-image')).not.toBeNull()
+  expect(rejected.textContent).toContain('Could not load image: a.jpg')
+  expect(rejected.textContent).not.toContain('not found')
+})
+
+it('fills in the media defaults and clamps the width', () => {
+  const details = (...args: [MediaArgument['name'], MediaValue][]): MediaDetails => ({ call: 'media', kind: 'image', source: { value: 'a.jpg', valueRange: { from: 7, to: 14 } }, appendAt: 14,
+    arguments: args.map(([name, value]) => ({ name, value, range: { from: 0, to: 0 }, valueRange: { from: 0, to: 0 }, removeRange: { from: 0, to: 0 } })) })
+  const shown = (...args: [MediaArgument['name'], MediaValue][]) => { const { align, widthPercent, alt, caption } = mediaAttributes(3, details(...args)); return { align, widthPercent, alt, caption } }
+  expect(shown()).toEqual({ align: 'left', widthPercent: null, alt: '', caption: null })
+  expect(shown(['align', { kind: 'align', value: 'right' }]).align).toBe('right')
+  expect(shown(['align', { kind: 'string', value: 'center' }]).align).toBe('center')
+  expect(shown(['width', { kind: 'length', value: 300, unit: 'pt' }]).widthPercent).toBeNull()
+  expect(shown(['width', { kind: 'auto' }]).widthPercent).toBeNull()
+  expect(shown(['width', { kind: 'string', value: '60%' }]).widthPercent).toBeNull()
+  expect(shown(['width', { kind: 'ratio', percent: 150 }]).widthPercent).toBe(100)
+  expect(shown(['caption', { kind: 'none' }]).caption).toBeNull()
+})
+
+it('compares media blocks by what they show, not by their index', () => {
+  const { editor } = show('media-image', operations())
+  const node = editor.state.doc.child(1), type = editor.schema.nodes.sourceMedia!
+  expect(samePresentation(node, type.create({ ...node.attrs, block: 7 }))).toBe(true)
+  expect(samePresentation(node, type.create({ ...node.attrs, source: 'b.jpg' }))).toBe(false)
+  expect(samePresentation(node, type.create({ ...node.attrs, widthPercent: 80 }))).toBe(false)
 })
 
 it('selects the block on click and does not play', async () => {
