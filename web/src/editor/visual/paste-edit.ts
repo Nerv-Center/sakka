@@ -43,14 +43,8 @@ export function planPaste(projection: Projection, range: { from: number; to: num
   if (raw.length !== projection.byteLength) return reject('source_mismatch')
   const inBody = (at: number) => Number.isSafeInteger(at) && at >= 0 && at <= raw.length
   if (!inBody(range.from) || !inBody(range.to) || range.from > range.to) return reject('invalid_boundary')
-  let pasted: PastedBlock[]
-  try {
-    pasted = blocks.map(block => ({ ...block, content: clean(block.content) })).filter(block => block.content.length)
-  } catch (error) {
-    if (error instanceof Refused) return reject('unsupported_edit')
-    throw error
-  }
-  if (!pasted.length) return reject('unsupported_edit')
+  const pasted = cleanPaste(blocks)
+  if (!pasted?.length) return reject('unsupported_edit')
   // Escapes only add bytes, so the display text alone bounds the result from below.
   const shown = pasted.reduce((sum, block) => sum + size(textOf(block.content)), 0)
   if (raw.length - (range.to - range.from) + shown > MAX_BODY_BYTES) return reject('limit')
@@ -251,6 +245,18 @@ function separatorNode(range: ByteRange, item: boolean, revision: number): Proje
     children: [{ kind: 'text', range, text: ' ', maps: [{ kind: 'space', range: { ...range }, display: { from: 0, to: 1 } }], marks: [] }] }
 }
 
+/**
+ * The blocks with what Typst or byte offsets cannot hold handled, and blocks left empty dropped.
+ * Undefined when a lone surrogate refuses the paste; an empty list means nothing is left to paste.
+ */
+export function cleanPaste(blocks: PastedBlock[]): PastedBlock[] | undefined {
+  try {
+    return blocks.map(block => ({ ...block, content: clean(block.content) })).filter(block => block.content.length)
+  } catch (error) {
+    if (error instanceof Refused) return undefined
+    throw error
+  }
+}
 /**
  * Text Typst or byte offsets cannot hold: a character that ends a line becomes a break, other C0
  * controls go, and a lone surrogate in text or a link target refuses the paste.

@@ -1,5 +1,5 @@
 import { TABLE_LIMITS, type InlineRun, type ParsedTable, type RichCell } from './clipboard'
-import { encodeLiteral, type LiteralContext } from './projection'
+import { encodeLiteral, lastScalar, wordy, type LiteralContext } from './projection'
 import type { InlineMark, InlineNode } from './types'
 
 export type EncodedCell = { raw: string; text: string; children: InlineNode[] }
@@ -54,18 +54,41 @@ function defaultBudget(): InlineBudget {
  * Encode rich inline runs as Typst markup with exact maps from offset 0. `context` is the raw
  * source around the result; each piece is encoded against its own neighbours. Marks in
  * `openMarks` are already open where the result goes: a nested mark of the same kind is
- * dropped and its children kept, and an open code mark makes all text raw code.
+ * dropped and its children kept, and an open code mark makes all text raw code. Typst reads a
+ * `*` or `_` between two word characters as text, so a strong or emphasis run whose opener or
+ * closer would land there is written without its delimiters and its children stay unmarked.
  */
 export function encodeInline(runs: InlineRun[], context: LiteralContext, openMarks: InlineMark['kind'][], budget: InlineBudget = defaultBudget()): EncodedCell | { code: 'unsupported_edit' | 'limit' } {
   try {
-    return encodeRuns(runs, context, openMarks, budget)
+    const plain = new Set<InlineRun>()
+    let result = encodeRuns(runs, context, openMarks, budget, plain)
+    // Dropping delimiters joins their neighbours, which can put another delimiter inside a word;
+    // each pass drops at least one run. Every input node was charged on the first pass.
+    const charged: InlineBudget = { charge() {}, maxBytes: budget.maxBytes }
+    for (;;) {
+      const inWord = result.spans.filter(span => wordDelimiter(result.cell.raw, span.mark, context))
+      if (!inWord.length) return result.cell
+      for (const span of inWord) for (const run of span.runs) plain.add(run)
+      result = encodeRuns(runs, context, openMarks, charged, plain)
+    }
   } catch (error) {
     if (error instanceof InvalidTable) return { code: error.code }
     throw error
   }
 }
 
-function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: InlineMark['kind'][], budget: InlineBudget): EncodedCell {
+/** Whether a strong or emphasis mark's opener or closer has a word character directly on both sides. */
+function wordDelimiter(raw: string, mark: InlineMark, context: LiteralContext): boolean {
+  const source = new TextEncoder().encode(raw), decoder = new TextDecoder()
+  const before = (at: number) => lastScalar(at ? decoder.decode(source.subarray(Math.max(0, at - 4), at)) : context.before)
+  const after = (at: number) => { const value = at < source.length ? decoder.decode(source.subarray(at, at + 4)) : context.after; return value ? String.fromCodePoint(value.codePointAt(0)!) : '' }
+  const inWord = (at: number) => wordy(before(at)) && wordy(after(at + 1))
+  return inWord(mark.range.from) || inWord(mark.range.to - 1)
+}
+
+type Span = { mark: InlineMark; runs: InlineRun[] }
+function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: InlineMark['kind'][], budget: InlineBudget, plain: ReadonlySet<InlineRun>): { cell: EncodedCell; spans: Span[] } {
+  const spans: Span[] = []
   let raw = '', text = '', offset = 0, displayBytes = 0
   const children: InlineNode[] = [], openCode = openMarks.includes('code')
   const inCode = (marks: InlineMark[]) => openCode || marks.some(mark => mark.kind === 'code')
@@ -121,7 +144,7 @@ function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: Inli
       if (run.kind === 'text') { literal(run.text, marks); continue }
       if (run.kind === 'break') { if (inCode(marks)) fail(); linebreak(); continue }
       if (!['strong', 'emphasis', 'code', 'link'].includes(run.kind)) fail()
-      if (openMarks.includes(run.kind)) { visit(run.children, marks, depth + 1); continue }
+      if (openMarks.includes(run.kind) || plain.has(run)) { visit(run.children, marks, depth + 1); continue }
       if (openCode || marks.some(mark => mark.kind === run.kind || mark.kind === 'code')) fail()
       if (run.kind === 'link' && !safeLink(run.href)) fail()
       const opening = run.kind === 'strong' ? '*' : run.kind === 'emphasis' ? '_' : run.kind === 'code' ? '`' : `#link(${JSON.stringify((run as Extract<InlineRun, { kind: 'link' }>).href)})[`
@@ -130,23 +153,26 @@ function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: Inli
       const mark: InlineMark = { kind: run.kind as InlineMark['kind'], range: { from, to: 0 }, contentRange: { from: offset, to: 0 }, ...(run.kind === 'link' ? { href: run.href } : {}) }
       const nestedMarks = [...marks, mark]
       let span = run as Exclude<InlineRun, { kind: 'text' | 'break' }>
+      const shared: InlineRun[] = []
       // Equal adjacent pasted spans share one delimiter pair, including code spans.
       // Visiting their children in place preserves the input-node and depth budgets.
       for (;;) {
         if (span.kind === 'code' && (!Array.isArray(span.children) || span.children.some(child => child.kind !== 'text' || /[`\r\n]/.test(child.text)))) fail()
+        shared.push(span)
         visit(span.children, nestedMarks, depth + 1)
         const next = runs[index + 1]
-        if (!next || next.kind !== run.kind || next.kind === 'link' && (run.kind !== 'link' || next.href !== run.href)) break
+        if (!next || plain.has(next) || next.kind !== run.kind || next.kind === 'link' && (run.kind !== 'link' || next.href !== run.href)) break
         budget.charge(); index++; span = next as Exclude<InlineRun, { kind: 'text' | 'break' }>
       }
       flush(closing)
       if (offset === mark.contentRange.from) fail()
       mark.contentRange.to = offset; append(closing); mark.range.to = offset
+      if (run.kind === 'strong' || run.kind === 'emphasis') spans.push({ mark, runs: shared })
     }
   }
   visit(input, [], 0)
   flush(context.after)
-  return { raw, text, children }
+  return { cell: { raw, text, children }, spans }
 }
 function safeLink(value: string): boolean {
   if (typeof value !== 'string' || value.length > 16384 || !/^(https?:\/\/|mailto:)/i.test(value) || [...value].some(char => char.trim() === '' || char === '\\' || char.charCodeAt(0) < 32 || char.charCodeAt(0) >= 127 && char.charCodeAt(0) <= 159)) return false

@@ -65,6 +65,10 @@ const cases: Case[] = [
   { name: 'pastes one heading inline without changing the block', source: 'two-letters', from: 1, blocks: [h(1, 'T')], result: 'pasted-heading-inline', body: 'ATB', caret: 2 },
   // The line ending after the item is a whitespace node of its own; the end must stay with the item.
   { name: 'pastes one line at the end of a list item', source: 'two-list-items', from: 3, blocks: [p('x')], result: 'pasted-at-list-item-end', body: '- ax\n- b', caret: 4 },
+  // Typst reads `*` between two letters as text, so the mark goes and the text stays.
+  { name: 'drops bold that would sit inside a word', source: 'two-letters', from: 1, blocks: [p(strong('x'))], result: 'pasted-bold-in-word', body: 'AxB', caret: 2 },
+  { name: 'drops bold whose opener follows a letter', source: 'one-letter', from: 1, blocks: [p(strong('x'))], result: 'pasted-bold-after-letter', body: 'Ax', caret: 2 },
+  { name: 'keeps bold between spaces', source: 'plain-words', from: 2, blocks: [p(strong('x'), ' ')], result: 'pasted-bold-between-spaces', body: 'a *x* b', caret: 6 },
   { name: 'pastes one paragraph into a quote', source: 'quote-and-paragraph', from: 8, blocks: [p('x')], result: 'pasted-into-quote', body: '#quote[ax]\n\nb', caret: 9 },
   { name: 'pastes one line into a code run as plain text', source: 'code-span-in-paragraph', from: 4, blocks: [p(strong('q'))], result: 'pasted-into-code', body: 'a `xqy` b', caret: 5 },
   { name: 'turns a vertical tab into a line break', source: 'two-letters', from: 1, blocks: [p('c\u000bd'), p('e')], result: 'pasted-vertical-tab', body: 'Ac#linebreak()d\n\neB', caret: 18 },

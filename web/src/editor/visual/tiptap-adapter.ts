@@ -14,7 +14,7 @@ import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
 import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { parseClipboardContent } from './clipboard-content'
-import { planPaste } from './paste-edit'
+import { cleanPaste, planPaste } from './paste-edit'
 import type { PasteMode } from './editor-host'
 import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
@@ -201,6 +201,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const parsed = parseClipboardContent({ text: data.getData('text/plain'), html: data.getData('text/html') }, plain || options.pasteMode?.() === 'plain' ? 'plain' : 'formatted')
     // Files alone, or blank text, paste nothing.
     if ('kind' in parsed) { if (parsed.code === 'limit') report('limit'); return }
+    // Control characters alone leave nothing to paste.
+    if (cleanPaste(parsed)?.length === 0) return
     synchronizeDOMSelection()
     const selected = editor.state.selection
     // A caret maps as typing there would, so a link or mark edge keeps the side the editor shows.

@@ -420,6 +420,13 @@ describe('paste', () => {
     expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'limit' }))
     expect(session.snapshot().document.body).toBe('AB')
   })
+  it('a paste of control characters only does nothing', () => {
+    const { editor, session, rejected } = fixture('AB')
+    select(editor, 2)
+    expect(paste(editor, '\u0001\u0002').defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('AB')
+    expect(rejected).not.toHaveBeenCalled()
+  })
   it('pastes text when files come with it', () => {
     const { editor, session } = fixture('AB')
     select(editor, 2)
