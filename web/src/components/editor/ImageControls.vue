@@ -54,8 +54,10 @@ function reset() { for (const item of [width, alt, caption]) item.reset() }
 defineExpose({ reset })
 
 /**
- * Right of the picture, then left of it, then below it; always inside `bounds`, the editor's scroll
- * area. When the panel is larger than the area, its left or top edge stays inside.
+ * Right of the picture, then left of it, then below it; inside `bounds`, the editor's scroll area.
+ * When the panel is larger than the area, its left or top edge stays inside the area, and its
+ * bottom is then kept inside the window, its top edge winning over the bottom when the window is
+ * shorter than the panel.
  */
 const position = computed(() => {
   const { anchor, bounds } = props
@@ -63,8 +65,9 @@ const position = computed(() => {
   if (anchor.right + GAP + PANEL_WIDTH <= bounds.right - MARGIN) { left = anchor.right + GAP; top = anchor.top }
   else if (anchor.left - GAP - PANEL_WIDTH >= bounds.left + MARGIN) { left = anchor.left - GAP - PANEL_WIDTH; top = anchor.top }
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
-  return { left: `${clamp(left, bounds.left + MARGIN, bounds.right - MARGIN - PANEL_WIDTH)}px`,
-    top: `${clamp(top, bounds.top + MARGIN, bounds.bottom - MARGIN - height.value)}px` }
+  top = clamp(top, bounds.top + MARGIN, bounds.bottom - MARGIN - height.value)
+  top = Math.max(Math.min(top, window.innerHeight - MARGIN - height.value), MARGIN)
+  return { left: `${clamp(left, bounds.left + MARGIN, bounds.right - MARGIN - PANEL_WIDTH)}px`, top: `${top}px` }
 })
 let resizes: ResizeObserver | undefined
 onMounted(() => {

@@ -201,6 +201,26 @@ it('judges the room beside the picture against the editor area', () => {
   vi.stubGlobal('innerWidth', 1280); vi.stubGlobal('innerHeight', 800)
   expect(placed(new DOMRect(400, 320, 500, 380)).left).toBe('916px')
   expect(placed(new DOMRect(380, 320, 720, 380)).left).toBe('84px')
+  // An editor area narrower than the window: there is room on the right of the window, not of the area.
+  // Measured against the window the panel would sit right of the picture, at 716.
+  const narrow = (mountControls({ anchor: new DOMRect(400, 320, 300, 380), bounds: new DOMRect(52, 115, 948, 650) }).get('[role="group"]').element as HTMLElement).style
+  expect(narrow.left).toBe('104px')
+})
+
+it('keeps a panel taller than the editor area inside the window', async () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400)
+  const top = async (windowHeight: number) => {
+    vi.stubGlobal('innerWidth', 1280); vi.stubGlobal('innerHeight', windowHeight)
+    const wrapper = mountControls({ anchor: new DOMRect(400, 320, 300, 380), bounds: new DOMRect(52, 115, 1228, 300) })
+    await wrapper.vm.$nextTick()
+    return (wrapper.get('[role="group"]').element as HTMLElement).style.top
+  }
+  try {
+    // The area's top margin would put the panel's bottom below a 500 px window.
+    expect(await top(500)).toBe('84px')
+    // In a taller window the area's top margin wins over its bottom one.
+    expect(await top(900)).toBe('131px')
+  } finally { height.mockRestore() }
 })
 
 it('sends undo and redo keys outside the text fields to the document', async () => {
