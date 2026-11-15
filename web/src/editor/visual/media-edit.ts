@@ -19,6 +19,8 @@ const size = (text: string) => encoder.encode(text).length
 const aligns: readonly string[] = ['left', 'center', 'right'], fits: readonly string[] = ['contain', 'cover', 'stretch'], scalings: readonly string[] = ['smooth', 'pixelated']
 // Every line break Typst's lexer knows; a caption is one line of content.
 const lineBreak = /[\n\r\u000b\u000c\u0085\u2028\u2029]/
+// A list, enum or term marker at a line start, followed by a space, a tab or the line's end.
+const itemMarker = /^(?:[-+/]|[0-9]+\.)(?:[ \t]|$)/
 const whitespace = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
 const reject = (snapshot: SourceSnapshot, code: EditRejected['code'] = 'unsupported_edit'): EditRejected => ({ kind: 'rejected', code, revision: snapshot.revision })
 
@@ -62,11 +64,14 @@ export function planMediaChange(projection: Projection, block: number, change: M
 }
 
 /**
- * Deletes a media block with the whitespace beside it. At the body start the run after goes, at
- * the body end the run before. Between two blocks, both runs and the block become one paragraph
- * break of as many line breaks as the longer run held, at least two, so the blocks around it
- * stay apart; the indentation of the next line goes with the run, so that line cannot continue
- * a list item above. A comment or any other text next to the block stays.
+ * Deletes a media block with the whitespace beside it:
+ * 1. At the body start, the block and the run after it, up to the next line's indentation.
+ * 2. At the body end, the run before it and the block.
+ * 3. Between two blocks, both runs and the block become one paragraph break of as many line
+ *    breaks as the longer run held, at least two, followed by the next line's indentation.
+ * 4. Between a list, enum or term item and an indented line, the removal is refused: that line
+ *    would continue the item.
+ * A comment next to the block stays.
  */
 export function planMediaRemove(projection: Projection, block: number, snapshot: SourceSnapshot): DocumentTransaction | EditRejected {
   const node = mediaNode(projection, block)
@@ -77,19 +82,43 @@ export function planMediaRemove(projection: Projection, block: number, snapshot:
   let before = node.range.from, after = node.range.to
   while (before > 0 && whitespace(body[before - 1])) before--
   while (after < body.length && whitespace(body[after])) after++
+  // The indentation of the next line that holds text: spaces and tabs after the run's last line break.
+  let indent = after
+  while (indent > node.range.to && (body[indent - 1] === 32 || body[indent - 1] === 9)) indent--
+  if (indent === node.range.to) indent = after
   let edit: RawEdit, caret: number
-  if (before === 0) { edit = checked.edit({ from: node.range.from, to: after }, ''); caret = node.range.from }
+  if (before === 0) { edit = checked.edit({ from: node.range.from, to: indent }, ''); caret = node.range.from }
   else if (after === body.length) { edit = checked.edit({ from: before, to: node.range.to }, ''); caret = before }
+  else if (indent < after && itemBefore(projection, block, body)) return reject(snapshot)
   else {
     const eol = createCoordinates(snapshot.document.body).paragraphSeparator(before)
     if (typeof eol !== 'string') return reject(snapshot, 'invalid_boundary')
     const separator = eol.repeat(Math.max(2, lineBreaks(body, before, node.range.from), lineBreaks(body, node.range.to, after)))
+      + decoder.decode(body.subarray(indent, after))
     edit = checked.edit({ from: before, to: after }, separator); caret = before + size(separator)
   }
   return { baseRevision: snapshot.revision, origin: 'toolbar', edits: [edit],
     selection: { anchor: node.range.from, head: node.range.to, affinity: 'after' },
     selectionAfter: { anchor: caret, head: caret, affinity: 'after' },
     historyGroup: `media:remove:${snapshot.revision}` }
+}
+
+/**
+ * Whether the nearest block before `block` that holds text is a list, enum or term item, read
+ * from its source so an opaque list counts too. Its first line is checked, and so is its last
+ * line that starts at column 0, for an item merged into the end of a larger opaque node.
+ */
+function itemBefore(projection: Projection, block: number, body: Uint8Array): boolean {
+  for (let index = block - 1; index >= 0; index--) {
+    const range = projection.nodes[index]!.range
+    let source: string
+    try { source = decoder.decode(body.subarray(range.from, range.to)) } catch { return false }
+    if (/^[ \t\r\n]*$/.test(source)) continue
+    const lines = source.split(/\r\n|\r|\n/)
+    const last = lines.filter(line => line && line[0] !== ' ' && line[0] !== '\t').at(-1)
+    return itemMarker.test(lines[0]!.replace(/^[ \t]+/, '')) || last !== undefined && itemMarker.test(last)
+  }
+  return false
 }
 
 /** Line breaks in `body[from, to)`, a CR LF counted once. */

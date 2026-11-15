@@ -4,7 +4,7 @@ import { moveMedia } from './projection-offsets'
 import { createSourceSession } from './source-session'
 import { projectionFixture } from './test-projections'
 import type { AppliedTransaction, DocumentDraft, DocumentTransaction, EditRejected, SourceSession } from './document-types'
-import type { MediaNode, Projection } from './types'
+import type { EditableNode, MediaNode, Projection } from './types'
 
 const IMPORT = '#import "sakka.typ": media\n\n'
 const bytes = (value: string) => new TextEncoder().encode(value).length
@@ -15,6 +15,8 @@ function session(body: string): SourceSession {
   return createSourceSession(document)
 }
 const captionOf = (projection: Projection) => (projection.nodes.find(node => node.kind === 'editable' && node.role === 'media') as MediaNode | undefined)?.media.arguments.find(argument => argument.name === 'caption')?.value
+/** Editable blocks that hold text, as `[role, text]` with the text trimmed. */
+const blocksOf = (projection: Projection) => projection.nodes.filter((node): node is EditableNode => node.kind === 'editable' && node.text.trim() !== '').map(node => [node.role ?? 'paragraph', node.text.trim()])
 const blockOf = (projection: Projection) => projection.nodes.findIndex(node => node.kind === 'editable' && node.role === 'media')
 function fixture(name: string) {
   const { body, projection } = projectionFixture(name), owner = session(body), block = blockOf(projection)
@@ -167,24 +169,42 @@ describe('planMediaRemove', () => {
     expect(body).toBe(IMPORT + 'a\n\nb')
     expect(planned.selectionAfter).toEqual({ anchor: bytes(IMPORT + 'a\n\n'), head: bytes(IMPORT + 'a\n\n'), affinity: 'after' })
   })
-  it('drops the indentation after the block', () => {
-    const { body } = remove('media-edit-remove-indent')
+  it('keeps the indentation of a list after the block', () => {
+    const { body } = remove('media-edit-remove-indented-list')
+    const parsed = projectionFixture('media-edit-removed-indented-list')
+    expect(body).toBe(parsed.body)
+    expect(blocksOf(parsed.projection)).toEqual([['paragraph', 'a'], ['listItem', 'x'], ['listItem', 'y']])
+  })
+  it('refuses to remove a block between a list item and an indented line', () => {
+    for (const name of ['media-edit-remove-indent', 'media-edit-remove-indent-plus', 'media-edit-remove-indent-enum', 'media-edit-remove-indent-term',
+      'media-edit-remove-indent-comment', 'media-edit-remove-indent-blank']) {
+      const { projection, owner, block } = fixture(name)
+      expect(rejected(planMediaRemove(projection, block, owner.snapshot())), name).toBe('unsupported_edit')
+    }
+  })
+  it('removes a block after a list item when the next line is not indented', () => {
+    const { body } = remove('media-edit-remove-after-item')
     const parsed = projectionFixture('media-edit-removed-indent')
     expect(body).toBe(parsed.body)
-    const blocks = parsed.projection.nodes.filter(node => node.kind === 'editable').map(node => [node.role ?? 'paragraph', node.text])
-    expect(blocks).toEqual([['listItem', 'a'], ['paragraph', 'more']])
+    expect(blocksOf(parsed.projection)).toEqual([['listItem', 'a'], ['paragraph', 'more']])
   })
   it('keeps the longer run of blank lines', () => {
     expect(remove('media-edit-remove-long-blank').body).toBe(IMPORT + 'a\n\n\nb')
   })
+  it('keeps the longer run after the block', () => {
+    expect(remove('media-edit-remove-long-after').body).toBe(IMPORT + 'a\n\n\n\nb')
+  })
   it('takes the run after a block at the body start', () => {
     // Parsed bodies always hold the import first, so this projection is the parsed block moved to byte 0.
     const { projection, node } = fixture('media-edit-remove'), offset = -node.range.from
-    const body = '#media("x.jpg")\n\nb', owner = session(body)
     const moved: MediaNode = { ...node, range: { from: 0, to: node.range.to + offset }, contentRange: { from: node.range.to + offset, to: node.range.to + offset }, media: moveMedia(node.media, offset) }
-    const local: Projection = { ...projection, byteLength: bytes(body), nodes: [moved], sakkaImport: undefined }
-    const planned = planMediaRemove(local, 0, owner.snapshot()) as DocumentTransaction
-    expect((owner.transact(planned) as AppliedTransaction).document.body).toBe('b')
+    for (const [body, result] of [['#media("x.jpg")\n\nb', 'b'], ['#media("x.jpg")\n\n  b', '  b']]) {
+      const owner = session(body!)
+      const local: Projection = { ...projection, byteLength: bytes(body!), nodes: [moved], sakkaImport: undefined }
+      const planned = planMediaRemove(local, 0, owner.snapshot()) as DocumentTransaction
+      expect((owner.transact(planned) as AppliedTransaction).document.body).toBe(result)
+      expect(planned.selectionAfter).toEqual({ anchor: 0, head: 0, affinity: 'after' })
+    }
   })
   it('removes a youtube block and keeps the import', () => {
     expect(remove('media-youtube').body).toBe('#import "sakka.typ": youtube')
