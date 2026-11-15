@@ -13,6 +13,7 @@ import { projectionFixture } from '../../editor/visual/test-projections'
 import type { EditorMediaOperations } from '../../editor/visual/editor-host'
 import type { Projection } from '../../editor/visual/types'
 import InsertImageDialog from './InsertImageDialog.vue'
+import InsertVideoDialog from './InsertVideoDialog.vue'
 import ImageControls from './ImageControls.vue'
 import VisualDocument from './VisualDocument.vue'
 import type { SourceSession } from '../../editor/visual/document-types'
@@ -508,4 +509,81 @@ it('keeps the Typst caret when an upload lands while the Typst view is open', as
   await flushPromises()
   expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\nFirst\n\n#let x = 1\n\nSecond\n\n#media("cat.png")\n\n')
   expect(after).toEqual([caret(40)])
+})
+
+describe('insert video', () => {
+  const menuItems = (wrapper: VueWrapper) => wrapper.findAll('.insert-menu button').map(item => item.text())
+  async function openInsertMenu(wrapper: VueWrapper) { await wrapper.get('button[aria-expanded]').trigger('click') }
+  async function openVideoDialog(name: string, media: EditorMediaOperations = testMedia) {
+    const { body, projection } = projectionFixture(name)
+    parsed.projection = projection
+    const wrapper = mountEditor({}, { body, media, visual: true })
+    await flushPromises()
+    await openInsertMenu(wrapper)
+    await wrapper.findAll('.insert-menu button').find(item => item.text() === 'Video')!.trigger('click')
+    await flushPromises()
+    return { wrapper, session: wrapper.props('session') as SourceSession }
+  }
+  async function enter(wrapper: VueWrapper, link: string) {
+    await wrapper.getComponent(InsertVideoDialog).get('input[type="text"]').setValue(link)
+    await wrapper.getComponent(InsertVideoDialog).findAll('button').find(button => button.text() === 'Insert')!.trigger('click')
+    await flushPromises(); await flushPromises()
+  }
+
+  it('lists Video between Divider and Typst block', async () => {
+    const wrapper = mountEditor()
+    await openInsertMenu(wrapper)
+    expect(menuItems(wrapper)).toEqual(['Table', 'Quote', 'Divider', 'Video', 'Typst block', 'Line break'])
+    expect(wrapper.findAll('.insert-menu button')[3]!.find('.i-carbon-video').exists()).toBe(true)
+  })
+
+  it('has no Video item in the Typst view', async () => {
+    const wrapper = mountEditor()
+    await wrapper.findAll('button').find(button => button.text() === 'Show Typst')!.trigger('click')
+    await flushPromises()
+    await openInsertMenu(wrapper)
+    expect(menuItems(wrapper)).toEqual(['Table', 'Quote', 'Divider', 'Typst block', 'Line break'])
+  })
+
+  it('opens the dialog from the Video item and closes it on Cancel', async () => {
+    const { wrapper } = await openVideoDialog('media-insert-paragraph-label')
+    expect(wrapper.findComponent(InsertVideoDialog).exists()).toBe(true)
+    wrapper.findComponent(InsertVideoDialog).vm.$emit('close'); await flushPromises()
+    expect(wrapper.findComponent(InsertVideoDialog).exists()).toBe(false)
+  })
+
+  it('inserts a YouTube link at the caret and closes the dialog', async () => {
+    const { wrapper, session } = await openVideoDialog('media-insert-paragraph-label')
+    await enter(wrapper, 'https://www.youtube.com/watch?v=q8Hn3eWx2Lk')
+    expect(wrapper.findComponent(InsertVideoDialog).exists()).toBe(false)
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": youtube\n\n#youtube("https://www.youtube.com/watch?v=q8Hn3eWx2Lk")\n\nText\n\n<l>\n\nBody')
+    expect(wrapper.find('.editor-notice').exists()).toBe(false)
+  })
+
+  it('shows the editor notice when the video cannot go at the caret', async () => {
+    const { wrapper, session } = await openVideoDialog('media-insert-renamed-module')
+    const body = session.snapshot().document.body
+    await enter(wrapper, 'https://youtu.be/q8Hn3eWx2Lk')
+    expect(wrapper.findComponent(InsertVideoDialog).exists()).toBe(false)
+    expect(wrapper.get('.editor-notice').text()).toBe('This change needs Typst source. Open Typst to edit it.')
+    expect(session.snapshot().document.body).toBe(body)
+  })
+
+  it('adds a chosen video file to the uploads after the block holding the caret, under its own name', async () => {
+    let finish: (item: { name: string; url: string; size: number; kind: 'video' }) => void = () => {}
+    const sent: string[] = []
+    const media: EditorMediaOperations = { ...testMedia, upload: request => { sent.push(request.name ?? ''); return new Promise(resolve => { finish = resolve }) } }
+    const { wrapper, session } = await openVideoDialog('two-paragraphs', media)
+    const dialog = wrapper.getComponent(InsertVideoDialog), input = dialog.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })] })
+    await input.trigger('change')
+    await dialog.findAll('button').find(button => button.text() === 'Insert')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(InsertVideoDialog).exists()).toBe(false)
+    expect(sent).toEqual(['clip.mp4'])
+    expect([...wrapper.get('[role="textbox"]').element.children].map(child => child.tagName === 'P' ? child.textContent : 'placeholder')).toEqual(['First', 'placeholder', 'Second'])
+    finish({ name: 'clip.mp4', url: '/media/clip.mp4', size: 1, kind: 'video' })
+    await flushPromises(); await flushPromises()
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("clip.mp4")\n\nSecond')
+  })
 })

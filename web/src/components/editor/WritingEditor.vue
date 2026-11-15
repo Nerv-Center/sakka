@@ -19,13 +19,14 @@ import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import TableImportDialog from './TableImportDialog.vue'
 import InsertImageDialog from './InsertImageDialog.vue'
+import InsertVideoDialog from './InsertVideoDialog.vue'
 import ImageControls from './ImageControls.vue'
 
 const props = withDefaults(defineProps<{ session: SourceSession; preview: EditorPreview; media: EditorMediaOperations; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
 const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
-const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'replace' | 'link' | 'preview'>(null), notice = ref('')
+const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'replace' | 'video' | 'link' | 'preview'>(null), notice = ref('')
 const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref(''), imageNames = ref<string[]>([])
 const parser = createDocumentProjection(props.session)
 let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
@@ -56,6 +57,7 @@ async function command(id: string) {
   if (id === 'undo' || id === 'redo') { if (mode.value === 'visual') visual.value?.[id](); else session[id](); return }
   if (id === 'table') { tableError.value = ''; modal.value = 'table'; return }
   if (id === 'image') { imageNames.value = postImages(); modal.value = 'image'; return }
+  if (id === 'video') { modal.value = 'video'; return }
   if (id === 'link') {
     const body = session.snapshot().document.body, coordinates = createCoordinates(body), a = coordinates.rawByteToUtf16(remembered.anchor), b = coordinates.rawByteToUtf16(remembered.head)
     linkText.value = typeof a === 'number' && typeof b === 'number' ? body.slice(Math.min(a, b), Math.max(a, b)) : ''
@@ -109,6 +111,13 @@ async function insertImage(item: MediaItem) {
   modal.value = null
   await settled(); if (!active) return
   if (visual.value?.insertMedia({ call: 'media', name: item.name })) visual.value?.focus()
+}
+
+async function insertVideo(value: { kind: 'youtube'; videoId: string } | { kind: 'file'; file: File }) {
+  modal.value = null
+  await settled(); if (!active) return
+  if (value.kind === 'file') visual.value?.uploadAfterCaret(value.file)
+  else if (visual.value?.insertMedia({ call: 'youtube', videoId: value.videoId })) visual.value?.focus()
 }
 
 // The selected picture, and whether its controls were closed while it stayed selected.
@@ -214,6 +223,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     </div>
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
     <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
+    <InsertVideoDialog v-if="modal === 'video'" :media="media" @close="closeModal" @insert="insertVideo" />
     <InsertImageDialog v-if="modal === 'replace'" :media="media" :used-names="imageNames" :title="t('imageControls.replaceTitle')" :confirm-label="t('imageControls.replaceConfirm')" @close="closeModal" @insert="replaceImage" />
     <ImageControls v-if="imageControlsShown" :key="selectedImage!.block" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" :aria-busy="imageBusy || undefined" @change="changeImage" @replace="openReplace" @remove="removeImage" @close="closeImageControls" @undo="command('undo')" @redo="command('redo')" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>

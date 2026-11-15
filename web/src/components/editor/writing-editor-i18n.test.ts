@@ -16,6 +16,7 @@ import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
 import InsertImageDialog from './InsertImageDialog.vue'
+import InsertVideoDialog from './InsertVideoDialog.vue'
 import { uploadDecorations } from '../../editor/visual/tiptap-upload-view'
 import ImageControls from './ImageControls.vue'
 
@@ -72,9 +73,23 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
 const images: MediaItem[] = [{ name: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, kind: 'image' }]
 // So are the image controls' file name, the width slider's marks and its unit.
 const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png', '25', '50', '75', '100', '%', '40%']
+// And the video dialog's link, file name and file size.
+const videoLink = 'https://www.youtube.com/watch?v=q8Hn3eWx2Lk'
+const videoData = [videoLink, 'clip.mp4', '48.2 MB']
 async function mountImageControls() {
   return keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
     anchor: new DOMRect(0, 0, 400, 300) }, global, attachTo: document.body }))
+}
+/** The video dialog after `act` has typed a link or chosen a file in it. */
+async function mountVideoDialog(act?: (wrapper: VueWrapper) => Promise<void>) {
+  const wrapper = keep(mount(InsertVideoDialog, { props: { media: testMedia }, global, attachTo: document.body }))
+  await act?.(wrapper)
+  return wrapper.element
+}
+async function chooseVideo(wrapper: VueWrapper, file: File) {
+  const input = wrapper.get('input[type="file"]')
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
 }
 async function mountImageDialog(list: () => Promise<MediaItem[]>, after?: (wrapper: VueWrapper) => Promise<void>, upload: EditorMediaOperations['upload'] = async () => { throw new MediaUploadError('too_large') }) {
   const media: EditorMediaOperations = { list, resolve: async () => undefined, upload }
@@ -171,6 +186,25 @@ const components: [string, () => Promise<Element>][] = [
   ['InsertImageDialog while loading', () => mountImageDialog(() => new Promise(() => {}))],
   ['InsertImageDialog when loading failed', () => mountImageDialog(async () => { throw new Error('offline') })],
   ['InsertImageDialog empty', () => mountImageDialog(async () => [])],
+  ['InsertVideoDialog', () => mountVideoDialog()],
+  ['InsertVideoDialog with a YouTube link', () => mountVideoDialog(async wrapper => {
+    await wrapper.get('input[type="text"]').setValue(videoLink)
+    expect(wrapper.find('.video-preview').exists()).toBe(true)
+  })],
+  ['InsertVideoDialog with another site', () => mountVideoDialog(async wrapper => {
+    await wrapper.get('input[type="text"]').setValue('https://videos.example.org/v/8812')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  })],
+  ['InsertVideoDialog with a chosen file', () => mountVideoDialog(async wrapper => {
+    const file = new File(['x'], 'clip.mp4', { type: 'video/mp4' })
+    Object.defineProperty(file, 'size', { value: 48_200_000 })
+    await chooseVideo(wrapper, file)
+    expect(wrapper.find('.file-row').exists()).toBe(true)
+  })],
+  ['InsertVideoDialog with a file that is not a video', () => mountVideoDialog(async wrapper => {
+    await chooseVideo(wrapper, new File(['x'], 'notes.txt'))
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  })],
   ['ImageControls', async () => (await mountImageControls()).element],
   ['ImageControls with a Width error', async () => {
     const wrapper = await mountImageControls()
@@ -183,7 +217,7 @@ const components: [string, () => Promise<Element>][] = [
 it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {
   const strings = visibleStrings(await mountIt())
   expect(strings.length).toBeGreaterThan(0)
-  expect(strings.filter(value => !/^⟦.*⟧$/.test(value) && !imageData.includes(value))).toEqual([])
+  expect(strings.filter(value => !/^⟦.*⟧$/.test(value) && !imageData.includes(value) && !videoData.includes(value))).toEqual([])
 })
 
 it('passes translated labels to the node views', () => {

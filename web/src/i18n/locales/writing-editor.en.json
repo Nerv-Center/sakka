@@ -16,6 +16,7 @@
     "table": "Table",
     "quote": "Quote",
     "divider": "Divider",
+    "video": "Video",
     "typstBlock": "Typst block",
     "lineBreak": "Line break",
     "undo": "Undo",
@@ -152,6 +153,19 @@
     "couldNotLoadImage": "Could not load image: {name}",
     "couldNotLoadVideo": "Could not load video: {name}",
     "youtubeVideo": "YouTube video: {title}"
+  },
+  "video": {
+    "title": "Insert video",
+    "link": "Video link",
+    "uploadFile": "Upload file",
+    "file": "Video file",
+    "remove": "Remove",
+    "youtube": "YouTube",
+    "insert": "Insert",
+    "cancel": "Cancel",
+    "close": "Close",
+    "unsupportedSite": "This site is not supported. Use a YouTube link or upload a video file.",
+    "unsupportedFile": "This file type is not supported. Use an MP4, WebM, MOV or Ogg video."
   },
   "imageDialog": {
     "title": "Insert image",

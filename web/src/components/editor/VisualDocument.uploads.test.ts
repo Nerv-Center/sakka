@@ -193,6 +193,28 @@ describe('file drags over node views', () => {
   })
 })
 
+describe('adding a file after the caret', () => {
+  const clip = () => new File(['x'], 'clip.mp4', { type: 'video/mp4' })
+  const caretIn = (editor: Editor, pos: number) => editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)))
+  it('draws the placeholder after the block holding the caret and saves the media block there once uploaded', async () => {
+    let finish: (item: MediaItem) => void = () => {}
+    const { wrapper, dom, editor, session, sent } = await mounted('two-paragraphs', () => new Promise<MediaItem>(resolve => { finish = resolve }))
+    caretIn(editor, 3)
+    expect((wrapper.vm as unknown as { uploadAfterCaret(file: File): boolean }).uploadAfterCaret(clip())).toBe(true)
+    await flushPromises()
+    expect(order(dom)).toEqual(['First', 'clip.mp4', 'Second'])
+    expect(sent.map(request => [request.file.name, request.name])).toEqual([['clip.mp4', 'clip.mp4']])
+    finish({ name: 'clip.mp4', url: '/media/clip.mp4', size: 1, kind: 'video' }); await flushPromises(); await flushPromises()
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("clip.mp4")\n\nSecond')
+  })
+  it('reports a change that needs Typst when no block holds the caret, and adds nothing', async () => {
+    const { wrapper, sent, rejected } = await mounted({ body: 'x', projection: { revision: 0, mode: 'visual', byteLength: 1, diagnostics: [], nodes: [] } })
+    expect((wrapper.vm as unknown as { uploadAfterCaret(file: File): boolean }).uploadAfterCaret(clip())).toBe(false)
+    expect(rejected).toEqual([expect.objectContaining({ code: 'unsupported_edit' })])
+    expect(sent).toEqual([])
+  })
+})
+
 describe('cost of the placeholders while none is shown', () => {
   /** Snapshots the session takes while ten characters are typed at the end of First. */
   function snapshotsWhileTyping(editor: Editor, session: SourceSession): number {

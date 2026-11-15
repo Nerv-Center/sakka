@@ -24,6 +24,7 @@ function insert(id: string) { insertOpen.value = false; emit('command', id) }
           <button @mousedown.prevent @click="insert('table')"><span class="i-carbon-table" aria-hidden="true"></span>{{ t('toolbar.table') }}</button>
           <button @mousedown.prevent @click="insert('quote')"><span class="i-carbon-quotes" aria-hidden="true"></span>{{ t('toolbar.quote') }}</button>
           <button @mousedown.prevent @click="insert('hr')"><span class="i-carbon-subtract" aria-hidden="true"></span>{{ t('toolbar.divider') }}</button>
+          <button v-if="mode === 'visual'" @mousedown.prevent @click="insert('video')"><span class="i-carbon-video" aria-hidden="true"></span>{{ t('toolbar.video') }}</button>
           <button @mousedown.prevent @click="insert('codeblock')"><span class="i-carbon-code" aria-hidden="true"></span>{{ t('toolbar.typstBlock') }}</button>
           <button @mousedown.prevent @click="insert('linebreak')">{{ t('toolbar.lineBreak') }}</button>
         </div>

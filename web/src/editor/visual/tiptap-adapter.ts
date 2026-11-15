@@ -40,6 +40,8 @@ export interface VisualEditorAdapter {
    * `'refused'`, also reported, when the source does not allow it.
    */
   insertMediaBefore(item: MediaItem, at: number, writer?: RawSelection): InsertResult
+  /** The raw offset after the top-level block holding the caret, or undefined when no block holds it. */
+  afterCaret(): number | undefined
   /** The installed frame. */
   readonly frame: VisualFrame
   /** Maps a raw offset in the installed frame to the session's body, through the changes the frame does not show yet. */
@@ -341,21 +343,27 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const parsed = new DOMParser().parseFromString(html, 'text/html')
     return !!parsed.querySelector('img') && !parsed.body.textContent?.trim()
   }
+  /**
+   * The raw offset after the top-level block holding the caret, where files added at the caret go; the end of
+   * an empty body; undefined when no block holds the caret. It reads the view's own selection, so a paste
+   * synchronizes the DOM selection first and the Insert video dialog, which has focus, does not.
+   */
+  function afterCaret(): number | undefined {
+    const projection = frame.projection, selected = editor.state.selection
+    if (!session.snapshot().document.body) return projection.byteLength
+    if (selected instanceof NodeSelection && selected.$from.depth === 0) {
+      const block = frame.blocks.find(entry => entry.from === selected.from)
+      return block && projection.nodes[block.node]?.range.to
+    }
+    const head = selection()?.head
+    const holds = (node: { range: ByteRange }) => head !== undefined && node.range.from <= head && head <= node.range.to
+    return (projection.nodes.find(node => node.kind === 'editable' && holds(node)) ?? projection.nodes.find(holds))?.range.to
+  }
   /** Hands pasted files to the host with the raw offset after the top-level block holding the caret. */
   function pasteFiles(files: File[], html: string): void {
     if (!options.onPasteFiles) return
     synchronizeDOMSelection()
-    const projection = frame.projection, selected = editor.state.selection
-    let at: number | undefined
-    if (!session.snapshot().document.body) at = projection.byteLength
-    else if (selected instanceof NodeSelection && selected.$from.depth === 0) {
-      const block = frame.blocks.find(entry => entry.from === selected.from)
-      at = block && projection.nodes[block.node]?.range.to
-    } else {
-      const head = selection()?.head
-      const holds = (node: { range: ByteRange }) => head !== undefined && node.range.from <= head && head <= node.range.to
-      at = (projection.nodes.find(node => node.kind === 'editable' && holds(node)) ?? projection.nodes.find(holds))?.range.to
-    }
+    const at = afterCaret()
     if (at === undefined) { report('unsupported_edit'); return }
     options.onPasteFiles(files, at, html)
   }
@@ -642,7 +650,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, changeMedia, removeMedia,
+  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, afterCaret, changeMedia, removeMedia,
     mediaState(block) {
       const node = frame.projection.nodes[block]
       return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined

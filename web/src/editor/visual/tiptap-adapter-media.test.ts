@@ -588,3 +588,32 @@ describe('paste with files', () => {
     expect(order()).toEqual(['Intro First', 'placeholder', 'Second'])
   })
 })
+
+describe('the offset after the caret', () => {
+  const twoParagraphs = (body = 'First\n\nSecond') => { const { projection } = projectionFixture('two-paragraphs'); return body === 'First\n\nSecond' ? fixture(body, projection) : fixture(body, prose(body)) }
+  it('is the end of the block holding the caret, wherever the caret is in it', () => {
+    const { editor, bridge } = twoParagraphs()
+    select(editor, 3)
+    expect(bridge.afterCaret()).toBe(5)
+    select(editor, 10)
+    expect(bridge.afterCaret()).toBe(13)
+  })
+  it('is the end of the body when the body is empty', () => {
+    expect(twoParagraphs('').bridge.afterCaret()).toBe(0)
+  })
+  it('is the end of a selected top-level block', () => {
+    const { body, projection } = projectionFixture('media-upload-one')
+    const { editor, bridge } = fixture(body, projection)
+    let at = -1
+    editor.state.doc.forEach((node, offset) => { if (at < 0 && node.type.name === 'sourceMedia') at = offset })
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
+    expect(bridge.afterCaret()).toBe(projection.nodes.find(node => node.kind === 'editable' && node.role === 'media')!.range.to)
+  })
+  it('reports nothing refused: asking changes neither the body nor the rejections', () => {
+    const { editor, bridge, session, rejected } = twoParagraphs()
+    select(editor, 3)
+    bridge.afterCaret()
+    expect(session.snapshot().document.body).toBe('First\n\nSecond')
+    expect(rejected).not.toHaveBeenCalled()
+  })
+})

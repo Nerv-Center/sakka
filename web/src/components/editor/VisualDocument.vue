@@ -95,6 +95,19 @@ function addFiles(files: File[], at: number, source: 'drop' | 'paste', html?: st
   if (skipped.length) emit('notice', labels.notAdded(skipped.map(file => file.name).join(', ')))
   if (accepted.length) uploads?.add(accepted, at, uploadNames(accepted, html, source))
 }
+/**
+ * Adds a file chosen outside the text, such as in the Insert video dialog, to the upload queue after the block
+ * holding the caret, with the name it has as a drop. Reports a change that needs Typst when no block holds it.
+ */
+function uploadAfterCaret(file: File): boolean {
+  const at = bridge?.afterCaret()
+  if (at === undefined) {
+    emit('editRejected', { kind: 'rejected', revision: attachedSession?.snapshot().revision ?? 0, code: 'unsupported_edit' })
+    return false
+  }
+  addFiles([file], at, 'drop')
+  return true
+}
 function clearDrop() {
   if (dragFrame) cancelAnimationFrame(dragFrame)
   dragFrame = 0; dragCoords = undefined
@@ -202,6 +215,7 @@ defineExpose({ composing, run,
   importTable: (input: ParsedTable, provenance?: ImportProvenance) => bridge?.importTable(input, provenance) ?? false,
   pasteTable: (input: ParsedTable) => bridge?.pasteTable(input) ?? false,
   insertMedia: (insert: MediaInsert) => bridge?.insertMedia(insert) ?? false,
+  uploadAfterCaret,
   changeMedia: (block: number, change: MediaChange) => bridge?.changeMedia(block, change) ?? false,
   removeMedia: (block: number) => bridge?.removeMedia(block) ?? false,
   mediaState: (block: number) => bridge?.mediaState(block),
