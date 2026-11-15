@@ -59,10 +59,34 @@ describe('media blocks', () => {
     for (const name of ['media-video', 'media-youtube', 'media-caption-content', 'image-call-opaque'])
       expect(isProjection(projectionFixture(name).projection)).toBe(true)
   })
-  it('rejects a media argument outside its node', () => {
+  it('rejects a source range that covers the callee', () => {
+    for (const valueRange of [{ from: 28, to: 42 }, { from: 28, to: 35 }]) {
+      const callee = media()
+      callee.nodes[1]!.media.source.valueRange = valueRange
+      expect(isProjection(callee), JSON.stringify(valueRange)).toBe(false)
+    }
+    const closing = structuredClone(projectionFixture('media-video').projection) as unknown as { nodes: Record<string, any>[] }
+    const node = closing.nodes[1]!
+    node.media.arguments = []
+    node.media.source.valueRange = { ...node.media.source.valueRange, to: node.range.to }
+    node.media.appendAt = node.range.to
+    expect(isProjection(closing)).toBe(false)
+  })
+  it('rejects a media argument that reaches past its node', () => {
+    const before = media()
+    before.nodes[1]!.media.arguments[0].range = { from: 10, to: 56 }
+    expect(isProjection(before)).toBe(false)
+    // The middle argument and the one after it move past the node end in order.
     const outside = media()
-    outside.nodes[1]!.media.arguments[0].range = { from: 10, to: 56 }
-    expect(isProjection(outside)).toBe(false)
+    const [, middle, last] = outside.nodes[1]!.media.arguments
+    middle.range = { from: 86, to: 90 }
+    middle.valueRange = { from: 88, to: 90 }
+    middle.removeRange = { from: 56, to: 90 }
+    last.range = { from: 92, to: 95 }
+    last.valueRange = { from: 93, to: 95 }
+    last.removeRange = { from: 90, to: 95 }
+    outside.nodes[1]!.media.appendAt = 95
+    expect(isProjection({ ...outside, byteLength: 100 })).toBe(false)
     const past = media()
     past.nodes[1]!.media.arguments[2].valueRange = { from: 77, to: 85 }
     expect(isProjection(past)).toBe(false)

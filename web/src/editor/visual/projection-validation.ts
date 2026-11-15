@@ -128,6 +128,7 @@ export function isProjection(value: unknown): value is Projection {
     return item.kind === 'align' && name === 'align' && ['left', 'center', 'right'].includes(item.value as string)
   }
   // A media block has no text to edit; its arguments follow the source in order, each removable with the comma before it.
+  // Every range stays strictly inside the call, so an edit can never reach the callee or the closing parenthesis.
   function media(node: Record<string, unknown>, parent: Range): boolean {
     const item = node.media
     if (node.text !== '' || node.children !== undefined || node.prefixRange !== undefined || node.level !== undefined
@@ -136,13 +137,15 @@ export function isProjection(value: unknown): value is Projection {
       || (node.contentRange !== undefined && !(range(node.contentRange, parent) && node.contentRange.from === parent.to))
       || !record(item) || !['media', 'youtube'].includes(item.call as string) || !['image', 'video', 'youtube'].includes(item.kind as string)
       || (item.call === 'youtube') !== (item.kind === 'youtube') || !record(item.source) || !text(item.source.value)
-      || !range(item.source.valueRange, parent) || item.source.valueRange.to - item.source.valueRange.from < 2
+      || !range(item.source.valueRange, parent) || item.source.valueRange.from <= parent.from || item.source.valueRange.to >= parent.to
+      || item.source.valueRange.to - item.source.valueRange.from < 2
       || !Array.isArray(item.arguments) || item.arguments.length > mediaArguments.media!.size || !spend(item.arguments.length)) return false
     const allowed = mediaArguments[item.call as string]!, names = new Set<unknown>()
     let end = item.source.valueRange.to
     for (const argument of item.arguments) {
       if (!record(argument) || !allowed.has(argument.name) || names.has(argument.name)
-        || !range(argument.range, parent) || argument.range.from <= end || !range(argument.valueRange, argument.range)
+        || !range(argument.range, parent) || argument.range.from <= end || argument.range.to >= parent.to
+        || !range(argument.valueRange, argument.range)
         || argument.valueRange.from === argument.valueRange.to || !range(argument.removeRange, parent)
         || argument.removeRange.from !== end || argument.removeRange.to !== argument.range.to
         || !mediaValue(argument.name, argument.value)) return false
