@@ -144,6 +144,30 @@ test('inserts an image from the library at the caret', async ({ page }) => {
   expect(await editor.locator('figure.visual-media img').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(320)
 })
 
+test('inserts an image at the end of a post and keeps writing below it', async ({ page }) => {
+  store.record(postFixture(documentFixture('First\n\nSecond')))
+  store.media = [{ filename: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, content_type: 'image/png', is_private: false }]
+  await page.route('**/media/blog/cat.png', route => route.fulfill({ body: png(320, 200), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  await editor.locator('p', { hasText: 'Second' }).click()
+  await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Image', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Insert image' })
+  await dialog.locator('.image-card', { hasText: 'cat.png' }).click()
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(editor).toBeEditable()
+  await page.keyboard.type('x')
+  await expect(editor.locator('p')).toHaveText(['First', 'Second', 'x'])
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nFirst\n\nSecond\n\n#media("blog/cat.png")\n\nx')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(editor.locator('p')).toHaveText(['First', 'Second', 'x'])
+})
+
 test('uploads an image from the dialog and inserts it', async ({ page }) => {
   store.record(postFixture(documentFixture('First\n\nSecond')))
   const sent: string[] = []

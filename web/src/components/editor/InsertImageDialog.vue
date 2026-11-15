@@ -58,8 +58,8 @@ async function uploadFile(event: Event) {
     uploaded.value = [item, ...uploaded.value.filter(added => added.name !== item.name)]
     filter.value = 'all'; search.value = ''; selectedName.value = item.name
   } catch (error) {
-    // An abort is the dialog closing, and a cancel says nothing.
-    if (!controller.signal.aborted && error instanceof MediaUploadError) uploadError.value = t('upload.failed', { reason: reason(error) })
+    // An abort is the dialog closing, and a cancel says nothing. A failure the host did not classify reads as a server error.
+    if (!controller.signal.aborted) uploadError.value = t('upload.failed', { reason: error instanceof MediaUploadError ? reason(error) : t('upload.reason.server') })
   } finally { upload.value = undefined }
 }
 function reason(error: MediaUploadError): string {

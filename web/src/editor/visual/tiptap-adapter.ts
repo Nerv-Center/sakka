@@ -1,5 +1,5 @@
 import { prepareTableImport } from './table-import'
-import { planMediaInsert, type MediaInsert } from './media-insert'
+import { planMediaInsert, type InsertPoint, type MediaInsert } from './media-insert'
 import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
@@ -9,7 +9,7 @@ import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
-import { present, presentMarks, type VisualFrame, type VisualRun } from './tiptap-presentation'
+import { present, presentMarks, type VisualBlock, type VisualFrame, type VisualRun } from './tiptap-presentation'
 import { advanceCommandProjection } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
 import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
@@ -73,25 +73,43 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     let transaction = editor.state.tr
     if (!editor.state.doc.eq(next.doc)) transaction = transaction.replaceWith(0, editor.state.doc.content.size, next.doc.content)
     if (selected && anchor !== undefined && head !== undefined) transaction = selectRaw(transaction, selected, anchor, head)
-    else if (!(selected && selected.anchor === selected.head && caretBeside(transaction, next, selected.anchor)) && transaction.docChanged)
-      transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
+    else if (transaction.docChanged) {
+      // A collapsed caret that maps to no run, such as the end of a media call, goes beside the nearest block.
+      let placed = false
+      if (selected && selected.anchor === selected.head) placed = caretBeside(transaction, next, selected.anchor)
+      if (!placed) transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
+    }
     if (transaction.docChanged || transaction.selectionSet) originalDispatch(transaction.setMeta('addToHistory', false))
     const editable = next.projection.mode === 'visual' && next.runs.length > 0
+    const turnedOn = editable && !editor.isEditable, wanted = refocus
     if (editor.isEditable !== editable) editor.setEditable(editable, false)
-    if (editable && refocus) {
-      refocus = false
+    // The record is for this install only: a later one must not pull focus into the editor.
+    refocus = false
+    if (turnedOn && wanted) {
       // A writer who moved to another field while the parse was pending keeps that focus.
       const active = view.dom.ownerDocument.activeElement
       if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus()
     }
   }
   /**
-   * A caret in no run, such as the end of a media call: the start of the first following block that
-   * holds text, else the block before it, selected whole when it is an atom. False when neither exists.
+   * Places a raw caret that maps to no run:
+   * - inside a block's source: the block selected whole when it is an atom, else the start of its first run;
+   * - otherwise the start of the first run in the first block that starts at or after the caret;
+   * - otherwise the block that ends at or before it: selected whole when it is an atom, else the end of its last run.
+   * Returns false, leaving the selection alone, when none of these applies: no block holds the caret
+   * (or the one that does is not an atom and has no run), no later block has a run, and no block ends
+   * at or before the caret, or the last one that does is not an atom and has no run.
    */
   function caretBeside(transaction: Transaction, next: VisualFrame, raw: number): boolean {
+    const runIn = (block: VisualBlock) => next.runs.find(item => item.from >= block.from && item.to <= block.to)
+    const containing = next.blocks.find(block => block.source.from <= raw && raw < block.source.to)
+    if (containing) {
+      if (transaction.doc.nodeAt(containing.from)?.isAtom) { transaction.setSelection(NodeSelection.create(transaction.doc, containing.from)); selectionHint = undefined; return true }
+      const first = runIn(containing)
+      if (first) { transaction.setSelection(TextSelection.create(transaction.doc, first.from)); selectionHint = undefined; return true }
+    }
     const following = next.blocks.find(block => block.source.from >= raw)
-    const run = following && next.runs.find(item => item.from >= following.from && item.to <= following.to)
+    const run = following && runIn(following)
     if (run) transaction.setSelection(TextSelection.create(transaction.doc, run.from))
     else {
       const previous = [...next.blocks].reverse().find(block => block.source.to <= raw)
@@ -371,9 +389,19 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
    */
   function insertMedia(insert: MediaInsert): boolean {
     if (destroyed || composition) return false
-    const priorSelection = selection()
-    if (!priorSelection) { report('unsupported_edit'); return false }
-    const snapshot = session.snapshot(), plan = planMediaInsert(frame.projection, insert, { kind: 'caret', selection: priorSelection }, snapshot)
+    // A selected top-level block, such as a picture or a Typst block, takes the insert right after it.
+    const selected = editor.state.selection
+    let point: InsertPoint
+    if (selected instanceof NodeSelection && selected.$from.depth === 0) {
+      const block = frame.blocks.find(entry => entry.from === selected.from)
+      if (!block) { report('unsupported_edit'); return false }
+      point = { kind: 'before', block: block.node + 1 }
+    } else {
+      const priorSelection = selection()
+      if (!priorSelection) { report('unsupported_edit'); return false }
+      point = { kind: 'caret', selection: priorSelection }
+    }
+    const snapshot = session.snapshot(), plan = planMediaInsert(frame.projection, insert, point, snapshot)
     if ('kind' in plan) { options.onRejected?.(plan); return false }
     session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
     try {

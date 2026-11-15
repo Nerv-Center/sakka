@@ -699,3 +699,101 @@ describe('media insert at the caret', () => {
     expect(session.snapshot().document.body).toBe(body)
   })
 })
+
+describe('caret and focus after a change that waits for the parse', () => {
+  const IMPORT = '#import "sakka.typ": media\n\n'
+  const caretAt = (at: number): RawSelection => ({ anchor: at, head: at, affinity: 'after' })
+  const opaque = (from: number, to: number): ProjectionNode => ({ kind: 'opaque', range: range(from, to), reason: 'unsupported_syntax' })
+  const paragraph = (from: number, to: number, text: string): EditableNode => ({ kind: 'editable', range: range(from, to), text })
+  const picture = (from: number, to: number, name: string): ProjectionNode => ({ kind: 'editable', range: range(from, to), text: '', role: 'media', contentRange: range(to, to), capabilities: [],
+    media: { call: 'media', kind: 'image', source: { value: name, valueRange: range(from + 7, to - 1) }, arguments: [], appendAt: to - 1 } })
+  const heading = (shift: number): EditableNode => ({ kind: 'editable', range: range(shift, shift + 7), text: 'Title', role: 'heading', level: 1, children: [
+    { kind: 'text', range: range(shift + 2, shift + 7), text: 'Title', marks: [], maps: [{ kind: 'identity', range: range(shift + 2, shift + 7), display: range(0, 5) }] }] })
+  /** The parser's projection of `body`, given as its exact node list. */
+  function parsed(body: string, revision: number, nodes: ProjectionNode[]): Projection {
+    return { revision, mode: 'visual', byteLength: bytes(body), nodes, diagnostics: [],
+      ...(body.startsWith(IMPORT) ? { sakkaImport: { range: range(0, 26), itemsEnd: 26, names: ['media'], wildcard: false } } : {}) }
+  }
+  /** `Text` with `cat.png` inserted at its end and the parser's projection of the result installed. */
+  function catAfterText() {
+    const fixed = fixture('Text')
+    select(fixed.editor, 5)
+    expect(fixed.bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    const body = fixed.session.snapshot().document.body
+    expect(body).toBe(`${IMPORT}Text\n\n#media("cat.png")\n\n`)
+    expect(fixed.parse(parsed(body, fixed.session.snapshot().revision, [opaque(0, 28), paragraph(28, 32, 'Text'), opaque(32, 34), picture(34, 51, 'cat.png'), opaque(51, 53), paragraph(53, 53, '')]))).toBe(true)
+    return fixed
+  }
+  function blockAt(editor: Editor, type: string): number {
+    let at = -1
+    editor.state.doc.forEach((node, offset) => { if (node.type.name === type) at = offset })
+    return at
+  }
+
+  it('keeps writing below a picture inserted at the end of the body', () => {
+    const { editor, session } = catAfterText()
+    const selected = editor.state.selection
+    expect(selected).toBeInstanceOf(TextSelection)
+    expect(selected.empty).toBe(true)
+    expect(selected.$head.parent.type.name).toBe('paragraph')
+    expect(selected.$head.parent.textContent).toBe('')
+    type(editor, 'x')
+    expect(session.snapshot().document.body).toBe(`${IMPORT}Text\n\n#media("cat.png")\n\nx`)
+  })
+  it('keeps the writing view editable after a picture inserted into an empty body', () => {
+    const { editor, session, bridge, parse } = fixture('')
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    const body = session.snapshot().document.body
+    expect(body).toBe(`${IMPORT}#media("cat.png")\n\n`)
+    expect(parse(parsed(body, session.snapshot().revision, [opaque(0, 28), picture(28, 45, 'cat.png'), opaque(45, 47), paragraph(47, 47, '')]))).toBe(true)
+    expect(editor.isEditable).toBe(true)
+    type(editor, 'x')
+    expect(session.snapshot().document.body).toBe(`${IMPORT}#media("cat.png")\n\nx`)
+  })
+  it('inserts after a selected picture', () => {
+    const { editor, session, bridge, rejected } = catAfterText()
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, blockAt(editor, 'sourceMedia'))))
+    expect(bridge.insertMedia({ call: 'media', name: 'dog.png' })).toBe(true)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toMatch(/#media\("cat\.png"\)\s+#media\("dog\.png"\)/)
+  })
+  it('inserts after a selected Typst block', () => {
+    const { body, projection } = projectionFixture('typst-block-between-paragraphs')
+    const { editor, session, bridge, rejected } = fixture(body, projection)
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, blockAt(editor, 'sourceOpaque'))))
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toBe(`${IMPORT}a\n\n#custom[x]\n\n#media("cat.png")\n\nb`)
+  })
+  it('puts a caret inside a heading marker at the start of the heading text', () => {
+    const body = 'Intro\n\n= Title\n\nHello'
+    const { editor, session, parse } = fixture(body, { revision: 0, mode: 'visual', byteLength: bytes(body), nodes: [paragraph(0, 5, 'Intro'), heading(7), paragraph(16, 21, 'Hello')], diagnostics: [] })
+    // An outside edit turns "Intro" into "Intro!" and leaves the caret between "=" and the space.
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(9), selectionAfter: caretAt(9), historyGroup: 'external' })
+    const next = session.snapshot().document.body
+    expect(parse({ revision: 1, mode: 'visual', byteLength: bytes(next), nodes: [paragraph(0, 6, 'Intro!'), heading(8), paragraph(17, 22, 'Hello')], diagnostics: [] })).toBe(true)
+    const $head = editor.state.selection.$head
+    expect($head.parent.textContent).toBe('Title')
+    expect($head.parentOffset).toBe(0)
+  })
+  it('leaves the caret alone when a change does not touch the body', () => {
+    const body = '= Title\n\nHello'
+    const { editor, session } = fixture(body, { revision: 0, mode: 'visual', byteLength: bytes(body), nodes: [heading(0), paragraph(9, 14, 'Hello')], diagnostics: [] })
+    const inHello = editor.state.doc.child(0).nodeSize + 4
+    select(editor, inHello)
+    expect(session.transact({ baseRevision: 0, origin: 'metadata', edits: [], envelope: { metadata: { title: 'New' } }, selection: caretAt(0), historyGroup: 'metadata:title' } as never).kind).toBe('applied')
+    expect(editor.state.selection.head).toBe(inHello)
+  })
+  it('drops the focus record when the parse leaves editing off', () => {
+    const { editor, session, parse } = fixture('Hello')
+    editor.view.focus()
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(5), historyGroup: 'external' })
+    // A browser drops the focus of an element that stops being editable; jsdom does not.
+    ;(editor.view.dom as HTMLElement).blur()
+    expect(parse({ revision: 1, mode: 'source', byteLength: 6, nodes: [], diagnostics: [] })).toBe(true)
+    expect(editor.isEditable).toBe(false)
+    expect(parse(prose('Hello!', 1))).toBe(true)
+    expect(editor.isEditable).toBe(true)
+    expect(editor.view.hasFocus()).toBe(false)
+  })
+})
