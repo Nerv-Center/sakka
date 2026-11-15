@@ -34,12 +34,15 @@ export interface VisualEditorAdapter {
   insertMedia(insert: MediaInsert): boolean
   /**
    * Inserts an uploaded file as a `#media` block before the first block starting at or after raw offset `at`,
-   * as its own undo step, leaving the writer's selection where it is. `'retry'` while a composition runs or
-   * the view waits for a parse; `'refused'`, also reported, when the source does not allow it.
+   * as its own undo step, leaving the writer's selection where it is: `writer` when given, such as the Typst
+   * view's caret, otherwise this view's. `'retry'` while a composition runs or the view waits for a parse;
+   * `'refused'`, also reported, when the source does not allow it.
    */
-  insertMediaBefore(item: MediaItem, at: number): InsertResult
+  insertMediaBefore(item: MediaItem, at: number, writer?: RawSelection): InsertResult
   /** The installed frame. */
   readonly frame: VisualFrame
+  /** Maps a raw offset in the installed frame to the session's body, through the changes the frame does not show yet. */
+  rawFromFrame(offset: number): number
   /** Rewrites one argument of the image at `block`, or its source. */
   changeMedia(block: number, change: MediaChange): boolean
   /** Deletes the media block at `block`. */
@@ -73,6 +76,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   const waiters: (() => void)[] = [], cache: Cached[] = []
   // Waiting for the installed view to reach the session's revision.
   const behind: (() => void)[] = []
+  // The edits of the session's changes after the installed frame's revision, in order.
+  let unshown: { revision: number; edits: readonly RawEdit[] }[] = []
   const isCurrent = () => !composition && frame.projection.revision === session.snapshot().revision
   function releaseCurrent() { if (isCurrent()) for (const resolve of behind.splice(0)) resolve() }
   const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
@@ -94,6 +99,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   function install(next: VisualFrame, selected?: RawSelection): void {
     frame = next
+    if (next.projection.revision === session.snapshot().revision) unshown = []
     const anchor = selected ? mappedPosition(selected.anchor) : undefined, head = selected ? mappedPosition(selected.head) : undefined
     let transaction = editor.state.tr
     if (!editor.state.doc.eq(next.doc)) transaction = transaction.replaceWith(0, editor.state.doc.content.size, next.doc.content)
@@ -195,7 +201,16 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       pendingSelection = undefined
     } else if (editor.isEditable) { refocus = editor.view.hasFocus(); editor.setEditable(false, false) }
   }
-  const unsubscribe = session.subscribe(change => { if (!destroyed && !committing) synchronize(change) })
+  const unsubscribe = session.subscribe(change => {
+    if (destroyed) return
+    unshown.push({ revision: change.revision, edits: change.edits })
+    if (!committing) synchronize(change)
+  })
+  function rawFromFrame(offset: number): number {
+    const revision = frame.projection.revision
+    unshown = unshown.filter(change => change.revision > revision)
+    return unshown.reduce((at, change) => mapRawOffset(at, change.edits, 'before'), offset)
+  }
 
   function commit(intent: VisualIntent, transaction: Transaction | undefined, before = frame): boolean {
     const snapshot = session.snapshot()
@@ -472,14 +487,14 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     }
     return transactOutside(planMediaInsert(frame.projection, insert, point, session.snapshot()))
   }
-  function insertMediaBefore(item: MediaItem, at: number): InsertResult {
+  function insertMediaBefore(item: MediaItem, at: number, given?: RawSelection): InsertResult {
     if (destroyed) return 'refused'
     if (composition) return 'retry'
     const snapshot = session.snapshot(), block = insertionBlock(frame.projection.nodes, snapshot.document.body, at)
     const plan = planMediaInsert(frame.projection, { call: 'media', name: item.name }, { kind: 'before', block }, snapshot)
     if ('kind' in plan) { if (plan.code === 'stale_revision') return 'retry'; options.onRejected?.(plan); return 'refused' }
     // An upload finishing in the background leaves the writer's selection where it was.
-    const writer = selection()
+    const writer = given ?? selection()
     if (writer) plan.selectionAfter = { anchor: mapRawOffset(writer.anchor, plan.edits, 'after'), head: mapRawOffset(writer.head, plan.edits, 'after'), affinity: writer.affinity }
     return transactOutside(plan) ? 'inserted' : 'refused'
   }
@@ -618,7 +633,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, get frame() { return frame }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, changeMedia, removeMedia,
+  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, changeMedia, removeMedia,
     mediaState(block) {
       const node = frame.projection.nodes[block]
       return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined

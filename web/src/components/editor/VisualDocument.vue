@@ -17,7 +17,9 @@ import { createUploadQueue, uploadableFiles, uploadNames, type UploadQueue, type
 import { dropBoundary, uploadPlugin, uploadPluginKey } from '../../editor/visual/tiptap-upload-view'
 import type { EditorView } from '@tiptap/pm/view'
 
-const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
+const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode
+  /** The caret of the editor the writer sees, which an upload landing in the background keeps; this view's own when it gives none. */
+  writerSelection?: () => RawSelection | undefined }>(), { pasteMode: 'formatted', writerSelection: undefined })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
   mediaSelection: [value: MediaSelection | undefined]; notice: [message: string] }>()
 const { t } = useWritingEditorI18n()
@@ -99,10 +101,12 @@ function clearDrop() {
   if (dropAt !== undefined) { dropAt = undefined; redraw() }
 }
 const hasFiles = (event: DragEvent) => !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files')
+// A file drag shows the drop line only. `prosemirror-dropcursor` listens on `view.dom` itself, after ProseMirror's own
+// listener that runs these handlers, so stopping the event here keeps the text drop cursor away.
 const fileDrags = {
   dragover(view: EditorView, event: DragEvent) {
     if (!hasFiles(event)) return false
-    event.preventDefault()
+    event.preventDefault(); event.stopImmediatePropagation()
     event.dataTransfer!.dropEffect = 'copy'
     dragCoords = { left: event.clientX, top: event.clientY }
     if (!dragFrame) dragFrame = requestAnimationFrame(() => {
@@ -120,8 +124,9 @@ const fileDrags = {
   drop(view: EditorView, event: DragEvent) {
     const files = Array.from(event.dataTransfer?.files ?? [])
     if (!files.length) return false
-    event.preventDefault()
-    const at = bridge ? dropBoundary(view, bridge.frame, { left: event.clientX, top: event.clientY }) : undefined
+    event.preventDefault(); event.stopImmediatePropagation()
+    // The boundary is read from the document the view shows, which can be behind the body until a parse arrives.
+    const at = bridge ? bridge.rawFromFrame(dropBoundary(view, bridge.frame, { left: event.clientX, top: event.clientY })) : undefined
     clearDrop()
     if (at !== undefined) addFiles(files, at, 'drop')
     return true
@@ -151,7 +156,7 @@ function attach() {
   revision = session.snapshot().revision
   unsubscribeRevision = session.subscribe(change => { revision = change.revision })
   uploads = createUploadQueue({ session, get media() { return props.media }, current: () => attached.current(),
-    insert: (item, at) => attached.insertMediaBefore(item, at), onChange: next => { slots = next; redraw() } })
+    insert: (item, at) => attached.insertMediaBefore(item, at, props.writerSelection?.()), onChange: next => { slots = next; redraw() } })
   redraw()
 }
 onMounted(() => {

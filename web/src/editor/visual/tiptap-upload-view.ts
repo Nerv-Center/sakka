@@ -7,6 +7,9 @@ import type { MediaUploadError } from './editor-host'
 import type { UploadSlot } from './media-uploads'
 import type { VisualFrame, WritingViewLabels } from './tiptap-presentation'
 
+/** Drags and drops over a widget reach the view, so a file dropped on one is taken; clicks and keys stay with its buttons. */
+const stopEvent = (event: Event) => !event.type.startsWith('drag') && event.type !== 'drop'
+
 /** The view position of the boundary before the first block starting at or after raw offset `at`, or the end of the document. */
 function boundary(frame: VisualFrame, at: number): number {
   const block = frame.blocks.find(entry => frame.projection.nodes[entry.node]!.range.from >= at)
@@ -72,12 +75,12 @@ function dropLine(labels: WritingViewLabels): HTMLElement {
 export function uploadDecorations(frame: VisualFrame, slots: readonly UploadSlot[], dropAt: number | undefined, labels: WritingViewLabels): DecorationSet {
   if (!slots.length && dropAt === undefined) return DecorationSet.empty
   const widgets: Decoration[] = []
-  if (dropAt !== undefined) widgets.push(Decoration.widget(boundary(frame, dropAt), () => dropLine(labels), { side: -1, ignoreSelection: true, key: 'drop-line', stopEvent: () => true }))
+  if (dropAt !== undefined) widgets.push(Decoration.widget(boundary(frame, dropAt), () => dropLine(labels), { side: -1, ignoreSelection: true, key: 'drop-line', stopEvent }))
   for (const slot of slots) {
     const percent = slot.total > 0 ? Math.round(slot.loaded / slot.total * 100) : 0
     const reason = slot.status === 'failed' ? uploadReason(slot.error, labels) : ''
     widgets.push(Decoration.widget(boundary(frame, slot.at), () => placeholder(slot, labels),
-      { side: -1, ignoreSelection: true, key: `${slot.id}:${slot.status}:${percent}:${reason}:${slot.name ?? slot.file.name}`, stopEvent: () => true, slot: slot.id }))
+      { side: -1, ignoreSelection: true, key: `${slot.id}:${slot.status}:${percent}:${reason}:${slot.name ?? slot.file.name}`, stopEvent, slot: slot.id }))
   }
   return DecorationSet.create(frame.doc, widgets)
 }

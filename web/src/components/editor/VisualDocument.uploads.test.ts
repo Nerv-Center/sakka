@@ -1,0 +1,109 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import type { Editor } from '@tiptap/core'
+import en from '@/i18n/locales/en.json'
+import VisualDocument from './VisualDocument.vue'
+import { createSourceSession } from '../../editor/visual/source-session'
+import { documentFixture } from '../../composables/visual-post/test-fixtures'
+import { projectionFixture } from '../../editor/visual/test-projections'
+import type { EditorMediaOperations, MediaItem, MediaUpload } from '../../editor/visual/editor-host'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+const wrappers: VueWrapper[] = []
+const offsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent')
+afterEach(() => {
+  for (const wrapper of wrappers.splice(0)) wrapper.unmount()
+  vi.restoreAllMocks(); document.body.innerHTML = ''
+  if (offsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offsetParent)
+  else delete (HTMLElement.prototype as { offsetParent?: unknown }).offsetParent
+})
+
+const png = (name: string) => new File(['x'], name, { type: 'image/png' })
+const stored = (name: string): MediaItem => ({ name, url: `/media/${name}`, size: 1, kind: 'image' })
+const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+
+/** The writing view of a parser fixture, with an upload that waits forever unless `upload` is given. */
+async function mounted(name = 'two-paragraphs', upload: EditorMediaOperations['upload'] = () => new Promise(() => {})) {
+  const { body, projection } = projectionFixture(name)
+  const session = createSourceSession(documentFixture(body)), sent: MediaUpload[] = [], notices: string[] = [], rejected: unknown[] = []
+  const media: EditorMediaOperations = { list: async () => [], resolve: async () => undefined, upload: (request, signal) => { sent.push(request); return upload(request, signal) } }
+  const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media,
+    onNotice: (text: string) => notices.push(text), onEditRejected: (error: unknown) => rejected.push(error) }, attachTo: document.body })
+  wrappers.push(wrapper)
+  await flushPromises()
+  const dom = wrapper.get('[role="textbox"]').element as HTMLElement
+  const editor = (dom as HTMLElement & { editor: Editor }).editor
+  return { wrapper, dom, editor, session, sent, notices, rejected }
+}
+function paste(dom: HTMLElement, files: File[]) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: () => '', files, types: ['Files'] } })
+  dom.dispatchEvent(event)
+}
+function drag(target: Element, type: string, options: { files?: File[]; clientY?: number; relatedTarget?: EventTarget | null } = {}): Event {
+  const files = options.files ?? [png('dog.png')]
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: { types: files.length ? ['Files'] : ['text/plain'], files, dropEffect: 'none', getData: () => '' } })
+  Object.defineProperty(event, 'clientX', { value: 10 }); Object.defineProperty(event, 'clientY', { value: options.clientY ?? 1 })
+  if ('relatedTarget' in options) Object.defineProperty(event, 'relatedTarget', { value: options.relatedTarget })
+  target.dispatchEvent(event)
+  return event
+}
+/**
+ * Lays every block out 40px high at the top, and points the pointer at view position `pos`.
+ * happy-dom lays nothing out, finds no position under a point and gives no offset parent, where the text drop cursor goes.
+ */
+function layout(editor: Editor, pos: number) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 40))
+  vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos, inside: -1 })
+  Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return document.body } })
+}
+/** The top-level children of the view: a paragraph's text, a placeholder's name, or the drop line. */
+const order = (dom: Element) => [...dom.children].map(child => child.tagName === 'P' ? child.textContent
+  : child.querySelector('.visual-upload-name')?.textContent ?? (child.querySelector('.visual-drop-line') || child.classList.contains('visual-drop-line') ? 'drop line' : child.className))
+
+describe('dragging files over the writing view', () => {
+  it('takes a file dragged over a placeholder and shows the drop line', async () => {
+    const { dom, editor } = await mounted()
+    paste(dom, [png('cat.png')]); await flushPromises()
+    layout(editor, 7)
+    const placeholder = dom.querySelector('.visual-upload')!
+    expect(drag(placeholder, 'dragover').defaultPrevented).toBe(true)
+    await nextFrame(); await flushPromises()
+    expect(order(dom)).toEqual(['First', 'drop line', 'cat.png', 'Second'])
+  })
+  it('adds a file dropped on a placeholder at its boundary, after its slot', async () => {
+    const { dom, editor, sent } = await mounted()
+    paste(dom, [png('cat.png')]); await flushPromises()
+    layout(editor, 7)
+    expect(drag(dom.querySelector('.visual-upload')!, 'drop').defaultPrevented).toBe(true)
+    await flushPromises()
+    expect(order(dom)).toEqual(['First', 'cat.png', 'dog.png', 'Second'])
+    expect(sent.map(request => request.file.name)).toEqual(['cat.png'])
+  })
+  it('shows no text drop cursor while files are dragged, and keeps it for other drags', async () => {
+    const { dom, editor } = await mounted()
+    layout(editor, 2)
+    const cursor = () => document.querySelector('.prosemirror-dropcursor-block, .prosemirror-dropcursor-inline')
+    drag(dom.querySelector('p')!, 'dragover')
+    expect(cursor()).toBeNull()
+    drag(dom.querySelector('p')!, 'dragover', { files: [] })
+    expect(cursor()).not.toBeNull()
+  })
+  it('adds a file dropped below the last block while the view waits for a parse after it', async () => {
+    const { dom, editor, session, wrapper } = await mounted('two-paragraphs', async request => stored(request.file.name))
+    paste(dom, [png('cat.png')]); await flushPromises()
+    const one = projectionFixture('media-upload-one')
+    // The picture is in the body; the view still shows First and Second.
+    expect(session.snapshot().document.body).toBe(one.body)
+    expect(order(dom)).toEqual(['First', 'Second'])
+    // The lower half of Second, the last block the view shows.
+    layout(editor, 8)
+    drag(dom.querySelector('p:last-of-type')!, 'drop', { clientY: 30 })
+    await flushPromises()
+    await wrapper.setProps({ projection: { ...one.projection, revision: session.snapshot().revision } })
+    await flushPromises()
+    expect(session.snapshot().document.body).toBe(`${one.body}\n\n#media("dog.png")\n\n`)
+  })
+})

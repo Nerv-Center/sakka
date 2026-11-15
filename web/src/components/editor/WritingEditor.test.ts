@@ -474,3 +474,38 @@ describe('image controls', () => {
     expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
   })
 })
+
+it('keeps the Typst caret when an upload lands while the Typst view is open', async () => {
+  const caret = (at: number) => ({ anchor: at, head: at, affinity: 'after' as const })
+  const range = (from: number, to: number) => ({ from, to })
+  parsed.projection = { revision: 0, mode: 'visual', byteLength: 25, diagnostics: [], nodes: [
+    { kind: 'editable', range: range(0, 5), text: 'First' }, { kind: 'opaque', range: range(5, 7), reason: 'unsupported_syntax' },
+    { kind: 'opaque', range: range(7, 17), reason: 'unsupported_syntax' }, { kind: 'opaque', range: range(17, 19), reason: 'unsupported_syntax' },
+    { kind: 'editable', range: range(19, 25), text: 'Second' }] }
+  // The Typst view's caret is inside `#let`.
+  const typst = defineComponent({ name: 'ManagedSourceEditor', inheritAttrs: false, emits: ['save', 'rejected', 'selection'], setup(_, { expose }) {
+    expose({ settled: async () => {}, composing: () => false, selection: () => caret(12), restoreSelection: () => true, focus() {} })
+    return () => h('div')
+  } })
+  let finish: (item: { name: string; url: string; size: number; kind: 'image' }) => void = () => {}
+  const media: EditorMediaOperations = { ...testMedia, upload: () => new Promise(resolve => { finish = resolve }) }
+  const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
+  const session = createSourceSession(documentFixture('First\n\n#let x = 1\n\nSecond'))
+  const wrapper = mount(WritingEditor, { props: { session, preview, media }, global: { stubs: { ManagedSourceEditor: typst } }, attachTo: document.body })
+  wrappers.push(wrapper)
+  await flushPromises()
+  // A picture pasted at the end of Second uploads while the writer opens the Typst view.
+  expect(wrapper.findComponent(VisualDocument).vm.restoreSelection(caret(25))).toBe(true)
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: () => '', files: [new File(['x'], 'cat.png', { type: 'image/png' })], types: ['Files'] } })
+  wrapper.get('[role="textbox"]').element.dispatchEvent(event)
+  await flushPromises()
+  wrapper.findComponent({ name: 'ManagedWritingToolbar' }).vm.$emit('mode')
+  await flushPromises()
+  const after: unknown[] = []
+  session.subscribe(change => after.push(change.selectionAfter))
+  finish({ name: 'cat.png', url: '/media/cat.png', size: 1, kind: 'image' })
+  await flushPromises()
+  expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\nFirst\n\n#let x = 1\n\nSecond\n\n#media("cat.png")\n\n')
+  expect(after).toEqual([caret(40)])
+})

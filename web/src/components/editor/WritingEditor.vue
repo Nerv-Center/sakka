@@ -31,7 +31,9 @@ const parser = createDocumentProjection(props.session)
 let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 let pendingVisualSelection: RawSelection | undefined
 const stopSession = props.session.subscribe(change => { remembered = change.selectionAfter })
-function selection() { return (mode.value === 'source' ? source.value?.selection() : visual.value?.selection()) ?? remembered }
+/** The caret of the editor that is shown, if it has one. */
+function shownSelection() { return mode.value === 'source' ? source.value?.selection() : visual.value?.selection() }
+function selection() { return shownSelection() ?? remembered }
 function remember() { remembered = selection() }
 async function settled() { await Promise.all([source.value?.settled(), visual.value?.settled()]) }
 function composing() { return !!source.value?.composing() || !!visual.value?.composing }
@@ -206,7 +208,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @notice="message => notice = message" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @notice="message => notice = message" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
     </div>

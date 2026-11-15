@@ -410,6 +410,37 @@ describe('upload inserts', () => {
     expect(body).toBe(`${IMPORT}First\n\n${CAT}#media("dog.png")\n\nSecond`)
     queue.dispose()
   })
+  it('maps a drop point read from the shown document to the body while the view waits for the parse', async () => {
+    const fixed = twoParagraphs()
+    expect(fixed.bridge.rawFromFrame(13)).toBe(13)
+    expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
+    // The view still shows First and Second, where below Second is 13.
+    expect(fixed.bridge.frame.projection.byteLength).toBe(13)
+    const at = fixed.bridge.rawFromFrame(13)
+    expect(at).toBe(fixed.session.snapshot().document.body.length)
+    const queue = createUploadQueue({ session: fixed.session, current: () => fixed.bridge.current(), onChange() {}, insert: (item, offset) => fixed.bridge.insertMediaBefore(item, offset),
+      media: { list: async () => [], resolve: async () => undefined, upload: async () => ({ ...cat, name: 'dog.png' }) } })
+    queue.add([new File(['x'], 'dog.png', { type: 'image/png' })], at, ['dog.png'])
+    await flushPromises()
+    parsedOne(fixed)
+    await flushPromises()
+    expect(fixed.session.snapshot().document.body).toBe(`${IMPORT}First\n\n${CAT}Second\n\n#media("dog.png")\n\n`)
+    expect(fixed.bridge.rawFromFrame(5)).toBe(5)
+    queue.dispose()
+  })
+  it('keeps a caret the Typst view gives, mapped through the insert', () => {
+    const projection: Projection = { revision: 0, mode: 'visual', byteLength: 25, diagnostics: [], nodes: [
+      { kind: 'editable', range: range(0, 5), text: 'First' }, { kind: 'opaque', range: range(5, 7), reason: 'unsupported_syntax' },
+      { kind: 'opaque', range: range(7, 17), reason: 'unsupported_syntax' }, { kind: 'opaque', range: range(17, 19), reason: 'unsupported_syntax' },
+      { kind: 'editable', range: range(19, 25), text: 'Second' }] }
+    const fixed = fixture('First\n\n#let x = 1\n\nSecond', projection)
+    const seen: RawSelection[] = []
+    fixed.session.subscribe(change => seen.push(change.selectionAfter))
+    // The Typst caret is inside `#let`; the import adds 28 bytes before it.
+    expect(fixed.bridge.insertMediaBefore(cat, 19, caretAt(12))).toBe('inserted')
+    expect(seen).toEqual([caretAt(12 + bytes('#import "sakka.typ": media\n\n'))])
+    expect(seen[0]).toEqual(caretAt(40))
+  })
 })
 
 describe('paste with files', () => {
