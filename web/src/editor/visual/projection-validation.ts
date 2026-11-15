@@ -5,6 +5,11 @@ const capabilities = new Set(['replace', 'paragraph', 'break', 'heading', 'inlin
 const tableCapabilities = new Set(['tablePaste', 'tableRow', 'tableColumn', 'tableHeader', 'tableStyle', 'tableDelete'])
 const roles = new Set(['heading', 'listItem', 'quote', 'rule'])
 const formats = new Set(['strong', 'emphasis', 'code', 'link'])
+const mediaArguments: Record<string, Set<unknown>> = {
+  media: new Set(['alt', 'caption', 'width', 'height', 'fit', 'scaling', 'align']),
+  youtube: new Set(['width', 'height']),
+}
+const identifier = /^[\p{XID_Start}_][\p{XID_Continue}-]*$/u
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function integer(value: unknown): value is number { return Number.isSafeInteger(value) && (value as number) >= 0 }
 function scalar(text: string, at: number): boolean {
@@ -43,6 +48,7 @@ export function isProjection(value: unknown): value is Projection {
     || !['visual', 'source'].includes(value.mode as string) || !Array.isArray(value.nodes) || !Array.isArray(value.diagnostics)
     || value.nodes.length > maxEntries + 2 || value.diagnostics.length > 1024 || (value.mode === 'source' && value.nodes.length !== 0)) return false
   if (value.tableInsertionEnd !== undefined && (value.mode !== 'visual' || !integer(value.tableInsertionEnd) || value.tableInsertionEnd > value.byteLength)) return false
+  if (value.mediaInsertionEnd !== undefined && (value.mode !== 'visual' || !integer(value.mediaInsertionEnd) || value.mediaInsertionEnd > value.byteLength)) return false
   type Range = { from: number; to: number }
   const whole: Range = { from: 0, to: value.byteLength }
   let entries = 0, textBytes = 0, cells = 0
@@ -108,6 +114,42 @@ export function isProjection(value: unknown): value is Projection {
     if (item.kind === 'luma') return name === 'fill' && numeric(100)
     if (item.kind === 'color') return name === 'fill' && typeof item.value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(item.value)
     return item.kind === 'align' && name === 'align' && ['left', 'center', 'right'].includes(item.value as string)
+  }
+  function mediaValue(name: unknown, item: unknown): boolean {
+    if (!record(item)) return false
+    const size = name === 'width' || name === 'height'
+    const amount = (number: unknown) => typeof number === 'number' && Number.isFinite(number) && number >= 0
+    if (item.kind === 'string') return text(item.value)
+    if (item.kind === 'ratio') return size && amount(item.percent)
+    if (item.kind === 'length') return size && amount(item.value) && ['pt', 'mm', 'cm', 'in', 'em'].includes(item.unit as string)
+    if (item.kind === 'auto') return size
+    if (item.kind === 'none') return name === 'caption' || name === 'scaling'
+    if (item.kind === 'content') return name === 'caption' && text(item.text)
+    return item.kind === 'align' && name === 'align' && ['left', 'center', 'right'].includes(item.value as string)
+  }
+  // A media block has no text to edit; its arguments follow the source in order, each removable with the comma before it.
+  function media(node: Record<string, unknown>, parent: Range): boolean {
+    const item = node.media
+    if (node.text !== '' || node.children !== undefined || node.prefixRange !== undefined || node.level !== undefined
+      || node.number !== undefined || node.ordered !== undefined || node.trivia !== undefined || node.table !== undefined
+      || !Array.isArray(node.capabilities) || node.capabilities.length !== 0
+      || (node.contentRange !== undefined && !(range(node.contentRange, parent) && node.contentRange.from === parent.to))
+      || !record(item) || !['media', 'youtube'].includes(item.call as string) || !['image', 'video', 'youtube'].includes(item.kind as string)
+      || (item.call === 'youtube') !== (item.kind === 'youtube') || !record(item.source) || !text(item.source.value)
+      || !range(item.source.valueRange, parent) || item.source.valueRange.to - item.source.valueRange.from < 2
+      || !Array.isArray(item.arguments) || item.arguments.length > mediaArguments.media!.size || !spend(item.arguments.length)) return false
+    const allowed = mediaArguments[item.call as string]!, names = new Set<unknown>()
+    let end = item.source.valueRange.to
+    for (const argument of item.arguments) {
+      if (!record(argument) || !allowed.has(argument.name) || names.has(argument.name)
+        || !range(argument.range, parent) || argument.range.from <= end || !range(argument.valueRange, argument.range)
+        || argument.valueRange.from === argument.valueRange.to || !range(argument.removeRange, parent)
+        || argument.removeRange.from !== end || argument.removeRange.to !== argument.range.to
+        || !mediaValue(argument.name, argument.value)) return false
+      names.add(argument.name)
+      end = argument.range.to
+    }
+    return item.appendAt === end && end < parent.to
   }
   function table(node: Record<string, unknown>, parent: Range): boolean {
     const item = node.table
@@ -180,6 +222,12 @@ export function isProjection(value: unknown): value is Projection {
     // The columns argument retains only its value token, without its comma.
     return last.range === item.dataRange || last.range === item.columnsRange || item.trailingComma === (last.comma !== undefined)
   }
+  const imported = value.sakkaImport
+  if (imported !== undefined && (value.mode !== 'visual' || !record(imported) || !range(imported.range)
+    || !integer(imported.itemsEnd) || imported.itemsEnd <= imported.range.from || imported.itemsEnd > imported.range.to
+    || typeof imported.wildcard !== 'boolean' || !Array.isArray(imported.names) || !spend(imported.names.length)
+    || (imported.wildcard && imported.names.length !== 0)
+    || !imported.names.every(name => typeof name === 'string' && name.length <= 1024 && identifier.test(name)))) return false
   let previousEnd = 0
   for (const [index, node] of value.nodes.entries()) {
     if (!record(node) || !range(node.range) || node.range.from < previousEnd) return false
@@ -189,14 +237,18 @@ export function isProjection(value: unknown): value is Projection {
     if (!spend(boundaryCaret ? 0 : 1)) return false
     previousEnd = node.range.to
     if (node.kind === 'opaque') {
-      if (node.table !== undefined || node.role === 'table' || !text(node.reason)) return false
+      if (node.table !== undefined || node.role === 'table' || node.media !== undefined || !text(node.reason)) return false
       continue
     }
     if (node.kind === 'editable' && node.role === 'table') {
       if (node.structuralRevision !== undefined || !table(node, node.range)) return false
       continue
     }
-    if (node.table !== undefined) return false
+    if (node.kind === 'editable' && node.role === 'media') {
+      if (node.structuralRevision !== undefined || !media(node, node.range)) return false
+      continue
+    }
+    if (node.table !== undefined || node.media !== undefined) return false
     if (node.kind !== 'editable' || !text(node.text) || (node.role !== undefined && !roles.has(node.role as string))
       || (node.level !== undefined && (!integer(node.level) || node.level < 1 || node.level > 3))
       || (node.role === 'heading' && node.level === undefined)

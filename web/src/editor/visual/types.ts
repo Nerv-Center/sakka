@@ -12,10 +12,11 @@ export type ProjectionCapability = 'replace' | 'paragraph' | 'break' | 'heading'
 /** Absent details encode one identity-mapped paragraph and default capabilities. */
 export type EditableNode = {
   kind: 'editable'; range: ByteRange; text: string
-  role?: 'heading' | 'listItem' | 'quote' | 'rule' | 'table'
+  role?: 'heading' | 'listItem' | 'quote' | 'rule' | 'table' | 'media'
   contentRange?: ByteRange; prefixRange?: ByteRange; level?: number; ordered?: boolean; number?: number
   children?: InlineNode[]; trivia?: ByteRange[]; capabilities?: ProjectionCapability[]
   table?: TableProjection
+  media?: MediaDetails
   /** Set by local advancement; commands without a new source-boundary proof await a fresh CST. */
   structuralRevision?: LocalRevision
 }
@@ -47,6 +48,26 @@ export type SyncedTable = TableDetails & { kind: 'synced'; bindingId: string; he
 export type TableProjection = LiteralTable | SyncedTable
 export type TableNode = EditableNode & { role: 'table'; table: TableProjection }
 export type TableSelection = { revision: LocalRevision; node: TableNode; row: number; column: number }
+/** Literal media argument values; raw spelling remains in valueRange. */
+export type MediaValue = { kind: 'string'; value: string } | { kind: 'ratio'; percent: number }
+  | { kind: 'length'; value: number; unit: 'pt' | 'mm' | 'cm' | 'in' | 'em' } | { kind: 'auto' | 'none' }
+  | { kind: 'align'; value: 'left' | 'center' | 'right' } | { kind: 'content'; text: string }
+export type MediaArgument = {
+  name: 'alt' | 'caption' | 'width' | 'height' | 'fit' | 'scaling' | 'align'
+  /** `name: value`; removeRange adds the comma and whitespace before it. */
+  range: ByteRange; valueRange: ByteRange; removeRange: ByteRange; value: MediaValue
+}
+export type MediaDetails = {
+  call: 'media' | 'youtube'; kind: 'image' | 'video' | 'youtube'
+  /** The first argument, a string literal; valueRange includes its quotes. */
+  source: { value: string; valueRange: ByteRange }
+  arguments: MediaArgument[]
+  /** End of the last argument, where a new argument goes. */
+  appendAt: number
+}
+export type MediaNode = EditableNode & { role: 'media'; media: MediaDetails }
+/** The first top-level `sakka.typ` import with an item list or `*`; names lists unrenamed items. */
+export type SakkaImport = { range: ByteRange; itemsEnd: number; names: string[]; wildcard: boolean }
 export type ImportProvenance = { label: string; importedAt: string; sourceId?: string }
 export type TableCommand = { kind: 'row' | 'column'; action: 'insert' | 'remove'; index: number }
   | { kind: 'header'; enabled: boolean } | { kind: 'style'; preset: 'simple' | 'grid' | 'striped' } | { kind: 'delete' }
@@ -75,6 +96,9 @@ export type Projection = {
   canAppendTable?: boolean
   /** Last safe top-level boundary before a CST-proved builtin shadow; literal paragraph proof is also required. */
   tableInsertionEnd?: number
+  sakkaImport?: SakkaImport
+  /** Last top-level boundary before `media` or `youtube` is bound to anything but `sakka.typ`; absent when nothing rebinds them. */
+  mediaInsertionEnd?: number
 }
 export type ParseRequest =
   | { kind: 'open'; revision: LocalRevision; body: string }
