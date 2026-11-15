@@ -31,10 +31,12 @@ type Kind = { role?: 'heading' | 'listItem'; level?: number; ordered?: boolean; 
 
 /**
  * Plan pasted blocks over raw bytes [from, to). The first block's content joins the text before
- * `from` and that block keeps its role; middle blocks become new blocks; the last block's content
- * is followed by the text after `to` and that block takes the last pasted block's kind. Inside a
- * list item, pasted paragraphs and headings become items of its kind. The first block's content
- * takes the marks open at `from` and the last block's content those open at `to`.
+ * `from` and that block keeps its role, except in a paragraph with no text before `from`: there the
+ * first block keeps its own kind. Middle blocks become new blocks; the last block's content is
+ * followed by the text after `to` and that block takes the last pasted block's kind. One block goes
+ * in inline, except a heading or list item over a paragraph's whole text, which turns the paragraph
+ * into it. Inside a list item, pasted paragraphs and headings become items of its kind. The first
+ * block's content takes the marks open at `from` and the last block's content those open at `to`.
  */
 export function planPaste(projection: Projection, range: { from: number; to: number }, blocks: PastedBlock[], snapshot: SourceSnapshot, selection: RawSelection, historyGroup: string): RangePlan | EditRejected {
   const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: snapshot.revision, code })
@@ -52,7 +54,11 @@ export function planPaste(projection: Projection, range: { from: number; to: num
 
   const start = resolve(raw, projection.nodes, range.from, 'from'), end = resolve(raw, projection.nodes, range.to, 'to')
   const inCode = (value: End | undefined) => !!value?.text?.run?.marks.some(mark => mark.kind === 'code')
-  if (pasted.length === 1) {
+  // A lone heading or list item over a paragraph's whole text turns the paragraph into it.
+  const S = start?.text?.node
+  const line = pasted.length === 1 && pasted[0]!.kind !== 'paragraph' && !!S && !S.role && S === end?.text?.node
+    && range.from === contentOf(S).from && range.to === contentOf(S).to && !inCode(start) && !inCode(end)
+  if (pasted.length === 1 && !line) {
     let content = pasted[0]!.content
     // Raw code holds one line of text: marks are dropped, and a link keeps only its text.
     if (inCode(start)) {
@@ -96,22 +102,27 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
   const kinds = blocks.map(block => kindOf(block, S))
   const ending = lineEnding(projection, end, raw, kinds.at(-1)!)
   if (!ending) return reject('unsupported_edit')
-  const roles = [S.role as Kind['role'], ...kinds.slice(1).map(kind => kind.role)]
+  // With nothing of a paragraph before `from`, the first block keeps its own kind; one block is then the last as well.
+  const own = !S.role && from === contentOf(S).from, single = blocks.length === 1
+  if (single && (!own || A.length)) return reject('unsupported_edit')
+  const roles = [own ? kinds[0]!.role : S.role as Kind['role'], ...kinds.slice(1).map(kind => kind.role)]
   // Neighbouring list items are one list; every other pair of blocks is separated by a blank line.
   const separators = roles.map((role, index) => index && roles[index - 1] === 'listItem' && role === 'listItem' ? eol : eol + eol)
   const around = literalContext(raw, from, to, S)
   const closed = closers.join(''), opened = openers.join('')
-  const first = encodeInline(blocks[0]!.content, { before: around.before, after: closed + separators[1], lineStart: around.lineStart }, A.map(mark => mark.kind))
-  if ('code' in first) return reject(first.code)
+  const prefix = own ? kinds[0]!.prefix : ''
+  const first = single ? undefined : encodeInline(blocks[0]!.content, prefix
+    ? { before: prefix, after: closed + separators[1], lineStart: true }
+    : { before: around.before, after: closed + separators[1], lineStart: around.lineStart }, A.map(mark => mark.kind))
+  if (first && 'code' in first) return reject(first.code)
 
   // Nodes in the coordinates after the paste, before any retained byte is respelled.
-  let insert = first.raw + closed, at = from + size(insert)
-  const upper = upperNode(start, from, first.children, closing, closers, at, revision)
-  const nodes: ProjectionNode[] = [upper]
+  let insert = first ? prefix + first.raw + closed : '', at = from + size(insert)
+  const nodes: ProjectionNode[] = first ? [upperNode(start, from, first.children, closing, closers, at, revision, own ? kinds[0] : undefined)] : []
   let caret = at, lastNode: EditableNode | undefined
-  for (let index = 1; index < blocks.length; index++) {
-    const kind = kinds[index]!, last = index === blocks.length - 1, separator = separators[index]!
-    nodes.push(separatorNode({ from: at, to: at + size(separator) }, separator === eol, revision))
+  for (let index = single ? 0 : 1; index < blocks.length; index++) {
+    const kind = kinds[index]!, last = index === blocks.length - 1, separator = index ? separators[index]! : ''
+    if (separator) nodes.push(separatorNode({ from: at, to: at + size(separator) }, separator === eol, revision))
     const blockFrom = at + size(separator), lead = kind.prefix + (last ? opened : '')
     // After `*` or `_` a marker is text; after a link's `[` it starts a line again.
     const encoded = encodeInline(blocks[index]!.content, last
@@ -163,8 +174,11 @@ function kindOf(block: PastedBlock, S: EditableNode): Kind {
   return { prefix: '' }
 }
 
-/** The block holding `from`: its text before `from`, the first block's content, and closers for the marks open at `from`. */
-function upperNode(start: End, from: number, encoded: InlineNode[], closing: InlineMark[], closers: string[], end: number, revision: number): EditableNode {
+/**
+ * The block holding `from`: its text before `from`, the first block's content, and closers for the
+ * marks open at `from`. Given a `kind`, nothing comes before `from` and the block takes that kind.
+ */
+function upperNode(start: End, from: number, encoded: InlineNode[], closing: InlineMark[], closers: string[], end: number, revision: number, kind?: Kind): EditableNode {
   const S = start.text!.node
   let cursor = end - closers.reduce((sum, closer) => sum + size(closer), 0)
   const ends = closing.map((mark, index) => { const contentTo = cursor; cursor += size(closers[index]!); return { mark, contentTo, to: cursor } })
@@ -180,11 +194,12 @@ function upperNode(start: End, from: number, encoded: InlineNode[], closing: Inl
       if (at) children.push(retag(sliceRun(child, 0, at)))
     } else if (child.range.to <= from && !(child.kind === 'text' && !child.text)) children.push(retag(child))
   }
-  const open = closing.slice().reverse().map(close)
+  const open = closing.slice().reverse().map(close), contentFrom = from + size(kind?.prefix ?? '')
   for (const child of encoded) {
-    const value = offsetInline(child, from)
+    const value = offsetInline(child, contentFrom)
     children.push(value.kind === 'text' ? { ...value, marks: [...open, ...value.marks] } : value)
   }
+  if (kind?.role) return blockNode(kind, S.range.from, contentFrom, end, children, revision)
   const merged = joinRuns(children)
   const node: EditableNode = { kind: 'editable', range: { from: S.range.from, to: end }, text: displayText(merged), children: merged, structuralRevision: revision }
   for (const key of ['role', 'level', 'ordered', 'number'] as const) if (S[key] !== undefined) Object.assign(node, { [key]: S[key] })

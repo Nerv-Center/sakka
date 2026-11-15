@@ -17,6 +17,9 @@ const p = (...content: (string | InlineRun)[]): PastedBlock => ({ kind: 'paragra
 const h = (level: 1 | 2 | 3, ...content: (string | InlineRun)[]): PastedBlock => ({ kind: 'heading', level, content: runs(content) })
 const li = (ordered: boolean, ...content: (string | InlineRun)[]): PastedBlock => ({ kind: 'listItem', ordered, content: runs(content) })
 const strong = (...content: (string | InlineRun)[]): InlineRun => ({ kind: 'strong', children: runs(content) })
+const em = (...content: (string | InlineRun)[]): InlineRun => ({ kind: 'emphasis', children: runs(content) })
+/** A Google Docs section: a heading, a paragraph with bold and italic text, and a two-item list. */
+const section = () => [h(2, 'Trip notes'), p(strong('Day one'), ' was ', em('long')), li(false, 'Tent'), li(false, 'Stove')]
 
 function session(body: string): SourceSession {
   const document: DocumentDraft = { body, frontmatter: { raw: '# keep', bodySeparator: '\n\n' }, tableSources: [],
@@ -97,6 +100,24 @@ const cases: Case[] = [
   // An indented line continues a list item.
   { name: 'pastes a list item into a paragraph with an indented line', source: 'indented-continuation', from: 2, blocks: [p('x'), li(false, 'y')],
     result: 'pasted-list-item-into-indented-paragraph', body: 'Sox\n\n- yme intro\n  more text', caret: 8 },
+  // Nothing of an empty line comes before the paste, so the first pasted block keeps its kind.
+  { name: 'pastes a section on an empty line with its heading', source: 'paragraph-then-empty-line', from: 7, blocks: section(),
+    result: 'pasted-section-on-empty-line', body: 'Start\n\n== Trip notes\n\n*Day one* was _long_\n\n- Tent\n- Stove', caret: 58 },
+  { name: 'pastes a section into an empty body with its heading', source: 'media-insert-empty', from: 0, blocks: section(),
+    result: 'pasted-section-into-empty-body', body: '== Trip notes\n\n*Day one* was _long_\n\n- Tent\n- Stove', caret: 51 },
+  { name: 'pastes a list on an empty line as a list', source: 'paragraph-then-empty-line', from: 7, blocks: [li(false, 'Tent'), li(false, 'Stove')],
+    result: 'pasted-list-on-empty-line', body: 'Start\n\n- Tent\n- Stove', caret: 21 },
+  { name: 'pastes one heading on an empty line as a heading', source: 'paragraph-then-empty-line', from: 7, blocks: [h(2, 'Trip notes')],
+    result: 'pasted-heading-on-empty-line', body: 'Start\n\n== Trip notes', caret: 20 },
+  { name: 'pastes one heading over a whole paragraph as a heading', source: 'three-paragraphs', from: 5, to: 8, blocks: [h(2, 'X')],
+    result: 'pasted-heading-over-paragraph', body: 'One\n\n== X\n\nThree', caret: 9 },
+  // Text before the caret is joined by the first block, which takes that paragraph's role.
+  { name: 'joins a pasted heading to the text before the caret', source: 'one-word', from: 5, blocks: section(),
+    result: 'pasted-section-after-word', body: 'StartTrip notes\n\n*Day one* was _long_\n\n- Tent\n- Stove', caret: 53 },
+  { name: 'keeps a pasted heading at the start of a line before its text', source: 'three-letters', from: 0, blocks: [h(2, 'Trip notes'), p('Day')],
+    result: 'pasted-section-before-word', body: '== Trip notes\n\nDayXYZ', caret: 18 },
+  { name: 'pastes one heading inline before the text of a line', source: 'three-letters', from: 0, blocks: [h(2, 'Trip notes')],
+    result: 'pasted-heading-before-word', body: 'Trip notesXYZ', caret: 10 },
 ]
 function check(entry: Case): RangePlan {
   const { body, projection } = projectionFixture(entry.source), owner = session(body), to = entry.to ?? entry.from

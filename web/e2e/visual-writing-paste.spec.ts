@@ -85,3 +85,18 @@ test('pasted Typst-looking text stays text', async ({ page }) => {
   await expect(editor.locator('p')).toHaveText(['A#set text(red) *x* $y$', '// note', '= TitleB'])
   await expect(editor.locator('h1, strong')).toHaveCount(0)
 })
+test('a Google Docs section pasted on an empty line keeps its heading', async ({ page }) => {
+  const editor = await open(page, 'Start')
+  await caret(page, 0)
+  await page.keyboard.press('Enter')
+  await paste(page, 'Trip notes\nDay one was long, see the map\nTent\nStove',
+    '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1a2b3c"><h2 dir="ltr"><span style="font-size:16pt;font-weight:400;">Trip notes</span></h2><p dir="ltr"><span style="font-weight:700;">Day one</span><span style="font-weight:400;"> was </span><span style="font-style:italic;font-weight:400;">long</span><span style="font-weight:400;">, see </span><a href="https://example.org/map"><span style="color:#1155cc;text-decoration:underline;">the map</span></a></p><ul><li dir="ltr"><p dir="ltr"><span>Tent</span></p></li><li dir="ltr"><p dir="ltr"><span>Stove</span></p></li></ul></b>')
+  const heading = editor.getByRole('heading', { name: 'Trip notes' })
+  await expect(heading).toBeVisible()
+  await expect(editor.locator('strong')).toHaveText('Day one')
+  await expect(editor.locator('em')).toHaveText('long')
+  await expect(editor.getByRole('link', { name: 'the map' })).toHaveAttribute('href', 'https://example.org/map')
+  await expect(editor.locator('li')).toHaveText(['Tent', 'Stove'])
+  await save(page, 'Start\n\n== Trip notes\n\n*Day one* was _long_, see #link("https://example.org/map")[the map]\n\n- Tent\n- Stove')
+  await expect(heading).toBeVisible()
+})

@@ -19085,5 +19085,1077 @@
         "wildcard": false
       }
     }
+  },
+  {
+    "name": "paragraph-then-empty-line",
+    "body": "Start\n\n",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 7,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "Start"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 7
+          },
+          "text": ""
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 7
+    }
+  },
+  {
+    "name": "one-word",
+    "body": "Start",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 5,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "Start"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 5
+    }
+  },
+  {
+    "name": "three-letters",
+    "body": "XYZ",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 3,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "XYZ"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 3
+    }
+  },
+  {
+    "name": "pasted-section-on-empty-line",
+    "body": "Start\n\n== Trip notes\n\n*Day one* was _long_\n\n- Tent\n- Stove",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 58,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "Start"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 20
+          },
+          "text": "Trip notes",
+          "role": "heading",
+          "contentRange": {
+            "from": 10,
+            "to": 20
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 10
+          },
+          "level": 2
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 20,
+            "to": 22
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 22,
+            "to": 42
+          },
+          "text": "Day one was long",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 23,
+                "to": 30
+              },
+              "text": "Day one",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 23,
+                    "to": 30
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 7
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 22,
+                    "to": 31
+                  },
+                  "contentRange": {
+                    "from": 23,
+                    "to": 30
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 31,
+                "to": 36
+              },
+              "text": " was ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 31,
+                    "to": 36
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 5
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 37,
+                "to": 41
+              },
+              "text": "long",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 37,
+                    "to": 41
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 36,
+                    "to": 42
+                  },
+                  "contentRange": {
+                    "from": 37,
+                    "to": 41
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 42,
+            "to": 44
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 44,
+            "to": 50
+          },
+          "text": "Tent",
+          "role": "listItem",
+          "contentRange": {
+            "from": 46,
+            "to": 50
+          },
+          "prefixRange": {
+            "from": 44,
+            "to": 46
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 50,
+            "to": 51
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 50,
+                "to": 51
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 50,
+                    "to": 51
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 51,
+            "to": 58
+          },
+          "text": "Stove",
+          "role": "listItem",
+          "contentRange": {
+            "from": 53,
+            "to": 58
+          },
+          "prefixRange": {
+            "from": 51,
+            "to": 53
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 58
+    }
+  },
+  {
+    "name": "pasted-section-into-empty-body",
+    "body": "== Trip notes\n\n*Day one* was _long_\n\n- Tent\n- Stove",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 51,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 13
+          },
+          "text": "Trip notes",
+          "role": "heading",
+          "contentRange": {
+            "from": 3,
+            "to": 13
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 3
+          },
+          "level": 2
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 13,
+            "to": 15
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 15,
+            "to": 35
+          },
+          "text": "Day one was long",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 16,
+                "to": 23
+              },
+              "text": "Day one",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 16,
+                    "to": 23
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 7
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 15,
+                    "to": 24
+                  },
+                  "contentRange": {
+                    "from": 16,
+                    "to": 23
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 24,
+                "to": 29
+              },
+              "text": " was ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 24,
+                    "to": 29
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 5
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 30,
+                "to": 34
+              },
+              "text": "long",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 30,
+                    "to": 34
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 29,
+                    "to": 35
+                  },
+                  "contentRange": {
+                    "from": 30,
+                    "to": 34
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 35,
+            "to": 37
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 37,
+            "to": 43
+          },
+          "text": "Tent",
+          "role": "listItem",
+          "contentRange": {
+            "from": 39,
+            "to": 43
+          },
+          "prefixRange": {
+            "from": 37,
+            "to": 39
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 43,
+            "to": 44
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 43,
+                "to": 44
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 43,
+                    "to": 44
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 44,
+            "to": 51
+          },
+          "text": "Stove",
+          "role": "listItem",
+          "contentRange": {
+            "from": 46,
+            "to": 51
+          },
+          "prefixRange": {
+            "from": 44,
+            "to": 46
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 51
+    }
+  },
+  {
+    "name": "pasted-list-on-empty-line",
+    "body": "Start\n\n- Tent\n- Stove",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 21,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "Start"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 13
+          },
+          "text": "Tent",
+          "role": "listItem",
+          "contentRange": {
+            "from": 9,
+            "to": 13
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 9
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 13,
+            "to": 14
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 13,
+                "to": 14
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 13,
+                    "to": 14
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 14,
+            "to": 21
+          },
+          "text": "Stove",
+          "role": "listItem",
+          "contentRange": {
+            "from": 16,
+            "to": 21
+          },
+          "prefixRange": {
+            "from": 14,
+            "to": 16
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 21
+    }
+  },
+  {
+    "name": "pasted-heading-on-empty-line",
+    "body": "Start\n\n== Trip notes",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 20,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 5
+          },
+          "text": "Start"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 5,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 20
+          },
+          "text": "Trip notes",
+          "role": "heading",
+          "contentRange": {
+            "from": 10,
+            "to": 20
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 10
+          },
+          "level": 2
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 20
+    }
+  },
+  {
+    "name": "pasted-heading-over-paragraph",
+    "body": "One\n\n== X\n\nThree",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 16,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "One"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 3,
+            "to": 5
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 5,
+            "to": 9
+          },
+          "text": "X",
+          "role": "heading",
+          "contentRange": {
+            "from": 8,
+            "to": 9
+          },
+          "prefixRange": {
+            "from": 5,
+            "to": 8
+          },
+          "level": 2
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 9,
+            "to": 11
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 11,
+            "to": 16
+          },
+          "text": "Three"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 16
+    }
+  },
+  {
+    "name": "pasted-section-after-word",
+    "body": "StartTrip notes\n\n*Day one* was _long_\n\n- Tent\n- Stove",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 53,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 15
+          },
+          "text": "StartTrip notes"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 15,
+            "to": 17
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 17,
+            "to": 37
+          },
+          "text": "Day one was long",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 18,
+                "to": 25
+              },
+              "text": "Day one",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 18,
+                    "to": 25
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 7
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 17,
+                    "to": 26
+                  },
+                  "contentRange": {
+                    "from": 18,
+                    "to": 25
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 26,
+                "to": 31
+              },
+              "text": " was ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 26,
+                    "to": 31
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 5
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 32,
+                "to": 36
+              },
+              "text": "long",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 32,
+                    "to": 36
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "emphasis",
+                  "range": {
+                    "from": 31,
+                    "to": 37
+                  },
+                  "contentRange": {
+                    "from": 32,
+                    "to": 36
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 37,
+            "to": 39
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 39,
+            "to": 45
+          },
+          "text": "Tent",
+          "role": "listItem",
+          "contentRange": {
+            "from": 41,
+            "to": 45
+          },
+          "prefixRange": {
+            "from": 39,
+            "to": 41
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 45,
+            "to": 46
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 45,
+                "to": 46
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 45,
+                    "to": 46
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 46,
+            "to": 53
+          },
+          "text": "Stove",
+          "role": "listItem",
+          "contentRange": {
+            "from": 48,
+            "to": 53
+          },
+          "prefixRange": {
+            "from": 46,
+            "to": 48
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 53
+    }
+  },
+  {
+    "name": "pasted-section-before-word",
+    "body": "== Trip notes\n\nDayXYZ",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 21,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 13
+          },
+          "text": "Trip notes",
+          "role": "heading",
+          "contentRange": {
+            "from": 3,
+            "to": 13
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 3
+          },
+          "level": 2
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 13,
+            "to": 15
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 15,
+            "to": 21
+          },
+          "text": "DayXYZ"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 21
+    }
+  },
+  {
+    "name": "pasted-heading-before-word",
+    "body": "Trip notesXYZ",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 13,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 13
+          },
+          "text": "Trip notesXYZ"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 13
+    }
   }
 ]
