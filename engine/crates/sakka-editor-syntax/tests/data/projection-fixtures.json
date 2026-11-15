@@ -11045,5 +11045,396 @@
       "canAppendTable": true,
       "tableInsertionEnd": 35
     }
+  },
+  {
+    "name": "media-image",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"a.jpg\", alt: \"A cat\", width: 50%, align: center)",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 84,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 84
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 84,
+            "to": 84
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "a.jpg",
+              "valueRange": {
+                "from": 35,
+                "to": 42
+              }
+            },
+            "arguments": [
+              {
+                "name": "alt",
+                "range": {
+                  "from": 44,
+                  "to": 56
+                },
+                "valueRange": {
+                  "from": 49,
+                  "to": 56
+                },
+                "removeRange": {
+                  "from": 42,
+                  "to": 56
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "A cat"
+                }
+              },
+              {
+                "name": "width",
+                "range": {
+                  "from": 58,
+                  "to": 68
+                },
+                "valueRange": {
+                  "from": 65,
+                  "to": 68
+                },
+                "removeRange": {
+                  "from": 56,
+                  "to": 68
+                },
+                "value": {
+                  "kind": "ratio",
+                  "percent": 50.0
+                }
+              },
+              {
+                "name": "align",
+                "range": {
+                  "from": 70,
+                  "to": 83
+                },
+                "valueRange": {
+                  "from": 77,
+                  "to": 83
+                },
+                "removeRange": {
+                  "from": 68,
+                  "to": 83
+                },
+                "value": {
+                  "kind": "align",
+                  "value": "center"
+                }
+              }
+            ],
+            "appendAt": 83
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 84,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-video",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"clip.mp4\", caption: \"Clip\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 63,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 63
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 63,
+            "to": 63
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "video",
+            "source": {
+              "value": "clip.mp4",
+              "valueRange": {
+                "from": 35,
+                "to": 45
+              }
+            },
+            "arguments": [
+              {
+                "name": "caption",
+                "range": {
+                  "from": 47,
+                  "to": 62
+                },
+                "valueRange": {
+                  "from": 56,
+                  "to": 62
+                },
+                "removeRange": {
+                  "from": 45,
+                  "to": 62
+                },
+                "value": {
+                  "kind": "string",
+                  "value": "Clip"
+                }
+              }
+            ],
+            "appendAt": 62
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 63,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-youtube",
+    "body": "#import \"sakka.typ\": youtube\n\n#youtube(\"https://youtu.be/x\", width: 80%)",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 72,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 30
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 30,
+            "to": 72
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 72,
+            "to": 72
+          },
+          "capabilities": [],
+          "media": {
+            "call": "youtube",
+            "kind": "youtube",
+            "source": {
+              "value": "https://youtu.be/x",
+              "valueRange": {
+                "from": 39,
+                "to": 59
+              }
+            },
+            "arguments": [
+              {
+                "name": "width",
+                "range": {
+                  "from": 61,
+                  "to": 71
+                },
+                "valueRange": {
+                  "from": 68,
+                  "to": 71
+                },
+                "removeRange": {
+                  "from": 59,
+                  "to": 71
+                },
+                "value": {
+                  "kind": "ratio",
+                  "percent": 80.0
+                }
+              }
+            ],
+            "appendAt": 71
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 72,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 28
+        },
+        "itemsEnd": 28,
+        "names": [
+          "youtube"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "image-call-opaque",
+    "body": "#import \"sakka.typ\": media\n\n#image(\"karens-prison-1.png\")",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 57,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 57
+          },
+          "reason": "unsupported_syntax"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 57,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-caption-content",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"cat.jpg\", caption: [Karen's cat])",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 69,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 69
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 69,
+            "to": 69
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "cat.jpg",
+              "valueRange": {
+                "from": 35,
+                "to": 44
+              }
+            },
+            "arguments": [
+              {
+                "name": "caption",
+                "range": {
+                  "from": 46,
+                  "to": 68
+                },
+                "valueRange": {
+                  "from": 55,
+                  "to": 68
+                },
+                "removeRange": {
+                  "from": 44,
+                  "to": 68
+                },
+                "value": {
+                  "kind": "content",
+                  "text": "Karen's cat"
+                }
+              }
+            ],
+            "appendAt": 68
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 69,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
   }
 ]

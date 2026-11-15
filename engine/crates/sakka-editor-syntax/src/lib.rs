@@ -135,6 +135,8 @@ impl EditorSource {
                 diagnostics: vec![],
                 can_append_table: false,
                 table_insertion_end: None,
+                sakka_import: None,
+                media_insertion_end: None,
             }
         }
     }

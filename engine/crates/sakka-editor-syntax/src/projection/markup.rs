@@ -4,6 +4,7 @@ use crate::projection::inline::{
     InlineBuilder, ProjectionBudget, call_body, call_name, locate, shadows_supported_calls,
     supported_rule,
 };
+use crate::projection::media::MediaScope;
 use crate::projection::{
     BlockRole, Capability, InlineNode, MapKind, NodeDetails, Projection, ProjectionMode,
     ProjectionNode, SourceDiagnostic,
@@ -21,6 +22,7 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
     let mut offset = 0;
     let mut named_calls = true;
     let mut table_insertion_end = source.text().len();
+    let mut media = MediaScope::default();
     let mut children = source.root().children().peekable();
     while let Some(node) = children.next() {
         if budget.exhausted.get() {
@@ -56,6 +58,13 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
             }
             named_calls = false;
         }
+        media.observe(expression, from, offset - expression.len());
+        let media_call =
+            if expression.kind() == K::FuncCall && standalone(source.text(), from, offset) {
+                crate::projection::media::standalone(expression, offset - expression.len(), &media)
+            } else {
+                None
+            };
         let table = if named_calls
             && expression.kind() == K::FuncCall
             && standalone(source.text(), from, offset)
@@ -71,6 +80,8 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
         };
         let role = if table.is_some() {
             Some(BlockRole::Table)
+        } else if media_call.is_some() {
+            Some(BlockRole::Media)
         } else {
             match expression.kind() {
                 K::Heading => Some(BlockRole::Heading),
@@ -129,6 +140,23 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
                         ..NodeDetails::default()
                     })),
                 });
+            } else if let Some(details) = media_call {
+                if budget.charge(1 + details.arguments.len()) {
+                    nodes.push(ProjectionNode::Editable {
+                        range: ByteRange { from, to: offset },
+                        text: String::new(),
+                        details: Some(Box::new(NodeDetails {
+                            role: Some(BlockRole::Media),
+                            content_range: Some(ByteRange {
+                                from: offset,
+                                to: offset,
+                            }),
+                            capabilities: Some(vec![]),
+                            media: Some(details),
+                            ..NodeDetails::default()
+                        })),
+                    });
+                }
             } else if let Some(role) = role {
                 block(
                     source,
@@ -169,6 +197,10 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
         can_append_table: mode == ProjectionMode::Visual
             && named_calls
             && !source.root().diagnosis().errors,
+        sakka_import: media.import.filter(|_| mode == ProjectionMode::Visual),
+        media_insertion_end: media
+            .insertion_end
+            .filter(|_| mode == ProjectionMode::Visual),
     }
 }
 
@@ -315,7 +347,7 @@ fn block(
             }
         }
         BlockRole::Quote => call_body(node, "quote").unwrap().to_untyped(),
-        BlockRole::Rule | BlockRole::Table => unreachable!(),
+        BlockRole::Rule | BlockRole::Table | BlockRole::Media => unreachable!(),
     };
     let Some(content) = locate(node, to - node.len(), body).map(|from| ByteRange {
         from,
