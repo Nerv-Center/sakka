@@ -93,8 +93,8 @@ async function mountUploads() {
   const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false })
   const bridge = attachVisualEditor(editor, createSourceSession(documentFixture(body)), () => projection)
   const file = new File(['x'], 'cat.png', { type: 'image/png' })
-  editor.view.setProps({ decorations: () => uploadDecorations(bridge.frame, [{ id: '1', file, at: 7, status: 'uploading', loaded: 40, total: 100 },
-    { id: '2', file, at: 13, status: 'failed', loaded: 0, total: 1, error: new MediaUploadError('too_large') }], 0, testLabels) })
+  editor.view.setProps({ decorations: () => uploadDecorations({ frame: bridge.frame, body, dropAt: 0, slots: [{ id: '1', file, at: 7, status: 'uploading', loaded: 40, total: 100 },
+    { id: '2', file, at: 13, status: 'failed', loaded: 0, total: 1, error: new MediaUploadError('too_large') }] }, testLabels) })
   const root = document.createElement('div')
   root.append(...editor.view.dom.querySelectorAll('.visual-drop-line, .visual-upload'))
   bridge.destroy(); editor.destroy()
@@ -107,6 +107,14 @@ const components: [string, () => Promise<Element>][] = [
     const wrapper = mountWritingEditor()
     expect(testLabels.notAdded('notes.txt')).toBe('⟦notes.txt was not added. Only images and videos can be added here.⟧')
     wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('notice', testLabels.notAdded('notes.txt'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.editor-notice').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['WritingEditor with a file that was uploaded but not added to the post', async () => {
+    const wrapper = mountWritingEditor()
+    expect(testLabels.notInserted('cat.png')).toBe('⟦cat.png was uploaded but not added to the post.⟧')
+    wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('notice', testLabels.notInserted('cat.png'))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.editor-notice').exists()).toBe(true)
     return wrapper.element

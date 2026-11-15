@@ -19,6 +19,7 @@ import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
+import { rawBytes } from './raw-text'
 import type { MediaItem, PasteMode } from './editor-host'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, MediaNode, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
@@ -307,12 +308,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /**
    * Paste clipboard text or HTML over the selection as one undo step; a stale refusal stays silent as for range edits.
-   * Files go to `onPasteFiles` instead, unless the paste is plain or they come with text that is not a copied
-   * image: Word and Excel add a picture of the copied selection next to its text.
+   * Files go to `onPasteFiles` instead, unless the paste is plain or they come with text: with no text, or with a
+   * copied image whose HTML holds no text, such as the address a browser adds. Word and Excel put a picture of the
+   * copied selection next to its text and HTML, which may hold pictures of its own; that pastes as text.
    */
   function paste(data: DataTransfer, plain: boolean): void {
     const files = Array.from(data.files ?? []), text = data.getData('text/plain'), html = data.getData('text/html')
-    if (!plain && files.length && (!text.trim() || (!!html && !!new DOMParser().parseFromString(html, 'text/html').querySelector('img')))) {
+    if (!plain && files.length && (!text.trim() || copiedImage(html))) {
       pasteFiles(files, html)
       return
     }
@@ -331,6 +333,12 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const plan = planPaste(frame.projection, { from, to }, parsed, session.snapshot(), { anchor: forward ? from : to, head: forward ? to : from, affinity: 'after' }, `visual-paste:${++sequence}`)
     if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return }
     commitPlan(plan)
+  }
+  /** Whether clipboard HTML is an image and nothing else: it holds an `<img>` and its body has no text. */
+  function copiedImage(html: string): boolean {
+    if (!html) return false
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
+    return !!parsed.querySelector('img') && !parsed.body.textContent?.trim()
   }
   /** Hands pasted files to the host with the raw offset after the top-level block holding the caret. */
   function pasteFiles(files: File[], html: string): void {
@@ -490,7 +498,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function insertMediaBefore(item: MediaItem, at: number, given?: RawSelection): InsertResult {
     if (destroyed) return 'refused'
     if (composition) return 'retry'
-    const snapshot = session.snapshot(), block = insertionBlock(frame.projection.nodes, snapshot.document.body, at)
+    const snapshot = session.snapshot(), block = insertionBlock(frame.projection, rawBytes(snapshot.document.body), at)
     const plan = planMediaInsert(frame.projection, { call: 'media', name: item.name }, { kind: 'before', block }, snapshot)
     if ('kind' in plan) { if (plan.code === 'stale_revision') return 'retry'; options.onRejected?.(plan); return 'refused' }
     // An upload finishing in the background leaves the writer's selection where it was.

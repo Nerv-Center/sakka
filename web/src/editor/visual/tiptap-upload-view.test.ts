@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { MediaUploadError } from './editor-host'
 import { attachVisualEditor } from './tiptap-adapter'
@@ -7,24 +7,32 @@ import { testLabels, testMedia } from './test-labels'
 import { projectionFixture } from './test-projections'
 import { createSourceSession } from './source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
-import { uploadDecorations } from './tiptap-upload-view'
+import { writingViewLabels } from '../../composables/writing-view-labels'
+import { dropBoundary, uploadDecorations } from './tiptap-upload-view'
 import type { UploadSlot } from './media-uploads'
+import type { Projection } from './types'
 
 const cleanups: (() => void)[] = []
-afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup() })
+afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.restoreAllMocks() })
 
-/** The writing view of `First\n\nSecond` showing the given placeholders and drop line. */
-function show(slots: UploadSlot[], dropAt?: number) {
-  const { body, projection } = projectionFixture('two-paragraphs')
+/** The writing view of a parser fixture, `First\n\nSecond` by default. */
+function view(name = 'two-paragraphs', parsed?: { body: string; projection: Projection }) {
+  const { body, projection } = parsed ?? projectionFixture(name)
   const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false })
   const bridge = attachVisualEditor(editor, createSourceSession(documentFixture(body)), () => projection)
-  editor.view.setProps({ decorations: () => uploadDecorations(bridge.frame, slots, dropAt, testLabels) })
   cleanups.push(() => { bridge.destroy(); editor.destroy() })
+  return { editor, bridge, body }
+}
+/** The writing view showing the given placeholders and drop line. */
+function show(slots: UploadSlot[], dropAt?: number, name?: string) {
+  const { editor, bridge, body } = view(name)
+  editor.view.setProps({ decorations: () => uploadDecorations({ frame: bridge.frame, body, slots, dropAt }, testLabels) })
   return editor.view.dom
 }
 const slot = (value: Partial<UploadSlot>): UploadSlot => ({ id: '1', file: new File(['x'], 'cat.png', { type: 'image/png' }), at: 7, status: 'uploading', loaded: 0, total: 0, ...value })
-/** The top-level children of the view: a paragraph's text, or a widget's class. */
-const order = (dom: Element) => [...dom.children].map(child => child.tagName === 'P' ? child.textContent : [...child.classList].filter(name => name !== 'ProseMirror-widget').join(' '))
+/** The top-level children of the view: a paragraph's text, a placeholder's name, or a widget's class. */
+const order = (dom: Element) => [...dom.children].map(child => child.tagName === 'P' ? child.textContent
+  : child.querySelector('.visual-upload-name')?.textContent ?? [...child.classList].filter(name => name !== 'ProseMirror-widget').join(' '))
 
 describe('uploadDecorations', () => {
   it('shows name, progress bar and percentage', () => {
@@ -37,13 +45,25 @@ describe('uploadDecorations', () => {
     expect(progress.getAttribute('aria-label')).toBe('cat.png')
     expect(placeholder.textContent).toContain('40%')
     expect(placeholder.getAttribute('contenteditable')).toBe('false')
-    expect(order(dom)).toEqual(['First', 'visual-upload', 'Second'])
+    expect(placeholder.querySelector('.i-carbon-image')).not.toBeNull()
+    expect(order(dom)).toEqual(['First', 'cat.png', 'Second'])
   })
   it('shows 0% before the size is known, and the name the upload asked for', () => {
     const dom = show([slot({ name: 'sunset view.jpg', file: new File(['x'], 'image.png') })])
     expect(dom.querySelector('progress')!.value).toBe(0)
     expect(dom.querySelector('[role="status"]')!.textContent).toContain('0%')
     expect(dom.querySelector('.visual-upload-name')!.textContent).toBe('sunset view.jpg')
+  })
+  it('shows a video icon for a video', () => {
+    const dom = show([slot({ file: new File(['x'], 'clip.MP4', { type: '' }) })])
+    expect(dom.querySelector('[role="status"] .i-carbon-video')).not.toBeNull()
+    expect(dom.querySelector('[role="status"] .i-carbon-image')).toBeNull()
+  })
+  it('writes the percentage as the locale does', () => {
+    const labels = writingViewLabels(key => key, () => 'fr')
+    // French puts a no-break space before the sign; which one depends on the ICU data.
+    expect([0xa0, 0x202f].map(code => `40${String.fromCharCode(code)}%`)).toContain(labels.percent(0.4))
+    expect(writingViewLabels(key => key, () => 'en').percent(0.405)).toBe('41%')
   })
   it('shows the failure with Retry and Remove', () => {
     const dom = show([slot({ status: 'failed', error: new MediaUploadError('too_large') }), slot({ id: '2', at: 13, status: 'failed', error: new MediaUploadError('server', 'Quota reached') })])
@@ -52,13 +72,49 @@ describe('uploadDecorations', () => {
     expect([...first!.querySelectorAll('button')].map(button => [button.textContent, button.dataset.uploadAction, button.dataset.uploadId])).toEqual([['Retry', 'retry', '1'], ['Remove', 'remove', '1']])
     expect(first!.querySelector('progress')).toBeNull()
     expect(second!.querySelector('.visual-upload-message')!.textContent).toBe('Upload failed: Quota reached.')
-    expect(order(dom)).toEqual(['First', 'visual-upload visual-upload-failed', 'Second', 'visual-upload visual-upload-failed'])
+    expect(order(dom)).toEqual(['First', 'cat.png', 'Second', 'cat.png'])
   })
   it('shows the drop line between blocks', () => {
     const dom = show([slot({})], 7)
     const line = dom.querySelector('.visual-drop-line')!
     expect(line.textContent).toBe('Drop to upload')
-    expect(order(dom)).toEqual(['First', 'visual-drop-line', 'visual-upload', 'Second'])
+    expect(order(dom)).toEqual(['First', 'visual-drop-line', 'cat.png', 'Second'])
     expect(order(show([], 0))).toEqual(['visual-drop-line', 'First', 'Second'])
+  })
+  it('draws two slots at one boundary in queue order', () => {
+    const dom = show([slot({ id: '1' }), slot({ id: '2', file: new File(['x'], 'dog.png', { type: 'image/png' }) })])
+    expect(order(dom)).toEqual(['First', 'cat.png', 'dog.png', 'Second'])
+  })
+  it('draws a slot at the top of the post after the import, where the picture goes', () => {
+    const dom = show([slot({ at: 0 })], undefined, 'media-upload-one')
+    const names = order(dom)
+    expect(names.indexOf('cat.png')).toBe(names.indexOf('First') - 1)
+  })
+})
+
+describe('dropBoundary', () => {
+  /** Blocks 40px high at the top; the pointer is over view position `pos`, or over nothing. */
+  function point(editor: Editor, pos: number | undefined, top = 0) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 600, 40))
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(pos === undefined ? null : { pos, inside: -1 })
+  }
+  it('goes before the block in its upper half and after it in its lower half', () => {
+    const { editor, bridge } = view()
+    point(editor, 1)
+    expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 10 })).toBe(0)
+    expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 30 })).toBe(7)
+    point(editor, 8)
+    expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 30 })).toBe(13)
+  })
+  it('goes before the first block above them all, and at the end below them', () => {
+    const { editor, bridge } = view()
+    point(editor, undefined, 100)
+    expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 50 })).toBe(0)
+    expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 500 })).toBe(13)
+  })
+  it('goes at the start of an empty body', () => {
+    const { editor, bridge } = view(undefined, { body: '', projection: { revision: 0, mode: 'visual', byteLength: 0, nodes: [], diagnostics: [] } })
+    point(editor, 1)
+    expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 10 })).toBe(0)
   })
 })

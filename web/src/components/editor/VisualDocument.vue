@@ -22,14 +22,14 @@ const props = withDefaults(defineProps<{ session: SourceSession; projection: Pro
   writerSelection?: () => RawSelection | undefined }>(), { pasteMode: 'formatted', writerSelection: undefined })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
   mediaSelection: [value: MediaSelection | undefined]; notice: [message: string] }>()
-const { t } = useWritingEditorI18n()
-const labels = writingViewLabels(t)
+const { t, locale } = useWritingEditorI18n()
+const labels = writingViewLabels(t, () => locale.value)
 const editor = shallowRef<Editor>(), composing = ref(false)
 let bridge: VisualEditorAdapter | undefined
 // Dropped and pasted files: the queue that uploads them, its placeholders, and the drop line while files are dragged over the text.
 let uploads: UploadQueue | undefined, slots: readonly UploadSlot[] = [], dropAt: number | undefined
-// The session's revision, to tell whether the installed frame can place the slots' offsets.
-let revision = 0, unsubscribeRevision: (() => void) | undefined, redrawQueued = false
+// The attached session and its revision, to tell whether the installed frame can place the slots' offsets.
+let attachedSession: SourceSession | undefined, revision = 0, unsubscribeRevision: (() => void) | undefined, redrawQueued = false
 let dragFrame = 0, dragCoords: { left: number; top: number } | undefined
 const refreshListeners = new Set<() => void>()
 let mediaSelected: MediaSelection | undefined
@@ -152,11 +152,12 @@ function attach() {
     pasteMode: () => props.pasteMode,
     onPasteFiles: (files, at, html) => addFiles(files, at, 'paste', html),
   })
-  bridge = attached
+  bridge = attached; attachedSession = session
   revision = session.snapshot().revision
   unsubscribeRevision = session.subscribe(change => { revision = change.revision })
   uploads = createUploadQueue({ session, get media() { return props.media }, current: () => attached.current(),
-    insert: (item, at) => attached.insertMediaBefore(item, at, props.writerSelection?.()), onChange: next => { slots = next; redraw() } })
+    insert: (item, at) => attached.insertMediaBefore(item, at, props.writerSelection?.()), onChange: next => { slots = next; redraw() },
+    onNotInserted: name => emit('notice', labels.notInserted(name)) })
   redraw()
 }
 onMounted(() => {
@@ -168,7 +169,7 @@ onMounted(() => {
   })
   // A plugin, not editor props: the editor sets its props again whenever it turns editing on or off, which would
   // drop the adapter's own DOM handlers. It goes first so a file drag shows the drop line, not the drop cursor.
-  editor.value.registerPlugin(uploadPlugin(() => bridge && { frame: bridge.frame, current: bridge.frame.projection.revision === revision, slots, dropAt }, labels, fileDrags),
+  editor.value.registerPlugin(uploadPlugin(() => bridge && attachedSession && { frame: bridge.frame, body: attachedSession.snapshot().document.body, current: bridge.frame.projection.revision === revision, slots, dropAt }, labels, fileDrags),
     (plugin, plugins) => [plugin, ...plugins])
   editor.value.on('transaction', ({ transaction }) => reportMediaSelection(transaction.docChanged))
   attach()

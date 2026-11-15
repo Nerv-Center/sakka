@@ -4,15 +4,18 @@
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorProps, type EditorView } from '@tiptap/pm/view'
 import type { MediaUploadError } from './editor-host'
-import type { UploadSlot } from './media-uploads'
+import { insertionBlock, type UploadSlot } from './media-uploads'
+import { rawBytes } from './raw-text'
+import { VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 import type { VisualFrame, WritingViewLabels } from './tiptap-presentation'
 
 /** Drags and drops over a widget reach the view, so a file dropped on one is taken; clicks and keys stay with its buttons. */
 const stopEvent = (event: Event) => !event.type.startsWith('drag') && event.type !== 'drop'
 
-/** The view position of the boundary before the first block starting at or after raw offset `at`, or the end of the document. */
-function boundary(frame: VisualFrame, at: number): number {
-  const block = frame.blocks.find(entry => frame.projection.nodes[entry.node]!.range.from >= at)
+/** The view position of the boundary before the block a file at raw offset `at` goes before, or the end of the document. */
+function boundary(frame: VisualFrame, raw: Uint8Array, at: number): number {
+  const index = insertionBlock(frame.projection, raw, at)
+  const block = frame.blocks.find(entry => entry.node >= index)
   return block ? block.from : frame.doc.content.size
 }
 
@@ -34,31 +37,43 @@ export function uploadReason(error: MediaUploadError | undefined, labels: Writin
   return error.code === 'server' && error.detail ? error.detail : labels.uploadReason[error.code]
 }
 
-function placeholder(slot: UploadSlot, labels: WritingViewLabels): HTMLElement {
+const isVideo = (name: string) => VIDEO_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension))
+
+/** A placeholder's element and how to show a new state of the same slot in it. */
+export type Placeholder = { status: UploadSlot['status']; dom: HTMLElement; update(slot: UploadSlot): void }
+
+function placeholder(slot: UploadSlot, labels: WritingViewLabels): Placeholder {
   const name = slot.name ?? slot.file.name
   const dom = element('div', slot.status === 'failed' ? 'visual-upload visual-upload-failed' : 'visual-upload')
   dom.contentEditable = 'false'
   dom.dataset.uploadId = slot.id
   if (slot.status === 'failed') {
     dom.setAttribute('role', 'alert')
-    const actions = element('div', 'visual-upload-actions')
+    const actions = element('div', 'visual-upload-actions'), message = element('span', 'visual-upload-message')
     const retry = element('button', undefined, labels.uploadRetry), remove = element('button', undefined, labels.remove)
     for (const [button, action] of [[retry, 'retry'], [remove, 'remove']] as const) {
       button.type = 'button'; button.dataset.uploadAction = action; button.dataset.uploadId = slot.id
     }
     retry.prepend(icon('i-carbon-renew'))
     actions.append(retry, remove)
-    dom.append(element('span', 'visual-upload-name', name), element('span', 'visual-upload-message', labels.uploadFailed(uploadReason(slot.error, labels))), actions)
-    return dom
+    dom.append(element('span', 'visual-upload-name', name), message, actions)
+    const update = (next: UploadSlot) => { message.textContent = labels.uploadFailed(uploadReason(next.error, labels)) }
+    update(slot)
+    return { status: slot.status, dom, update }
   }
   dom.setAttribute('role', 'status')
-  const percent = slot.total > 0 ? Math.round(slot.loaded / slot.total * 100) : 0
-  const progress = element('progress')
-  progress.max = 100; progress.value = percent; progress.setAttribute('aria-label', name)
+  const progress = element('progress'), amount = element('span')
+  progress.max = 100; progress.setAttribute('aria-label', name)
   const row = element('div', 'visual-upload-progress')
-  row.append(progress, element('span', undefined, `${percent}%`))
-  dom.append(icon('i-carbon-image'), element('span', 'visual-upload-name', name), row)
-  return dom
+  row.append(progress, amount)
+  dom.append(icon(isVideo(slot.file.name) ? 'i-carbon-video' : 'i-carbon-image'), element('span', 'visual-upload-name', name), row)
+  const update = (next: UploadSlot) => {
+    const fraction = next.total > 0 ? Math.min(1, next.loaded / next.total) : 0
+    progress.value = Math.round(fraction * 100)
+    amount.textContent = labels.percent(fraction)
+  }
+  update(slot)
+  return { status: slot.status, dom, update }
 }
 
 function dropLine(labels: WritingViewLabels): HTMLElement {
@@ -68,19 +83,27 @@ function dropLine(labels: WritingViewLabels): HTMLElement {
   return dom
 }
 
+/** What the placeholders are drawn from: a frame, the body it shows, the slots and the drop point. */
+export type UploadScene = { frame: VisualFrame; body: string; slots: readonly UploadSlot[]; dropAt: number | undefined }
+
 /**
  * A widget for the drop line, when `dropAt` is set, and one per slot, each at the boundary before the block
  * its raw offset goes before. At one boundary the drop line comes first, then the slots in queue order.
+ * A slot's widget stays while its status does: `placeholders` keeps their elements, and a new state of a slot,
+ * such as its progress, is shown in the element already drawn.
  */
-export function uploadDecorations(frame: VisualFrame, slots: readonly UploadSlot[], dropAt: number | undefined, labels: WritingViewLabels): DecorationSet {
+export function uploadDecorations(scene: UploadScene, labels: WritingViewLabels, placeholders = new Map<string, Placeholder>()): DecorationSet {
+  const { frame, slots, dropAt } = scene
+  for (const id of [...placeholders.keys()]) if (!slots.some(slot => slot.id === id)) placeholders.delete(id)
   if (!slots.length && dropAt === undefined) return DecorationSet.empty
-  const widgets: Decoration[] = []
-  if (dropAt !== undefined) widgets.push(Decoration.widget(boundary(frame, dropAt), () => dropLine(labels), { side: -1, ignoreSelection: true, key: 'drop-line', stopEvent }))
+  const raw = rawBytes(scene.body), widgets: Decoration[] = []
+  if (dropAt !== undefined) widgets.push(Decoration.widget(boundary(frame, raw, dropAt), () => dropLine(labels), { side: -1, ignoreSelection: true, key: 'drop-line', stopEvent }))
   for (const slot of slots) {
-    const percent = slot.total > 0 ? Math.round(slot.loaded / slot.total * 100) : 0
-    const reason = slot.status === 'failed' ? uploadReason(slot.error, labels) : ''
-    widgets.push(Decoration.widget(boundary(frame, slot.at), () => placeholder(slot, labels),
-      { side: -1, ignoreSelection: true, key: `${slot.id}:${slot.status}:${percent}:${reason}:${slot.name ?? slot.file.name}`, stopEvent, slot: slot.id }))
+    let shown = placeholders.get(slot.id)
+    if (shown?.status === slot.status) shown.update(slot)
+    else placeholders.set(slot.id, shown = placeholder(slot, labels))
+    const dom = shown.dom
+    widgets.push(Decoration.widget(boundary(frame, raw, slot.at), () => dom, { side: -1, ignoreSelection: true, key: `${slot.id}:${slot.status}`, stopEvent, slot: slot.id }))
   }
   return DecorationSet.create(frame.doc, widgets)
 }
@@ -111,8 +134,8 @@ export function dropBoundary(view: EditorView, frame: VisualFrame, coords: { lef
   return next ? nodes[next.node]!.range.from : end
 }
 
-/** What the placeholders show: the installed frame, whether it is at the source's revision, the slots and the drop point. */
-export type UploadView = { frame: VisualFrame; current: boolean; slots: readonly UploadSlot[]; dropAt: number | undefined }
+/** What the placeholders show: the installed frame and the body it shows, whether it is at the source's revision, the slots and the drop point. */
+export type UploadView = UploadScene & { current: boolean }
 export const uploadPluginKey = new PluginKey<DecorationSet>('uploads')
 
 /**
@@ -122,13 +145,14 @@ export const uploadPluginKey = new PluginKey<DecorationSet>('uploads')
  * ones whose slot is gone are removed.
  */
 export function uploadPlugin(view: () => UploadView | undefined, labels: WritingViewLabels, handleDOMEvents: NonNullable<EditorProps['handleDOMEvents']>): Plugin<DecorationSet> {
+  const placeholders = new Map<string, Placeholder>()
   return new Plugin<DecorationSet>({ key: uploadPluginKey,
     state: {
       init: () => DecorationSet.empty,
       apply(transaction, shown, _before, state) {
         const next = view()
-        if (!next || (!next.slots.length && next.dropAt === undefined)) return DecorationSet.empty
-        if (next.current && state.doc.eq(next.frame.doc)) return uploadDecorations(next.frame, next.slots, next.dropAt, labels)
+        if (!next || (!next.slots.length && next.dropAt === undefined)) { placeholders.clear(); return DecorationSet.empty }
+        if (next.current && state.doc.eq(next.frame.doc)) return uploadDecorations(next, labels, placeholders)
         const ids = new Set(next.slots.map(slot => slot.id)), mapped = shown.map(transaction.mapping, transaction.doc)
         return mapped.remove(mapped.find(undefined, undefined, spec => spec.slot === undefined ? next.dropAt === undefined : !ids.has(spec.slot as string)))
       },

@@ -8,6 +8,7 @@ import { Node, type Extensions } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import type { Node as PMNode, Schema } from '@tiptap/pm/model'
 import { inlineNodes } from './projection'
+import { isBlankByte, rawBytes } from './raw-text'
 import type { ByteRange, EditableNode, InlineMark, LiteralRun, Projection, SourceDiagnostic } from './types'
 
 export type PreviewOutput = { revision: number; dependencyKey: string; html: string }
@@ -31,7 +32,9 @@ export type WritingViewLabels = {
   youtube: string; imageNotFound: (name: string) => string; videoNotFound: (name: string) => string; youtubeVideo: (title: string) => string
   couldNotLoadImage: (name: string) => string; couldNotLoadVideo: (name: string) => string
   dropToUpload: string; uploadFailed: (reason: string) => string; uploadReason: Record<MediaUploadErrorCode, string>
-  uploadRetry: string; remove: string; notAdded: (name: string) => string
+  uploadRetry: string; remove: string; notAdded: (name: string) => string; notInserted: (name: string) => string
+  /** An upload's progress, from 0 to 1, as a whole percentage in the editor's locale. */
+  percent: (fraction: number) => string
 }
 export type PresentationOptions = TableViewOptions & MediaViewOptions & { requestSource?: (locator: SourceLocator) => void }
 
@@ -63,12 +66,12 @@ export function visualExtensions(options: PresentationOptions): Extensions {
 /** The only document builder is from proved source projection, never editor HTML. */
 export function present(projection: Projection, schema: Schema, body: string, bindings: readonly TableBindingV1[] = []): VisualFrame {
   const blocks: PMNode[] = [], runs: VisualRun[] = [], spans: VisualBlock[] = []
-  const raw = new TextEncoder().encode(body), decoder = new TextDecoder()
+  const raw = rawBytes(body), decoder = new TextDecoder()
   const record = (node: number, block: PMNode) => {
     const range = projection.nodes[node]!.range
     let first = range.from, last = range.to
-    while (first < last && blank(raw[first])) first++
-    while (last > first && blank(raw[last - 1])) last--
+    while (first < last && isBlankByte(raw[first])) first++
+    while (last > first && isBlankByte(raw[last - 1])) last--
     spans.push({ from: position, to: position + block.nodeSize, node, source: { from: first, to: last } })
   }
   projection = { ...projection, nodes: projection.mode === 'source'
@@ -137,8 +140,6 @@ export function present(projection: Projection, schema: Schema, body: string, bi
   return { projection, doc: schema.topNodeType.create(null, blocks), runs, blocks: spans }
 }
 
-
-const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
 
 function presentInline(node: EditableNode, schema: Schema, inside: number, blockIndex: number, runs: VisualRun[], table?: VisualRun['table']): PMNode[] {
   const content: PMNode[] = []

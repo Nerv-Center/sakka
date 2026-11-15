@@ -428,6 +428,12 @@ describe('upload inserts', () => {
     expect(fixed.bridge.rawFromFrame(5)).toBe(5)
     queue.dispose()
   })
+  it('puts a picture dropped above the import right after it, with one import', () => {
+    const { body, projection } = projectionFixture('media-upload-one')
+    const fixed = fixture(body, projection)
+    expect(fixed.bridge.insertMediaBefore({ ...cat, name: 'dog.png' }, 0)).toBe('inserted')
+    expect(fixed.session.snapshot().document.body).toBe(`${IMPORT}#media("dog.png")\n\nFirst\n\n${CAT}Second`)
+  })
   it('keeps a caret the Typst view gives, mapped through the insert', () => {
     const projection: Projection = { revision: 0, mode: 'visual', byteLength: 25, diagnostics: [], nodes: [
       { kind: 'editable', range: range(0, 5), text: 'First' }, { kind: 'opaque', range: range(5, 7), reason: 'unsupported_syntax' },
@@ -480,6 +486,29 @@ describe('paste with files', () => {
     pasteFiles(editor, [picture()], 'Quarter 1', '<table><tr><td>Quarter 1</td></tr></table>')
     expect(onPasteFiles).not.toHaveBeenCalled()
     expect(session.snapshot().document.body).toContain('Quarter 1')
+  })
+  it('pastes Word text with a picture in it as text, without the picture of the selection', () => {
+    const { editor, session, onPasteFiles } = withHandler('AB')
+    select(editor, 2)
+    pasteFiles(editor, [picture()], 'Hello', '<p>Hello <img src="file:///C:/x/clip_image001.png"></p>')
+    expect(onPasteFiles).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toBe('AHelloB')
+  })
+  it('adds an image copied from a page that gives its address as text', () => {
+    const { editor, session, onPasteFiles } = withHandler()
+    select(editor, 3)
+    const files = [picture()], html = '<img src="https://x.org/a.png">'
+    pasteFiles(editor, files, 'https://x.org/a.png', html)
+    expect(onPasteFiles).toHaveBeenCalledWith(files, 5, html)
+    expect(session.snapshot().document.body).toBe('First\n\nSecond')
+  })
+  it('adds files alone with the As plain text setting', () => {
+    const onPasteFiles = vi.fn(), { body, projection } = projectionFixture('two-paragraphs')
+    const { editor } = fixture(body, projection, { onPasteFiles, pasteMode: () => 'plain' })
+    select(editor, 3)
+    const files = [picture()]
+    pasteFiles(editor, files)
+    expect(onPasteFiles).toHaveBeenCalledWith(files, 5, '')
   })
   it('a plain paste of files alone adds nothing', () => {
     const { editor, session, onPasteFiles, rejected } = withHandler()

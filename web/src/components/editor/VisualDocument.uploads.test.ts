@@ -91,6 +91,20 @@ describe('dragging files over the writing view', () => {
     drag(dom.querySelector('p')!, 'dragover', { files: [] })
     expect(cursor()).not.toBeNull()
   })
+  it('clears the drop line when the drag leaves the view', async () => {
+    const { dom, editor } = await mounted()
+    layout(editor, 7)
+    drag(dom.querySelector('p')!, 'dragover')
+    await nextFrame(); await flushPromises()
+    expect(dom.querySelector('.visual-drop-line')).not.toBeNull()
+    // Into a child of the view keeps it; out of the window, with no related target, clears it.
+    drag(dom.querySelector('p')!, 'dragleave', { relatedTarget: dom.querySelector('p:last-of-type') })
+    await flushPromises()
+    expect(dom.querySelector('.visual-drop-line')).not.toBeNull()
+    drag(dom.querySelector('p')!, 'dragleave', { relatedTarget: null })
+    await flushPromises()
+    expect(dom.querySelector('.visual-drop-line')).toBeNull()
+  })
   it('adds a file dropped below the last block while the view waits for a parse after it', async () => {
     const { dom, editor, session, wrapper } = await mounted('two-paragraphs', async request => stored(request.file.name))
     paste(dom, [png('cat.png')]); await flushPromises()
@@ -105,5 +119,27 @@ describe('dragging files over the writing view', () => {
     await wrapper.setProps({ projection: { ...one.projection, revision: session.snapshot().revision } })
     await flushPromises()
     expect(session.snapshot().document.body).toBe(`${one.body}\n\n#media("dog.png")\n\n`)
+  })
+})
+
+describe('upload placeholders', () => {
+  it('updates the progress of a placeholder in place', async () => {
+    const { dom, sent } = await mounted()
+    paste(dom, [png('cat.png')]); await flushPromises()
+    sent[0]!.onProgress?.(1, 4); await flushPromises()
+    const status = dom.querySelector('[role="status"]')!
+    expect(status.querySelector('progress')!.value).toBe(25)
+    sent[0]!.onProgress?.(3, 4); await flushPromises()
+    expect(dom.querySelector('[role="status"]')).toBe(status)
+    expect(status.querySelector('progress')!.value).toBe(75)
+    expect(status.textContent).toContain('75%')
+  })
+  it('removes the placeholder of an insert the source refuses and reports it', async () => {
+    const { dom, session, rejected } = await mounted('media-insert-renamed-module', async request => stored(request.file.name))
+    const body = session.snapshot().document.body
+    paste(dom, [png('cat.png')]); await flushPromises(); await flushPromises()
+    expect(dom.querySelectorAll('.visual-upload')).toHaveLength(0)
+    expect(rejected).toEqual([expect.objectContaining({ code: 'unsupported_edit' })])
+    expect(session.snapshot().document.body).toBe(body)
   })
 })

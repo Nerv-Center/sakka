@@ -12,12 +12,13 @@ type Upload = { request: MediaUpload; signal?: AbortSignal; resolve(item: MediaI
 
 /** A queue over a session with body `body`, an upload that waits for the test and an insert that records its calls. */
 function harness(body = 'First\n\nSecond', result: () => 'inserted' | 'retry' | 'refused' = () => 'inserted') {
-  const session = createSourceSession(documentFixture(body)), uploads: Upload[] = [], inserted: { item: MediaItem; at: number }[] = []
+  const session = createSourceSession(documentFixture(body)), uploads: Upload[] = [], inserted: { item: MediaItem; at: number }[] = [], notInserted: string[] = []
   let slots: readonly UploadSlot[] = []
   const media: EditorMediaOperations = { list: async () => [], resolve: async () => undefined,
     upload: (request, signal) => new Promise((resolve, reject) => { uploads.push({ request, signal, resolve, reject }) }) }
-  const queue = createUploadQueue({ session, media, current: () => Promise.resolve(), insert: (item, at) => { inserted.push({ item, at }); return result() }, onChange: next => { slots = next } })
-  return { session, uploads, inserted, queue, slots: () => slots }
+  const queue = createUploadQueue({ session, media, current: () => Promise.resolve(), insert: (item, at) => { inserted.push({ item, at }); return result() }, onChange: next => { slots = next },
+    onNotInserted: name => notInserted.push(name) })
+  return { session, uploads, inserted, notInserted, queue, slots: () => slots }
 }
 const item = (name: string): MediaItem => ({ name, url: `/media/${name}`, size: 1, kind: 'image' })
 
@@ -114,9 +115,9 @@ describe('createUploadQueue', () => {
   it('waits for the view before each insert, and tries again at most 3 times', async () => {
     let release: () => void = () => {}
     const session = createSourceSession(documentFixture('First\n\nSecond'))
-    const uploads: Upload[] = [], insert = vi.fn(() => 'retry' as const)
+    const uploads: Upload[] = [], insert = vi.fn(() => 'retry' as const), onNotInserted = vi.fn()
     let slots: readonly UploadSlot[] = []
-    const queue = createUploadQueue({ session, insert, onChange: next => { slots = next },
+    const queue = createUploadQueue({ session, insert, onChange: next => { slots = next }, onNotInserted,
       current: () => new Promise(resolve => { release = resolve }),
       media: { list: async () => [], resolve: async () => undefined, upload: (request, signal) => new Promise((resolve, reject) => { uploads.push({ request, signal, resolve, reject }) }) } })
     queue.add([file('cat.png')], 7, ['cat.png'])
@@ -124,8 +125,41 @@ describe('createUploadQueue', () => {
     await tick()
     expect(insert).not.toHaveBeenCalled()
     expect(slots[0]).toMatchObject({ status: 'uploading', loaded: 1, total: 1 })
-    for (let attempt = 1; attempt <= 4; attempt++) { release(); await tick(); expect(insert).toHaveBeenCalledTimes(attempt) }
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      expect(onNotInserted).not.toHaveBeenCalled()
+      release(); await tick(); expect(insert).toHaveBeenCalledTimes(attempt)
+    }
     expect(slots).toEqual([])
+    expect(onNotInserted.mock.calls).toEqual([['cat.png']])
+  })
+  it('reports an insert that throws, and starts the next upload', async () => {
+    let calls = 0
+    const { uploads, notInserted, queue, slots } = harness(undefined, () => { if (++calls === 1) throw new Error('planner'); return 'inserted' })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    queue.add([file('cat.png'), file('dog.png')], 7, ['cat.png', 'dog.png'])
+    uploads[0]!.resolve(item('blog/cat.png'))
+    await tick()
+    expect(notInserted).toEqual(['cat.png'])
+    expect(logged).toHaveBeenCalledWith(expect.any(Error))
+    expect(slots().map(slot => slot.file.name)).toEqual(['dog.png'])
+    expect(uploads.map(upload => upload.request.file.name)).toEqual(['cat.png', 'dog.png'])
+    uploads[1]!.resolve(item('blog/dog.png'))
+    await tick()
+    expect(slots()).toEqual([])
+    expect(notInserted).toEqual(['cat.png'])
+    logged.mockRestore()
+  })
+  it('reports a wait for the view that fails, and starts the next upload', async () => {
+    const session = createSourceSession(documentFixture('First\n\nSecond')), uploads: Upload[] = [], notInserted: string[] = []
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const queue = createUploadQueue({ session, insert: () => 'inserted', onChange() {}, onNotInserted: name => notInserted.push(name), current: () => Promise.reject(new Error('gone')),
+      media: { list: async () => [], resolve: async () => undefined, upload: (request, signal) => new Promise((resolve, reject) => { uploads.push({ request, signal, resolve, reject }) }) } })
+    queue.add([file('cat.png'), file('dog.png')], 7, [undefined, 'dog.png'])
+    uploads[0]!.resolve(item('blog/cat.png'))
+    await tick()
+    expect(notInserted).toEqual(['cat.png'])
+    expect(uploads).toHaveLength(2)
+    logged.mockRestore()
   })
   it('does nothing after dispose', async () => {
     const { uploads, inserted, queue } = harness()
@@ -171,6 +205,22 @@ describe('uploadNames', () => {
     expect(uploadNames([file('image.png')], html('https://x.org/'), 'paste')).toEqual([undefined])
     expect(uploadNames([file('image.png')], html('https://x.org/a/b%2Fc.png'), 'paste')).toEqual([undefined])
     expect(uploadNames([file('image.png')], html('relative/cat.png'), 'paste')).toEqual([undefined])
+  })
+  it('leaves names the server refuses for the host to choose', () => {
+    const name = (src: string) => uploadNames([file('image.png')], html(src), 'paste')[0]
+    expect(name('https://x.org/a/a%00b.png')).toBeUndefined()
+    expect(name('https://x.org/a/a%0Ab.png')).toBeUndefined()
+    expect(name('https://x.org/a/a%7Fb.png')).toBeUndefined()
+    expect(name('https://x.org/a/a..b.png')).toBeUndefined()
+    expect(name(`https://x.org/a/${'a'.repeat(5000)}.png`)).toBeUndefined()
+    // 252 bytes of name and the extension: 256 bytes, one over.
+    expect(name(`https://x.org/a/${'é'.repeat(126)}.png`)).toBeUndefined()
+    expect(name('javascript:alert(1)')).toBeUndefined()
+    expect(name('ftp://x.org/a/cat.png')).toBeUndefined()
+    expect(name('https://x.org/a/b%5Cc.png')).toBeUndefined()
+    expect(name(`https://x.org/a/${'é'.repeat(125)}.png`)).toBe(`${'é'.repeat(125)}.png`)
+    expect(name('file:///C:/Users/x/photo.png')).toBe('photo.png')
+    expect(name('http://x.org/a/cat.png')).toBe('cat.png')
   })
   it('keeps a pasted file with its own name', () => {
     expect(uploadNames([file('holiday.png')], html('https://x.org/a/other.png'), 'paste')).toEqual(['holiday.png'])

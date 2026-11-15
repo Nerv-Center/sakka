@@ -4,8 +4,9 @@
 // changes so each file still lands where it was dropped.
 import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS } from '../../utils/media-extensions'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem } from './editor-host'
+import { byteSize, isBlankByte } from './raw-text'
 import type { SourceSession } from './document-types'
-import type { ProjectionNode, RawEdit } from './types'
+import type { Projection, ProjectionNode, RawEdit } from './types'
 
 /**
  * One dropped or pasted file. `at` is the raw byte offset it goes to. `status` is `uploading` from the
@@ -15,13 +16,14 @@ export type UploadSlot = { id: string; file: File; name?: string; at: number; st
 export type InsertResult = 'inserted' | 'retry' | 'refused'
 export type UploadQueue = { add(files: readonly File[], at: number, names: readonly (string | undefined)[]): void; retry(id: string): void; remove(id: string): void; dispose(): void }
 
-const encoder = new TextEncoder()
-const size = (text: string) => encoder.encode(text).length
-const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
 /** Clipboard names browsers give a copied picture; the copied page's image address names it better. */
 const GENERIC_NAMES = ['image.png', 'image.jpg', 'image.jpeg', 'image.gif', 'image.webp']
 /** Retries in a row for one insert the view is not ready for, before the slot is dropped. */
 const MAX_RETRIES = 3
+/** The longest name the server stores, in UTF-8 bytes. */
+const MAX_NAME_BYTES = 255
+/** Addresses a copied picture can name it from. */
+const NAMING_SCHEMES = ['http:', 'https:', 'file:']
 
 /**
  * Maps a raw offset through one transaction's edits, given in the coordinates before it, ascending and
@@ -32,9 +34,9 @@ export function mapRawOffset(at: number, edits: readonly RawEdit[], bias: 'befor
   let shift = 0
   for (const edit of edits) {
     const { from, to } = edit.range
-    if (to < at || (to === at && from < at)) { shift += size(edit.insert) - (to - from); continue }
+    if (to < at || (to === at && from < at)) { shift += byteSize(edit.insert) - (to - from); continue }
     if (from < at && at < to) return from + shift
-    if (from === at && to === at && bias === 'after') return at + shift + size(edit.insert)
+    if (from === at && to === at && bias === 'after') return at + shift + byteSize(edit.insert)
     break
   }
   return at + shift
@@ -43,15 +45,20 @@ export function mapRawOffset(at: number, edits: readonly RawEdit[], bias: 'befor
 /** A blank line between blocks, which is never a block an upload goes before. */
 export function isGapNode(node: ProjectionNode, raw: Uint8Array): boolean {
   if (node.kind === 'opaque' && node.reason === 'paragraph_separator') return true
-  for (let offset = node.range.from; offset < node.range.to; offset++) if (!blank(raw[offset])) return false
+  for (let offset = node.range.from; offset < node.range.to; offset++) if (!isBlankByte(raw[offset])) return false
   return true
 }
 
-/** The index of the first node that is not a gap and starts at or after `at`, or `nodes.length`. */
-export function insertionBlock(nodes: readonly ProjectionNode[], body: string, at: number): number {
-  const raw = encoder.encode(body)
-  const index = nodes.findIndex(node => node.range.from >= at && !isGapNode(node, raw))
-  return index < 0 ? nodes.length : index
+/**
+ * The index of the node a file dropped or pasted at raw offset `at` goes before: the first one that is not a gap
+ * and starts at or after `at`, or `nodes.length` for the end. A point at or before the end of the `sakka.typ`
+ * import goes after the import, so the picture keeps that one import. Both the insert and its placeholder use it.
+ */
+export function insertionBlock(projection: Projection, raw: Uint8Array, at: number): number {
+  const imported = projection.sakkaImport?.range
+  const from = imported && at <= imported.to ? imported.to : at
+  const index = projection.nodes.findIndex(node => node.range.from >= from && !isGapNode(node, raw))
+  return index < 0 ? projection.nodes.length : index
 }
 
 /** Images and videos the library takes, by content type or by extension, in their order; the rest are skipped. */
@@ -84,15 +91,19 @@ function addressName(html: string | undefined, fileName: string): string | undef
   if (!src) return undefined
   let url: URL
   try { url = new URL(src) } catch { return undefined }
-  if (url.protocol === 'data:' || url.protocol === 'blob:') return undefined
+  if (!NAMING_SCHEMES.includes(url.protocol)) return undefined
   const segment = url.pathname.slice(url.pathname.lastIndexOf('/') + 1)
   if (!segment) return undefined
   let name: string
   try { name = decodeURIComponent(segment) } catch { name = segment }
-  if (!name || name.includes('/') || name.includes('\\')) return undefined
-  if (name.lastIndexOf('.') > 0) return name
   const dot = fileName.lastIndexOf('.')
-  return dot > 0 ? `${name}${fileName.slice(dot)}` : name
+  if (name.lastIndexOf('.') <= 0 && dot > 0) name = `${name}${fileName.slice(dot)}`
+  return storable(name) ? name : undefined
+}
+/** Whether the server would store a file under `name`: no path, control characters or `..`, and at most 255 bytes. */
+function storable(name: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return !!name && !/[/\\\u0000-\u001f\u007f]/.test(name) && !name.includes('..') && byteSize(name) <= MAX_NAME_BYTES
 }
 
 type Entry = UploadSlot & { state: 'waiting' | 'running' | 'failed'; controller?: AbortController }
@@ -106,6 +117,8 @@ type Entry = UploadSlot & { state: 'waiting' | 'running' | 'failed'; controller?
 export function createUploadQueue(options: {
   session: SourceSession; media: EditorMediaOperations; current(): Promise<void>
   insert(item: MediaItem, at: number): InsertResult; onChange(slots: readonly UploadSlot[]): void
+  /** A stored file that could not be added to the post, by the name its placeholder showed. */
+  onNotInserted?(name: string): void
 }): UploadQueue {
   let entries: Entry[] = [], disposed = false, inserting = false, sequence = 0
   const changed = () => { if (!disposed) options.onChange(entries.map(({ state: _state, controller: _controller, ...slot }) => ({ ...slot }))) }
@@ -138,16 +151,25 @@ export function createUploadQueue(options: {
     entry.controller = undefined
     entry.total = Math.max(entry.total, entry.file.size); entry.loaded = entry.total
     changed()
-    for (let retries = 0; ; retries++) {
-      await options.current()
+    // Not inserted: out of retries, or the insert or the wait for the view failed. A refusal the adapter reports itself.
+    let inserted = false
+    try {
+      for (let retries = 0; ; retries++) {
+        await options.current()
+        if (!live(entry)) return
+        inserting = true
+        let result: InsertResult
+        try { result = options.insert(item, entry.at) } finally { inserting = false }
+        if (result === 'retry' && retries < MAX_RETRIES) continue
+        inserted = result !== 'retry'
+        break
+      }
+    } catch (error) {
+      console.error(error)
       if (!live(entry)) return
-      inserting = true
-      let result: InsertResult
-      try { result = options.insert(item, entry.at) } finally { inserting = false }
-      if (result === 'retry' && retries < MAX_RETRIES) continue
-      break
     }
     entries = entries.filter(value => value !== entry)
+    if (!inserted) options.onNotInserted?.(entry.name ?? entry.file.name)
     changed(); next()
   }
   function next(): void {

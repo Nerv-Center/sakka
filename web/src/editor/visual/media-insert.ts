@@ -3,6 +3,7 @@ import { typstString } from '../typst-string'
 import { inlineNodes, planVisualEdit, rawToDisplay } from './projection'
 import { tableInsertionPadding } from './table-authoring'
 import { YOUTUBE_ID } from './video-link'
+import { byteSize, isBlankByte, rawBytes } from './raw-text'
 import type { DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { EditableNode, LiteralRun, Projection, RawEdit } from './types'
 
@@ -10,10 +11,8 @@ export type MediaInsert = { call: 'media'; name: string } | { call: 'youtube'; v
 /** `before` names a top-level node; `block === nodes.length` means the end of the body. */
 export type InsertPoint = { kind: 'caret'; selection: RawSelection } | { kind: 'before'; block: number }
 
-const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
-const size = (text: string) => encoder.encode(text).length
+const decoder = new TextDecoder('utf-8', { fatal: true })
 const label = /^<[^\s<>]+>$/
-const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
 
 /**
  * Inserts the call as its own block:
@@ -33,7 +32,7 @@ export function planMediaInsert(projection: Projection, insert: MediaInsert, poi
   if (projection.revision !== snapshot.revision || projection.mode !== 'visual') return reject('stale_revision')
   const call = callText(insert)
   if (call === undefined) return reject()
-  const body = snapshot.document.body, raw = encoder.encode(body)
+  const body = snapshot.document.body, raw = rawBytes(body)
   const chosen = point.kind === 'caret' ? caretPoint(projection, point.selection, snapshot) : dropPoint(projection, point.block, raw)
   if (typeof chosen !== 'number') return chosen ?? reject()
   const at = passLabels(raw, chosen)
@@ -48,7 +47,7 @@ export function planMediaInsert(projection: Projection, insert: MediaInsert, poi
     : imported.wildcard || imported.names.includes(insert.call) ? undefined : { at: imported.itemsEnd, text: `, ${insert.call}` }
   const edit = (offset: number, text: string): RawEdit => ({ range: { from: offset, to: offset }, expected: '', insert: text })
   const edits = !item ? [edit(at, block)] : item.at === at ? [edit(at, item.text + block)] : [edit(item.at, item.text), edit(at, block)]
-  const end = at + (item ? size(item.text) : 0) + size(padding.prefix + call)
+  const end = at + (item ? byteSize(item.text) : 0) + byteSize(padding.prefix + call)
   return { baseRevision: snapshot.revision, origin: 'toolbar', edits,
     selection: point.kind === 'caret' ? { ...point.selection } : { anchor: at, head: at, affinity: 'after' },
     selectionAfter: { anchor: end, head: end, affinity: 'after' },
@@ -105,10 +104,10 @@ function passLabels(raw: Uint8Array, at: number): number | undefined {
   let end = at
   for (;;) {
     let from = end
-    while (from < raw.length && blank(raw[from])) from++
+    while (from < raw.length && isBlankByte(raw[from])) from++
     if (raw[from] !== 60) break
     let to = from + 1
-    while (to < raw.length && !blank(raw[to]) && raw[to] !== 60 && raw[to] !== 62) to++
+    while (to < raw.length && !isBlankByte(raw[to]) && raw[to] !== 60 && raw[to] !== 62) to++
     if (raw[to] !== 62) break
     let text: string
     try { text = decoder.decode(raw.subarray(from, to + 1)) } catch { break }

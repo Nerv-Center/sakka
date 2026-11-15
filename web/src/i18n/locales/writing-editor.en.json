@@ -198,6 +198,7 @@
     "retry": "Retry",
     "remove": "Remove",
     "notAdded": "{name} was not added. Only images and videos can be added here.",
+    "notInserted": "{name} was uploaded but not added to the post.",
     "reason": {
       "too_large": "the file is too large",
       "signed_out": "you are signed out",
