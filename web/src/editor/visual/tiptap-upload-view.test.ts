@@ -12,6 +12,7 @@ import { writingViewLabels } from '../../composables/writing-view-labels'
 import { dropBoundary, uploadDecorations } from './tiptap-upload-view'
 import type { UploadSlot } from './media-uploads'
 import type { Projection } from './types'
+import { destroyFixtures, fixture } from './tiptap-adapter-test-support'
 
 const cleanups: (() => void)[] = []
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.restoreAllMocks() })
@@ -135,5 +136,47 @@ describe('dropBoundary', () => {
     const { editor, bridge } = view(undefined, { body: '', projection: { revision: 0, mode: 'visual', byteLength: 0, nodes: [], diagnostics: [] } })
     point(editor, 1)
     expect(dropBoundary(editor.view, bridge.frame, { left: 10, top: 10 })).toBe(0)
+  })
+})
+
+describe('where a placeholder is drawn', () => {
+  // The parser's nodes for `First\n\nSecond\n\n`, and for the same body once a picture is added at its end.
+  const trail: Projection = { revision: 0, mode: 'visual', byteLength: 15, diagnostics: [], canAppendTable: true, tableInsertionEnd: 15, nodes: [
+    { kind: 'editable', range: { from: 0, to: 5 }, text: 'First' }, { kind: 'opaque', range: { from: 5, to: 7 }, reason: 'unsupported_syntax' },
+    { kind: 'editable', range: { from: 7, to: 13 }, text: 'Second' }, { kind: 'opaque', range: { from: 13, to: 15 }, reason: 'unsupported_syntax' },
+    { kind: 'editable', range: { from: 15, to: 15 }, text: '' }] }
+  const trailAfterCat: Projection = { revision: 0, mode: 'visual', byteLength: 62, diagnostics: [], canAppendTable: true, tableInsertionEnd: 62,
+    sakkaImport: { range: { from: 0, to: 26 }, itemsEnd: 26, names: ['media'], wildcard: false }, nodes: [
+      { kind: 'opaque', range: { from: 0, to: 28 }, reason: 'unsupported_syntax' }, { kind: 'editable', range: { from: 28, to: 33 }, text: 'First' },
+      { kind: 'opaque', range: { from: 33, to: 35 }, reason: 'unsupported_syntax' }, { kind: 'editable', range: { from: 35, to: 41 }, text: 'Second' },
+      { kind: 'opaque', range: { from: 41, to: 43 }, reason: 'unsupported_syntax' },
+      { kind: 'editable', range: { from: 43, to: 60 }, text: '', role: 'media', contentRange: { from: 60, to: 60 }, capabilities: [],
+        media: { call: 'media', kind: 'image', source: { value: 'cat.png', valueRange: { from: 50, to: 59 } }, arguments: [], appendAt: 59 } },
+      { kind: 'opaque', range: { from: 60, to: 62 }, reason: 'unsupported_syntax' }, { kind: 'editable', range: { from: 62, to: 62 }, text: '' }] } as Projection
+  const cat = { name: 'cat.png', url: '/media/cat.png', size: 1, kind: 'image' as const }
+
+  it('draws a slot at the end of the body before the empty paragraph, where the picture lands', () => {
+    const body = 'First\n\nSecond\n\n', fixed = fixture(body, trail)
+    cleanups.push(destroyFixtures)
+    const draw = (slots: UploadSlot[], dropAt?: number) => {
+      fixed.editor.view.setProps({ decorations: () => uploadDecorations({ frame: fixed.bridge.frame, body, slots, dropAt }, testLabels) })
+      return order(fixed.editor.view.dom)
+    }
+    // A paste in Second, and a drop below it.
+    expect(draw([slot({ at: 13 })])).toEqual(['First', 'Second', 'cat.png', ''])
+    expect(draw([slot({ at: 15 })])).toEqual(['First', 'Second', 'cat.png', ''])
+    expect(draw([], 15)).toEqual(['First', 'Second', 'visual-drop-line', ''])
+    fixed.editor.view.setProps({ decorations: undefined })
+    expect(fixed.bridge.insertMediaBefore(cat, 13)).toBe('inserted')
+    expect(fixed.session.snapshot().document.body).toBe('#import "sakka.typ": media\n\nFirst\n\nSecond\n\n#media("cat.png")\n\n')
+    expect(fixed.parse({ ...trailAfterCat, revision: fixed.session.snapshot().revision })).toBe(true)
+    const after = order(fixed.editor.view.dom)
+    expect(after.slice(-2)[1]).toBe('')
+    expect(after.slice(-3)[0]).toBe('Second')
+    expect(fixed.editor.view.dom.lastElementChild!.previousElementSibling!.querySelector('img, .visual-media-frame')).not.toBeNull()
+  })
+  it('draws a slot dropped above text that comes before the import above that text', () => {
+    const dom = show([slot({ at: 0 })], 0, 'media-insert-import-after')
+    expect(order(dom).slice(0, 3)).toEqual(['visual-drop-line', 'cat.png', 'Text'])
   })
 })

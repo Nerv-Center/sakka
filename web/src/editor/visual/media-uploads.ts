@@ -20,8 +20,6 @@ export type UploadQueue = { add(files: readonly File[], at: number, names: reado
 const GENERIC_NAMES = ['image.png', 'image.jpg', 'image.jpeg', 'image.gif', 'image.webp']
 /** Retries in a row for one insert the view is not ready for, before the slot is dropped. */
 const MAX_RETRIES = 3
-/** The longest name the server stores, in UTF-8 bytes. */
-const MAX_NAME_BYTES = 255
 /** Addresses a copied picture can name it from. */
 const NAMING_SCHEMES = ['http:', 'https:', 'file:']
 
@@ -51,13 +49,15 @@ export function isGapNode(node: ProjectionNode, raw: Uint8Array): boolean {
 
 /**
  * The index of the node a file dropped or pasted at raw offset `at` goes before: the first one that is not a gap
- * and starts at or after `at`, or `nodes.length` for the end. A point at or before the end of the `sakka.typ`
- * import goes after the import, so the picture keeps that one import. Both the insert and its placeholder use it.
+ * and starts at or after `at`, or `nodes.length` for the end. A point at or inside the `sakka.typ` import's own
+ * block goes after the import, so the picture keeps that one import; a point above text that comes before the
+ * import stays there, and the planner adds the import it needs. Both the insert and its placeholder use it.
  */
 export function insertionBlock(projection: Projection, raw: Uint8Array, at: number): number {
+  const block = (from: number) => projection.nodes.findIndex(node => node.range.from >= from && !isGapNode(node, raw))
   const imported = projection.sakkaImport?.range
-  const from = imported && at <= imported.to ? imported.to : at
-  const index = projection.nodes.findIndex(node => node.range.from >= from && !isGapNode(node, raw))
+  let index = block(at)
+  if (imported && at <= imported.to && (index < 0 || projection.nodes[index]!.range.from >= imported.from)) index = block(imported.to)
   return index < 0 ? projection.nodes.length : index
 }
 
@@ -100,10 +100,13 @@ function addressName(html: string | undefined, fileName: string): string | undef
   if (name.lastIndexOf('.') <= 0 && dot > 0) name = `${name}${fileName.slice(dot)}`
   return storable(name) ? name : undefined
 }
-/** Whether the server would store a file under `name`: no path, control characters or `..`, and at most 255 bytes. */
+/**
+ * Whether the server would store a file under `name`: no path, control characters or `..`. The host checks
+ * the length of the name it forms from it.
+ */
 function storable(name: string): boolean {
   // eslint-disable-next-line no-control-regex
-  return !!name && !/[/\\\u0000-\u001f\u007f]/.test(name) && !name.includes('..') && byteSize(name) <= MAX_NAME_BYTES
+  return !!name && !/[/\\\u0000-\u001f\u007f-\u009f]/.test(name) && !name.includes('..')
 }
 
 type Entry = UploadSlot & { state: 'waiting' | 'running' | 'failed'; controller?: AbortController }
@@ -151,8 +154,8 @@ export function createUploadQueue(options: {
     entry.controller = undefined
     entry.total = Math.max(entry.total, entry.file.size); entry.loaded = entry.total
     changed()
-    // Not inserted: out of retries, or the insert or the wait for the view failed. A refusal the adapter reports itself.
-    let inserted = false
+    // `failed` when the insert or the wait for the view threw; `retry` when the retries ran out. The adapter reports a refusal itself.
+    let outcome: InsertResult | 'failed' = 'failed'
     try {
       for (let retries = 0; ; retries++) {
         await options.current()
@@ -161,7 +164,7 @@ export function createUploadQueue(options: {
         let result: InsertResult
         try { result = options.insert(item, entry.at) } finally { inserting = false }
         if (result === 'retry' && retries < MAX_RETRIES) continue
-        inserted = result !== 'retry'
+        outcome = result
         break
       }
     } catch (error) {
@@ -169,7 +172,7 @@ export function createUploadQueue(options: {
       if (!live(entry)) return
     }
     entries = entries.filter(value => value !== entry)
-    if (!inserted) options.onNotInserted?.(entry.name ?? entry.file.name)
+    if (outcome === 'retry' || outcome === 'failed') options.onNotInserted?.(entry.name ?? entry.file.name)
     changed(); next()
   }
   function next(): void {

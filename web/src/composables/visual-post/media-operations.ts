@@ -3,6 +3,7 @@ import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from '../../api/m
 import { HttpError, SignedOutError } from '../../api/http-error'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaKind, type MediaUpload } from '../../editor/visual/editor-host'
 import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS, VIDEO_EXTENSIONS } from '../../utils/media-extensions'
+import { byteSize } from '../../editor/visual/raw-text'
 
 function kindOf(name: string, contentType: string): MediaKind | undefined {
   if (contentType.startsWith('video/') || VIDEO_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension))) return 'video'
@@ -16,6 +17,8 @@ function kindOf(name: string, contentType: string): MediaKind | undefined {
  * (engine/src/api/media/listing.rs). A name missing from a full listing may still exist.
  */
 const SPACE_MEDIA_LIST_LIMIT = 500
+/** The longest file name the server stores, in UTF-8 bytes. */
+const MAX_NAME_BYTES = 255
 
 type Library = { items: MediaItem[]; complete: boolean }
 
@@ -128,8 +131,10 @@ export function createPostMediaOperations(options: { space: string; namePrefix: 
     // A server that stops reading a large body can reach the browser as a network error, so the size is checked here first.
     if (request.file.size > MAX_MEDIA_FILE_BYTES) throw new MediaUploadError('too_large')
     const given = request.name === undefined ? undefined : cleanName(request.name)
+    // A given name too long to store once it has its type's extension is named after the post instead.
+    const typed = given === undefined ? undefined : namedForType(request.file, given)
     let name: string
-    if (given !== undefined) name = namedForType(request.file, given)
+    if (typed !== undefined && byteSize(typed) <= MAX_NAME_BYTES) name = typed
     else {
       const extension = MEDIA_TYPE_EXTENSIONS.get(request.file.type) ?? acceptedExtension(request.file.name)
       const loaded = await namingLibrary(signal)

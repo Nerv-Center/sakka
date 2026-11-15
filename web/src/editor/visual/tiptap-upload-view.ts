@@ -13,10 +13,14 @@ import type { VisualFrame, WritingViewLabels } from './tiptap-presentation'
 /** A file dragged over a widget reaches the view, so a file dropped on one is taken; every other event stays with the widget. */
 const stopEvent = (event: Event) => !isFileDrag(event)
 
-/** The view position of the boundary before the block a file at raw offset `at` goes before, or the end of the document. */
+/**
+ * The view position where a file at raw offset `at` lands: before the block it goes before, or at the end of the
+ * body, which is before a trailing empty paragraph when there is one, since the picture is added above it.
+ */
 function boundary(frame: VisualFrame, raw: Uint8Array, at: number): number {
-  const index = insertionBlock(frame.projection, raw, at)
-  const block = frame.blocks.find(entry => entry.node >= index)
+  const index = insertionBlock(frame.projection, raw, at), end = frame.projection.byteLength
+  const block = index < frame.projection.nodes.length ? frame.blocks.find(entry => entry.node >= index)
+    : frame.blocks.find(entry => entry.source.from === entry.source.to && entry.source.from >= end)
   return block ? block.from : frame.doc.content.size
 }
 
@@ -58,7 +62,7 @@ function placeholder(slot: UploadSlot, labels: WritingViewLabels): Placeholder {
     retry.prepend(icon('i-carbon-renew'))
     actions.append(retry, remove)
     dom.append(element('span', 'visual-upload-name', name), message, actions)
-    const update = (next: UploadSlot) => { message.textContent = labels.uploadFailed(uploadReason(next.error, labels)) }
+    const update = (next: UploadSlot) => { const text = labels.uploadFailed(uploadReason(next.error, labels)); if (message.textContent !== text) message.textContent = text }
     update(slot)
     return { status: slot.status, dom, update }
   }
@@ -70,8 +74,9 @@ function placeholder(slot: UploadSlot, labels: WritingViewLabels): Placeholder {
   dom.append(icon(isVideo(slot.file.name) ? 'i-carbon-video' : 'i-carbon-image'), element('span', 'visual-upload-name', name), row)
   const update = (next: UploadSlot) => {
     const fraction = next.total > 0 ? Math.min(1, next.loaded / next.total) : 0
-    progress.value = Math.round(fraction * 100)
-    amount.textContent = labels.percent(fraction)
+    const value = Math.round(fraction * 100), text = labels.percent(fraction)
+    if (progress.value !== value) progress.value = value
+    if (amount.textContent !== text) amount.textContent = text
   }
   update(slot)
   return { status: slot.status, dom, update }
@@ -90,8 +95,8 @@ export type UploadScene = { frame: VisualFrame; body: string; slots: readonly Up
 /**
  * A widget for the drop line, when `dropAt` is set, and one per slot, each at the boundary before the block
  * its raw offset goes before. At one boundary the drop line comes first, then the slots in queue order.
- * A slot's widget stays while its status does: `placeholders` keeps their elements, and a new state of a slot,
- * such as its progress, is shown in the element already drawn.
+ * A slot's widget stays while its status does: `placeholders` keeps their elements, and the caller shows a new
+ * state of a slot, such as its progress, with `update` on the element already drawn.
  */
 export function uploadDecorations(scene: UploadScene, labels: WritingViewLabels, placeholders = new Map<string, Placeholder>()): DecorationSet {
   const { frame, slots, dropAt } = scene
@@ -101,8 +106,7 @@ export function uploadDecorations(scene: UploadScene, labels: WritingViewLabels,
   if (dropAt !== undefined) widgets.push(Decoration.widget(boundary(frame, raw, dropAt), () => dropLine(labels), { side: -1, ignoreSelection: true, key: 'drop-line', stopEvent }))
   for (const slot of slots) {
     let shown = placeholders.get(slot.id)
-    if (shown?.status === slot.status) shown.update(slot)
-    else placeholders.set(slot.id, shown = placeholder(slot, labels))
+    if (shown?.status !== slot.status) placeholders.set(slot.id, shown = placeholder(slot, labels))
     const dom = shown.dom
     widgets.push(Decoration.widget(boundary(frame, raw, slot.at), () => dom, { side: -1, ignoreSelection: true, key: `${slot.id}:${slot.status}`, stopEvent, slot: slot.id }))
   }
@@ -143,7 +147,7 @@ export const uploadPluginKey = new PluginKey<DecorationSet>('uploads')
  * Draws the placeholders and the drop line. Dispatch a transaction with `uploadPluginKey` meta to redraw.
  * Offsets are placed only in a frame at the source's revision that the view shows; while the view is behind
  * the source or a composition changes it, the widgets already shown follow the view's own changes, and the
- * ones whose slot is gone are removed.
+ * ones whose slot is gone are removed. The plugin view shows each slot's progress in its drawn element.
  */
 export function uploadPlugin(view: () => UploadView | undefined, labels: WritingViewLabels, handleDOMEvents: NonNullable<EditorProps['handleDOMEvents']>): Plugin<DecorationSet> {
   const placeholders = new Map<string, Placeholder>()
@@ -159,5 +163,8 @@ export function uploadPlugin(view: () => UploadView | undefined, labels: Writing
       },
     },
     props: { decorations: state => uploadPluginKey.getState(state), handleDOMEvents },
+    view: () => ({ update() {
+      for (const slot of view()?.slots ?? []) { const shown = placeholders.get(slot.id); if (shown?.status === slot.status) shown.update(slot) }
+    } }),
   })
 }

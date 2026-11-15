@@ -434,6 +434,29 @@ describe('upload inserts', () => {
     expect(fixed.bridge.insertMediaBefore({ ...cat, name: 'dog.png' }, 0)).toBe('inserted')
     expect(fixed.session.snapshot().document.body).toBe(`${IMPORT}#media("dog.png")\n\nFirst\n\n${CAT}Second`)
   })
+  it('puts a picture dropped above text that comes before the import above that text, with its own import', () => {
+    const { body, projection } = projectionFixture('media-insert-import-after')
+    const fixed = fixture(body, projection)
+    expect(fixed.bridge.insertMediaBefore({ ...cat, name: 'dog.png' }, 0)).toBe('inserted')
+    const saved = fixed.session.snapshot().document.body
+    expect(saved).toBe(`${IMPORT}#media("dog.png")\n\n${body}`)
+    expect(saved.indexOf('#import')).toBeLessThan(saved.indexOf('#media'))
+  })
+  it('maps a point at the own insert of the queue before the new picture', () => {
+    const fixed = twoParagraphs()
+    expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
+    // Before Second in the shown document stays before the picture just added there.
+    expect(fixed.bridge.rawFromFrame(7)).toBe(bytes(IMPORT) + 7)
+  })
+  it('maps a point through two changes the view does not show yet, in order', () => {
+    const fixed = twoParagraphs()
+    fixed.session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(0, 0), expected: '', insert: 'ab' }], selection: caretAt(0), historyGroup: 'one' })
+    fixed.session.closeHistoryGroup()
+    // `abFirst\n\nSecond` loses `Second`.
+    fixed.session.transact({ baseRevision: 1, origin: 'source', edits: [{ range: range(9, 15), expected: 'Second', insert: '' }], selection: caretAt(9), historyGroup: 'two' })
+    expect(fixed.bridge.frame.projection.revision).toBe(0)
+    expect(fixed.bridge.rawFromFrame(13)).toBe(9)
+  })
   it('keeps a caret the Typst view gives, mapped through the insert', () => {
     const projection: Projection = { revision: 0, mode: 'visual', byteLength: 25, diagnostics: [], nodes: [
       { kind: 'editable', range: range(0, 5), text: 'First' }, { kind: 'opaque', range: range(5, 7), reason: 'unsupported_syntax' },

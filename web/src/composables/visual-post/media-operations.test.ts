@@ -277,3 +277,18 @@ it('releases the name of an aborted nameless upload', async () => {
   await media.upload({ file: picture() })
   expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['trip-2.png', 'trip-2.png'])
 })
+
+it('names a picture after the post when its given name would be over 255 bytes once typed', async () => {
+  const media = operations()
+  // 252 bytes, and 256 once the type's `.png` is added after the non-media `.v11`.
+  const given = `${'a'.repeat(248)}.v11`
+  expect(await media.upload({ file: picture(), name: given })).toMatchObject({ name: 'blog/my-trip-1.png' })
+  expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'my-trip-1.png' }), undefined)
+  // 255 bytes once typed is kept.
+  const fits = `${'a'.repeat(247)}.v11`
+  await media.upload({ file: picture(), name: fits })
+  expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ name: `${fits}.png` }), undefined)
+  // A multi-byte name counts its bytes, not its characters.
+  await media.upload({ file: picture(), name: `${'é'.repeat(126)}.png` })
+  expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'my-trip-2.png' }), undefined)
+})

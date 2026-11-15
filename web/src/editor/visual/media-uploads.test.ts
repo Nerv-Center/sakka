@@ -212,13 +212,13 @@ describe('uploadNames', () => {
     expect(name('https://x.org/a/a%0Ab.png')).toBeUndefined()
     expect(name('https://x.org/a/a%7Fb.png')).toBeUndefined()
     expect(name('https://x.org/a/a..b.png')).toBeUndefined()
-    expect(name(`https://x.org/a/${'a'.repeat(5000)}.png`)).toBeUndefined()
-    // 252 bytes of name and the extension: 256 bytes, one over.
-    expect(name(`https://x.org/a/${'é'.repeat(126)}.png`)).toBeUndefined()
+    expect(name('https://x.org/a/a%C2%85b.png')).toBeUndefined()
+    expect(name('https://x.org/a/a%C2%9Fb.png')).toBeUndefined()
     expect(name('javascript:alert(1)')).toBeUndefined()
     expect(name('ftp://x.org/a/cat.png')).toBeUndefined()
     expect(name('https://x.org/a/b%5Cc.png')).toBeUndefined()
-    expect(name(`https://x.org/a/${'é'.repeat(125)}.png`)).toBe(`${'é'.repeat(125)}.png`)
+    // The host checks the length of the name it forms.
+    expect(name(`https://x.org/a/${'a'.repeat(5000)}.png`)).toBe(`${'a'.repeat(5000)}.png`)
     expect(name('file:///C:/Users/x/photo.png')).toBe('photo.png')
     expect(name('http://x.org/a/cat.png')).toBe('cat.png')
   })

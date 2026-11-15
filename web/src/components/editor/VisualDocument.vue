@@ -339,7 +339,7 @@ defineExpose({ composing, run,
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.visual-body :deep(.visual-upload .i-carbon-image) { width: 26px; height: 26px; }
+.visual-body :deep(.visual-upload .i-carbon-image), .visual-body :deep(.visual-upload .i-carbon-video) { width: 26px; height: 26px; }
 .visual-body :deep(.visual-upload-name) { color: var(--admin-fg); font-weight: 500; }
 .visual-body :deep(.visual-upload-progress) { display: flex; align-items: center; gap: 10px; width: min(320px, 100%); }
 .visual-body :deep(.visual-upload-progress progress) { flex: 1; height: 6px; border: 0; border-radius: 3px; background: var(--admin-border); overflow: hidden; appearance: none; }
