@@ -9,14 +9,14 @@ import { projectionFixture } from './test-projections'
 import { isProjection } from './projection-validation'
 import { tableSession } from './table-test-fixtures'
 import { deferred } from '../../composables/visual-post/test-fixtures'
-import type { EditorMediaOperations } from './editor-host'
+import { MediaUploadError, type EditorMediaOperations } from './editor-host'
 import type { MediaArgument, MediaDetails, MediaValue, Projection } from './types'
 
 const live: (() => void)[] = []
 afterEach(() => { for (const stop of live.splice(0)) stop(); vi.restoreAllMocks() })
 
 function operations(urls: Record<string, string> = {}, extra: Partial<EditorMediaOperations> = {}) {
-  return { list: vi.fn(async () => []), resolve: vi.fn(async (name: string) => urls[name]), upload: vi.fn(async () => { throw new Error('no uploads in tests') }), ...extra }
+  return { list: vi.fn(async () => []), resolve: vi.fn(async (name: string) => urls[name]), upload: vi.fn(async () => { throw new MediaUploadError('server') }), ...extra }
 }
 function show(name: string, media: EditorMediaOperations, change?: (projection: Projection) => void) {
   const { body, projection } = projectionFixture(name)

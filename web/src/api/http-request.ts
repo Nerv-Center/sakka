@@ -68,7 +68,6 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
   return res
 }
 
-
 /** Ends the stale session after a 401: clears the stored token, opens sign-in and returns the error to throw. */
 export function signedOut(): SignedOutError {
   removeToken() // clean up stale localStorage entries

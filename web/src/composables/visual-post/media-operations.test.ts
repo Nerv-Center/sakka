@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { listSpaceMedia } from '../../api/media'
-import { uploadMediaFile } from '../../api/media-upload'
+import { NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError } from '../../api/http-error'
 import { MediaUploadError } from '../../editor/visual/editor-host'
 import { createPostMediaOperations, nextMediaName } from './media-operations'
@@ -138,7 +138,9 @@ it('maps the other failures to codes', async () => {
     [new HttpError('Name taken', 409), 'name_taken', undefined],
     [new HttpError('Wrong type', 415), 'unsupported_type', undefined],
     [new HttpError("File type 'exe' is not allowed", 400), 'server', "File type 'exe' is not allowed"],
-    [new TypeError('Network request failed'), 'no_response', undefined],
+    [new HttpError('HTTP 504', 504), 'timed_out', undefined],
+    [new NetworkError(), 'no_response', undefined],
+    [new TypeError("Cannot read properties of undefined (reading 'name')"), 'server', undefined],
     [new Error('odd'), 'server', undefined],
   ]
   for (const [cause, code, detail] of cases) {
@@ -162,4 +164,58 @@ it('rethrows an abort unchanged', async () => {
   early.abort()
   await expect(nameless).rejects.toMatchObject({ name: 'AbortError' })
   expect(upload).toHaveBeenCalledTimes(1)
+})
+
+it('gives a named file the extension of its type', async () => {
+  const media = operations()
+  await media.upload({ file: picture('clip.png', 'image/png'), name: 'photo.jpg' })
+  await media.upload({ file: picture('x.jpg', 'image/jpeg'), name: 'photo.JPEG' })
+  await media.upload({ file: picture('x.jpg', 'image/jpeg'), name: 'photo.jpg' })
+  await media.upload({ file: picture('x', 'image/webp'), name: 'photo' })
+  await media.upload({ file: picture('x', 'image/png'), name: 'shot.PNG' })
+  expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['photo.png', 'photo.JPEG', 'photo.jpg', 'photo.webp', 'shot.PNG'])
+})
+
+it('gives overlapping nameless uploads different names', async () => {
+  list.mockResolvedValue([entry('blog/trip-1.png', 'image/png')])
+  const first = deferred<{ name: string; size: number; url: string }>()
+  upload.mockReturnValueOnce(first.promise)
+  const media = operations('trip')
+  const one = media.upload({ file: picture() })
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+  const two = media.upload({ file: picture() })
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
+  expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['trip-2.png', 'trip-3.png'])
+  first.reject(new NetworkError())
+  await expect(one).rejects.toMatchObject({ code: 'no_response' })
+  await two
+  // A failed upload gives its name back.
+  await media.upload({ file: picture() })
+  expect(upload.mock.calls[2]![0].name).toBe('trip-2.png')
+})
+
+it('reads only known types from the type table', async () => {
+  await operations('trip').upload({ file: picture('pic.png', 'constructor') })
+  expect(upload.mock.calls[0]![0].name).toBe('trip-1.png')
+})
+
+it('turns the post address into a file stem', async () => {
+  const sent = async (prefix: string) => { upload.mockClear(); await operations(prefix).upload({ file: picture() }); return upload.mock.calls[0]![0].name }
+  expect(await sent('..trip')).toBe('trip-1.png')
+  expect(await sent('a/b')).toBe('a-b-1.png')
+  expect(await sent('Été à Paris')).toBe('ete-a-paris-1.png')
+  expect(await sent('a'.repeat(300))).toBe(`${'a'.repeat(100)}-1.png`)
+  expect(await sent(`${'a'.repeat(99)}-${'b'.repeat(200)}`)).toBe(`${'a'.repeat(99)}-1.png`)
+  expect(await sent('../..')).toBe('image-1.png')
+})
+
+it('shows an upload that finished during the first list load in later lists', async () => {
+  const waiting = deferred<SpaceMediaEntry[]>()
+  list.mockReturnValueOnce(waiting.promise)
+  const media = operations()
+  const early = media.list('image')
+  await media.upload({ file: picture(), name: 'new.png' })
+  waiting.resolve(entries)
+  await early
+  expect((await media.list('image')).map(item => item.name)).toEqual(['blog/cat.jpg', 'blog/new.png'])
 })

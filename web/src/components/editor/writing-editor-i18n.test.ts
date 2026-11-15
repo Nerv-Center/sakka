@@ -10,7 +10,7 @@ import { visualExtensions, type WritingViewLabels } from '../../editor/visual/ti
 import { testLabels, testMedia } from '../../editor/visual/test-labels'
 import { projectionFixture } from '../../editor/visual/test-projections'
 import { attachVisualEditor } from '../../editor/visual/tiptap-adapter'
-import type { EditorMediaOperations } from '../../editor/visual/editor-host'
+import { MediaUploadError, type EditorMediaOperations } from '../../editor/visual/editor-host'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
@@ -134,7 +134,7 @@ it('passes translated media labels to the media node views', async () => {
 
   const pseudo = Object.fromEntries(Object.entries(testLabels).map(([key, value]) =>
     [key, typeof value === 'function' ? (...args: unknown[]) => `⟦${key}:${args.join(',')}⟧` : `⟦${key}⟧`])) as unknown as WritingViewLabels
-  const media: EditorMediaOperations = { list: async () => [], resolve: async name => { if (name === 'cat.jpg') throw new Error('offline'); return undefined }, upload: async () => { throw new Error('no uploads in tests') } }
+  const media: EditorMediaOperations = { list: async () => [], resolve: async name => { if (name === 'cat.jpg') throw new Error('offline'); return undefined }, upload: async () => { throw new MediaUploadError('server') } }
   const view = (name: string) => {
     const { body, projection } = projectionFixture(name)
     const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: pseudo, media }), content: '', injectCSS: false })

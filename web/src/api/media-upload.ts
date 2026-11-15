@@ -12,8 +12,16 @@ export const MAX_MEDIA_FILE_BYTES = 50 * 1024 * 1024
 
 export type MediaFileUpload = { file: File; name: string; space: string; onProgress?(loaded: number, total: number): void }
 
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException('Upload aborted', 'AbortError')
+/** The network failed or timed out before an answer came. A TypeError, as the browser's own network failures are. */
+export class NetworkError extends TypeError {
+  constructor() {
+    super('Network request failed')
+    this.name = 'NetworkError'
+  }
+}
+
+function abortReason(signal?: AbortSignal): unknown {
+  return signal?.reason ?? new DOMException('Upload aborted', 'AbortError')
 }
 
 /** The JSON error body as `requestResponse` reads it. */
@@ -60,8 +68,8 @@ export function uploadMediaFile(request: MediaFileUpload, signal?: AbortSignal):
         try { resolve(storedEntry(xhr.status, xhr.responseText)) } catch (error) { reject(error) }
       }
     })
-    xhr.onerror = xhr.ontimeout = () => settle(() => reject(new TypeError('Network request failed')))
-    xhr.onabort = () => settle(() => reject(signal ? abortReason(signal) : new DOMException('Upload aborted', 'AbortError')))
+    xhr.onerror = xhr.ontimeout = () => settle(() => reject(new NetworkError()))
+    xhr.onabort = () => settle(() => reject(abortReason(signal)))
     signal?.addEventListener('abort', abort, { once: true })
     const form = new FormData()
     form.append('space', request.space)

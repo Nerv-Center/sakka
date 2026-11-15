@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HttpError, SignedOutError } from './http-error'
-import { MAX_MEDIA_FILE_BYTES, uploadMediaFile } from './media-upload'
+import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from './media-upload'
 import { UPLOAD_EXTENSIONS } from '@/utils/media-extensions'
 import { contractMode } from './validate'
 import { removeToken } from '@/utils/auth'
@@ -22,7 +22,7 @@ class FakeXhr {
   send(body: FormData) { this.body = body }
   abort() { this.aborted = true; this.onabort?.() }
   progress(loaded: number, total: number, lengthComputable = true) { this.upload.onprogress?.({ lengthComputable, loaded, total }) }
-  finishUpload(total: number) { this.upload.onload?.({ lengthComputable: true, loaded: total, total }) }
+  finishUpload(total: number, lengthComputable = true) { this.upload.onload?.({ lengthComputable, loaded: lengthComputable ? total : 0, total: lengthComputable ? total : 0 }) }
   respond(status: number, body: unknown) { this.status = status; this.responseText = typeof body === 'string' ? body : JSON.stringify(body); this.onload?.() }
 }
 
@@ -37,6 +37,8 @@ it('sends the file under the chosen name with the space', async () => {
   expect(xhr.method).toBe('POST')
   expect(xhr.url).toBe('/api/media')
   expect(xhr.withCredentials).toBe(true)
+  // The server scopes only the file fields that follow `space`.
+  expect([...xhr.body!.keys()]).toEqual(['space', 'files'])
   expect(xhr.body?.get('space')).toBe('blog')
   const sent = xhr.body?.get('files') as File
   expect(sent.name).toBe('my-trip-1.png')
@@ -59,6 +61,17 @@ it('reports upload progress', async () => {
   expect(onProgress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]])
 })
 
+it('reports the file size once when no progress event has a total', async () => {
+  const onProgress = vi.fn()
+  const pending = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog', onProgress })
+  const xhr = FakeXhr.last
+  xhr.progress(1, 0, false)
+  xhr.finishUpload(0, false)
+  xhr.respond(200, [{ name: 'blog/a.png', size: 3, url: '/media/blog/a.png' }])
+  await pending
+  expect(onProgress.mock.calls).toEqual([[3, 3]])
+})
+
 it('returns the name the server stored', async () => {
   const pending = uploadMediaFile({ file: picture(), name: 'cat.png', space: 'blog' })
   FakeXhr.last.respond(200, [{ name: 'blog/cat-2.png', size: 3, url: '/media/blog/cat-2.png' }])
@@ -74,12 +87,13 @@ it('rejects a reply without a media entry', async () => {
   await expect(wrong).rejects.toMatchObject({ message: 'The server returned no media entry', status: 201 })
 
   // Production builds report a contract mismatch without throwing; the upload still refuses it.
+  const found = contractMode.throwOnMismatch
   contractMode.throwOnMismatch = false
   try {
     const loose = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
     FakeXhr.last.respond(200, [{ name: 'a.png' }])
     await expect(loose).rejects.toMatchObject({ message: 'The server returned no media entry', status: 200 })
-  } finally { contractMode.throwOnMismatch = true }
+  } finally { contractMode.throwOnMismatch = found }
 })
 
 it('signs out on 401', async () => {
@@ -103,13 +117,16 @@ it('throws the server message on other errors', async () => {
   await expect(unreadable).rejects.toMatchObject({ message: 'HTTP 500', status: 500, code: undefined })
 })
 
-it('throws a TypeError when the network fails', async () => {
+it('throws a NetworkError, a TypeError, when the network fails', async () => {
   const failed = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
   FakeXhr.last.onerror?.()
-  await expect(failed).rejects.toEqual(new TypeError('Network request failed'))
+  const error = await failed.catch((cause: unknown) => cause)
+  expect(error).toBeInstanceOf(NetworkError)
+  expect(error).toBeInstanceOf(TypeError)
+  expect(error).toMatchObject({ message: 'Network request failed' })
   const slow = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
   FakeXhr.last.ontimeout?.()
-  await expect(slow).rejects.toBeInstanceOf(TypeError)
+  await expect(slow).rejects.toBeInstanceOf(NetworkError)
 })
 
 it('aborts when the signal fires', async () => {
@@ -128,6 +145,17 @@ it('aborts when the signal fires', async () => {
   vi.stubGlobal('XMLHttpRequest', class extends FakeXhr { send() { sent() } })
   await expect(uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' }, before.signal)).rejects.toMatchObject({ name: 'AbortError' })
   expect(sent).not.toHaveBeenCalled()
+})
+
+it('ignores an abort after the response and stops listening', async () => {
+  const controller = new AbortController(), remove = vi.spyOn(controller.signal, 'removeEventListener')
+  const pending = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' }, controller.signal)
+  const xhr = FakeXhr.last
+  xhr.respond(200, [{ name: 'blog/a.png', size: 3, url: '/media/blog/a.png' }])
+  controller.abort()
+  expect(xhr.aborted).toBe(false)
+  expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
+  expect(await pending).toEqual({ name: 'blog/a.png', size: 3, url: '/media/blog/a.png' })
 })
 
 it('names the accepted extensions and the size limit', () => {
