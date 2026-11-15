@@ -12654,86 +12654,6 @@
     }
   },
   {
-    "name": "media-edit-width-changed",
-    "body": "#import \"sakka.typ\": media\n\n#media(\"a.jpg\", width: 50%)",
-    "projection": {
-      "revision": 0,
-      "mode": "visual",
-      "byteLength": 55,
-      "nodes": [
-        {
-          "kind": "opaque",
-          "range": {
-            "from": 0,
-            "to": 28
-          },
-          "reason": "unsupported_syntax"
-        },
-        {
-          "kind": "editable",
-          "range": {
-            "from": 28,
-            "to": 55
-          },
-          "text": "",
-          "role": "media",
-          "contentRange": {
-            "from": 55,
-            "to": 55
-          },
-          "capabilities": [],
-          "media": {
-            "call": "media",
-            "kind": "image",
-            "source": {
-              "value": "a.jpg",
-              "valueRange": {
-                "from": 35,
-                "to": 42
-              }
-            },
-            "arguments": [
-              {
-                "name": "width",
-                "range": {
-                  "from": 44,
-                  "to": 54
-                },
-                "valueRange": {
-                  "from": 51,
-                  "to": 54
-                },
-                "removeRange": {
-                  "from": 42,
-                  "to": 54
-                },
-                "value": {
-                  "kind": "ratio",
-                  "percent": 50.0
-                }
-              }
-            ],
-            "appendAt": 54
-          }
-        }
-      ],
-      "diagnostics": [],
-      "canAppendTable": true,
-      "tableInsertionEnd": 55,
-      "sakkaImport": {
-        "range": {
-          "from": 0,
-          "to": 26
-        },
-        "itemsEnd": 26,
-        "names": [
-          "media"
-        ],
-        "wildcard": false
-      }
-    }
-  },
-  {
     "name": "media-youtube-after-text",
     "body": "#import \"sakka.typ\": youtube\n\nText\n\n#youtube(\"https://youtu.be/x\")",
     "projection": {
@@ -12804,6 +12724,210 @@
         "itemsEnd": 28,
         "names": [
           "youtube"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-edit-text-after",
+    "body": "#import \"sakka.typ\": media\n\na\n\n#media(\"x.jpg\")\n\nb",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 49,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 29
+          },
+          "text": "a"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 29,
+            "to": 31
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 31,
+            "to": 46
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 46,
+            "to": 46
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 38,
+                "to": 45
+              }
+            },
+            "arguments": [],
+            "appendAt": 45
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 46,
+            "to": 48
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 48,
+            "to": 49
+          },
+          "text": "b"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 49,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-edit-text-after-width",
+    "body": "#import \"sakka.typ\": media\n\na\n\n#media(\"x.jpg\", width: 50%)\n\nb",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 61,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 29
+          },
+          "text": "a"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 29,
+            "to": 31
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 31,
+            "to": 58
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 58,
+            "to": 58
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 38,
+                "to": 45
+              }
+            },
+            "arguments": [
+              {
+                "name": "width",
+                "range": {
+                  "from": 47,
+                  "to": 57
+                },
+                "valueRange": {
+                  "from": 54,
+                  "to": 57
+                },
+                "removeRange": {
+                  "from": 45,
+                  "to": 57
+                },
+                "value": {
+                  "kind": "ratio",
+                  "percent": 50.0
+                }
+              }
+            ],
+            "appendAt": 57
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 58,
+            "to": 60
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 60,
+            "to": 61
+          },
+          "text": "b"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 61,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
         ],
         "wildcard": false
       }

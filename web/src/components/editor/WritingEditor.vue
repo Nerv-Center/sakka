@@ -7,10 +7,10 @@ import type { LspConfig } from '../../composables/useCodemirror'
 import { runSourceCommand } from '../../editor/visual/source-commands'
 import { createCoordinates } from '../../editor/visual/source-coordinates'
 import { encodeTableInput } from '../../editor/visual/table-content'
-import { mediaControls, type MediaChange } from '../../editor/visual/media-edit'
-import type { EditorMediaOperations, EditorPreview, MediaItem, PasteMode } from '../../editor/visual/editor-host'
+import type { MediaChange } from '../../editor/visual/media-edit'
+import type { EditorMediaOperations, EditorPreview, MediaItem, MediaSelection, PasteMode } from '../../editor/visual/editor-host'
 import type { ParsedTable } from '../../editor/visual/clipboard'
-import type { ByteRange, ImportProvenance, MediaNode } from '../../editor/visual/types'
+import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState } from '../../editor/visual/tiptap-table-view'
 import VisualDocument from './VisualDocument.vue'
@@ -109,12 +109,9 @@ async function insertImage(item: MediaItem) {
 }
 
 // The selected picture, and whether its controls were closed while it stayed selected.
-const selectedImage = shallowRef<{ block: number; element: HTMLElement }>(), imageControlsClosed = ref(false), imageAnchor = shallowRef<DOMRect>()
-const imageState = computed(() => {
-  const selected = selectedImage.value, node = selected && parser.projection.value.nodes[selected.block]
-  return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined
-})
-const imageControlsShown = computed(() => mode.value === 'visual' && !!imageState.value && !!imageAnchor.value && !imageControlsClosed.value)
+const selectedImage = shallowRef<MediaSelection>(), imageControlsClosed = ref(false), imageAnchor = shallowRef<DOMRect>()
+const controls = ref<InstanceType<typeof ImageControls>>()
+const imageControlsShown = computed(() => mode.value === 'visual' && !!selectedImage.value && !!imageAnchor.value && !imageControlsClosed.value)
 let anchorFrame = 0
 function measureImage() { anchorFrame = 0; imageAnchor.value = selectedImage.value?.element.getBoundingClientRect() }
 function measureSoon() { if (!anchorFrame) anchorFrame = requestAnimationFrame(measureImage) }
@@ -125,29 +122,69 @@ function trackImage(on: boolean) {
   if (anchorFrame) { cancelAnimationFrame(anchorFrame); anchorFrame = 0 }
 }
 watch(imageControlsShown, trackImage)
-function selectImage(value: { block: number; element: HTMLElement } | undefined) {
+function selectImage(value: MediaSelection | undefined) {
   // Closed controls come back when the selection moves to another picture, or leaves this one and returns.
   if (!value || value.block !== selectedImage.value?.block) imageControlsClosed.value = false
+  if (value && renamed?.block === value.block && renamed.name === value.state.name) renamed = undefined
   selectedImage.value = value
   measureImage()
 }
-async function changeImage(change: MediaChange) {
-  const block = selectedImage.value?.block
-  await settled(); if (!active || block === undefined) return
-  notice.value = ''
-  visual.value?.changeMedia(block, change)
+
+/**
+ * Changes, Replace and Remove from the image controls run one at a time, each once the writing view has
+ * caught up with the previous one. Each names the picture it was made for: its block, and the file the
+ * block held then. An action whose block no longer holds that picture when its turn comes is dropped.
+ */
+type ImageAction = { block: number; name: string; started: boolean } & ({ kind: 'change'; change: MediaChange } | { kind: 'remove' })
+const imageActions: ImageAction[] = []
+let imageActionsRunning = false
+// The file a queued Replace puts in a block, for the actions queued after it.
+let renamed: { block: number; name: string } | undefined
+function queueImageAction(action: { kind: 'change'; change: MediaChange } | { kind: 'remove' }) {
+  const selected = selectedImage.value
+  if (!selected) return
+  const block = selected.block
+  // Nothing follows a Remove.
+  if (imageActions.some(queued => queued.block === block && queued.kind === 'remove')) { controls.value?.reset(); return }
+  const name = renamed?.block === block ? renamed.name : selected.state.name
+  if (action.kind === 'change' && action.change.name === 'source') renamed = { block, name: action.change.value }
+  // A change of an argument that already waits replaces the waiting value: a held arrow key makes one change.
+  const waiting = action.kind === 'change' ? imageActions.find(queued => !queued.started && queued.block === block && queued.kind === 'change' && queued.change.name === action.change.name) : undefined
+  if (waiting?.kind === 'change' && action.kind === 'change') waiting.change = action.change
+  else imageActions.push({ ...action, block, name, started: false })
+  void runImageActions()
 }
-async function removeImage() {
-  const block = selectedImage.value?.block
-  await settled(); if (!active || block === undefined) return
-  notice.value = ''
-  if (visual.value?.removeMedia(block)) { imageControlsClosed.value = true; visual.value?.focus() }
+async function runImageActions() {
+  if (imageActionsRunning) return
+  imageActionsRunning = true
+  try {
+    while (imageActions.length) {
+      const action = imageActions[0]!
+      await visual.value?.current()
+      if (!active) return
+      action.started = true
+      imageActions.shift()
+      runImageAction(action)
+    }
+  } finally { imageActionsRunning = false }
+}
+function runImageAction(action: ImageAction) {
+  const view = visual.value
+  let applied = false
+  if (view && view.mediaState(action.block)?.name === action.name) {
+    notice.value = ''
+    applied = action.kind === 'remove' ? view.removeMedia(action.block) : view.changeMedia(action.block, action.change)
+  }
+  if (!applied) {
+    if (action.kind === 'change' && action.change.name === 'source' && renamed?.block === action.block) renamed = undefined
+    controls.value?.reset()
+  } else if (action.kind === 'remove') { imageControlsClosed.value = true; view!.focus() }
 }
 function closeImageControls() { imageControlsClosed.value = true; visual.value?.focus() }
 function openReplace() { imageNames.value = postImages(); modal.value = 'replace' }
-async function replaceImage(item: MediaItem) {
+function replaceImage(item: MediaItem) {
   modal.value = null
-  await changeImage({ name: 'source', value: item.name })
+  queueImageAction({ kind: 'change', change: { name: 'source', value: item.name } })
 }
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
@@ -173,7 +210,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
     <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
     <InsertImageDialog v-if="modal === 'replace'" :media="media" :used-names="imageNames" :title="t('imageControls.replaceTitle')" :confirm-label="t('imageControls.replaceConfirm')" @close="closeModal" @insert="replaceImage" />
-    <ImageControls v-if="imageControlsShown" :state="imageState!" :anchor="imageAnchor!" @change="changeImage" @replace="openReplace" @remove="removeImage" @close="closeImageControls" />
+    <ImageControls v-if="imageControlsShown" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" @change="change => queueImageAction({ kind: 'change', change })" @replace="openReplace" @remove="queueImageAction({ kind: 'remove' })" @close="closeImageControls" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>

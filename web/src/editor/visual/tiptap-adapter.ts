@@ -1,6 +1,6 @@
 import { prepareTableImport } from './table-import'
 import { planMediaInsert, type InsertPoint, type MediaInsert } from './media-insert'
-import { planMediaChange, planMediaRemove, type MediaChange } from './media-edit'
+import { mediaControls, planMediaChange, planMediaRemove, type MediaChange, type MediaControlState } from './media-edit'
 import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
@@ -19,7 +19,7 @@ import { parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
 import type { PasteMode } from './editor-host'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
-import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
+import type { ByteRange, ImportProvenance, MediaNode, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
 export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'link'; href: string }
   | { kind: 'inlineMark'; mark: 'strong' | 'emphasis'; action: 'add' | 'remove' | 'toggle' } | { kind: 'inlineMark'; mark: 'code'; action: 'add' | 'remove' }
@@ -34,6 +34,10 @@ export interface VisualEditorAdapter {
   changeMedia(block: number, change: MediaChange): boolean
   /** Deletes the media block at `block`. */
   removeMedia(block: number): boolean
+  /** The controls of the `#media` image at `block` in the installed view, or undefined for any other block. */
+  mediaState(block: number): MediaControlState | undefined
+  /** Resolves once the installed view is at the session's revision and no composition runs; at once when it already is. */
+  current(): Promise<void>
   /** Focuses the view, or once the pending parse makes it editable again. */
   focus(): void
 }
@@ -55,6 +59,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   // Set by the plain-paste shortcut for the paste the browser fires next.
   let plainPaste = false
   const waiters: (() => void)[] = [], cache: Cached[] = []
+  // Waiting for the installed view to reach the session's revision.
+  const behind: (() => void)[] = []
+  const isCurrent = () => !composition && frame.projection.revision === session.snapshot().revision
+  function releaseCurrent() { if (isCurrent()) for (const resolve of behind.splice(0)) resolve() }
   const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
   function remember(body: string, projection: Projection) {
     const existing = cache.findIndex(entry => entry.body === body)
@@ -97,6 +105,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       const active = view.dom.ownerDocument.activeElement
       if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus()
     }
+    releaseCurrent()
   }
   /**
    * Selects an atom block whole when a raw selection spans exactly its source, in either direction,
@@ -195,6 +204,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const advanced = commandProjection ? { ...commandProjection, revision: change.revision } : advanceLiteralProjection(before.projection, change)
     if (!('kind' in advanced)) {
       frame = commandFrame ? { ...commandFrame, projection: { ...commandFrame.projection, revision: change.revision } } : present(advanced, editor.schema, change.document.body, change.document.tableSources)
+      releaseCurrent()
       remember(change.document.body, frame.projection)
       if (transaction) {
         if (!transaction.doc.eq(frame.doc)) {
@@ -488,6 +498,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     session.closeHistoryGroup(); options.onCompositionChange?.(false)
     updateProjection()
     for (const resolve of waiters.splice(0)) resolve()
+    releaseCurrent()
   }
   function startComposition(): void {
     if (endTimer) { clearTimeout(endTimer); endTimer = undefined }
@@ -558,6 +569,11 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
   return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, changeMedia, removeMedia,
+    mediaState(block) {
+      const node = frame.projection.nodes[block]
+      return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined
+    },
+    current: () => destroyed || isCurrent() ? Promise.resolve() : new Promise(resolve => behind.push(resolve)),
     table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
     settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
     focus() { if (editor.isEditable) view.focus(); else refocus = true },
@@ -582,7 +598,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       destroyed = true; if (endTimer) clearTimeout(endTimer)
       composition = undefined; unsubscribe(); cache.length = 0
       view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown, handleKeyPress: originalKeypress })
-      for (const resolve of waiters.splice(0)) resolve()
+      for (const resolve of [...waiters.splice(0), ...behind.splice(0)]) resolve()
       session.closeHistoryGroup()
     },
   }

@@ -155,11 +155,11 @@ describe('image controls', () => {
   }
 
   it('keeps the panel on the picture after a width change and shows the new width', async () => {
-    const { wrapper, body, session } = await selectPicture('media-edit-bare')
-    expect(wrapper.findComponent(ImageControls).props('state')).toMatchObject({ name: 'a.jpg' })
+    // Text after the picture: without the block rule the parse would put the caret there and close the panel.
+    const { wrapper, session } = await selectPicture('media-edit-text-after')
+    expect(wrapper.findComponent(ImageControls).props('state')).toMatchObject({ name: 'x.jpg' })
     await release(wrapper, '50')
-    expect(session.snapshot().document.body).toBe(body.replace('#media("a.jpg")', '#media("a.jpg", width: 50%)'))
-    await parse(session, 'media-edit-width-changed')
+    await parse(session, 'media-edit-text-after-width')
     const controls = wrapper.findComponent(ImageControls)
     expect(controls.exists()).toBe(true)
     expect(controls.props('state').widthPercent).toBe(50)
@@ -189,14 +189,75 @@ describe('image controls', () => {
     expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
   })
 
-  it('shows the editor notice when a change is refused', async () => {
-    const { wrapper, session } = await selectPicture('media-edit-bare')
+  const picture = (body: string) => /#media\([^)]*\)/.exec(body)?.[0]
+  it('applies a second width release once the first one is parsed, each as its own undo step', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-text-after')
+    await release(wrapper, '50'); await release(wrapper, '75')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
+    await parse(session, 'media-edit-text-after-width')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 75%)')
+    expect(wrapper.find('.editor-notice').exists()).toBe(false)
+    expect(picture(session.undo()!.document.body)).toBe('#media("x.jpg", width: 50%)')
+    expect(session.undo()!.document.body).toBe(body)
+  })
+
+  it('makes one change of three width changes queued while the view waits', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-text-after')
     await release(wrapper, '50')
-    const changed = session.snapshot().document.body
-    // The first change waits for its parse, so a second one is refused.
-    await release(wrapper, '60')
-    expect(session.snapshot().document.body).toBe(changed)
-    expect(wrapper.get('.editor-notice').text()).toBe('This change needs Typst source. Open Typst to edit it.')
+    for (const value of ['60', '70', '80']) await release(wrapper, value)
+    await parse(session, 'media-edit-text-after-width')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 80%)')
+    expect(picture(session.undo()!.document.body)).toBe('#media("x.jpg", width: 50%)')
+  })
+
+  it('drops a change queued after Remove', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-text-after')
+    await release(wrapper, '50')
+    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Remove')!.trigger('click')
+    await release(wrapper, '75')
+    await parse(session, 'media-edit-text-after-width')
+    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\na\n\nb')
+    expect(wrapper.find('.editor-notice').exists()).toBe(false)
+    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+  })
+
+  it('applies a change queued after Replace to the new file', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-text-after', { ...testMedia, list: async () => [{ name: 'y.jpg', url: '/media/y.jpg', size: 2048, kind: 'image' }] })
+    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Replace')!.trigger('click')
+    await flushPromises()
+    const dialog = wrapper.findComponent(InsertImageDialog)
+    await dialog.get('.image-card').trigger('click')
+    await dialog.findAll('button').find(button => button.text() === 'Replace')!.trigger('click')
+    await flushPromises()
+    await release(wrapper, '50')
+    expect(picture(session.snapshot().document.body)).toBe('#media("y.jpg")')
+    // "x.jpg" and "y.jpg" have the same length, so the parse differs only in the source name.
+    const { projection } = projectionFixture('media-edit-text-after')
+    parsed.current!.value = { ...projection, revision: session.snapshot().revision,
+      nodes: projection.nodes.map(node => node.kind === 'editable' && node.media ? { ...node, media: { ...node.media, source: { ...node.media.source, value: 'y.jpg' } } } : node) }
+    await flushPromises()
+    expect(picture(session.snapshot().document.body)).toBe('#media("y.jpg", width: 50%)')
+    expect(wrapper.find('.editor-notice').exists()).toBe(false)
+  })
+
+  it('shows the undone width as soon as the undo is drawn', async () => {
+    const { wrapper, session } = await selectPicture('media-edit-text-after')
+    await release(wrapper, '50')
+    await parse(session, 'media-edit-text-after-width')
+    await wrapper.get('button[title="Undo"]').trigger('click')
+    await flushPromises()
+    // The parser has not answered yet; the panel reads the view that is drawn.
+    expect(parsed.current!.value.revision).toBeLessThan(session.snapshot().revision)
+    expect(wrapper.getComponent(ImageControls).props('state').widthPercent).toBeUndefined()
+    expect((wrapper.get('.image-controls input[type="range"]').element as HTMLInputElement).value).toBe('100')
+  })
+
+  it('shows the source caption again after a refused caption', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-text-after')
+    const caption = wrapper.findAll('.image-controls label').find(label => label.text().startsWith('Caption'))!.get('input')
+    await caption.setValue('a b'); await flushPromises()
+    expect(session.snapshot().document.body).toBe(body)
+    expect((caption.element as HTMLInputElement).value).toBe('')
   })
 
   it('Close hides the panel until the selection comes back to the picture', async () => {

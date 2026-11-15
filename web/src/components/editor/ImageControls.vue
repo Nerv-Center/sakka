@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The controls of a selected picture: each one emits a change of its own argument, and only for a new value.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import type { MediaChange, MediaControlState } from '../../editor/visual/media-edit'
 import SegmentedControl, { type SegmentOption } from '../ui/SegmentedControl.vue'
@@ -14,12 +14,29 @@ const PANEL_WIDTH = 280, MARGIN = 16, GAP = 16
 const SNAPS = [25, 50, 75, 100]
 const panel = ref<HTMLElement>(), height = ref(0)
 const name = computed(() => props.state.name.slice(props.state.name.lastIndexOf('/') + 1))
+
+/**
+ * One control's shown value. A value the writer chose stays shown until `state` reports it or `reset()`
+ * runs; until then a different `state` value, such as an earlier change landing, does not replace it.
+ */
+function control<T>(read: () => T) {
+  const shown = ref(read()) as Ref<T>
+  let pending: { value: T } | undefined
+  watch(read, value => { if (!pending || pending.value === value) { pending = undefined; shown.value = value } })
+  return { shown,
+    /** Emits `change` for a value that differs from the last one chosen, or from `state` when none is pending. */
+    commit(value: T, change: MediaChange) {
+      if (value === (pending ? pending.value : read())) return
+      pending = { value }; shown.value = value
+      emit('change', change)
+    },
+    reset() { pending = undefined; shown.value = read() } }
+}
+const align = control(() => props.state.align), fit = control(() => props.state.fit), scaling = control(() => props.state.scaling)
 // A width the slider cannot show, a length or `auto`, is drawn at the full column, as the writing view draws it.
-const shownWidth = computed(() => props.state.widthPercent ?? 100)
-const width = ref(shownWidth.value), alt = ref(props.state.alt), caption = ref(props.state.caption)
-watch(shownWidth, value => { width.value = value })
-watch(() => props.state.alt, value => { alt.value = value })
-watch(() => props.state.caption, value => { caption.value = value })
+const width = control(() => props.state.widthPercent ?? 100)
+const alt = control(() => props.state.alt), caption = control(() => props.state.caption)
+const widthValue = width.shown, altText = alt.shown, captionText = caption.shown
 
 const aligns = computed<SegmentOption[]>(() => [
   { value: 'left', label: t('imageControls.left'), icon: 'i-carbon-text-align-left' },
@@ -31,13 +48,9 @@ const fits = computed<SegmentOption[]>(() => [
 ])
 const scalings = computed<SegmentOption[]>(() => [{ value: 'smooth', label: t('imageControls.smooth') }, { value: 'pixelated', label: t('imageControls.pixelated') }])
 
-function choose(change: Extract<MediaChange, { name: 'align' | 'fit' | 'scaling' }>) {
-  if (change.value !== props.state[change.name]) emit('change', change)
-}
-function commitWidth(percent: number) { if (percent !== shownWidth.value) emit('change', { name: 'width', percent }) }
-function commitText(change: Extract<MediaChange, { name: 'alt' | 'caption' }>) {
-  if (change.text !== props.state[change.name]) emit('change', change)
-}
+/** Shows `state` again in every control, dropping the values the writer chose. */
+function reset() { for (const item of [align, fit, scaling, width, alt, caption]) item.reset() }
+defineExpose({ reset })
 
 /** Right of the picture, then left of it, then below it; always inside the viewport. */
 const position = computed(() => {
@@ -60,19 +73,19 @@ onMounted(() => { height.value = panel.value?.offsetHeight ?? 0 })
     <div class="image-controls-body">
       <div class="image-controls-row">
         <span>{{ t('imageControls.align') }}</span>
-        <SegmentedControl :model-value="state.align" :options="aligns" :aria-label="t('imageControls.align')" @update:model-value="value => choose({ name: 'align', value: value as MediaControlState['align'] })" />
+        <SegmentedControl :model-value="align.shown.value" :options="aligns" :aria-label="t('imageControls.align')" @update:model-value="value => align.commit(value as MediaControlState['align'], { name: 'align', value: value as MediaControlState['align'] })" />
       </div>
       <div class="image-controls-row">
         <span>{{ t('imageControls.fit') }}</span>
-        <SegmentedControl :model-value="state.fit" :options="fits" :aria-label="t('imageControls.fit')" @update:model-value="value => choose({ name: 'fit', value: value as MediaControlState['fit'] })" />
+        <SegmentedControl :model-value="fit.shown.value" :options="fits" :aria-label="t('imageControls.fit')" @update:model-value="value => fit.commit(value as MediaControlState['fit'], { name: 'fit', value: value as MediaControlState['fit'] })" />
       </div>
-      <RangeSlider v-model="width" :min="1" :max="100" :step="1" unit="%" :snaps="SNAPS" :label="t('imageControls.width')" :aria-label="t('imageControls.width')" compact @change="commitWidth" />
+      <RangeSlider v-model="widthValue" :min="1" :max="100" :step="1" unit="%" :snaps="SNAPS" :label="t('imageControls.width')" :aria-label="t('imageControls.width')" compact @change="percent => width.commit(percent, { name: 'width', percent })" />
       <div class="image-controls-row">
         <span>{{ t('imageControls.scaling') }}</span>
-        <SegmentedControl :model-value="state.scaling" :options="scalings" :aria-label="t('imageControls.scaling')" @update:model-value="value => choose({ name: 'scaling', value: value as MediaControlState['scaling'] })" />
+        <SegmentedControl :model-value="scaling.shown.value" :options="scalings" :aria-label="t('imageControls.scaling')" @update:model-value="value => scaling.commit(value as MediaControlState['scaling'], { name: 'scaling', value: value as MediaControlState['scaling'] })" />
       </div>
-      <label class="image-controls-field">{{ t('imageControls.alt') }}<input v-model="alt" type="text" @change="commitText({ name: 'alt', text: alt })"></label>
-      <label class="image-controls-field">{{ t('imageControls.caption') }}<input v-model="caption" type="text" @change="commitText({ name: 'caption', text: caption })"></label>
+      <label class="image-controls-field">{{ t('imageControls.alt') }}<input v-model="altText" type="text" @change="alt.commit(altText, { name: 'alt', text: altText })"></label>
+      <label class="image-controls-field">{{ t('imageControls.caption') }}<input v-model="captionText" type="text" @change="caption.commit(captionText, { name: 'caption', text: captionText })"></label>
       <div class="image-controls-actions">
         <button type="button" @click="emit('replace')">{{ t('imageControls.replace') }}</button>
         <button type="button" class="danger-text" @click="emit('remove')">{{ t('imageControls.remove') }}</button>

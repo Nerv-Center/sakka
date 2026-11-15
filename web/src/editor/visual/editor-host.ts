@@ -1,12 +1,16 @@
 /** What a page hosting the writing editor supplies to it. The host owns the document and its storage; these types carry no host concepts. */
 import type { Ref } from 'vue'
 import type { PreviewState } from './tiptap-presentation'
+import type { MediaControlState } from './media-edit'
 
 /** A compiled preview of the whole document; the host decides how it is compiled. */
 export type EditorPreview = { readonly state: Readonly<Ref<PreviewState>>; readonly html: Readonly<Ref<string>>; compile(): unknown; setEnabled(enabled: boolean): void }
 
 /** How pasted rich text enters the writing view. */
 export type PasteMode = 'formatted' | 'plain'
+
+/** A selected `#media` image: its block in the writing view, its element, and its controls as that view reads them. */
+export type MediaSelection = { block: number; element: HTMLElement; state: MediaControlState }
 
 export type MediaKind = 'image' | 'video'
 /** A file in the host's media library; `name` is how the document refers to it. */

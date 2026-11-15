@@ -817,12 +817,13 @@ describe('selected media blocks', () => {
     }
   })
   it('keeps the picture selected after a width change once the parse arrives', () => {
-    const { body, projection } = projectionFixture('media-edit-bare')
+    // Text after the picture: without the block rule the caret would fall into it.
+    const { body, projection } = projectionFixture('media-edit-text-after')
     const { editor, session, bridge, parse, rejected } = fixture(body, projection)
     const at = selectMedia(editor)
     expect(bridge.changeMedia(mediaBlock(projection), { name: 'width', percent: 50 })).toBe(true)
     expect(rejected).not.toHaveBeenCalled()
-    const changed = projectionFixture('media-edit-width-changed')
+    const changed = projectionFixture('media-edit-text-after-width')
     expect(session.snapshot().document.body).toBe(changed.body)
     expect(parse({ ...changed.projection, revision: session.snapshot().revision })).toBe(true)
     const selected = editor.state.selection
@@ -830,6 +831,35 @@ describe('selected media blocks', () => {
     expect(selected.from).toBe(at)
     expect((selected as NodeSelection).node.attrs.widthPercent).toBe(50)
     expect(session.undo()?.document.body).toBe(body)
+  })
+  it('is current at once, and again only when the parse of a change arrives', async () => {
+    const { body, projection } = projectionFixture('media-edit-text-after')
+    const { session, bridge, parse } = fixture(body, projection)
+    let caughtUp = false
+    await bridge.current()
+    expect(bridge.changeMedia(mediaBlock(projection), { name: 'width', percent: 50 })).toBe(true)
+    void bridge.current().then(() => { caughtUp = true })
+    await Promise.resolve()
+    expect(caughtUp).toBe(false)
+    expect(parse({ ...projectionFixture('media-edit-text-after-width').projection, revision: session.snapshot().revision })).toBe(true)
+    await Promise.resolve()
+    expect(caughtUp).toBe(true)
+  })
+  it('releases a wait for the view when it is destroyed', async () => {
+    const { body, projection } = projectionFixture('media-edit-text-after')
+    const { bridge } = fixture(body, projection)
+    expect(bridge.changeMedia(mediaBlock(projection), { name: 'width', percent: 50 })).toBe(true)
+    const waiting = bridge.current()
+    bridge.destroy()
+    await expect(waiting).resolves.toBeUndefined()
+  })
+  it('reads the controls of a picture from the installed view', () => {
+    const { body, projection } = projectionFixture('media-edit-controls')
+    const { bridge } = fixture(body, projection)
+    expect(bridge.mediaState(mediaBlock(projection))).toEqual({ name: 'cat.png', align: 'center', fit: 'contain', widthPercent: 34, scaling: 'pixelated', alt: 'A cat', caption: 'On the mat' })
+    expect(bridge.mediaState(0)).toBeUndefined()
+    const youtube = projectionFixture('media-youtube')
+    expect(fixture(youtube.body, youtube.projection).bridge.mediaState(mediaBlock(youtube.projection))).toBeUndefined()
   })
   it('reports a refused change and leaves the body unchanged', () => {
     const { body, projection } = projectionFixture('media-youtube')

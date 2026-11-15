@@ -9,13 +9,12 @@ import { visualExtensions, type PreviewState, type SourceLocator } from '../../e
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState, TableViewAction } from '../../editor/visual/tiptap-table-view'
 import type { ParsedTable } from '../../editor/visual/clipboard'
-import type { EditorMediaOperations, PasteMode } from '../../editor/visual/editor-host'
+import type { EditorMediaOperations, MediaSelection, PasteMode } from '../../editor/visual/editor-host'
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
 import type { MediaInsert } from '../../editor/visual/media-insert'
 import type { MediaChange } from '../../editor/visual/media-edit'
 
 const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
-type MediaSelection = { block: number; element: HTMLElement }
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
   mediaSelection: [value: MediaSelection | undefined] }>()
 const { t } = useWritingEditorI18n()
@@ -51,17 +50,20 @@ async function tableAction(block: number, action: TableViewAction) {
   if (attached.table(command, block) && command.kind !== 'style') editor.value?.view.focus()
 }
 /**
- * Reports the selected `#media` image block and its element, or undefined for any other selection. A change
- * to the document while the image stays selected reports it again, so the controls read its new arguments.
+ * Reports the selected `#media` image block, its element and its controls as the installed view reads them,
+ * or undefined for any other selection. A change to the document while the image stays selected reports it
+ * again, so the controls read its new arguments.
  */
 function reportMediaSelection(docChanged: boolean) {
   const view = editor.value?.view, selected = view?.state.selection
   let next: MediaSelection | undefined
   if (selected instanceof NodeSelection && selected.node.type.name === 'sourceMedia' && selected.node.attrs.call === 'media' && selected.node.attrs.kind === 'image') {
-    const element = view!.nodeDOM(selected.from)
-    if (element instanceof HTMLElement) next = { block: Number(selected.node.attrs.block), element }
+    const element = view!.nodeDOM(selected.from), block = Number(selected.node.attrs.block), state = bridge?.mediaState(block)
+    if (element instanceof HTMLElement && state) next = { block, element, state }
   }
-  if (next?.block === mediaSelected?.block && next?.element === mediaSelected?.element && !(next && docChanged)) return
+  // Fit and scaling are not drawn, so a parse can change the controls without changing the document.
+  const same = next?.block === mediaSelected?.block && next?.element === mediaSelected?.element && JSON.stringify(next?.state) === JSON.stringify(mediaSelected?.state)
+  if (same && !(next && docChanged)) return
   mediaSelected = next
   emit('mediaSelection', next)
 }
@@ -91,7 +93,7 @@ watch(() => props.session, async () => {
   await attached?.settled()
   if (attached === bridge) attach()
 })
-watch(() => props.projection, () => bridge?.updateProjection())
+watch(() => props.projection, () => { if (bridge?.updateProjection()) reportMediaSelection(false) })
 onBeforeUnmount(() => {
   bridge?.destroy(); bridge = undefined; editor.value?.destroy()
   mediaSelected = undefined; emit('mediaSelection', undefined)
@@ -109,6 +111,8 @@ defineExpose({ composing, run,
   insertMedia: (insert: MediaInsert) => bridge?.insertMedia(insert) ?? false,
   changeMedia: (block: number, change: MediaChange) => bridge?.changeMedia(block, change) ?? false,
   removeMedia: (block: number) => bridge?.removeMedia(block) ?? false,
+  mediaState: (block: number) => bridge?.mediaState(block),
+  current: () => bridge?.current() ?? Promise.resolve(),
   settled: () => bridge?.settled() ?? Promise.resolve(),
   selection: () => bridge?.selection(),
   restoreSelection: (selection: RawSelection) => bridge?.restoreSelection(selection) ?? false,

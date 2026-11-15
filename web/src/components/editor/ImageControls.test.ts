@@ -97,10 +97,32 @@ it('emits no change for a value equal to the one shown', async () => {
 
 it('shows the new state after a change', async () => {
   const wrapper = mountControls()
-  await field(wrapper, 'Alt text').setValue('Draft')
   await wrapper.setProps({ state: { ...state, alt: 'Saved', widthPercent: 50 } })
   expect((field(wrapper, 'Alt text').element as HTMLInputElement).value).toBe('Saved')
   expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(50)
+})
+
+it('keeps a chosen value until the state reports it', async () => {
+  const wrapper = mountControls()
+  await drag(wrapper, '60'); await wrapper.get('input[type="range"]').trigger('change')
+  await drag(wrapper, '80'); await wrapper.get('input[type="range"]').trigger('change')
+  // The first change lands; the second is still on its way.
+  await wrapper.setProps({ state: { ...state, widthPercent: 60 } })
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(80)
+  await wrapper.setProps({ state: { ...state, widthPercent: 80 } })
+  await wrapper.setProps({ state: { ...state, widthPercent: 40 } })
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(40)
+})
+
+it('reset shows the state again in every control', async () => {
+  const wrapper = mountControls()
+  await field(wrapper, 'Caption').setValue('Refused')
+  await segments(wrapper, 'Align').get('button[aria-label="Right"]').trigger('click')
+  await drag(wrapper, '30'); await wrapper.get('input[type="range"]').trigger('change')
+  ;(wrapper.vm as unknown as { reset(): void }).reset(); await wrapper.vm.$nextTick()
+  expect((field(wrapper, 'Caption').element as HTMLInputElement).value).toBe('Wait…')
+  expect(segments(wrapper, 'Align').props('modelValue')).toBe('center')
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(75)
 })
 
 it('emits replace, remove and close', async () => {
