@@ -234,7 +234,6 @@ fn rich_caption_stays_opaque() {
         "[`raw`]",
         "[a #b c]",
         "[a \\ b]",
-        "[a -- b]",
         "[a <label>]",
         "[@ref]",
         "[a\n\nb]",
@@ -255,6 +254,28 @@ fn rich_caption_stays_opaque() {
         ),
         json!({"kind": "content", "text": "two words #1"})
     );
+}
+
+#[test]
+fn caption_reads_shorthands_as_characters() {
+    for (caption, text) in [
+        ("[Wait...]", "Wait\u{2026}"),
+        ("[a -- b]", "a \u{2013} b"),
+        ("[costs -5]", "costs \u{2212}5"),
+        ("[x---y]", "x\u{2014}y"),
+    ] {
+        assert_eq!(
+            argument_value(
+                &format!("{IMPORT}#media(\"a.jpg\", caption: {caption})"),
+                "caption"
+            ),
+            json!({"kind": "content", "text": text}),
+            "{caption}"
+        );
+    }
+    for caption in ["[a #x b]", "[a *b* c]"] {
+        assert_opaque(&format!("{IMPORT}#media(\"a.jpg\", caption: {caption})"));
+    }
 }
 
 #[test]

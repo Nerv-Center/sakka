@@ -423,8 +423,9 @@ fn argument_value(name: ArgumentName, expr: ast::Expr<'_>) -> Option<MediaValue>
     Some(value)
 }
 
-// Only text, single-line spaces, smart quotes and escapes; anything else is
-// formatting or code the view would drop.
+// Only text, single-line spaces, smart quotes, escapes and shorthands (`...`,
+// `--`, `---`, `-` before a number, `~`, `-?`), each read as the character
+// Typst shows for it; anything else is formatting or code the view would drop.
 fn plain_text(markup: ast::Markup<'_>) -> Option<String> {
     let mut text = String::new();
     for node in markup.to_untyped().children() {
@@ -433,6 +434,7 @@ fn plain_text(markup: ast::Markup<'_>) -> Option<String> {
             K::Space if !text.ends_with(' ') => text.push(' '),
             K::Space => {}
             K::Escape => text.push(node.cast::<ast::Escape>()?.get()),
+            K::Shorthand => text.push(node.cast::<ast::Shorthand>()?.get()),
             _ => return None,
         }
     }
