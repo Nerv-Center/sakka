@@ -156,11 +156,26 @@ describe('planMediaRemove', () => {
     expect(remove('media-edit-remove-single-break').body).toBe(IMPORT + 'a\n\nb')
   })
   it('counts a CRLF as one line break', () => {
-    expect(remove('media-edit-remove-crlf').body).toBe('#import "sakka.typ": media\r\n\r\na\r\n\r\nb')
+    expect(remove('media-edit-remove-crlf').body).toBe('#import "sakka.typ": media\r\n\r\na\r\n\r\n\r\nb')
   })
-  it('takes the run after on a tie', () => {
+  it('writes one separator in place of both runs', () => {
     const { planned } = remove('media-edit-remove')
-    expect(planned.edits.map(edit => edit.range)).toEqual([{ from: bytes(IMPORT + 'a\n\n'), to: bytes(IMPORT + 'a\n\n#media("x.jpg")\n\n') }])
+    expect(planned.edits).toEqual([{ range: { from: bytes(IMPORT + 'a'), to: bytes(IMPORT + 'a\n\n#media("x.jpg")\n\n') }, expected: '\n\n#media("x.jpg")\n\n', insert: '\n\n' }])
+  })
+  it('keeps paragraphs apart when both line breaks are single', () => {
+    const { planned, body } = remove('media-edit-remove-single-both')
+    expect(body).toBe(IMPORT + 'a\n\nb')
+    expect(planned.selectionAfter).toEqual({ anchor: bytes(IMPORT + 'a\n\n'), head: bytes(IMPORT + 'a\n\n'), affinity: 'after' })
+  })
+  it('drops the indentation after the block', () => {
+    const { body } = remove('media-edit-remove-indent')
+    const parsed = projectionFixture('media-edit-removed-indent')
+    expect(body).toBe(parsed.body)
+    const blocks = parsed.projection.nodes.filter(node => node.kind === 'editable').map(node => [node.role ?? 'paragraph', node.text])
+    expect(blocks).toEqual([['listItem', 'a'], ['paragraph', 'more']])
+  })
+  it('keeps the longer run of blank lines', () => {
+    expect(remove('media-edit-remove-long-blank').body).toBe(IMPORT + 'a\n\n\nb')
   })
   it('takes the run after a block at the body start', () => {
     // Parsed bodies always hold the import first, so this projection is the parsed block moved to byte 0.

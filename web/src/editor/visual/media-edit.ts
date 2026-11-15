@@ -2,6 +2,7 @@
 import { typstString } from '../typst-string'
 import { readMediaArguments } from './media-attributes'
 import { encodeLiteral } from './projection'
+import { createCoordinates } from './source-coordinates'
 import { MAX_BODY_BYTES } from './source-session'
 import type { DocumentTransaction, EditRejected, SourceSnapshot } from './document-types'
 import type { ByteRange, MediaNode, Projection, RawEdit } from './types'
@@ -61,10 +62,11 @@ export function planMediaChange(projection: Projection, block: number, change: M
 }
 
 /**
- * Deletes a media block with one of the whitespace runs beside it: the run after at the body
- * start, the run before at the body end, otherwise the run with fewer line breaks (the run
- * after on a tie), so the paragraph break between the blocks around it stays. A comment or any
- * other text next to the block stays.
+ * Deletes a media block with the whitespace beside it. At the body start the run after goes, at
+ * the body end the run before. Between two blocks, both runs and the block become one paragraph
+ * break of as many line breaks as the longer run held, at least two, so the blocks around it
+ * stay apart; the indentation of the next line goes with the run, so that line cannot continue
+ * a list item above. A comment or any other text next to the block stays.
  */
 export function planMediaRemove(projection: Projection, block: number, snapshot: SourceSnapshot): DocumentTransaction | EditRejected {
   const node = mediaNode(projection, block)
@@ -75,12 +77,18 @@ export function planMediaRemove(projection: Projection, block: number, snapshot:
   let before = node.range.from, after = node.range.to
   while (before > 0 && whitespace(body[before - 1])) before--
   while (after < body.length && whitespace(body[after])) after++
-  const takeAfter = before === 0 || after !== body.length
-    && lineBreaks(body, node.range.to, after) <= lineBreaks(body, before, node.range.from)
-  const from = takeAfter ? node.range.from : before, to = takeAfter ? after : node.range.to
-  return { baseRevision: snapshot.revision, origin: 'toolbar', edits: [checked.edit({ from, to }, '')],
+  let edit: RawEdit, caret: number
+  if (before === 0) { edit = checked.edit({ from: node.range.from, to: after }, ''); caret = node.range.from }
+  else if (after === body.length) { edit = checked.edit({ from: before, to: node.range.to }, ''); caret = before }
+  else {
+    const eol = createCoordinates(snapshot.document.body).paragraphSeparator(before)
+    if (typeof eol !== 'string') return reject(snapshot, 'invalid_boundary')
+    const separator = eol.repeat(Math.max(2, lineBreaks(body, before, node.range.from), lineBreaks(body, node.range.to, after)))
+    edit = checked.edit({ from: before, to: after }, separator); caret = before + size(separator)
+  }
+  return { baseRevision: snapshot.revision, origin: 'toolbar', edits: [edit],
     selection: { anchor: node.range.from, head: node.range.to, affinity: 'after' },
-    selectionAfter: { anchor: from, head: from, affinity: 'after' },
+    selectionAfter: { anchor: caret, head: caret, affinity: 'after' },
     historyGroup: `media:remove:${snapshot.revision}` }
 }
 

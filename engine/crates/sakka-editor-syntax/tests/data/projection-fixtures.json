@@ -15239,11 +15239,11 @@
   },
   {
     "name": "media-edit-remove-crlf",
-    "body": "#import \"sakka.typ\": media\r\n\r\na\r\n#media(\"x.jpg\")\r\n\r\nb",
+    "body": "#import \"sakka.typ\": media\r\n\r\na\r\n\r\n\r\n#media(\"x.jpg\")\r\nb",
     "projection": {
       "revision": 0,
       "mode": "visual",
-      "byteLength": 53,
+      "byteLength": 55,
       "nodes": [
         {
           "kind": "opaque",
@@ -15257,23 +15257,82 @@
           "kind": "editable",
           "range": {
             "from": 30,
-            "to": 33
+            "to": 31
           },
-          "text": "a ",
+          "text": "a"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 31,
+            "to": 35
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 35,
+            "to": 35
+          },
+          "text": ""
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 35,
+            "to": 37
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 37,
+            "to": 52
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 52,
+            "to": 52
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 44,
+                "to": 51
+              }
+            },
+            "arguments": [],
+            "appendAt": 51
+          }
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 52,
+            "to": 55
+          },
+          "text": " b",
           "children": [
             {
               "kind": "text",
               "range": {
-                "from": 30,
-                "to": 33
+                "from": 52,
+                "to": 55
               },
-              "text": "a ",
+              "text": " b",
               "maps": [
                 {
-                  "kind": "identity",
+                  "kind": "space",
                   "range": {
-                    "from": 30,
-                    "to": 31
+                    "from": 52,
+                    "to": 54
                   },
                   "display": {
                     "from": 0,
@@ -15281,10 +15340,10 @@
                   }
                 },
                 {
-                  "kind": "space",
+                  "kind": "identity",
                   "range": {
-                    "from": 31,
-                    "to": 33
+                    "from": 54,
+                    "to": 55
                   },
                   "display": {
                     "from": 1,
@@ -15295,54 +15354,11 @@
               "marks": []
             }
           ]
-        },
-        {
-          "kind": "editable",
-          "range": {
-            "from": 33,
-            "to": 48
-          },
-          "text": "",
-          "role": "media",
-          "contentRange": {
-            "from": 48,
-            "to": 48
-          },
-          "capabilities": [],
-          "media": {
-            "call": "media",
-            "kind": "image",
-            "source": {
-              "value": "x.jpg",
-              "valueRange": {
-                "from": 40,
-                "to": 47
-              }
-            },
-            "arguments": [],
-            "appendAt": 47
-          }
-        },
-        {
-          "kind": "opaque",
-          "range": {
-            "from": 48,
-            "to": 52
-          },
-          "reason": "unsupported_syntax"
-        },
-        {
-          "kind": "editable",
-          "range": {
-            "from": 52,
-            "to": 53
-          },
-          "text": "b"
         }
       ],
       "diagnostics": [],
       "canAppendTable": true,
-      "tableInsertionEnd": 53,
+      "tableInsertionEnd": 55,
       "sakkaImport": {
         "range": {
           "from": 0,
@@ -15423,6 +15439,494 @@
       "diagnostics": [],
       "canAppendTable": true,
       "tableInsertionEnd": 54,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-edit-remove-single-both",
+    "body": "#import \"sakka.typ\": media\n\na\n#media(\"x.jpg\")\nb",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 47,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 30
+          },
+          "text": "a ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 28,
+                "to": 30
+              },
+              "text": "a ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 28,
+                    "to": 29
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 29,
+                    "to": 30
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 30,
+            "to": 45
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 45,
+            "to": 45
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 37,
+                "to": 44
+              }
+            },
+            "arguments": [],
+            "appendAt": 44
+          }
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 45,
+            "to": 47
+          },
+          "text": " b",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 45,
+                "to": 47
+              },
+              "text": " b",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 45,
+                    "to": 46
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 46,
+                    "to": 47
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 47,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-edit-remove-indent",
+    "body": "#import \"sakka.typ\": media\n\n- a\n#media(\"x.jpg\")\n\n  more",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 55,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 31
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 30,
+            "to": 31
+          },
+          "prefixRange": {
+            "from": 28,
+            "to": 30
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 31,
+            "to": 32
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 31,
+                "to": 32
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 31,
+                    "to": 32
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 32,
+            "to": 47
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 47,
+            "to": 47
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 39,
+                "to": 46
+              }
+            },
+            "arguments": [],
+            "appendAt": 46
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 47,
+            "to": 51
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 51,
+            "to": 55
+          },
+          "text": "more"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 55,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-edit-removed-indent",
+    "body": "#import \"sakka.typ\": media\n\n- a\n\nmore",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 37,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 31
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 30,
+            "to": 31
+          },
+          "prefixRange": {
+            "from": 28,
+            "to": 30
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 31,
+            "to": 33
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 33,
+            "to": 37
+          },
+          "text": "more"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 37,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-edit-remove-long-blank",
+    "body": "#import \"sakka.typ\": media\n\na\n\n\n#media(\"x.jpg\")\nb",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 49,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 29
+          },
+          "text": "a"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 29,
+            "to": 31
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 31,
+            "to": 31
+          },
+          "text": ""
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 31,
+            "to": 32
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 32,
+            "to": 47
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 47,
+            "to": 47
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 39,
+                "to": 46
+              }
+            },
+            "arguments": [],
+            "appendAt": 46
+          }
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 47,
+            "to": 49
+          },
+          "text": " b",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 47,
+                "to": 49
+              },
+              "text": " b",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 47,
+                    "to": 48
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 48,
+                    "to": 49
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 49,
       "sakkaImport": {
         "range": {
           "from": 0,
