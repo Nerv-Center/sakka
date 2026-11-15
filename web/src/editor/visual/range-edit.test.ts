@@ -104,6 +104,12 @@ describe('range edits across runs and paragraphs', () => {
     expect(plan(projection, body, rangeEdit(1, 5))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
+  it('refuses typed text ending in a letter before bold text', () => {
+    // `D*bold*` is text to Typst, with an unclosed `*` at the end.
+    const { body, projection } = projectionFixture('bold-word')
+    expect(plan(projection, body, rangeEdit(0, 0, [text('D')]))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
   it('refuses a range that contains a comment', () => {
     const { body, projection } = projectionFixture('comment-before-separator')
     // From the end of the visible text, and from the end of the node after the comment.

@@ -121,6 +121,20 @@ const cases: Case[] = [
   // A space before a kept `*` leaves it an opener.
   { name: 'pastes paragraphs before bold text after a space', source: 'bold-word', from: 0, blocks: [p('x'), p('D ')],
     result: 'pasted-before-bold-after-space', body: 'x\n\nD *bold*', caret: 5 },
+  // A `*` before a bracket or a quote opens bold even after a letter.
+  { name: 'pastes paragraphs before bold text that starts with a bracket', source: 'bold-bracket', from: 0, blocks: [p('x'), p('D')],
+    result: 'pasted-before-bold-bracket', body: 'x\n\nD*(x)*', caret: 4 },
+  { name: 'pastes paragraphs before bold text that starts with a quote', source: 'bold-quote', from: 0, blocks: [p('x'), p('D')],
+    result: 'pasted-before-bold-quote', body: 'x\n\nD*"x"*', caret: 4 },
+  { name: 'pastes one line before bold text after a space', source: 'bold-word', from: 0, blocks: [p('D ')],
+    result: 'typed-before-bold-after-space', body: 'D *bold*', caret: 2 },
+  { name: 'pastes one line before bold text that starts with a bracket', source: 'bold-bracket', from: 0, blocks: [p('D')],
+    result: 'typed-before-bold-bracket', body: 'D*(x)*', caret: 1 },
+  // An indented line after a new list item would continue it, so the list item goes in inline; a heading ends at its line.
+  { name: 'pastes one list item inline over a line before an indented list', source: 'line-then-indented-list', from: 0, to: 1, blocks: [li(false, 'y')],
+    result: 'pasted-list-item-inline-before-indented-list', body: 'y\n  - b', caret: 1 },
+  { name: 'pastes one heading over a line before an indented list', source: 'line-then-indented-list', from: 0, to: 1, blocks: [h(2, 'T')],
+    result: 'pasted-heading-over-line-before-indented-list', body: '== T\n  - b', caret: 4 },
   // The paragraph holds its trailing line ending as a space; the line ending stays after the new block.
   { name: 'pastes one heading over the visible text of the last line', source: 'paragraph-then-line', from: 3, to: 4, blocks: [h(2, 'T')],
     result: 'pasted-heading-over-last-line', body: 'A\n\n== T\n', caret: 7 },
@@ -230,6 +244,10 @@ describe('paste into the writing view', () => {
     for (const [name, at, blocks] of [['bold-word', 0, [p('x'), p('D')]], ['word-then-bold', 2, [p('x'), p('D')]], ['bold-word', 0, [h(2, 'T'), p('D')]]] as const) {
       expect(plan(name, at, at, [...blocks]), `${name} at ${at}`).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
     }
+  })
+
+  it('refuses one line ending in a letter before kept bold text', () => {
+    expect(plan('bold-word', 0, 0, [p('D')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
   it('refuses a stale projection', () => {

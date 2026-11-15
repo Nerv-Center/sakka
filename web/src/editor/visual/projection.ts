@@ -362,6 +362,13 @@ export function wordy(char: string): boolean {
   return /[\p{Alphabetic}\p{N}]/u.test(char) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)
 }
 /**
+ * Whether a `*` or `_` between `before`, the scalar before it, and `after`, the text after it, is
+ * text to Typst, not a delimiter: both neighbours are word characters.
+ */
+export function markerInWord(before: string, after: string): boolean {
+  return wordy(before) && wordy(after ? String.fromCodePoint(after.codePointAt(0)!) : '')
+}
+/**
  * Whether the scalar ending at raw byte `before` and the one starting at `after` are both
  * word characters, so a `*` or `_` written between them is text to Typst, not a delimiter.
  */

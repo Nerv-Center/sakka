@@ -1,4 +1,4 @@
-import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, rawToDisplay, sliceMaps, verifyRun, wordy } from './projection'
+import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, markerInWord, rawToDisplay, sliceMaps, verifyRun } from './projection'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline, type EncodedCell } from './table-content'
@@ -22,6 +22,17 @@ const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte ==
 export type RangeEdit = { from: number; to: number; content: InlineRun[]; selection: RawSelection; historyGroup: string }
 /** The source edit and the projection of its result, built without the parser. */
 export type RangePlan = { transaction: DocumentTransaction; projection: Projection }
+
+/**
+ * Whether the text kept from `end` starts with a `*` or `_` opening bold or emphasis that Typst
+ * would read as text after `written`, the raw written right before it.
+ */
+export function opensInWord(raw: Uint8Array, end: End, written: string): boolean {
+  if (raw[end.at] !== 42 && raw[end.at] !== 95) return false
+  const mark = end.text?.children.flatMap(child => child.kind === 'text' ? child.marks : [])
+    .find(item => (item.kind === 'strong' || item.kind === 'emphasis') && item.range.from === end.at)
+  return !!mark && markerInWord(lastScalar(written), decoder.decode(raw.subarray(mark.contentRange.from, mark.contentRange.to)))
+}
 
 /** An endpoint and the node holding it; text endpoints carry the node's runs and the run they touch. */
 export type End = { index: number; at: number; node: ProjectionNode; text?: { node: EditableNode; children: InlineNode[]; run?: LiteralRun } }
@@ -81,9 +92,10 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   const written = [...closers, ...openers]
   for (const [index, delimiter] of written.entries()) {
     const next = written[index + 1] ?? following
-    if ((delimiter === '*' || delimiter === '_') && wordy(previous) && wordy(next ? String.fromCodePoint(next.codePointAt(0)!) : '')) return reject('unsupported_edit')
+    if ((delimiter === '*' || delimiter === '_') && markerInWord(previous, next)) return reject('unsupported_edit')
     previous = lastScalar(delimiter)
   }
+  if (opensInWord(raw, end, encoded.raw + delimiters)) return reject('unsupported_edit')
 
   const insert = encoded.raw + delimiters
   let deleteFrom = from, deleteTo = to, lo = start.index, hi = end.index
