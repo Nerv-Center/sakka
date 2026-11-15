@@ -15,6 +15,7 @@ function insert(id: string) { insertOpen.value = false; emit('command', id) }
       <button :aria-label="t('toolbar.bold')" :title="t('toolbar.bold')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'bold')"><strong aria-hidden="true">B</strong></button>
       <button :aria-label="t('toolbar.italic')" :title="t('toolbar.italic')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'italic')"><em aria-hidden="true">I</em></button>
       <button :aria-label="t('toolbar.insertLink')" :title="t('toolbar.insertLink')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'link')"><span class="i-carbon-link" aria-hidden="true"></span></button>
+      <button v-if="mode === 'visual'" class="text-button" :title="t('toolbar.image')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'image')"><span class="i-carbon-image" aria-hidden="true"></span>{{ t('toolbar.image') }}</button>
       <button :aria-label="t('toolbar.bulletedList')" :title="t('toolbar.bulletedList')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'ul')"><span class="i-carbon-list" aria-hidden="true"></span></button>
       <span class="toolbar-rule" aria-hidden="true"></span>
       <div class="menu-anchor">

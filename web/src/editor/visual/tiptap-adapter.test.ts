@@ -3,14 +3,14 @@ import { Editor } from '@tiptap/core'
 import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
-import { TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor, modKey, type VisualEditorOptions } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
 import { testLabels, testMedia } from './test-labels'
 import { projectionFixture } from './test-projections'
 import { createSourceSession } from './source-session'
-import type { DocumentDraft } from './document-types'
-import type { EditableNode, Projection } from './types'
+import type { DocumentDraft, RawSelection } from './document-types'
+import type { EditableNode, Projection, ProjectionNode } from './types'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
@@ -613,6 +613,89 @@ describe('isolated visual document surface', () => {
     await button.trigger('click')
     expect(wrapper.emitted('requestSource')).toEqual([[range(0, 10)]])
     expect(wrapper.text()).not.toContain('Compiler output')
+    expect(session.snapshot().document.body).toBe(body)
+  })
+})
+
+describe('media insert at the caret', () => {
+  /** The parse of a body of blank-line-separated blocks: the import is opaque, `#media("…")` an image block, anything else a paragraph. */
+  function parsedBlocks(body: string, revision: number): Projection {
+    const nodes: ProjectionNode[] = []
+    let from = 0
+    for (const part of body.split('\n\n')) {
+      const at = range(from, from + bytes(part)), media = /^#media\("([^"]*)"\)$/.exec(part)
+      if (!part) { from = at.to + 2; continue }
+      if (part.startsWith('#import')) nodes.push({ kind: 'opaque', range: at, reason: 'import' })
+      else if (media) nodes.push({ kind: 'editable', range: at, text: '', role: 'media', media: { call: 'media', kind: 'image', source: { value: media[1]!, valueRange: range(from + 7, at.to - 1) }, arguments: [], appendAt: at.to - 1 } })
+      else nodes.push({ kind: 'editable', range: at, text: part })
+      from = at.to + 2
+    }
+    return { revision, mode: 'visual', byteLength: bytes(body), nodes, diagnostics: [] }
+  }
+  const caretAt = (at: number): RawSelection => ({ anchor: at, head: at, affinity: 'after' })
+  function insertCat(body: string, at: number) {
+    const fixed = fixture(body)
+    select(fixed.editor, at + 1)
+    expect(fixed.bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(fixed.rejected).not.toHaveBeenCalled()
+    const inserted = fixed.session.snapshot().document.body
+    expect(fixed.parse(parsedBlocks(inserted, fixed.session.snapshot().revision))).toBe(true)
+    expect(fixed.editor.view.dom.querySelector('figure.visual-media')).not.toBeNull()
+    return { ...fixed, inserted }
+  }
+  it('puts the caret where the text after the picture starts once the parse arrives', () => {
+    const { bridge, inserted } = insertCat('Text more', 5)
+    expect(inserted).toContain('#import "sakka.typ": media')
+    expect(inserted).toContain('#media("cat.png")')
+    expect(bridge.selection()).toEqual(caretAt(bytes(inserted.slice(0, inserted.indexOf('more')))))
+  })
+  it('selects a picture inserted at the end of the body', () => {
+    const { editor, inserted } = insertCat('Text', 4)
+    expect(inserted).toBe('#import "sakka.typ": media\n\nText\n\n#media("cat.png")\n\n')
+    const selected = editor.state.selection
+    expect(selected).toBeInstanceOf(NodeSelection)
+    expect((selected as NodeSelection).node.type.name).toBe('sourceMedia')
+  })
+  it('gives the same caret after undo and redo of the insert', () => {
+    const { editor, session, bridge, parse, inserted } = insertCat('Text more', 5)
+    const after = bridge.selection()
+    expect(session.undo()).toBeTruthy()
+    parse(prose('Text more', session.snapshot().revision))
+    expect(session.redo()).toBeTruthy()
+    expect(session.snapshot().document.body).toBe(inserted)
+    parse(parsedBlocks(inserted, session.snapshot().revision))
+    expect(bridge.selection()).toEqual(after)
+    expect(editor.view.dom.querySelector('figure.visual-media')).not.toBeNull()
+  })
+  it('gives the focus back once the parse arrives', () => {
+    const { editor, session, parse } = fixture('Hello')
+    editor.view.focus()
+    expect(editor.view.hasFocus()).toBe(true)
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(5), historyGroup: 'external' })
+    expect(editor.isEditable).toBe(false)
+    // A browser drops the focus of an element that stops being editable; jsdom does not.
+    ;(editor.view.dom as HTMLElement).blur()
+    expect(editor.view.hasFocus()).toBe(false)
+    expect(parse(prose('Hello!', 1))).toBe(true)
+    expect(editor.isEditable).toBe(true)
+    expect(editor.view.hasFocus()).toBe(true)
+  })
+  it('leaves the focus in a field the writer moved to during the wait', () => {
+    const { editor, session, parse } = fixture('Hello')
+    const field = document.body.appendChild(document.createElement('input'))
+    try {
+      editor.view.focus()
+      session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(5), historyGroup: 'external' })
+      field.focus()
+      expect(parse(prose('Hello!', 1))).toBe(true)
+      expect(document.activeElement).toBe(field)
+    } finally { field.remove() }
+  })
+  it('reports a refused insert and leaves the body unchanged', () => {
+    const { body, projection } = projectionFixture('media-insert-renamed-module')
+    const { session, bridge, rejected } = fixture(body, projection)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(false)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
     expect(session.snapshot().document.body).toBe(body)
   })
 })

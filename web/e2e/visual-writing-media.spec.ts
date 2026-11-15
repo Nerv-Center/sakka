@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { deflateSync } from 'node:zlib'
 import { documentFixture, postFixture } from '../src/composables/visual-post/test-fixtures'
-import { createDocumentStore, reloadStored, routeEditorApi, startFixtureServer, type DocumentStore } from './support/visual-writing'
+import { createDocumentStore, reloadStored, routeEditorApi, savedBody, startFixtureServer, type DocumentStore } from './support/visual-writing'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
 let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore
@@ -105,4 +105,77 @@ test('typing next to an image keeps the picture', async ({ page }) => {
   await expect(image).toBeVisible()
   expect(await page.evaluate(element => element === document.querySelector('figure.visual-media img') && element!.isConnected, before)).toBe(true)
   expect(requests).toBe(1)
+})
+
+test('inserts an image from the library at the caret', async ({ page }) => {
+  store.record(postFixture(documentFixture('Text more')))
+  store.media = [
+    { filename: 'blog/wing.png', url: '/media/blog/wing.png', size: 2048, content_type: 'image/png', is_private: false },
+    { filename: 'blog/cat.png', url: '/media/blog/cat.png', size: 1_500_000, content_type: 'image/png', is_private: false },
+  ]
+  await page.route('**/media/blog/*.png', route => route.fulfill({ body: png(320, 200), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  await editor.locator('p', { hasText: 'Text more' }).click()
+  await page.keyboard.press('Home')
+  for (let step = 0; step < 'Text '.length; step++) await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Image', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Insert image' })
+  await expect(dialog.getByRole('radio', { name: 'All media (2)' })).toBeChecked()
+  await expect(dialog.getByRole('radio', { name: 'This post (0)' })).toBeVisible()
+  const insert = dialog.getByRole('button', { name: 'Insert', exact: true })
+  await expect(insert).toBeDisabled()
+  const card = dialog.locator('.image-card', { hasText: 'cat.png' })
+  await expect(card).toContainText('1.5 MB')
+  await card.click()
+  await expect(card).toHaveAttribute('aria-pressed', 'true')
+  await insert.click()
+  await expect(dialog).toBeHidden()
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(editor.locator('p')).toHaveText(['Text', 'more'])
+  await expect(editor).toBeEditable()
+  // The caret is right after the picture: typing goes before "more".
+  await page.keyboard.type('x')
+  await expect(editor.locator('p')).toHaveText(['Text', 'xmore'])
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nText \n\n#media("blog/cat.png")\n\nxmore')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  expect(await editor.locator('figure.visual-media img').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(320)
+})
+
+test('uploads an image from the dialog and inserts it', async ({ page }) => {
+  store.record(postFixture(documentFixture('First\n\nSecond')))
+  const sent: string[] = []
+  await page.route('**/api/media', async route => {
+    if (route.request().method() !== 'POST') { await route.fallback(); return }
+    sent.push(/filename="([^"]*)"/.exec(route.request().postDataBuffer()?.toString('latin1') ?? '')?.[1] ?? '')
+    store.media.push({ filename: 'blog/new.png', url: '/media/blog/new.png', size: 4096, content_type: 'image/png', is_private: false })
+    await route.fulfill({ json: [{ name: 'blog/new.png', size: 4096, url: '/media/blog/new.png' }] })
+  })
+  await page.route('**/media/blog/new.png', route => route.fulfill({ body: png(320, 200), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  await editor.locator('p', { hasText: 'First' }).click()
+  await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Image', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Insert image' })
+  await expect(dialog.getByText('No images in this space yet.')).toBeVisible()
+  const chooser = page.waitForEvent('filechooser')
+  await dialog.getByRole('button', { name: 'Upload' }).click()
+  await (await chooser).setFiles({ name: 'new.png', mimeType: 'image/png', buffer: png(40, 30) })
+  const card = dialog.locator('.image-card', { hasText: 'new.png' })
+  await expect(card).toHaveAttribute('aria-pressed', 'true')
+  expect(sent).toEqual(['new.png'])
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(editor).toBeEditable()
+  // The caret is right after the picture: typing goes before "Second".
+  await page.keyboard.type('x')
+  await expect(editor.locator('p')).toHaveText(['First', 'xSecond'])
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("blog/new.png")\n\nxSecond')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
 })

@@ -10,6 +10,7 @@ import type { TableRefreshState, TableViewAction } from '../../editor/visual/tip
 import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { EditorMediaOperations, PasteMode } from '../../editor/visual/editor-host'
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
+import type { MediaInsert } from '../../editor/visual/media-insert'
 
 const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
@@ -81,12 +82,13 @@ defineExpose({ composing, run,
   tableCommand: (command: TableCommand, block?: number) => bridge?.table(command, block) ?? false,
   importTable: (input: ParsedTable, provenance?: ImportProvenance) => bridge?.importTable(input, provenance) ?? false,
   pasteTable: (input: ParsedTable) => bridge?.pasteTable(input) ?? false,
+  insertMedia: (insert: MediaInsert) => bridge?.insertMedia(insert) ?? false,
   settled: () => bridge?.settled() ?? Promise.resolve(),
   selection: () => bridge?.selection(),
   restoreSelection: (selection: RawSelection) => bridge?.restoreSelection(selection) ?? false,
   undo: () => bridge?.undo() ?? false,
   redo: () => bridge?.redo() ?? false,
-  focus: () => editor.value?.view.focus(),
+  focus: () => { if (bridge) bridge.focus(); else editor.value?.view.focus() },
 })
 </script>
 

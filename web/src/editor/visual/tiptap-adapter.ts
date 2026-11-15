@@ -1,4 +1,5 @@
 import { prepareTableImport } from './table-import'
+import { planMediaInsert, type MediaInsert } from './media-insert'
 import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
@@ -27,6 +28,9 @@ export interface VisualEditorAdapter {
   selection(): RawSelection | undefined; restoreSelection(selection: RawSelection): boolean
   requestSource(block: number, inline?: number): ByteRange | undefined
   tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
+  insertMedia(insert: MediaInsert): boolean
+  /** Focuses the view, or once the pending parse makes it editable again. */
+  focus(): void
 }
 export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void; pasteMode?: () => PasteMode }
 type Composition = { state: EditorState; frame: VisualFrame; revision: number }
@@ -41,6 +45,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   let destroyed = false, committing = false, sequence = 0, composition: Composition | undefined
   let endTimer: ReturnType<typeof setTimeout> | undefined, pendingSelection: RawSelection | undefined, deferredChange: AppliedTransaction | undefined
   let selectionHint: SelectionHint | undefined
+  // Set while editing is off to wait for a parse and the view had, or was asked for, the focus.
+  let refocus = false
   // Set by the plain-paste shortcut for the paste the browser fires next.
   let plainPaste = false
   const waiters: (() => void)[] = [], cache: Cached[] = []
@@ -67,10 +73,38 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     let transaction = editor.state.tr
     if (!editor.state.doc.eq(next.doc)) transaction = transaction.replaceWith(0, editor.state.doc.content.size, next.doc.content)
     if (selected && anchor !== undefined && head !== undefined) transaction = selectRaw(transaction, selected, anchor, head)
-    else if (transaction.docChanged) transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
+    else if (!(selected && selected.anchor === selected.head && caretBeside(transaction, next, selected.anchor)) && transaction.docChanged)
+      transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
     if (transaction.docChanged || transaction.selectionSet) originalDispatch(transaction.setMeta('addToHistory', false))
     const editable = next.projection.mode === 'visual' && next.runs.length > 0
     if (editor.isEditable !== editable) editor.setEditable(editable, false)
+    if (editable && refocus) {
+      refocus = false
+      // A writer who moved to another field while the parse was pending keeps that focus.
+      const active = view.dom.ownerDocument.activeElement
+      if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus()
+    }
+  }
+  /**
+   * A caret in no run, such as the end of a media call: the start of the first following block that
+   * holds text, else the block before it, selected whole when it is an atom. False when neither exists.
+   */
+  function caretBeside(transaction: Transaction, next: VisualFrame, raw: number): boolean {
+    const following = next.blocks.find(block => block.source.from >= raw)
+    const run = following && next.runs.find(item => item.from >= following.from && item.to <= following.to)
+    if (run) transaction.setSelection(TextSelection.create(transaction.doc, run.from))
+    else {
+      const previous = [...next.blocks].reverse().find(block => block.source.to <= raw)
+      if (!previous) return false
+      if (transaction.doc.nodeAt(previous.from)?.isAtom) transaction.setSelection(NodeSelection.create(transaction.doc, previous.from))
+      else {
+        const last = [...next.runs].reverse().find(item => item.from >= previous.from && item.to <= previous.to)
+        if (!last) return false
+        transaction.setSelection(TextSelection.create(transaction.doc, last.to))
+      }
+    }
+    selectionHint = undefined
+    return true
   }
   function selectRaw(transaction: Transaction, raw: RawSelection, anchor: number, head: number): Transaction {
     transaction.setSelection(TextSelection.create(transaction.doc, anchor, head))
@@ -100,7 +134,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       const projection = { ...cached.projection, revision: change.revision }
       install(present(projection, editor.schema, change.document.body, change.document.tableSources), pendingSelection)
       pendingSelection = undefined
-    } else if (editor.isEditable) editor.setEditable(false, false)
+    } else if (editor.isEditable) { refocus = editor.view.hasFocus(); editor.setEditable(false, false) }
   }
   const unsubscribe = session.subscribe(change => { if (!destroyed && !committing) synchronize(change) })
 
@@ -331,6 +365,23 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     remember(change.document.body, frame.projection)
     return true
   }
+  /**
+   * Insert a media call as its own block at the caret. No local projection is built for it: the session's
+   * subscription keeps the planned caret pending and installs the parsed projection when it arrives.
+   */
+  function insertMedia(insert: MediaInsert): boolean {
+    if (destroyed || composition) return false
+    const priorSelection = selection()
+    if (!priorSelection) { report('unsupported_edit'); return false }
+    const snapshot = session.snapshot(), plan = planMediaInsert(frame.projection, insert, { kind: 'caret', selection: priorSelection }, snapshot)
+    if ('kind' in plan) { options.onRejected?.(plan); return false }
+    session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
+    try {
+      const result = session.transact(plan)
+      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+    } finally { session.closeHistoryGroup() }
+    return true
+  }
   function tabCell(backward: boolean): boolean {
     const target = tableSelection()
     if (!target || target.node.table.kind !== 'literal') return false
@@ -439,9 +490,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable,
+  return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia,
     table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
     settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
+    focus() { if (editor.isEditable) view.focus(); else refocus = true },
     restoreSelection(selected) {
       if (composition) return false
       const anchor = mappedPosition(selected.anchor), head = mappedPosition(selected.head)

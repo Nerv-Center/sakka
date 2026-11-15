@@ -10,6 +10,7 @@
     "bold": "Bold",
     "italic": "Italic",
     "insertLink": "Insert link",
+    "image": "Image",
     "bulletedList": "Bulleted list",
     "insert": "Insert",
     "table": "Table",
@@ -151,5 +152,33 @@
     "couldNotLoadImage": "Could not load image: {name}",
     "couldNotLoadVideo": "Could not load video: {name}",
     "youtubeVideo": "YouTube video: {title}"
+  },
+  "imageDialog": {
+    "title": "Insert image",
+    "insert": "Insert",
+    "cancel": "Cancel",
+    "close": "Close",
+    "search": "Search images",
+    "filter": "Filter images",
+    "thisPost": "This post ({n})",
+    "allMedia": "All media ({n})",
+    "upload": "Upload",
+    "loading": "Loading images",
+    "empty": "No images in this space yet.",
+    "noMatches": "No matches",
+    "loadFailed": "Could not load images.",
+    "retry": "Retry"
+  },
+  "upload": {
+    "failed": "Upload failed: {reason}.",
+    "reason": {
+      "too_large": "the file is too large",
+      "signed_out": "you are signed out",
+      "name_taken": "a file with this name already exists",
+      "unsupported_type": "this file type is not supported",
+      "timed_out": "the upload took too long",
+      "no_response": "the server did not respond",
+      "server": "the server returned an error"
+    }
   }
 }

@@ -7,7 +7,7 @@ import type { LspConfig } from '../../composables/useCodemirror'
 import { runSourceCommand } from '../../editor/visual/source-commands'
 import { createCoordinates } from '../../editor/visual/source-coordinates'
 import { encodeTableInput } from '../../editor/visual/table-content'
-import type { EditorMediaOperations, EditorPreview, PasteMode } from '../../editor/visual/editor-host'
+import type { EditorMediaOperations, EditorPreview, MediaItem, PasteMode } from '../../editor/visual/editor-host'
 import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
@@ -17,13 +17,14 @@ import ManagedSourceEditor from './ManagedSourceEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import TableImportDialog from './TableImportDialog.vue'
+import InsertImageDialog from './InsertImageDialog.vue'
 
 const props = withDefaults(defineProps<{ session: SourceSession; preview: EditorPreview; media: EditorMediaOperations; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
 const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
-const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'link' | 'preview'>(null), notice = ref('')
-const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref('')
+const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'link' | 'preview'>(null), notice = ref('')
+const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref(''), imageNames = ref<string[]>([])
 const parser = createDocumentProjection(props.session)
 let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 let pendingVisualSelection: RawSelection | undefined
@@ -49,6 +50,7 @@ async function command(id: string) {
   const session = props.session; notice.value = ''
   if (id === 'undo' || id === 'redo') { if (mode.value === 'visual') visual.value?.[id](); else session[id](); return }
   if (id === 'table') { tableError.value = ''; modal.value = 'table'; return }
+  if (id === 'image') { imageNames.value = postImages(); modal.value = 'image'; return }
   if (id === 'link') {
     const body = session.snapshot().document.body, coordinates = createCoordinates(body), a = coordinates.rawByteToUtf16(remembered.anchor), b = coordinates.rawByteToUtf16(remembered.head)
     linkText.value = typeof a === 'number' && typeof b === 'number' ? body.slice(Math.min(a, b), Math.max(a, b)) : ''
@@ -93,6 +95,16 @@ function importTable(value: { input: ParsedTable; provenance?: ImportProvenance 
   if (inserted) modal.value = null
   else tableError.value = t('table.insertionError')
 }
+/** The distinct image sources the document's media blocks name. */
+function postImages(): string[] {
+  const names = parser.projection.value.nodes.flatMap(node => node.kind === 'editable' && node.role === 'media' && node.media?.kind === 'image' ? [node.media.source.value] : [])
+  return [...new Set(names)]
+}
+async function insertImage(item: MediaItem) {
+  modal.value = null
+  await settled(); if (!active) return
+  if (visual.value?.insertMedia({ call: 'media', name: item.name })) visual.value?.focus()
+}
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
 function focus() { if (mode.value === 'source') source.value?.focus(); else visual.value?.focus() }
@@ -115,6 +127,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
     </div>
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
+    <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
@@ -10,11 +10,12 @@ import { visualExtensions, type WritingViewLabels } from '../../editor/visual/ti
 import { testLabels, testMedia } from '../../editor/visual/test-labels'
 import { projectionFixture } from '../../editor/visual/test-projections'
 import { attachVisualEditor } from '../../editor/visual/tiptap-adapter'
-import { MediaUploadError, type EditorMediaOperations } from '../../editor/visual/editor-host'
+import { MediaUploadError, type EditorMediaOperations, type MediaItem } from '../../editor/visual/editor-host'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
+import InsertImageDialog from './InsertImageDialog.vue'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
 // The build compiles locale JSON to message ASTs: static text, or items that mix text and named parameters.
@@ -65,6 +66,16 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
   wrapper.get('textarea').element.dispatchEvent(event)
   await wrapper.vm.$nextTick()
 }
+// File names and sizes in the image dialog are data, not locale strings.
+const images: MediaItem[] = [{ name: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, kind: 'image' }]
+const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png']
+async function mountImageDialog(list: () => Promise<MediaItem[]>, after?: (wrapper: VueWrapper) => Promise<void>, upload: EditorMediaOperations['upload'] = async () => { throw new MediaUploadError('too_large') }) {
+  const media: EditorMediaOperations = { list, resolve: async () => undefined, upload }
+  const wrapper = keep(mount(InsertImageDialog, { props: { media, usedNames: ['blog/cat.png'], title: '⟦Insert image⟧', confirmLabel: '⟦Insert⟧' }, global, attachTo: document.body }))
+  await flushPromises()
+  await after?.(wrapper)
+  return wrapper.element
+}
 function mountWritingEditor() {
   const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
   return keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview, media: testMedia }, global, attachTo: document.body }))
@@ -95,7 +106,7 @@ const components: [string, () => Promise<Element>][] = [
   }],
   ['ManagedWritingToolbar', async () => {
     const wrapper = keep(mount(ManagedWritingToolbar, { props: { mode: 'visual' }, global, attachTo: document.body }))
-    await wrapper.get('.text-button').trigger('click')
+    await wrapper.get('.text-button[aria-expanded]').trigger('click')
     return wrapper.element
   }],
   ['WritingEditor', async () => {
@@ -106,12 +117,28 @@ const components: [string, () => Promise<Element>][] = [
     return wrapper.element
   }],
   ['TableImportDialog', async () => keep(mount(TableImportDialog, { props: { insertionError: '⟦x⟧' }, global, attachTo: document.body })).element],
+  ['InsertImageDialog with images and a failed upload', () => mountImageDialog(async () => images, async wrapper => {
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['x'], 'new.png', { type: 'image/png' })] })
+    await input.trigger('change'); await flushPromises()
+    expect(wrapper.text()).toContain('⟦the file is too large⟧')
+  })],
+  ['InsertImageDialog while an upload runs', () => mountImageDialog(async () => images, async wrapper => {
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['x'], 'new.png', { type: 'image/png' })] })
+    await input.trigger('change')
+    expect(wrapper.find('progress').exists()).toBe(true)
+  }, () => new Promise(() => {}))],
+  ['InsertImageDialog with no matches', () => mountImageDialog(async () => images, async wrapper => { await wrapper.get('input[type="search"]').setValue('dog') })],
+  ['InsertImageDialog while loading', () => mountImageDialog(() => new Promise(() => {}))],
+  ['InsertImageDialog when loading failed', () => mountImageDialog(async () => { throw new Error('offline') })],
+  ['InsertImageDialog empty', () => mountImageDialog(async () => [])],
 ]
 
 it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {
   const strings = visibleStrings(await mountIt())
   expect(strings.length).toBeGreaterThan(0)
-  expect(strings.filter(value => !/^⟦.*⟧$/.test(value))).toEqual([])
+  expect(strings.filter(value => !/^⟦.*⟧$/.test(value) && !imageData.includes(value))).toEqual([])
 })
 
 it('passes translated labels to the node views', () => {
