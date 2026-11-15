@@ -102,18 +102,33 @@ it('shows the new state after a change', async () => {
   expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(50)
 })
 
-it('keeps a chosen value until the state reports it', async () => {
+it('keeps the slider at the value the writer moved it to until reset', async () => {
   const wrapper = mountControls()
   await drag(wrapper, '60'); await wrapper.get('input[type="range"]').trigger('change')
-  await drag(wrapper, '80'); await wrapper.get('input[type="range"]').trigger('change')
-  // The first change lands; the second is still on its way.
-  await wrapper.setProps({ state: { ...state, widthPercent: 60 } })
-  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(80)
-  await wrapper.setProps({ state: { ...state, widthPercent: 80 } })
   await wrapper.setProps({ state: { ...state, widthPercent: 40 } })
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(60)
+  ;(wrapper.vm as unknown as { reset(): void }).reset(); await wrapper.vm.$nextTick()
   expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(40)
+  await wrapper.setProps({ state: { ...state, widthPercent: 30 } })
+  expect(wrapper.getComponent(RangeSlider).props('modelValue')).toBe(30)
 })
-
+it('keeps a text draft while the field has focus, and shows the state once it has not', async () => {
+  const wrapper = mountControls()
+  const caption = field(wrapper, 'Caption'), input = caption.element as HTMLInputElement
+  input.focus(); input.value = 'Draft'; await caption.trigger('input')
+  await wrapper.setProps({ state: { ...state, caption: 'Other' } })
+  expect(input.value).toBe('Draft')
+  input.blur()
+  await wrapper.setProps({ state: { ...state, caption: 'Later' } })
+  expect(input.value).toBe('Later')
+})
+it('compares a chosen value with the state', async () => {
+  const wrapper = mountControls()
+  await segments(wrapper, 'Align').get('button[aria-label="Right"]').trigger('click')
+  await segments(wrapper, 'Align').get('button[aria-label="Right"]').trigger('click')
+  expect(wrapper.emitted('change')).toEqual([[{ name: 'align', value: 'right' }], [{ name: 'align', value: 'right' }]])
+  expect(segments(wrapper, 'Align').props('modelValue')).toBe('center')
+})
 it('reset shows the state again in every control', async () => {
   const wrapper = mountControls()
   await field(wrapper, 'Caption').setValue('Refused')

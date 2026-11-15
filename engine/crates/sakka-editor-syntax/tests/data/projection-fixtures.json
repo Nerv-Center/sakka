@@ -18735,5 +18735,136 @@
       },
       "mediaInsertionEnd": 34
     }
+  },
+  {
+    "name": "media-edit-two-pictures",
+    "body": "#import \"sakka.typ\": media\n\n#media(\"x.jpg\")\n\nb\n\n#media(\"y.jpg\", caption: [Sunset])",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 82,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 43
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 43,
+            "to": 43
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "x.jpg",
+              "valueRange": {
+                "from": 35,
+                "to": 42
+              }
+            },
+            "arguments": [],
+            "appendAt": 42
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 43,
+            "to": 45
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 45,
+            "to": 46
+          },
+          "text": "b"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 46,
+            "to": 48
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 48,
+            "to": 82
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 82,
+            "to": 82
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "y.jpg",
+              "valueRange": {
+                "from": 55,
+                "to": 62
+              }
+            },
+            "arguments": [
+              {
+                "name": "caption",
+                "range": {
+                  "from": 64,
+                  "to": 81
+                },
+                "valueRange": {
+                  "from": 73,
+                  "to": 81
+                },
+                "removeRange": {
+                  "from": 62,
+                  "to": 81
+                },
+                "value": {
+                  "kind": "content",
+                  "text": "Sunset"
+                }
+              }
+            ],
+            "appendAt": 81
+          }
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 82,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
   }
 ]

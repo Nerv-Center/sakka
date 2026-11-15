@@ -192,66 +192,63 @@ describe('image controls', () => {
   })
 
   const picture = (body: string) => /#media\([^)]*\)/.exec(body)?.[0]
-  it('applies a second width release once the first one is parsed, each as its own undo step', async () => {
+  const slider = (wrapper: VueWrapper) => (wrapper.get('.image-controls input[type="range"]').element as HTMLInputElement).value
+  const captionField = (wrapper: VueWrapper) => wrapper.findAll('.image-controls label').find(label => label.text().startsWith('Caption'))!.get('input')
+  it('ignores a width release while the previous one waits for its parse', async () => {
     const { wrapper, body, session } = await selectPicture('media-edit-text-after')
     await release(wrapper, '50'); await release(wrapper, '75')
-    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
+    expect(wrapper.get('.image-controls').attributes('aria-busy')).toBe('true')
     await parse(session, 'media-edit-text-after-width')
-    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 75%)')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
+    expect(slider(wrapper)).toBe('50')
+    expect(wrapper.get('.image-controls').attributes('aria-busy')).toBeUndefined()
     expect(wrapper.find('.editor-notice').exists()).toBe(false)
-    expect(picture(session.undo()!.document.body)).toBe('#media("x.jpg", width: 50%)')
     expect(session.undo()!.document.body).toBe(body)
   })
 
-  it('makes one change of three width changes queued while the view waits', async () => {
-    const { wrapper, session } = await selectPicture('media-edit-text-after')
+  it('shows the undone width after an undo made before the parse, and takes the same width again', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-text-after')
     await release(wrapper, '50')
-    for (const value of ['60', '70', '80']) await release(wrapper, value)
-    await parse(session, 'media-edit-text-after-width')
-    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 80%)')
-    expect(picture(session.undo()!.document.body)).toBe('#media("x.jpg", width: 50%)')
+    await wrapper.get('button[title="Undo"]').trigger('click'); await flushPromises()
+    expect(session.snapshot().document.body).toBe(body)
+    expect(slider(wrapper)).toBe('100')
+    await release(wrapper, '50')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
   })
 
-  it('drops a change queued after Remove', async () => {
-    const { wrapper, session } = await selectPicture('media-edit-text-after')
-    await release(wrapper, '50')
-    await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Remove')!.trigger('click')
-    await release(wrapper, '75')
-    await parse(session, 'media-edit-text-after-width')
-    expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\na\n\nb')
-    expect(wrapper.find('.editor-notice').exists()).toBe(false)
-    expect(wrapper.findComponent(ImageControls).exists()).toBe(false)
+  it('shows no caption after undoing a caption that reads back differently, and takes it again', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-bare')
+    await captionField(wrapper).setValue('Wait...'); await flushPromises()
+    await parse(session, 'media-edit-caption-shorthand')
+    await wrapper.get('button[title="Undo"]').trigger('click'); await flushPromises()
+    expect(session.snapshot().document.body).toBe(body)
+    expect((captionField(wrapper).element as HTMLInputElement).value).toBe('')
+    await captionField(wrapper).setValue('Wait...'); await flushPromises()
+    expect(session.snapshot().document.body).toBe(projectionFixture('media-edit-caption-shorthand').body)
   })
 
-  it('applies a change queued after Replace to the new file', async () => {
-    const { wrapper, session } = await selectPicture('media-edit-text-after', { ...testMedia, list: async () => [{ name: 'y.jpg', url: '/media/y.jpg', size: 2048, kind: 'image' }] })
+  it('shows the next picture its own caption', async () => {
+    const { wrapper } = await selectPicture('media-edit-two-pictures')
+    await captionField(wrapper).setValue('Wait...'); await flushPromises()
+    await wrapper.findAll('figure.visual-media')[1]!.trigger('mousedown', { button: 0 }); await flushPromises()
+    expect(wrapper.getComponent(ImageControls).props('state').name).toBe('y.jpg')
+    expect((captionField(wrapper).element as HTMLInputElement).value).toBe('Sunset')
+  })
+
+  it('applies a change to the picture shown after a Replace undone before its parse', async () => {
+    const { wrapper, body, session } = await selectPicture('media-edit-text-after', { ...testMedia, list: async () => [{ name: 'y.jpg', url: '/media/y.jpg', size: 2048, kind: 'image' }] })
     await wrapper.findAll('.image-controls-actions button').find(button => button.text() === 'Replace')!.trigger('click')
     await flushPromises()
     const dialog = wrapper.findComponent(InsertImageDialog)
     await dialog.get('.image-card').trigger('click')
     await dialog.findAll('button').find(button => button.text() === 'Replace')!.trigger('click')
     await flushPromises()
-    await release(wrapper, '50')
     expect(picture(session.snapshot().document.body)).toBe('#media("y.jpg")')
-    // "x.jpg" and "y.jpg" have the same length, so the parse differs only in the source name.
-    const { projection } = projectionFixture('media-edit-text-after')
-    parsed.current!.value = { ...projection, revision: session.snapshot().revision,
-      nodes: projection.nodes.map(node => node.kind === 'editable' && node.media ? { ...node, media: { ...node.media, source: { ...node.media.source, value: 'y.jpg' } } } : node) }
-    await flushPromises()
-    expect(picture(session.snapshot().document.body)).toBe('#media("y.jpg", width: 50%)')
-    expect(wrapper.find('.editor-notice').exists()).toBe(false)
-  })
-
-  it('shows the undone width as soon as the undo is drawn', async () => {
-    const { wrapper, session } = await selectPicture('media-edit-text-after')
+    await wrapper.get('button[title="Undo"]').trigger('click'); await flushPromises()
+    expect(session.snapshot().document.body).toBe(body)
+    await parse(session, 'media-edit-text-after')
     await release(wrapper, '50')
-    await parse(session, 'media-edit-text-after-width')
-    await wrapper.get('button[title="Undo"]').trigger('click')
-    await flushPromises()
-    // The parser has not answered yet; the panel reads the view that is drawn.
-    expect(parsed.current!.value.revision).toBeLessThan(session.snapshot().revision)
-    expect(wrapper.getComponent(ImageControls).props('state').widthPercent).toBeUndefined()
-    expect((wrapper.get('.image-controls input[type="range"]').element as HTMLInputElement).value).toBe('100')
+    expect(picture(session.snapshot().document.body)).toBe('#media("x.jpg", width: 50%)')
   })
 
   it('shows the source caption again after a refused caption', async () => {
