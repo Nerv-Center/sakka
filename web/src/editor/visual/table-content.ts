@@ -66,7 +66,7 @@ export function encodeInline(runs: InlineRun[], context: LiteralContext, openMar
     // each pass drops at least one run. Every input node was charged on the first pass.
     const charged: InlineBudget = { charge() {}, maxBytes: budget.maxBytes }
     for (;;) {
-      const inWord = result.spans.filter(span => wordDelimiter(result.cell.raw, span.mark, context))
+      const inWord = result.spans.filter(span => wordDelimiter(result.cell.raw, span, context))
       if (!inWord.length) return result.cell
       for (const span of inWord) for (const run of span.runs) plain.add(run)
       result = encodeRuns(runs, context, openMarks, charged, plain)
@@ -77,34 +77,36 @@ export function encodeInline(runs: InlineRun[], context: LiteralContext, openMar
   }
 }
 
-/** Whether a strong or emphasis mark's opener or closer has a word character directly on both sides. */
-function wordDelimiter(raw: string, mark: InlineMark, context: LiteralContext): boolean {
-  const source = new TextEncoder().encode(raw), decoder = new TextDecoder()
-  const before = (at: number) => lastScalar(at ? decoder.decode(source.subarray(Math.max(0, at - 4), at)) : context.before)
-  const after = (at: number) => { const value = at < source.length ? decoder.decode(source.subarray(at, at + 4)) : context.after; return value ? String.fromCodePoint(value.codePointAt(0)!) : '' }
+/** Whether a strong or emphasis span's opener or closer has a word character directly on both sides. */
+function wordDelimiter(raw: string, span: Span, context: LiteralContext): boolean {
+  // Both delimiters are one UTF-16 unit, so their neighbours are found by string index.
+  const before = (at: number) => at ? lastScalar(raw.slice(Math.max(0, at - 2), at)) : lastScalar(context.before)
+  const after = (at: number) => { const value = at < raw.length ? raw : context.after, index = at < raw.length ? at : 0; return index < value.length ? String.fromCodePoint(value.codePointAt(index)!) : '' }
   const inWord = (at: number) => wordy(before(at)) && wordy(after(at + 1))
-  return inWord(mark.range.from) || inWord(mark.range.to - 1)
+  return inWord(span.opener) || inWord(span.closer)
 }
 
-type Span = { mark: InlineMark; runs: InlineRun[] }
+/** A strong or emphasis span with the string indices of its opener and closer in the raw result. */
+type Span = { runs: InlineRun[]; opener: number; closer: number }
 function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: InlineMark['kind'][], budget: InlineBudget, plain: ReadonlySet<InlineRun>): { cell: EncodedCell; spans: Span[] } {
   const spans: Span[] = []
-  let raw = '', text = '', offset = 0, displayBytes = 0
+  let text = '', offset = 0, displayBytes = 0
+  const raw = rawWriter()
   const children: InlineNode[] = [], openCode = openMarks.includes('code')
   const inCode = (marks: InlineMark[]) => openCode || marks.some(mark => mark.kind === 'code')
   // A piece waits until the source after it is known: the next delimiter, break or the source after the result.
   let pending: { text: string; marks: InlineMark[] } | undefined
-  function append(value: string) { flush(value); raw += value; offset += bytes(value) }
+  function append(value: string) { flush(value); raw.write(value); offset += bytes(value) }
   function flush(next: string) {
     if (!pending) return
     const { text: piece, marks } = pending
     pending = undefined
     // A piece starts a line where the context does, or right after a link's `[`, which opens a content block.
-    const lineStart = raw ? /\[[ \t]*$/.test(raw) : context.lineStart
-    const encoded = encodeLiteral(piece, { before: (context.before + raw).slice(-32), after: next, lineStart }, inCode(marks))
+    const lineStart = raw.length ? raw.afterBracket : context.lineStart
+    const encoded = encodeLiteral(piece, { before: (context.before + raw.tail).slice(-32), after: next, lineStart }, inCode(marks))
     if (!encoded) fail()
     const from = offset
-    raw += encoded!.raw; offset += bytes(encoded!.raw); text += piece
+    raw.write(encoded!.raw); offset += bytes(encoded!.raw); text += piece
     const previous = children.at(-1)
     const adjacent = previous?.kind === 'text' && previous.range.to === from && previous.marks.length === marks.length && previous.marks.every((mark, index) => mark === marks[index])
     const display = adjacent ? previous.text.length : 0
@@ -149,7 +151,7 @@ function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: Inli
       if (run.kind === 'link' && !safeLink(run.href)) fail()
       const opening = run.kind === 'strong' ? '*' : run.kind === 'emphasis' ? '_' : run.kind === 'code' ? '`' : `#link(${JSON.stringify((run as Extract<InlineRun, { kind: 'link' }>).href)})[`
       const closing = run.kind === 'link' ? ']' : opening
-      flush(opening); const from = offset; append(opening)
+      flush(opening); const from = offset, opener = raw.length; append(opening)
       const mark: InlineMark = { kind: run.kind as InlineMark['kind'], range: { from, to: 0 }, contentRange: { from: offset, to: 0 }, ...(run.kind === 'link' ? { href: run.href } : {}) }
       const nestedMarks = [...marks, mark]
       let span = run as Exclude<InlineRun, { kind: 'text' | 'break' }>
@@ -166,13 +168,38 @@ function encodeRuns(input: InlineRun[], context: LiteralContext, openMarks: Inli
       }
       flush(closing)
       if (offset === mark.contentRange.from) fail()
+      const closer = raw.length
       mark.contentRange.to = offset; append(closing); mark.range.to = offset
-      if (run.kind === 'strong' || run.kind === 'emphasis') spans.push({ mark, runs: shared })
+      if (run.kind === 'strong' || run.kind === 'emphasis') spans.push({ runs: shared, opener, closer })
     }
   }
   visit(input, [], 0)
   flush(context.after)
-  return { cell: { raw, text, children }, spans }
+  return { cell: { raw: raw.join(), text, children }, spans }
+}
+/**
+ * The raw result, written in pieces. Joining the string once at the end and keeping only its end
+ * for the lookbehind keeps each write from copying everything written before it.
+ */
+function rawWriter() {
+  const parts: string[] = []
+  const writer = {
+    length: 0,
+    /** The last 64 UTF-16 units written. */
+    tail: '',
+    /** Whether the result ends with `[` and then only spaces or tabs: a link's content block, where a line starts. */
+    afterBracket: false,
+    write(value: string) {
+      parts.push(value)
+      writer.length += value.length
+      writer.tail = (writer.tail + value.slice(-64)).slice(-64)
+      let at = value.length
+      while (at && (value[at - 1] === ' ' || value[at - 1] === '\t')) at--
+      if (at) writer.afterBracket = value[at - 1] === '['
+    },
+    join: () => parts.join(''),
+  }
+  return writer
 }
 function safeLink(value: string): boolean {
   if (typeof value !== 'string' || value.length > 16384 || !/^(https?:\/\/|mailto:)/i.test(value) || [...value].some(char => char.trim() === '' || char === '\\' || char.charCodeAt(0) < 32 || char.charCodeAt(0) >= 127 && char.charCodeAt(0) <= 159)) return false

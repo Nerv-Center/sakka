@@ -3,7 +3,7 @@
  * the parser. One block goes in inline through the range planner; several blocks split the block
  * they land in. Pasted text is always escaped as text, never read as Typst.
  */
-import { displayText, guardEnumMarker, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
+import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
 import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
 import { createCoordinates } from './source-coordinates'
 import { MAX_BODY_BYTES } from './source-session'
@@ -12,7 +12,7 @@ import { editMapper, isTable, offsetInline } from './table-projection'
 import type { InlineRun } from './clipboard'
 import type { PastedBlock } from './clipboard-content'
 import type { EditRejected, RawSelection, SourceSnapshot } from './document-types'
-import type { ByteRange, EditableNode, InlineMark, InlineNode, ProjectionCapability, ProjectionNode, Projection, RawEdit } from './types'
+import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralRun, ProjectionCapability, ProjectionNode, Projection, RawEdit } from './types'
 
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
 const size = (text: string) => encoder.encode(text).length
@@ -93,6 +93,8 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
   if (typeof eol !== 'string') return reject('invalid_boundary')
 
   const kinds = blocks.map(block => kindOf(block, S))
+  const ending = lineEnding(projection, end, raw, kinds.at(-1)!)
+  if (!ending) return reject('unsupported_edit')
   const roles = [S.role as Kind['role'], ...kinds.slice(1).map(kind => kind.role)]
   // Neighbouring list items are one list; every other pair of blocks is separated by a blank line.
   const separators = roles.map((role, index) => index && roles[index - 1] === 'listItem' && role === 'listItem' ? eol : eol + eol)
@@ -120,8 +122,9 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
     at = encodedAt + size(encoded.raw)
     if (!last) { nodes.push(blockNode(kind, blockFrom, contentFrom, at, encoded.children.map(child => offsetInline(child, encodedAt)), revision)); continue }
     caret = at
-    lastNode = lowerNode({ end, to, kind, blockFrom, contentFrom, encodedAt, children: encoded.children, openers, delta: at - to, revision })
-    nodes.push(lastNode)
+    const lower = lowerNode({ end, to, kind, blockFrom, contentFrom, encodedAt, children: encoded.children, openers, delta: at - to, revision, ...ending })
+    lastNode = lower[0]
+    nodes.push(...lower)
   }
   const delta = size(insert) - (to - from)
 
@@ -141,7 +144,7 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
   if (joints.includes(from - 1)) caret++
   if (guarded.period !== undefined && guarded.period < caret) caret++
   const map = editMapper(edits)
-  const after = projection.nodes.slice(end.index + 1).map(node => shiftNode(node, grown, map))
+  const after = projection.nodes.slice(end.index + (ending.absorb ? 2 : 1)).map(node => shiftNode(node, grown, map))
   return {
     transaction: { baseRevision: plan.snapshot.revision, origin: 'visual', edits, selection: plan.selection, selectionAfter: { anchor: caret, head: caret, affinity: 'after' }, historyGroup: plan.historyGroup },
     projection: { ...projection, revision: revision + 1, byteLength: raw.length + grown, nodes: [...projection.nodes.slice(0, start.index), ...middle, ...after],
@@ -205,9 +208,56 @@ function blockNode(kind: Kind, blockFrom: number, contentFrom: number, to: numbe
   return node
 }
 
-type Lower = { end: End; to: number; kind: Kind; blockFrom: number; contentFrom: number; encodedAt: number; children: InlineNode[]; openers: string[]; delta: number; revision: number }
-/** The last pasted block: its prefix, openers for the marks open at `to`, its content and the text after `to`. */
-function lowerNode(plan: Lower): EditableNode {
+type Ending = { cut?: number; absorb?: EditableNode }
+const lineEnd = (byte: number) => byte === 10 || byte === 13
+/**
+ * How the last block meets what follows when the paste changes the kind of the block holding `to`.
+ * Typst ends a heading at its line ending, and a list item at a line ending not followed by
+ * indentation; a paragraph runs on over a single line ending. A new heading or list item is
+ * `cut` at that line ending, and the rest of the old block stays: a whitespace node, or a
+ * paragraph holding the rest of a wrapped one. A new paragraph takes in the whitespace node after
+ * a heading or list item when a heading, list item or the end of the body follows it. Undefined
+ * when Typst would join a line the user did not paste into the new paragraph, nest a list under
+ * the new item, or the rest holds a block or a comment.
+ */
+function lineEnding(projection: Projection, end: End, raw: Uint8Array, kind: Kind): Ending | undefined {
+  const E = end.text!.node
+  if (kind.role === E.role) return {}
+  if (kind.role) {
+    for (const child of end.text!.children) {
+      if (child.kind !== 'text') continue
+      for (const map of child.maps) {
+        const bytes = raw.subarray(map.range.from, map.range.to)
+        if (map.range.from < end.at || !bytes.some(lineEnd)) continue
+        if (map.kind !== 'space') return undefined
+        // Spaces or tabs after the line ending: the next line continues a list item, or nests a list under it.
+        const indented = !lineEnd(bytes[bytes.length - 1]!)
+        if (kind.role === 'listItem' && indented) {
+          if (map.range.to === E.range.to) return undefined
+          continue
+        }
+        const cut = map.range.from
+        const rest = end.text!.children.some(item => item.kind !== 'text' && item.range.from >= cut) || (E.trivia ?? []).some(item => item.to > cut)
+        return rest ? undefined : { cut }
+      }
+    }
+    return {}
+  }
+  const next = projection.nodes[end.index + 1]
+  if (!next || next.range.from !== E.range.to) return {}
+  if (next.kind === 'opaque') return raw.subarray(next.range.from, next.range.to).every(byte => byte === 32 || byte === 9 || lineEnd(byte)) ? {} : undefined
+  if (next.kind !== 'editable' || next.role || next.text.trim()) return undefined
+  const following = projection.nodes[end.index + 2]
+  return !following || following.kind === 'editable' && (following.role === 'heading' || following.role === 'listItem') ? { absorb: next } : undefined
+}
+
+type Lower = Ending & { end: End; to: number; kind: Kind; blockFrom: number; contentFrom: number; encodedAt: number; children: InlineNode[]; openers: string[]; delta: number; revision: number }
+/**
+ * The last pasted block: its prefix, openers for the marks open at `to`, its content and the text
+ * after `to` up to `cut`, with the whitespace node it takes in. A cut leaves the rest of the old
+ * block as a block of its own.
+ */
+function lowerNode(plan: Lower): EditableNode[] {
   const { end, to, delta } = plan, E = end.text!.node, B = end.text!.run?.marks ?? []
   let cursor = plan.contentFrom
   const starts = B.map((mark, index) => { const from = cursor; cursor += size(plan.openers[index]!); return { mark, from, contentFrom: cursor } })
@@ -224,18 +274,34 @@ function lowerNode(plan: Lower): EditableNode {
     const value = offsetInline(child, plan.encodedAt)
     return value.kind === 'text' ? { ...value, marks: [...inherited, ...value.marks] } : value
   })
+  const cut = plan.cut ?? E.range.to, rest: InlineNode[] = []
   for (const child of end.text!.children) {
-    if (child === end.text!.run) {
-      const at = rawToDisplay(child, to)!
-      if (at < child.text.length) children.push(moved(sliceRun(child, at, child.text.length)))
-    } else if (child.range.from >= to && !(child.kind === 'text' && !child.text)) children.push(moved(child))
+    if (child.kind === 'text' && !child.text) continue
+    const begin = child === end.text!.run ? rawToDisplay(child, to)! : child.range.from >= to ? 0 : undefined
+    if (begin === undefined) continue
+    if (child.range.to <= cut) {
+      if (!begin) children.push(moved(child))
+      else if (begin < (child as LiteralRun).text.length) children.push(moved(sliceRun(child as LiteralRun, begin, (child as LiteralRun).text.length)))
+      continue
+    }
+    if (child.range.from >= cut && !begin) { rest.push(moved(child)); continue }
+    // A text run across the cut: its line ending and what follows stay with the rest.
+    const run = child as LiteralRun, split = rawToDisplay(run, cut)!
+    if (begin < split) children.push(moved(sliceRun(run, begin, split)))
+    rest.push(moved(sliceRun(run, split, run.text.length)))
   }
-  const node = blockNode(plan.kind, plan.blockFrom, plan.contentFrom, E.range.to + delta, children, plan.revision)
+  if (plan.absorb) children.push(...inlineNodes(plan.absorb).map(moved))
+  const node = blockNode(plan.kind, plan.blockFrom, plan.contentFrom, (plan.absorb?.range.to ?? cut) + delta, children, plan.revision)
   // A block the parser left ambiguous or holding comments only allows literal edits until it parses again.
-  if (E.capabilities?.length === 1 && E.capabilities[0] === 'replace') node.capabilities = ['replace']
+  const literalOnly = E.capabilities?.length === 1 && E.capabilities[0] === 'replace'
+  if (literalOnly) node.capabilities = ['replace']
   const trivia = (E.trivia ?? []).filter(item => item.from >= to).map(shift)
   if (trivia.length) node.trivia = trivia
-  return node
+  if (plan.cut === undefined) return [node]
+  const kept = joinRuns(rest)
+  const after: EditableNode = { kind: 'editable', range: shift({ from: cut, to: E.range.to }), text: displayText(kept), children: kept, structuralRevision: plan.revision }
+  if (literalOnly) after.capabilities = ['replace']
+  return [node, after]
 }
 
 /** The line ending between two list items is shown as a space, as the parser projects it; a blank line is a separator. */

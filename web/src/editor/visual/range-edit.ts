@@ -1,4 +1,5 @@
 import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, rawToDisplay, sliceMaps, verifyRun, wordy } from './projection'
+import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline, type EncodedCell } from './table-content'
 import { editMapper, isTable, mapTableNode, offsetInline } from './table-projection'
 import type { InlineRun } from './clipboard'
@@ -10,7 +11,6 @@ const size = (text: string) => encoder.encode(text).length
 const same = (a: ByteRange, b: ByteRange) => a.from === b.from && a.to === b.to
 const point = (at: number): ByteRange => ({ from: at, to: at })
 const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
-const maxBodyBytes = 4 * 1024 * 1024
 
 /**
  * Replace raw bytes [from, to) of the base revision with rich inline content. An end at a text
@@ -134,7 +134,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
     edits = [joinEdits(raw, edits.slice(0, last + 1)), ...edits.slice(last + 1)]
   }
   const grown = edits.reduce((sum, item) => sum + size(item.insert) - item.range.to + item.range.from, 0)
-  if (raw.length + grown > maxBodyBytes) return reject('limit')
+  if (raw.length + grown > MAX_BODY_BYTES) return reject('limit')
   let caret = (keepPrefix ? deleteFrom + size(prefix) : deleteFrom) + size(encoded.raw) + (spellings.has(deleteFrom - 1) ? 1 : 0)
   if (guarded.period !== undefined && guarded.period < caret) caret++
 

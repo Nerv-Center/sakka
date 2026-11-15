@@ -75,6 +75,28 @@ const cases: Case[] = [
   { name: 'drops control characters', source: 'two-letters', from: 1, blocks: [p('c\u0001d'), p('e\u0007')], result: 'pasted-without-controls', body: 'Acd\n\neB', caret: 6 },
   { name: 'keeps a quote in a link target', source: 'two-letters', from: 1, blocks: [p({ kind: 'link', href: 'https://x/?q="a"', children: [text('l')] })],
     result: 'pasted-link-with-quote', body: 'A#link("https://x/?q=\\"a\\"")[l]B', caret: 31 },
+  // A heading or list item ends at its line ending, which stays outside as a whitespace node.
+  { name: 'pastes a list item into a paragraph before a list', source: 'intro-then-list', from: 3, blocks: [p('x'), li(false, 'y')],
+    result: 'pasted-list-item-before-list', body: 'Somx\n\n- ye intro:\n- a', caret: 9 },
+  { name: 'pastes a heading into a paragraph before a list', source: 'intro-then-list', from: 3, blocks: [p('x'), h(2, 'y')],
+    result: 'pasted-heading-before-list', body: 'Somx\n\n== ye intro:\n- a', caret: 10 },
+  { name: 'pastes a list item into a paragraph before a list with CRLF', source: 'crlf-intro-then-list', from: 2, blocks: [p('x'), li(false, 'y')],
+    result: 'pasted-crlf-list-item-before-list', body: 'Inx\r\n\r\n- ytro\r\n- a', caret: 10 },
+  { name: 'pastes a heading into a paragraph before a list with CRLF', source: 'crlf-intro-then-list', from: 2, blocks: [p('x'), h(2, 'y')],
+    result: 'pasted-crlf-heading-before-list', body: 'Inx\r\n\r\n== ytro\r\n- a', caret: 11 },
+  // A paragraph covers the line ending before a heading or list item.
+  { name: 'pastes paragraphs into a heading before a list item', source: 'heading-then-list-item', from: 3, blocks: [p('x'), p('y')],
+    result: 'pasted-paragraph-after-heading', body: '= Ax\n\nyB\n- C', caret: 7 },
+  { name: 'pastes paragraphs over a list item before another', source: 'paragraph-then-two-items', from: 1, to: 7, blocks: [p('x'), p('y')],
+    result: 'pasted-paragraph-after-list-item', body: 'Px\n\nyB\n- C', caret: 5 },
+  { name: 'pastes paragraphs into a heading at the end of the body', source: 'heading-at-body-end', from: 3, blocks: [p('x'), p('y')],
+    result: 'pasted-paragraph-at-body-end', body: '= Ax\n\nyB\n', caret: 7 },
+  // A heading ends at the first line ending; the rest of the paragraph stays a paragraph.
+  { name: 'pastes a heading into a wrapped paragraph', source: 'wrapped-paragraph', from: 2, blocks: [p('x'), h(2, 'y')],
+    result: 'pasted-heading-into-wrapped-paragraph', body: 'Sox\n\n== yme intro\nmore text', caret: 9 },
+  // An indented line continues a list item.
+  { name: 'pastes a list item into a paragraph with an indented line', source: 'indented-continuation', from: 2, blocks: [p('x'), li(false, 'y')],
+    result: 'pasted-list-item-into-indented-paragraph', body: 'Sox\n\n- yme intro\n  more text', caret: 8 },
 ]
 function check(entry: Case): RangePlan {
   const { body, projection } = projectionFixture(entry.source), owner = session(body), to = entry.to ?? entry.from
@@ -140,6 +162,20 @@ describe('paste into the writing view', () => {
   it('refuses several blocks from a block that holds no text', () => {
     // The selection starts in a Typst block and ends in the list item.
     expect(plan('typst-block-and-list-item', 0, 15, [p('x'), p('y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses pasting paragraphs into a heading followed by a line of text', () => {
+    // Typst would join the line after the heading into the pasted paragraph.
+    expect(plan('heading-then-line', 3, 3, [p('x'), p('y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses pasting paragraphs into a heading followed by a block on the next line', () => {
+    expect(plan('heading-then-term', 3, 3, [p('x'), p('y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses pasting a list item into a paragraph before an indented list', () => {
+    // The indented list would nest under the new list item.
+    expect(plan('intro-then-indented-list', 3, 3, [p('x'), li(false, 'y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
   it('refuses a stale projection', () => {

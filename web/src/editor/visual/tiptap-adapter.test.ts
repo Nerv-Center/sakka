@@ -374,26 +374,30 @@ describe('paste', () => {
     expect(rejected).not.toHaveBeenCalled()
     expect(session.undo()?.document.body).toBe('A B')
   })
+  // A heading tells the modes apart: formatted writes `== `, plain writes a paragraph.
+  const blocks = '<p>x</p><h2>y</h2>'
+  const shortcut = () => new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
   it('Ctrl+Shift+V pastes plain text even when HTML is present', () => {
     const { editor, session } = fixture('AB')
     select(editor, 2)
-    const shortcut = new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
-    editor.view.dom.dispatchEvent(shortcut)
+    const event = shortcut()
+    editor.view.dom.dispatchEvent(event)
     // The browser's own paste follows the shortcut.
-    expect(shortcut.defaultPrevented).toBe(false)
-    paste(editor, 'x\ny', html)
+    expect(event.defaultPrevented).toBe(false)
+    paste(editor, 'x\ny', blocks)
     expect(session.snapshot().document.body).toBe('Ax\n\nyB')
   })
   it('the paste after a plain paste is formatted again', () => {
-    const { editor, session, parse } = fixture('A B')
+    const { editor, session, parse } = fixture('AB')
     select(editor, 2)
-    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
-    paste(editor, 'x', '<b>x</b>')
-    expect(session.snapshot().document.body).toBe('Ax B')
-    expect(parse(prose('Ax B', 1))).toBe(true)
+    editor.view.dom.dispatchEvent(shortcut())
+    paste(editor, 'x\ny', blocks)
+    expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+    expect(parse({ revision: 1, mode: 'visual', byteLength: 6, diagnostics: [], nodes: [{ kind: 'editable', range: range(0, 2), text: 'Ax' },
+      { kind: 'opaque', range: range(2, 4), reason: 'paragraph_separator' }, { kind: 'editable', range: range(4, 6), text: 'yB' }] })).toBe(true)
     select(editor, 1)
-    paste(editor, 'z.', '<p><i>z</i>.</p>')
-    expect(session.snapshot().document.body).toBe('_z_.Ax B')
+    paste(editor, 'z\nw', '<p>z</p><h2>w</h2>')
+    expect(session.snapshot().document.body).toBe('z\n\n== wAx\n\nyB')
   })
   it('a key after Ctrl+Shift+V clears the plain paste', () => {
     const { editor, session } = fixture('A B')
@@ -403,11 +407,28 @@ describe('paste', () => {
     paste(editor, 'x\ny', html)
     expect(session.snapshot().document.body).toBe('A *x*\n\nyB')
   })
+  it('a mouse press or leaving the editor after Ctrl+Shift+V clears the plain paste', () => {
+    for (const event of [new MouseEvent('mousedown', { bubbles: true, cancelable: true }), new FocusEvent('blur')]) {
+      const { editor, session } = fixture('AB')
+      select(editor, 2)
+      editor.view.dom.dispatchEvent(shortcut())
+      editor.view.dom.dispatchEvent(event)
+      select(editor, 2)
+      paste(editor, 'x\ny', blocks)
+      expect(session.snapshot().document.body, event.type).toBe('Ax\n\n== yB')
+    }
+  })
   it('pastes plain text when the paste mode is plain', () => {
     const { editor, session } = fixture('AB', prose('AB'), { pasteMode: () => 'plain' })
     select(editor, 2)
-    paste(editor, 'x\ny', html)
+    paste(editor, 'x\ny', blocks)
     expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+  })
+  it('pastes formatted text when the paste mode is formatted', () => {
+    const { editor, session } = fixture('AB', prose('AB'), { pasteMode: () => 'formatted' })
+    select(editor, 2)
+    paste(editor, 'x\ny', blocks)
+    expect(session.snapshot().document.body).toBe('Ax\n\n== yB')
   })
   it('does nothing for files alone or an empty clipboard, and reports a paste over the limit', () => {
     const { editor, session, rejected } = fixture('AB')

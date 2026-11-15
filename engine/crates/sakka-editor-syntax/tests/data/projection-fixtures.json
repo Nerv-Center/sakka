@@ -9044,5 +9044,1682 @@
       "canAppendTable": true,
       "tableInsertionEnd": 7
     }
+  },
+  {
+    "name": "intro-then-list",
+    "body": "Some intro:\n- a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 15,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 12
+          },
+          "text": "Some intro: ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 12
+              },
+              "text": "Some intro: ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 11
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 11,
+                    "to": 12
+                  },
+                  "display": {
+                    "from": 11,
+                    "to": 12
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 12,
+            "to": 15
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 14,
+            "to": 15
+          },
+          "prefixRange": {
+            "from": 12,
+            "to": 14
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 15
+    }
+  },
+  {
+    "name": "crlf-intro-then-list",
+    "body": "Intro\r\n- a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 10,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 7
+          },
+          "text": "Intro ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 7
+              },
+              "text": "Intro ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 5
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 5,
+                    "to": 7
+                  },
+                  "display": {
+                    "from": 5,
+                    "to": 6
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 10
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 9,
+            "to": 10
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 9
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 10
+    }
+  },
+  {
+    "name": "heading-then-list-item",
+    "body": "= AB\n- C",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "AB",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 4,
+            "to": 5
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 4,
+                "to": 5
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 4,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 5,
+            "to": 8
+          },
+          "text": "C",
+          "role": "listItem",
+          "contentRange": {
+            "from": 7,
+            "to": 8
+          },
+          "prefixRange": {
+            "from": 5,
+            "to": 7
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "paragraph-then-two-items",
+    "body": "P1\n\n- AB\n- C",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 12,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 2
+          },
+          "text": "P1"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 2,
+            "to": 4
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 4,
+            "to": 8
+          },
+          "text": "AB",
+          "role": "listItem",
+          "contentRange": {
+            "from": 6,
+            "to": 8
+          },
+          "prefixRange": {
+            "from": 4,
+            "to": 6
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 8,
+            "to": 9
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 8,
+                "to": 9
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 8,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 9,
+            "to": 12
+          },
+          "text": "C",
+          "role": "listItem",
+          "contentRange": {
+            "from": 11,
+            "to": 12
+          },
+          "prefixRange": {
+            "from": 9,
+            "to": 11
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 12
+    }
+  },
+  {
+    "name": "heading-then-line",
+    "body": "= AB\nC",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 6,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "AB",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 4,
+            "to": 6
+          },
+          "text": " C",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 4,
+                "to": 6
+              },
+              "text": " C",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 4,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 5,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 6
+    }
+  },
+  {
+    "name": "heading-then-term",
+    "body": "= AB\n/ t: d",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 11,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "AB",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 4,
+            "to": 11
+          },
+          "reason": "unsupported_syntax"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 11
+    }
+  },
+  {
+    "name": "heading-at-body-end",
+    "body": "= AB\n",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 5,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "AB",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 4,
+            "to": 5
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 4,
+                "to": 5
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 4,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 5
+    }
+  },
+  {
+    "name": "wrapped-paragraph",
+    "body": "Some intro\nmore text",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 20,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 20
+          },
+          "text": "Some intro more text",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 20
+              },
+              "text": "Some intro more text",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 10
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 10
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 10,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 10,
+                    "to": 11
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 11,
+                    "to": 20
+                  },
+                  "display": {
+                    "from": 11,
+                    "to": 20
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 20
+    }
+  },
+  {
+    "name": "indented-continuation",
+    "body": "Some intro\n  more text",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 22,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 22
+          },
+          "text": "Some intro more text",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 22
+              },
+              "text": "Some intro more text",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 10
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 10
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 10,
+                    "to": 13
+                  },
+                  "display": {
+                    "from": 10,
+                    "to": 11
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 13,
+                    "to": 22
+                  },
+                  "display": {
+                    "from": 11,
+                    "to": 20
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 22
+    }
+  },
+  {
+    "name": "pasted-list-item-before-list",
+    "body": "Somx\n\n- ye intro:\n- a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 21,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "Somx"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 4,
+            "to": 6
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 6,
+            "to": 17
+          },
+          "text": "ye intro:",
+          "role": "listItem",
+          "contentRange": {
+            "from": 8,
+            "to": 17
+          },
+          "prefixRange": {
+            "from": 6,
+            "to": 8
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 17,
+            "to": 18
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 17,
+                "to": 18
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 17,
+                    "to": 18
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 18,
+            "to": 21
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 20,
+            "to": 21
+          },
+          "prefixRange": {
+            "from": 18,
+            "to": 20
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 21
+    }
+  },
+  {
+    "name": "pasted-heading-before-list",
+    "body": "Somx\n\n== ye intro:\n- a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 22,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "Somx"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 4,
+            "to": 6
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 6,
+            "to": 18
+          },
+          "text": "ye intro:",
+          "role": "heading",
+          "contentRange": {
+            "from": 9,
+            "to": 18
+          },
+          "prefixRange": {
+            "from": 6,
+            "to": 9
+          },
+          "level": 2
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 18,
+            "to": 19
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 18,
+                "to": 19
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 18,
+                    "to": 19
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 19,
+            "to": 22
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 21,
+            "to": 22
+          },
+          "prefixRange": {
+            "from": 19,
+            "to": 21
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 22
+    }
+  },
+  {
+    "name": "pasted-crlf-list-item-before-list",
+    "body": "Inx\r\n\r\n- ytro\r\n- a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 18,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "Inx"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 3,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 13
+          },
+          "text": "ytro",
+          "role": "listItem",
+          "contentRange": {
+            "from": 9,
+            "to": 13
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 9
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 13,
+            "to": 15
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 13,
+                "to": 15
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 13,
+                    "to": 15
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 15,
+            "to": 18
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 17,
+            "to": 18
+          },
+          "prefixRange": {
+            "from": 15,
+            "to": 17
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 18
+    }
+  },
+  {
+    "name": "pasted-crlf-heading-before-list",
+    "body": "Inx\r\n\r\n== ytro\r\n- a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 19,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "Inx"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 3,
+            "to": 7
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 14
+          },
+          "text": "ytro",
+          "role": "heading",
+          "contentRange": {
+            "from": 10,
+            "to": 14
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 10
+          },
+          "level": 2
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 14,
+            "to": 16
+          },
+          "text": " ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 14,
+                "to": 16
+              },
+              "text": " ",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 14,
+                    "to": 16
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 16,
+            "to": 19
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 18,
+            "to": 19
+          },
+          "prefixRange": {
+            "from": 16,
+            "to": 18
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 19
+    }
+  },
+  {
+    "name": "pasted-paragraph-after-heading",
+    "body": "= Ax\n\nyB\n- C",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 12,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "Ax",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 4,
+            "to": 6
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 6,
+            "to": 9
+          },
+          "text": "yB ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 6,
+                "to": 9
+              },
+              "text": "yB ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 6,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 8,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 9,
+            "to": 12
+          },
+          "text": "C",
+          "role": "listItem",
+          "contentRange": {
+            "from": 11,
+            "to": 12
+          },
+          "prefixRange": {
+            "from": 9,
+            "to": 11
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 12
+    }
+  },
+  {
+    "name": "pasted-paragraph-after-list-item",
+    "body": "Px\n\nyB\n- C",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 10,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 2
+          },
+          "text": "Px"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 2,
+            "to": 4
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 4,
+            "to": 7
+          },
+          "text": "yB ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 4,
+                "to": 7
+              },
+              "text": "yB ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 4,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 6,
+                    "to": 7
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 7,
+            "to": 10
+          },
+          "text": "C",
+          "role": "listItem",
+          "contentRange": {
+            "from": 9,
+            "to": 10
+          },
+          "prefixRange": {
+            "from": 7,
+            "to": 9
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 10
+    }
+  },
+  {
+    "name": "pasted-paragraph-at-body-end",
+    "body": "= Ax\n\nyB\n",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 9,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "Ax",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 4,
+            "to": 6
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 6,
+            "to": 9
+          },
+          "text": "yB ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 6,
+                "to": 9
+              },
+              "text": "yB ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 6,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 8,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 9
+    }
+  },
+  {
+    "name": "pasted-heading-into-wrapped-paragraph",
+    "body": "Sox\n\n== yme intro\nmore text",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 27,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "Sox"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 3,
+            "to": 5
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 5,
+            "to": 17
+          },
+          "text": "yme intro",
+          "role": "heading",
+          "contentRange": {
+            "from": 8,
+            "to": 17
+          },
+          "prefixRange": {
+            "from": 5,
+            "to": 8
+          },
+          "level": 2
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 17,
+            "to": 27
+          },
+          "text": " more text",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 17,
+                "to": 27
+              },
+              "text": " more text",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 17,
+                    "to": 18
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 18,
+                    "to": 27
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 10
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 27
+    }
+  },
+  {
+    "name": "intro-then-indented-list",
+    "body": "Some intro:\n  - a",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 17,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 14
+          },
+          "text": "Some intro: ",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 14
+              },
+              "text": "Some intro: ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 11
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 11,
+                    "to": 14
+                  },
+                  "display": {
+                    "from": 11,
+                    "to": 12
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 14,
+            "to": 17
+          },
+          "text": "a",
+          "role": "listItem",
+          "contentRange": {
+            "from": 16,
+            "to": 17
+          },
+          "prefixRange": {
+            "from": 14,
+            "to": 16
+          },
+          "ordered": false,
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 17
+    }
+  },
+  {
+    "name": "pasted-list-item-into-indented-paragraph",
+    "body": "Sox\n\n- yme intro\n  more text",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 28,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 3
+          },
+          "text": "Sox"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 3,
+            "to": 5
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 5,
+            "to": 28
+          },
+          "text": "yme intro more text",
+          "role": "listItem",
+          "contentRange": {
+            "from": 7,
+            "to": 28
+          },
+          "prefixRange": {
+            "from": 5,
+            "to": 7
+          },
+          "ordered": false,
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 7,
+                "to": 28
+              },
+              "text": "yme intro more text",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 7,
+                    "to": 16
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 9
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 16,
+                    "to": 19
+                  },
+                  "display": {
+                    "from": 9,
+                    "to": 10
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 19,
+                    "to": 28
+                  },
+                  "display": {
+                    "from": 10,
+                    "to": 19
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ],
+          "capabilities": [
+            "replace",
+            "paragraph",
+            "break",
+            "inlineMark",
+            "link"
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 28
+    }
   }
 ]

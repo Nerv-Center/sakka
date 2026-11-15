@@ -431,6 +431,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
         else applyTable({ kind: 'paste', input: parsed })
         return true
       },
+      // Ctrl+Shift+V that fired no paste must not make a later mouse or menu paste plain.
+      mousedown(view, event) { plainPaste = false; return originalEvents?.mousedown?.(view, event) ?? false },
+      blur(view, event) { plainPaste = false; return originalEvents?.blur?.(view, event) ?? false },
       compositionstart(view, event) { startComposition(); return originalEvents?.compositionstart?.(view, event) ?? false },
       compositionend(view, event) { if (endTimer) clearTimeout(endTimer); endTimer = setTimeout(finishComposition, 50); return originalEvents?.compositionend?.(view, event) ?? false },
     },
