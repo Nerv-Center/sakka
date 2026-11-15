@@ -1,8 +1,8 @@
 //! Media blocks: top-level `#media(...)` and `#youtube(...)` calls that the
 //! writing view may show and edit.
 //!
-//! A call is proved only when an unrenamed `sakka.typ` import binds its name,
-//! no later top-level binding replaces it, and every argument is a literal
+//! A call is proved only when a `sakka.typ` import binds its name unrenamed,
+//! no later binding or assignment replaces it, and every argument is a literal
 //! from a fixed list. Each argument carries the byte ranges an editor needs to
 //! change or remove it without touching the others. This module does not
 //! resolve media paths or check that a file exists, and it never accepts
@@ -168,7 +168,8 @@ pub enum Alignment {
     Right,
 }
 
-/// The first top-level `#import "sakka.typ": ..` with an item list or `*`.
+/// The first top-level `#import "sakka.typ"` (renamed module or not) with an
+/// item list or `*`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SakkaImport {
@@ -214,12 +215,12 @@ impl MediaScope {
         from: usize,
         start: usize,
     ) {
-        // A renamed module binds only its new name; its items are not recognised.
-        if let Some(module) = import.new_name() {
-            if let Some(index) = CALLS.iter().position(|call| call == module.get()) {
-                self.shadow(index, from);
-            }
-            return;
+        // Typst binds a renamed module first, then the items, so
+        // `as media: media` still leaves `media` bound to sakka.typ's function.
+        if let Some(module) = import.new_name()
+            && let Some(index) = CALLS.iter().position(|call| call == module.get())
+        {
+            self.shadow(index, from);
         }
         let mut names = Vec::new();
         let (wildcard, items_end) = match import.imports() {
@@ -447,7 +448,9 @@ fn sakka_import(node: &SyntaxNode) -> Option<ast::ModuleImport<'_>> {
 }
 
 // Any binding of a media name anywhere inside a top-level expression counts:
-// a binding nested in a heading or list item still lands in the top-level scope.
+// a binding nested in a heading or list item still lands in the top-level scope,
+// and an assignment anywhere, even in a closure or block, can replace an
+// imported name in the top scope.
 fn shadowed(node: &SyntaxNode) -> [bool; 2] {
     let mut found = [false; 2];
     let mut bind = |name: Option<&str>| {
@@ -466,6 +469,15 @@ fn shadowed(node: &SyntaxNode) -> [bool; 2] {
                 for name in binding.kind().bindings() {
                     bind(Some(name.get()));
                 }
+            }
+        } else if assigns(node) {
+            // The whole left side, including a field or index base, counts.
+            let mut targets: Vec<_> = node.children().take(1).collect();
+            while let Some(target) = targets.pop() {
+                if let Some(ident) = target.cast::<ast::Ident>() {
+                    bind(Some(ident.get()));
+                }
+                targets.extend(target.children());
             }
         } else if let Some(import) = node.cast::<ast::ModuleImport>() {
             if node.diagnosis().errors {
@@ -492,6 +504,21 @@ fn shadowed(node: &SyntaxNode) -> [bool; 2] {
         stack.extend(node.children());
     }
     found
+}
+
+// `=`, a compound assignment, or a destructuring assignment.
+fn assigns(node: &SyntaxNode) -> bool {
+    use ast::BinOp as B;
+    match node.kind() {
+        K::DestructAssignment => true,
+        K::Binary => node.cast::<ast::Binary>().is_some_and(|binary| {
+            matches!(
+                binary.op(),
+                B::Assign | B::AddAssign | B::SubAssign | B::MulAssign | B::DivAssign
+            )
+        }),
+        _ => false,
+    }
 }
 
 fn contains_comment(node: &SyntaxNode) -> bool {

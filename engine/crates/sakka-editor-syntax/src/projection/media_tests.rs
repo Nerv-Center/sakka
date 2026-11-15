@@ -151,7 +151,6 @@ fn media_without_import_stays_opaque() {
 fn renamed_or_shadowed_names_stay_opaque() {
     assert_opaque("#import \"sakka.typ\": media as m\n\n#media(\"a.jpg\")");
     assert_opaque("#import \"sakka.typ\": media as m\n\n#m(\"a.jpg\")");
-    assert_opaque("#import \"sakka.typ\" as s: media\n\n#media(\"a.jpg\")");
     for shadow in [
         "#let media(x) = x",
         "#let media = image",
@@ -169,7 +168,8 @@ fn renamed_or_shadowed_names_stay_opaque() {
     let body =
         format!("{IMPORT}#let media(x) = x\n\n#import \"sakka.typ\": media\n\n#media(\"a.jpg\")");
     assert_eq!(last_node(&body)["role"], "media");
-    // A renamed-module import binds nothing, so it does not replace the name either.
+    // A renamed-module import of the same item, or one with no item list,
+    // leaves the name bound to sakka.typ.
     for import in ["#import \"sakka.typ\" as s: media", "#import \"sakka.typ\""] {
         let body = format!("{IMPORT}{import}\n\n#media(\"a.jpg\")");
         let projection = project(&body);
@@ -383,4 +383,69 @@ fn insertion_end_is_absent_without_shadowing() {
             "{body}: {projection}"
         );
     }
+}
+
+#[test]
+fn renamed_module_import_binds_its_items() {
+    let import = "#import \"sakka.typ\" as s: media";
+    let body = format!("{import}\n\n#media(\"a.jpg\")");
+    let projection = project(&body);
+    let node = projection["nodes"].as_array().unwrap().last().unwrap();
+    assert_eq!(node["role"], "media", "{projection}");
+    let reported = &projection["sakkaImport"];
+    assert_eq!(slice(&body, &reported["range"]), import, "{projection}");
+    assert_eq!(reported["itemsEnd"], json!(import.len()));
+    assert_eq!(reported["names"], json!(["media"]));
+    assert_eq!(reported["wildcard"], json!(false));
+    assert!(
+        projection.get("mediaInsertionEnd").is_none(),
+        "{projection}"
+    );
+}
+
+#[test]
+fn renamed_module_import_can_shadow() {
+    let shadow = "#import \"sakka.typ\" as s: youtube as media";
+    let body = format!("{IMPORT}{shadow}\n\n#media(\"a.jpg\")");
+    assert_opaque(&body);
+    assert_eq!(project(&body)["mediaInsertionEnd"], json!(IMPORT.len()));
+}
+
+#[test]
+fn assignment_shadows_media() {
+    for shadow in [
+        "#(media = image)",
+        "#{ media = image }",
+        "#((media, x) = (image, 1))",
+        "#{ media += none }",
+        "#let f() = { media = image }",
+        "Text [#(media = image)] more",
+    ] {
+        let body = format!("{IMPORT}{shadow}\n\n#media(\"a.jpg\")");
+        assert_opaque(&body);
+        // The bound sits at the `#` of the expression that assigns.
+        assert_eq!(
+            project(&body)["mediaInsertionEnd"],
+            json!(IMPORT.len() + shadow.find('#').unwrap()),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn byte_offsets_hold_for_crlf_and_non_ascii() {
+    let call = "#media(\"ä.jpg\",\r\n  alt: \"ø\")";
+    let body = format!("{IMPORT}Ünï 日本語\r\n\r\n{call}");
+    let node = last_node(&body);
+    assert_eq!(node["role"], "media", "{node}");
+    assert_eq!(slice(&body, &node["range"]), call);
+    let media = &node["media"];
+    assert_eq!(media["source"]["value"], "ä.jpg");
+    assert_eq!(slice(&body, &media["source"]["valueRange"]), "\"ä.jpg\"");
+    let alt = &media["arguments"][0];
+    assert_eq!(slice(&body, &alt["range"]), "alt: \"ø\"");
+    assert_eq!(slice(&body, &alt["valueRange"]), "\"ø\"");
+    assert_eq!(slice(&body, &alt["removeRange"]), ",\r\n  alt: \"ø\"");
+    let append_at = media["appendAt"].as_u64().unwrap() as usize;
+    assert_eq!(&body[append_at..], ")");
 }
