@@ -178,6 +178,20 @@ describe('paste into the writing view', () => {
     expect(plan('intro-then-indented-list', 3, 3, [p('x'), li(false, 'y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
+  it('refuses a list item before an indented line after a heading', () => {
+    // The indented line would continue the new list item.
+    expect(plan('heading-then-indented-line', 3, 3, [p('x'), li(false, 'y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses a cut inside bold that runs onto the next line', () => {
+    // The bold run keeps the new list item going past the line ending.
+    expect(plan('bold-across-lines', 2, 2, [p('x'), li(false, 'y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses a cut inside a link that runs onto the next line', () => {
+    expect(plan('link-across-lines', 2, 2, [p('x'), li(false, 'y')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
   it('refuses a stale projection', () => {
     const { body, projection } = projectionFixture('two-letters')
     const result = planPaste({ ...projection, revision: 3 }, { from: 1, to: 1 }, [p('x'), p('y')], session(body).snapshot(), { anchor: 1, head: 1, affinity: 'after' }, 'paste')

@@ -10721,5 +10721,329 @@
       "canAppendTable": true,
       "tableInsertionEnd": 28
     }
+  },
+  {
+    "name": "heading-then-indented-line",
+    "body": "= AB\n  C",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 8,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 4
+          },
+          "text": "AB",
+          "role": "heading",
+          "contentRange": {
+            "from": 2,
+            "to": 4
+          },
+          "prefixRange": {
+            "from": 0,
+            "to": 2
+          },
+          "level": 1
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 4,
+            "to": 8
+          },
+          "text": " C",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 4,
+                "to": 8
+              },
+              "text": " C",
+              "maps": [
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 4,
+                    "to": 7
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 1
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 7,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 1,
+                    "to": 2
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 8
+    }
+  },
+  {
+    "name": "bold-across-lines",
+    "body": "Some *bold\ntext* end",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 20,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 20
+          },
+          "text": "Some bold text end",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 5
+              },
+              "text": "Some ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 5
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 6,
+                "to": 15
+              },
+              "text": "bold text",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 6,
+                    "to": 10
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 10,
+                    "to": 11
+                  },
+                  "display": {
+                    "from": 4,
+                    "to": 5
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 11,
+                    "to": 15
+                  },
+                  "display": {
+                    "from": 5,
+                    "to": 9
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "strong",
+                  "range": {
+                    "from": 5,
+                    "to": 16
+                  },
+                  "contentRange": {
+                    "from": 6,
+                    "to": 15
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 16,
+                "to": 20
+              },
+              "text": " end",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 16,
+                    "to": 20
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 20
+    }
+  },
+  {
+    "name": "link-across-lines",
+    "body": "Some #link(\"https://a/\")[li\nnk] end",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 35,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 35
+          },
+          "text": "Some li nk end",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 5
+              },
+              "text": "Some ",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 5
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 5
+                  }
+                }
+              ],
+              "marks": []
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 25,
+                "to": 30
+              },
+              "text": "li nk",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 25,
+                    "to": 27
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 2
+                  }
+                },
+                {
+                  "kind": "space",
+                  "range": {
+                    "from": 27,
+                    "to": 28
+                  },
+                  "display": {
+                    "from": 2,
+                    "to": 3
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 28,
+                    "to": 30
+                  },
+                  "display": {
+                    "from": 3,
+                    "to": 5
+                  }
+                }
+              ],
+              "marks": [
+                {
+                  "kind": "link",
+                  "range": {
+                    "from": 5,
+                    "to": 31
+                  },
+                  "contentRange": {
+                    "from": 25,
+                    "to": 30
+                  },
+                  "href": "https://a/"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "range": {
+                "from": 31,
+                "to": 35
+              },
+              "text": " end",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 31,
+                    "to": 35
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 4
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 35
+    }
   }
 ]

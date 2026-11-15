@@ -238,10 +238,13 @@ function lineEnding(projection: Projection, end: End, raw: Uint8Array, kind: Kin
         }
         const cut = map.range.from
         const rest = end.text!.children.some(item => item.kind !== 'text' && item.range.from >= cut) || (E.trivia ?? []).some(item => item.to > cut)
-        return rest ? undefined : { cut }
+        // Bold, emphasis, code or a link across the line ending keeps the block going past it.
+        const across = end.text!.children.some(item => item.kind === 'text' && item.marks.some(mark => mark.range.from < cut && cut < mark.range.to))
+        return rest || across ? undefined : { cut }
       }
     }
-    return {}
+    // An indented line after a single line ending after the block would continue the new list item.
+    return kind.role === 'listItem' && indentedLineAfter(raw, E.range.to) ? undefined : {}
   }
   const next = projection.nodes[end.index + 1]
   if (!next || next.range.from !== E.range.to) return {}
@@ -249,6 +252,18 @@ function lineEnding(projection: Projection, end: End, raw: Uint8Array, kind: Kin
   if (next.kind !== 'editable' || next.role || next.text.trim()) return undefined
   const following = projection.nodes[end.index + 2]
   return !following || following.kind === 'editable' && (following.role === 'heading' || following.role === 'listItem') ? { absorb: next } : undefined
+}
+
+/** Whether the bytes at `at` are spaces or tabs, one line ending, then an indented line of text. */
+function indentedLineAfter(raw: Uint8Array, at: number): boolean {
+  const blank = (byte: number | undefined) => byte === 32 || byte === 9
+  while (blank(raw[at])) at++
+  if (raw[at] === 13 && raw[at + 1] === 10) at += 2
+  else if (raw[at] !== undefined && lineEnd(raw[at]!)) at++
+  else return false
+  if (!blank(raw[at])) return false
+  while (blank(raw[at])) at++
+  return raw[at] !== undefined && !lineEnd(raw[at]!)
 }
 
 type Lower = Ending & { end: End; to: number; kind: Kind; blockFrom: number; contentFrom: number; encodedAt: number; children: InlineNode[]; openers: string[]; delta: number; revision: number }
