@@ -6,11 +6,12 @@ import { Decoration, DecorationSet, type EditorProps, type EditorView } from '@t
 import type { MediaUploadError } from './editor-host'
 import { insertionBlock, type UploadSlot } from './media-uploads'
 import { rawBytes } from './raw-text'
+import { isFileDrag } from './file-drag'
 import { VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 import type { VisualFrame, WritingViewLabels } from './tiptap-presentation'
 
-/** Drags and drops over a widget reach the view, so a file dropped on one is taken; clicks and keys stay with its buttons. */
-const stopEvent = (event: Event) => !event.type.startsWith('drag') && event.type !== 'drop'
+/** A file dragged over a widget reaches the view, so a file dropped on one is taken; every other event stays with the widget. */
+const stopEvent = (event: Event) => !isFileDrag(event)
 
 /** The view position of the boundary before the block a file at raw offset `at` goes before, or the end of the document. */
 function boundary(frame: VisualFrame, raw: Uint8Array, at: number): number {

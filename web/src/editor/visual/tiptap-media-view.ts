@@ -6,6 +6,7 @@ import type { EditorMediaOperations } from './editor-host'
 import type { WritingViewLabels } from './tiptap-presentation'
 import type { MediaAttributes } from './media-attributes'
 import { YOUTUBE_ID, youtubeId } from './video-link'
+import { isFileDrag } from './file-drag'
 
 export type MediaViewOptions = { media: EditorMediaOperations; labels: WritingViewLabels }
 
@@ -124,7 +125,7 @@ function mediaView(initial: PMNode, view: EditorView, getPos: () => number | und
       else if (previous.alt !== alt) { const image = frame.querySelector('img'); if (image) image.alt = alt }
       return true
     },
-    stopEvent: event => /^(mouse|click|dblclick|pointer|drag)/.test(event.type),
+    stopEvent: event => !isFileDrag(event) && /^(mouse|click|dblclick|pointer|drag)/.test(event.type),
     ignoreMutation: (mutation: ViewMutationRecord) => mutation.type !== 'selection',
     destroy() { controller?.abort(); release() },
   }

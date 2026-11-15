@@ -6,6 +6,7 @@ import { parseClipboardTable, TABLE_LIMITS } from './clipboard'
 import type { WritingViewLabels } from './tiptap-presentation'
 import type { TableSnapshotV1 } from './document-types'
 import type { TablePresentation, TableStyleValue } from './types'
+import { isFileDrag } from './file-drag'
 
 export type TableViewAction = 'row' | 'column' | 'removeRow' | 'removeColumn' | 'header' | 'delete' | 'source' | 'editSource' | 'refresh' | 'simple' | 'grid' | 'striped'
 export type TableRefreshState = { status: 'loading' | 'error' | 'idle'; message?: string }
@@ -131,7 +132,7 @@ function tableView(initial: PMNode, synced: boolean, options: TableViewOptions):
   visibility(); render()
   return { dom, destroy: unsubscribeRefresh, ...(synced ? {} : { contentDOM: tbody }),
     update(next) { if (next.type !== node.type) return false; const changed = next.attrs !== node.attrs; node = next; if (changed) render(); return true },
-    stopEvent: event => event.target instanceof Element && (!!event.target.closest('button,select,option') || synced),
+    stopEvent: event => !isFileDrag(event) && event.target instanceof Element && (!!event.target.closest('button,select,option') || synced),
     ignoreMutation: (mutation: ViewMutationRecord) => mutation.type !== 'selection' && (synced || !tbody.contains(mutation.target)),
   }
 }

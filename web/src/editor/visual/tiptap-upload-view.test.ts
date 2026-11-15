@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 import { MediaUploadError } from './editor-host'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
@@ -89,6 +90,24 @@ describe('uploadDecorations', () => {
     const dom = show([slot({ at: 0 })], undefined, 'media-upload-one')
     const names = order(dom)
     expect(names.indexOf('cat.png')).toBe(names.indexOf('First') - 1)
+  })
+})
+
+describe('drags that start in a placeholder', () => {
+  it("carries nothing of the writer's selection when text in a placeholder is dragged", () => {
+    const { editor, bridge, body } = view()
+    const failed = slot({ status: 'failed', error: new MediaUploadError('too_large') })
+    editor.view.setProps({ decorations: () => uploadDecorations({ frame: bridge.frame, body, slots: [failed], dropAt: undefined }, testLabels) })
+    // The writer has selected `Fir`.
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 4)))
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue({ pos: 7, inside: -1 })
+    const data: Record<string, string> = {}
+    const event = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: { files: [], types: [], clearData() {}, setData(kind: string, value: string) { data[kind] = value }, effectAllowed: '' } })
+    Object.defineProperty(event, 'clientX', { value: 10 }); Object.defineProperty(event, 'clientY', { value: 10 })
+    editor.view.dom.querySelector('.visual-upload-message')!.dispatchEvent(event)
+    expect(data).toEqual({})
+    expect((editor.view as unknown as { dragging: unknown }).dragging).toBeNull()
   })
 })
 

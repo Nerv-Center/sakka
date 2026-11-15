@@ -8,6 +8,7 @@ import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import { projectionFixture } from '../../editor/visual/test-projections'
 import type { EditorMediaOperations, MediaItem, MediaUpload } from '../../editor/visual/editor-host'
+import type { Projection, TableNode } from '../../editor/visual/types'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const wrappers: VueWrapper[] = []
@@ -24,8 +25,8 @@ const stored = (name: string): MediaItem => ({ name, url: `/media/${name}`, size
 const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
 
 /** The writing view of a parser fixture, with an upload that waits forever unless `upload` is given. */
-async function mounted(name = 'two-paragraphs', upload: EditorMediaOperations['upload'] = () => new Promise(() => {})) {
-  const { body, projection } = projectionFixture(name)
+async function mounted(name: string | { body: string; projection: Projection } = 'two-paragraphs', upload: EditorMediaOperations['upload'] = () => new Promise(() => {})) {
+  const { body, projection } = typeof name === 'string' ? projectionFixture(name) : name
   const session = createSourceSession(documentFixture(body)), sent: MediaUpload[] = [], notices: string[] = [], rejected: unknown[] = []
   const media: EditorMediaOperations = { list: async () => [], resolve: async () => undefined, upload: (request, signal) => { sent.push(request); return upload(request, signal) } }
   const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media,
@@ -141,5 +142,50 @@ describe('upload placeholders', () => {
     expect(dom.querySelectorAll('.visual-upload')).toHaveLength(0)
     expect(rejected).toEqual([expect.objectContaining({ code: 'unsupported_edit' })])
     expect(session.snapshot().document.body).toBe(body)
+  })
+})
+
+describe('file drags over node views', () => {
+  /** The top-level element of the view that holds `element`. */
+  const topLevel = (dom: Element, element: Element) => [...dom.children].find(child => child === element || child.contains(element))!
+  /** The view position of the first top-level node named `name`. */
+  function positionOf(editor: Editor, name: string): number {
+    let found = -1
+    editor.state.doc.forEach((node, offset) => { if (found < 0 && node.type.name === name) found = offset })
+    return found
+  }
+  it('takes a file dragged over a picture and shows the drop line next to it', async () => {
+    const { dom, editor } = await mounted('media-upload-one')
+    layout(editor, positionOf(editor, 'sourceMedia'))
+    const figure = dom.querySelector('figure.visual-media')!
+    expect(drag(figure, 'dragover').defaultPrevented).toBe(true)
+    await nextFrame(); await flushPromises()
+    expect(topLevel(dom, figure).previousElementSibling?.classList.contains('visual-drop-line')).toBe(true)
+  })
+  it('adds a file dropped on a picture at the boundary under the pointer', async () => {
+    const { dom, editor, sent } = await mounted('media-upload-one')
+    layout(editor, positionOf(editor, 'sourceMedia'))
+    const figure = dom.querySelector('figure.visual-media')!
+    // The lower half of the picture: after it, before Second.
+    expect(drag(figure, 'drop', { clientY: 30 }).defaultPrevented).toBe(true)
+    await flushPromises()
+    const placeholder = topLevel(dom, figure).nextElementSibling!
+    expect(placeholder.querySelector('.visual-upload-name')?.textContent).toBe('dog.png')
+    expect(placeholder.nextElementSibling?.textContent).toBe('Second')
+    expect(sent.map(request => request.file.name)).toEqual(['dog.png'])
+  })
+  it('takes a file dragged over a synced table, and leaves a text drag to it', async () => {
+    const bindingId = '00000000-0000-0000-0000-000000000001', table = `#table(columns: 2, ..csv("/sakka-data/${bindingId}.csv").flatten())`
+    const body = `Intro\n\n${table}`, at = 7, end = at + table.length
+    const node: TableNode = { kind: 'editable', role: 'table', range: { from: at, to: end }, text: '', capabilities: ['tableStyle'], table: { kind: 'synced', columns: 2,
+      columnsRange: { from: at + table.indexOf('2'), to: at + table.indexOf('2') + 1 }, argsRange: { from: at + table.indexOf('(') + 1, to: end - 1 }, trailingComma: false,
+      presentation: [], trivia: [], bindingId, header: false, dataRange: { from: at + table.indexOf('..'), to: end - 1 } } }
+    const projection: Projection = { revision: 0, mode: 'visual', byteLength: end, diagnostics: [], nodes: [{ kind: 'editable', range: { from: 0, to: 5 }, text: 'Intro' },
+      { kind: 'opaque', range: { from: 5, to: 7 }, reason: 'paragraph_separator' }, node] }
+    const { dom, editor } = await mounted({ body, projection })
+    layout(editor, positionOf(editor, 'sourceTable'))
+    const section = dom.querySelector('.visual-table')!
+    expect(drag(section, 'dragover').defaultPrevented).toBe(true)
+    expect(drag(section, 'dragover', { files: [] }).defaultPrevented).toBe(false)
   })
 })
