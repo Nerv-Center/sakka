@@ -18866,5 +18866,224 @@
         "wildcard": false
       }
     }
+  },
+  {
+    "name": "media-upload-one",
+    "body": "#import \"sakka.typ\": media\n\nFirst\n\n#media(\"cat.png\")\n\nSecond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 60,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 33
+          },
+          "text": "First"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 33,
+            "to": 35
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 35,
+            "to": 52
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 52,
+            "to": 52
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "cat.png",
+              "valueRange": {
+                "from": 42,
+                "to": 51
+              }
+            },
+            "arguments": [],
+            "appendAt": 51
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 52,
+            "to": 54
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 54,
+            "to": 60
+          },
+          "text": "Second"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 60,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
+  },
+  {
+    "name": "media-upload-two",
+    "body": "#import \"sakka.typ\": media\n\nFirst\n\n#media(\"cat.png\")\n\n#media(\"dog.png\")\n\nSecond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 79,
+      "nodes": [
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 0,
+            "to": 28
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 28,
+            "to": 33
+          },
+          "text": "First"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 33,
+            "to": 35
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 35,
+            "to": 52
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 52,
+            "to": 52
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "cat.png",
+              "valueRange": {
+                "from": 42,
+                "to": 51
+              }
+            },
+            "arguments": [],
+            "appendAt": 51
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 52,
+            "to": 54
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 54,
+            "to": 71
+          },
+          "text": "",
+          "role": "media",
+          "contentRange": {
+            "from": 71,
+            "to": 71
+          },
+          "capabilities": [],
+          "media": {
+            "call": "media",
+            "kind": "image",
+            "source": {
+              "value": "dog.png",
+              "valueRange": {
+                "from": 61,
+                "to": 70
+              }
+            },
+            "arguments": [],
+            "appendAt": 70
+          }
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 71,
+            "to": 73
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 73,
+            "to": 79
+          },
+          "text": "Second"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 79,
+      "sakkaImport": {
+        "range": {
+          "from": 0,
+          "to": 26
+        },
+        "itemsEnd": 26,
+        "names": [
+          "media"
+        ],
+        "wildcard": false
+      }
+    }
   }
 ]

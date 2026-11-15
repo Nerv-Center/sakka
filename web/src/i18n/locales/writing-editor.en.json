@@ -193,7 +193,11 @@
     "replaceConfirm": "Replace"
   },
   "upload": {
+    "dropToUpload": "Drop to upload",
     "failed": "Upload failed: {reason}.",
+    "retry": "Retry",
+    "remove": "Remove",
+    "notAdded": "{name} was not added. Only images and videos can be added here.",
     "reason": {
       "too_large": "the file is too large",
       "signed_out": "you are signed out",

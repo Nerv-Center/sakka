@@ -16,6 +16,7 @@ import WritingEditor from './WritingEditor.vue'
 import TableImportDialog from './TableImportDialog.vue'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
 import InsertImageDialog from './InsertImageDialog.vue'
+import { uploadDecorations } from '../../editor/visual/tiptap-upload-view'
 import ImageControls from './ImageControls.vue'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
@@ -38,7 +39,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
   createDocumentProjection: () => ({ projection: shallowRef({ revision: 0, byteLength: 0, mode: 'source', nodes: [], diagnostics: [] }), failed: ref(projectionState.failed), loading: ref(projectionState.loading), dispose() {} }),
 }))
 
-const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection'], setup(_, { expose }) {
+const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'notice'], setup(_, { expose }) {
   expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
@@ -70,7 +71,7 @@ async function pasteInto(wrapper: VueWrapper, text: string) {
 // File names and sizes in the image dialog are data, not locale strings.
 const images: MediaItem[] = [{ name: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, kind: 'image' }]
 // So are the image controls' file name, the width slider's marks and its unit.
-const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png', '25', '50', '75', '100', '%']
+const imageData = ['blog/cat.png', 'cat.png', '2 kB', 'new.png', '25', '50', '75', '100', '%', '40%']
 async function mountImageControls() {
   return keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
     anchor: new DOMRect(0, 0, 400, 300) }, global, attachTo: document.body }))
@@ -86,7 +87,30 @@ function mountWritingEditor() {
   const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
   return keep(mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview, media: testMedia }, global, attachTo: document.body }))
 }
+/** The writing view with the drop line, an upload under way and a failed one. */
+async function mountUploads() {
+  const { body, projection } = projectionFixture('two-paragraphs')
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false })
+  const bridge = attachVisualEditor(editor, createSourceSession(documentFixture(body)), () => projection)
+  const file = new File(['x'], 'cat.png', { type: 'image/png' })
+  editor.view.setProps({ decorations: () => uploadDecorations(bridge.frame, [{ id: '1', file, at: 7, status: 'uploading', loaded: 40, total: 100 },
+    { id: '2', file, at: 13, status: 'failed', loaded: 0, total: 1, error: new MediaUploadError('too_large') }], 0, testLabels) })
+  const root = document.createElement('div')
+  root.append(...editor.view.dom.querySelectorAll('.visual-drop-line, .visual-upload'))
+  bridge.destroy(); editor.destroy()
+  expect(root.querySelectorAll('.visual-drop-line, [role="status"], [role="alert"]')).toHaveLength(3)
+  return root
+}
 const components: [string, () => Promise<Element>][] = [
+  ['the drop line and upload placeholders', mountUploads],
+  ['WritingEditor with a file that was not added', async () => {
+    const wrapper = mountWritingEditor()
+    expect(testLabels.notAdded('notes.txt')).toBe('⟦notes.txt was not added. Only images and videos can be added here.⟧')
+    wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('notice', testLabels.notAdded('notes.txt'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.editor-notice').exists()).toBe(true)
+    return wrapper.element
+  }],
   ['WritingEditor while the writing view opens', async () => {
     projectionState.loading = true
     const wrapper = mountWritingEditor()

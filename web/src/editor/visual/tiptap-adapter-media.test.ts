@@ -1,12 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { projectionFixture } from './test-projections'
 import { bytes, destroyFixtures, fixture, key, prose, range, select, type } from './tiptap-adapter-test-support'
+import { createUploadQueue } from './media-uploads'
+import { createSourceSession } from './source-session'
+import { documentFixture } from '../../composables/visual-post/test-fixtures'
+import type { EditorMediaOperations, MediaItem, MediaUpload } from './editor-host'
 import type { RawSelection } from './document-types'
 import type { EditableNode, Projection, ProjectionNode } from './types'
 
-afterEach(destroyFixtures)
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+const wrappers: VueWrapper[] = []
+afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); destroyFixtures() })
 
 describe('media insert at the caret', () => {
   /** The parse of a body of blank-line-separated blocks: the import is opaque, `#media("…")` an image block, anything else a paragraph. */
@@ -287,5 +297,211 @@ describe('selected media blocks', () => {
     selectMedia(editor); key(editor, 'Backspace')
     expect(session.snapshot().document.body).toBe(body)
     expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
+})
+
+describe('upload inserts', () => {
+  const IMPORT = '#import "sakka.typ": media\n\n', CAT = '#media("cat.png")\n\n'
+  const cat: MediaItem = { name: 'cat.png', url: '/media/cat.png', size: 1, kind: 'image' }
+  const caretAt = (at: number): RawSelection => ({ anchor: at, head: at, affinity: 'after' })
+  function twoParagraphs() {
+    const { body, projection } = projectionFixture('two-paragraphs')
+    return fixture(body, projection)
+  }
+  /** Installs the parse of `First`, the picture and `Second`, after checking the body is that. */
+  function parsedOne(fixed: ReturnType<typeof fixture>) {
+    const { body, projection } = projectionFixture('media-upload-one')
+    expect(fixed.session.snapshot().document.body).toBe(body)
+    expect(fixed.parse({ ...projection, revision: fixed.session.snapshot().revision })).toBe(true)
+  }
+
+  it('inserts a picture before the block at the drop point as one undo step', () => {
+    const fixed = twoParagraphs()
+    expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
+    expect(fixed.session.snapshot().document.body).toBe(`${IMPORT}First\n\n${CAT}Second`)
+    expect(fixed.rejected).not.toHaveBeenCalled()
+    parsedOne(fixed)
+    expect(fixed.editor.view.dom.querySelector('figure.visual-media')).not.toBeNull()
+    expect(fixed.session.undo()?.document.body).toBe('First\n\nSecond')
+  })
+  it('keeps the writer\'s caret in a paragraph after the drop point', () => {
+    const fixed = twoParagraphs()
+    select(fixed.editor, 11)
+    expect(fixed.bridge.selection()).toEqual(caretAt(10))
+    expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
+    parsedOne(fixed)
+    expect(fixed.bridge.selection()).toEqual(caretAt(10 + bytes(IMPORT + CAT)))
+  })
+  it('keeps a caret at the start of the block the picture goes before in front of its text', () => {
+    const fixed = twoParagraphs()
+    select(fixed.editor, 8)
+    expect(fixed.bridge.selection()).toEqual(caretAt(7))
+    expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
+    parsedOne(fixed)
+    expect(fixed.bridge.selection()).toEqual(caretAt(7 + bytes(IMPORT + CAT)))
+    const $head = fixed.editor.state.selection.$head
+    expect($head.parent.textContent).toBe('Second')
+    expect($head.parentOffset).toBe(0)
+  })
+  it('keeps the focus across the parse', () => {
+    const fixed = twoParagraphs()
+    fixed.editor.view.focus()
+    expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
+    expect(fixed.editor.isEditable).toBe(false)
+    // A browser drops the focus of an element that stops being editable; jsdom does not.
+    ;(fixed.editor.view.dom as HTMLElement).blur()
+    parsedOne(fixed)
+    expect(fixed.editor.view.hasFocus()).toBe(true)
+  })
+  it('asks to try again while the view waits for a parse or a composition runs', () => {
+    const waiting = twoParagraphs()
+    waiting.session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(5), historyGroup: 'external' })
+    expect(waiting.bridge.insertMediaBefore(cat, 8)).toBe('retry')
+    const composing = twoParagraphs()
+    select(composing.editor, 3)
+    composing.editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    expect(composing.bridge.insertMediaBefore(cat, 7)).toBe('retry')
+    for (const fixed of [waiting, composing]) {
+      expect(fixed.rejected).not.toHaveBeenCalled()
+      expect(fixed.session.snapshot().document.body).not.toContain('#media')
+    }
+  })
+  it('refuses an insert the source does not allow and reports it', () => {
+    const { body, projection } = projectionFixture('media-insert-renamed-module')
+    const { bridge, session, rejected } = fixture(body, projection)
+    expect(bridge.insertMediaBefore(cat, projection.byteLength)).toBe('refused')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+    expect(session.snapshot().document.body).toBe(body)
+  })
+  it('inserts a slot whose upload finished while the view waited for a parse once current() resolves, with no notice', async () => {
+    const fixed = twoParagraphs()
+    let finish: (item: MediaItem) => void = () => {}
+    const results: string[] = []
+    const queue = createUploadQueue({ session: fixed.session, current: () => fixed.bridge.current(), onChange() {},
+      media: { list: async () => [], resolve: async () => undefined, upload: () => new Promise(resolve => { finish = resolve }) },
+      insert: (item, at) => { const result = fixed.bridge.insertMediaBefore(item, at); results.push(result); return result } })
+    queue.add([new File(['x'], 'cat.png', { type: 'image/png' })], 7, ['cat.png'])
+    fixed.session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(5), historyGroup: 'external' })
+    finish(cat)
+    await flushPromises()
+    expect(results).toEqual([])
+    expect(fixed.parse({ revision: 1, mode: 'visual', byteLength: 14, diagnostics: [], nodes: [{ kind: 'editable', range: range(0, 6), text: 'First!' },
+      { kind: 'opaque', range: range(6, 8), reason: 'unsupported_syntax' }, { kind: 'editable', range: range(8, 14), text: 'Second' }] })).toBe(true)
+    await flushPromises()
+    expect(results).toEqual(['inserted'])
+    expect(fixed.session.snapshot().document.body).toBe(`${IMPORT}First!\n\n${CAT}Second`)
+    expect(fixed.rejected).not.toHaveBeenCalled()
+    queue.dispose()
+  })
+  it('saves two files dropped at one point in drop order', async () => {
+    const fixed = twoParagraphs()
+    const finish: ((item: MediaItem) => void)[] = []
+    const queue = createUploadQueue({ session: fixed.session, current: () => fixed.bridge.current(), onChange() {}, insert: (item, at) => fixed.bridge.insertMediaBefore(item, at),
+      media: { list: async () => [], resolve: async () => undefined, upload: () => new Promise(resolve => { finish.push(resolve) }) } })
+    queue.add([new File(['x'], 'cat.png', { type: 'image/png' }), new File(['x'], 'dog.png', { type: 'image/png' })], 7, ['cat.png', 'dog.png'])
+    finish[0]!(cat)
+    await flushPromises()
+    parsedOne(fixed)
+    await flushPromises()
+    finish[1]!({ ...cat, name: 'dog.png' })
+    await flushPromises()
+    const { body } = projectionFixture('media-upload-two')
+    expect(fixed.session.snapshot().document.body).toBe(body)
+    expect(body).toBe(`${IMPORT}First\n\n${CAT}#media("dog.png")\n\nSecond`)
+    queue.dispose()
+  })
+})
+
+describe('paste with files', () => {
+  const picture = () => new File(['x'], 'image.png', { type: 'image/png' })
+  function pasteFiles(editor: Editor, files: File[], text = '', html = ''): Event {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (kind: string) => kind === 'text/html' ? html : kind === 'text/plain' ? text : '', files, types: ['Files', 'text/plain', 'text/html'] } })
+    editor.view.dom.dispatchEvent(event)
+    return event
+  }
+  function withHandler(body = 'First\n\nSecond') {
+    const onPasteFiles = vi.fn(), { projection } = projectionFixture('two-paragraphs')
+    return { ...fixture(body, body === 'First\n\nSecond' ? projection : prose(body), { onPasteFiles }), onPasteFiles }
+  }
+
+  it('adds files alone after the block holding the caret', () => {
+    const { editor, session, onPasteFiles } = withHandler()
+    select(editor, 3)
+    const files = [picture()]
+    expect(pasteFiles(editor, files).defaultPrevented).toBe(true)
+    expect(onPasteFiles).toHaveBeenCalledWith(files, 5, '')
+    expect(session.snapshot().document.body).toBe('First\n\nSecond')
+  })
+  it('adds files with a copied image and no text, and ignores the text with them', () => {
+    const { editor, session, onPasteFiles } = withHandler()
+    select(editor, 10)
+    const html = '<meta charset="utf-8"><img src="https://x.org/a.png">', files = [picture()]
+    pasteFiles(editor, files, '', html)
+    expect(onPasteFiles).toHaveBeenCalledWith(files, 13, html)
+    pasteFiles(editor, files, 'caption', html)
+    expect(onPasteFiles).toHaveBeenCalledTimes(2)
+    expect(session.snapshot().document.body).toBe('First\n\nSecond')
+  })
+  it('pastes a table from a spreadsheet as text, without its picture', () => {
+    const { editor, session, onPasteFiles } = withHandler('AB')
+    select(editor, 2)
+    pasteFiles(editor, [picture()], 'Quarter 1', '<table><tr><td>Quarter 1</td></tr></table>')
+    expect(onPasteFiles).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toContain('Quarter 1')
+  })
+  it('a plain paste of files alone adds nothing', () => {
+    const { editor, session, onPasteFiles, rejected } = withHandler()
+    select(editor, 3)
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    pasteFiles(editor, [picture()])
+    expect(onPasteFiles).not.toHaveBeenCalled()
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toBe('First\n\nSecond')
+  })
+  it('adds files pasted into an empty body at its end', () => {
+    const { editor, onPasteFiles } = withHandler('')
+    const files = [picture()]
+    pasteFiles(editor, files)
+    expect(onPasteFiles).toHaveBeenCalledWith(files, 0, '')
+  })
+  it('uploads the pictures and reports the files that are not', async () => {
+    const { body, projection } = projectionFixture('two-paragraphs')
+    const sent: MediaUpload[] = []
+    const media: EditorMediaOperations = { list: async () => [], resolve: async () => undefined, upload: request => { sent.push(request); return new Promise(() => {}) } }
+    const notices: string[] = []
+    const wrapper = mount(VisualDocument, { props: { session: createSourceSession(documentFixture(body)), projection, preview: { status: 'idle' }, media, onNotice: (text: string) => notices.push(text) }, attachTo: document.body })
+    wrappers.push(wrapper)
+    await flushPromises()
+    const editor = wrapper.get('[role="textbox"]').element as HTMLElement
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    const notes = new File(['x'], 'notes.txt', { type: 'text/plain' }), sheet = new File(['x'], 'sheet.xlsx'), shot = picture()
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (kind: string) => kind === 'text/html' ? '<img src="https://x.org/a/sunset.jpg">' : '', files: [notes, shot, sheet], types: ['Files'] } })
+    editor.dispatchEvent(event)
+    await flushPromises()
+    expect(notices).toEqual(['notes.txt, sheet.xlsx was not added. Only images and videos can be added here.'])
+    expect(sent.map(request => [request.file, request.name])).toEqual([[shot, 'sunset.jpg']])
+    expect(wrapper.find('[role="status"] .visual-upload-name').text()).toBe('sunset.jpg')
+  })
+  it('keeps a placeholder in its place while the view waits for the parse of a change above it', async () => {
+    const { body, projection } = projectionFixture('two-paragraphs')
+    const session = createSourceSession(documentFixture(body))
+    const media: EditorMediaOperations = { list: async () => [], resolve: async () => undefined, upload: () => new Promise(() => {}) }
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media }, attachTo: document.body })
+    wrappers.push(wrapper)
+    await flushPromises()
+    const editor = wrapper.get('[role="textbox"]').element as HTMLElement
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => '', files: [picture()], types: ['Files'] } })
+    editor.dispatchEvent(event)
+    await flushPromises()
+    const order = () => [...editor.children].map(child => child.tagName === 'P' ? child.textContent : 'placeholder')
+    expect(order()).toEqual(['First', 'placeholder', 'Second'])
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(0, 0), expected: '', insert: 'Intro ' }], selection: { anchor: 0, head: 0, affinity: 'after' }, historyGroup: 'external' })
+    await flushPromises()
+    expect(order()).toEqual(['First', 'placeholder', 'Second'])
+    await wrapper.setProps({ projection: { revision: 1, mode: 'visual', byteLength: 19, diagnostics: [], nodes: [{ kind: 'editable', range: range(0, 11), text: 'Intro First' },
+      { kind: 'opaque', range: range(11, 13), reason: 'unsupported_syntax' }, { kind: 'editable', range: range(13, 19), text: 'Second' }] } })
+    expect(order()).toEqual(['Intro First', 'placeholder', 'Second'])
   })
 })

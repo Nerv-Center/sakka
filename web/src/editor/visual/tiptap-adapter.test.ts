@@ -407,7 +407,7 @@ describe('paste', () => {
     paste(editor, 'x\ny', blocks)
     expect(session.snapshot().document.body).toBe('Ax\n\n== yB')
   })
-  it('does nothing for files alone or an empty clipboard, and reports a paste over the limit', () => {
+  it('does nothing for files alone without a file handler or an empty clipboard, and reports a paste over the limit', () => {
     const { editor, session, rejected } = fixture('AB')
     select(editor, 2)
     expect(paste(editor, '', '', true).defaultPrevented).toBe(true)

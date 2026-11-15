@@ -13,13 +13,22 @@ import type { EditorMediaOperations, MediaSelection, PasteMode } from '../../edi
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
 import type { MediaInsert } from '../../editor/visual/media-insert'
 import type { MediaChange } from '../../editor/visual/media-edit'
+import { createUploadQueue, uploadableFiles, uploadNames, type UploadQueue, type UploadSlot } from '../../editor/visual/media-uploads'
+import { dropBoundary, uploadPlugin, uploadPluginKey } from '../../editor/visual/tiptap-upload-view'
+import type { EditorView } from '@tiptap/pm/view'
 
 const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; media: EditorMediaOperations; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
-  mediaSelection: [value: MediaSelection | undefined] }>()
+  mediaSelection: [value: MediaSelection | undefined]; notice: [message: string] }>()
 const { t } = useWritingEditorI18n()
+const labels = writingViewLabels(t)
 const editor = shallowRef<Editor>(), composing = ref(false)
 let bridge: VisualEditorAdapter | undefined
+// Dropped and pasted files: the queue that uploads them, its placeholders, and the drop line while files are dragged over the text.
+let uploads: UploadQueue | undefined, slots: readonly UploadSlot[] = [], dropAt: number | undefined
+// The session's revision, to tell whether the installed frame can place the slots' offsets.
+let revision = 0, unsubscribeRevision: (() => void) | undefined, redrawQueued = false
+let dragFrame = 0, dragCoords: { left: number; top: number } | undefined
 const refreshListeners = new Set<() => void>()
 let mediaSelected: MediaSelection | undefined
 watch(() => props.refreshStates, () => { for (const listener of refreshListeners) listener() })
@@ -67,24 +76,95 @@ function reportMediaSelection(docChanged: boolean) {
   mediaSelected = next
   emit('mediaSelection', next)
 }
+/** Redraws the placeholders and the drop line; they are decorations, so the document does not change. */
+function redraw() {
+  // After the current dispatch: a slot moves inside the session's own change, which can be the view's typing.
+  if (redrawQueued) return
+  redrawQueued = true
+  queueMicrotask(() => {
+    redrawQueued = false
+    const view = editor.value?.view
+    if (view && !view.isDestroyed) view.dispatch(view.state.tr.setMeta(uploadPluginKey, true))
+  })
+}
+/** Uploads the images and videos among `files` to raw offset `at`, and names the rest in a notice. */
+function addFiles(files: File[], at: number, source: 'drop' | 'paste', html?: string) {
+  const { accepted, skipped } = uploadableFiles(files)
+  if (skipped.length) emit('notice', labels.notAdded(skipped.map(file => file.name).join(', ')))
+  if (accepted.length) uploads?.add(accepted, at, uploadNames(accepted, html, source))
+}
+function clearDrop() {
+  if (dragFrame) cancelAnimationFrame(dragFrame)
+  dragFrame = 0; dragCoords = undefined
+  if (dropAt !== undefined) { dropAt = undefined; redraw() }
+}
+const hasFiles = (event: DragEvent) => !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files')
+const fileDrags = {
+  dragover(view: EditorView, event: DragEvent) {
+    if (!hasFiles(event)) return false
+    event.preventDefault()
+    event.dataTransfer!.dropEffect = 'copy'
+    dragCoords = { left: event.clientX, top: event.clientY }
+    if (!dragFrame) dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0
+      if (!bridge || !dragCoords || view.isDestroyed) return
+      const next = dropBoundary(view, bridge.frame, dragCoords)
+      if (next !== dropAt) { dropAt = next; redraw() }
+    })
+    return true
+  },
+  dragleave(view: EditorView, event: DragEvent) {
+    if (!(event.relatedTarget instanceof Node && view.dom.contains(event.relatedTarget))) clearDrop()
+    return false
+  },
+  drop(view: EditorView, event: DragEvent) {
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    if (!files.length) return false
+    event.preventDefault()
+    const at = bridge ? dropBoundary(view, bridge.frame, { left: event.clientX, top: event.clientY }) : undefined
+    clearDrop()
+    if (at !== undefined) addFiles(files, at, 'drop')
+    return true
+  },
+}
+/** Retry and Remove on a failed placeholder; the view leaves their clicks alone. */
+function uploadAction(event: MouseEvent) {
+  const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-upload-action]') : null
+  const id = button?.dataset.uploadId
+  if (!button || !id) return
+  if (button.dataset.uploadAction === 'retry') uploads?.retry(id)
+  else uploads?.remove(id)
+}
 function attach() {
   bridge?.destroy()
+  uploads?.dispose(); unsubscribeRevision?.(); slots = []; dropAt = undefined
   composing.value = false
   if (!editor.value) return
   const session = props.session, projection = props.projection
-  bridge = attachVisualEditor(editor.value, session, () => props.session === session ? props.projection : projection, {
+  const attached = attachVisualEditor(editor.value, session, () => props.session === session ? props.projection : projection, {
     onRejected: error => emit('editRejected', error),
     onCompositionChange: active => { composing.value = active },
     pasteMode: () => props.pasteMode,
+    onPasteFiles: (files, at, html) => addFiles(files, at, 'paste', html),
   })
+  bridge = attached
+  revision = session.snapshot().revision
+  unsubscribeRevision = session.subscribe(change => { revision = change.revision })
+  uploads = createUploadQueue({ session, get media() { return props.media }, current: () => attached.current(),
+    insert: (item, at) => attached.insertMediaBefore(item, at), onChange: next => { slots = next; redraw() } })
+  redraw()
 }
 onMounted(() => {
   editor.value = new Editor({
-    extensions: visualExtensions({ labels: writingViewLabels(t), requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) },
+    extensions: visualExtensions({ labels, requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) },
       get media() { return props.media } }), content: '', injectCSS: false,
     enableInputRules: false, enablePasteRules: false,
     editorProps: { attributes: { role: 'textbox', 'aria-label': t('editor.documentBody'), 'aria-multiline': 'true', spellcheck: 'true' } },
   })
+  // A plugin, not editor props: the editor sets its props again whenever it turns editing on or off, which would
+  // drop the adapter's own DOM handlers. It goes first so a file drag shows the drop line, not the drop cursor.
+  editor.value.registerPlugin(uploadPlugin(() => bridge && { frame: bridge.frame, current: bridge.frame.projection.revision === revision, slots, dropAt }, labels, fileDrags),
+    (plugin, plugins) => [plugin, ...plugins])
   editor.value.on('transaction', ({ transaction }) => reportMediaSelection(transaction.docChanged))
   attach()
 })
@@ -95,6 +175,7 @@ watch(() => props.session, async () => {
 })
 watch(() => props.projection, () => { if (bridge?.updateProjection()) reportMediaSelection(false) })
 onBeforeUnmount(() => {
+  clearDrop(); uploads?.dispose(); uploads = undefined; unsubscribeRevision?.(); slots = []
   bridge?.destroy(); bridge = undefined; editor.value?.destroy()
   mediaSelected = undefined; emit('mediaSelection', undefined)
 })
@@ -123,7 +204,7 @@ defineExpose({ composing, run,
 </script>
 
 <template>
-  <section class="visual-document" :data-preview-status="preview.status">
+  <section class="visual-document" :data-preview-status="preview.status" @click="uploadAction">
     <EditorContent :editor="editor" class="visual-body" />
   </section>
 </template>
@@ -228,11 +309,48 @@ defineExpose({ composing, run,
 .visual-body :deep(.visual-youtube-play) { position: absolute; top: 50%; left: 50%; display: grid; width: 68px; height: 48px; margin: -24px 0 0 -34px; place-items: center; border-radius: 12px; background: #c4302b; font-size: 22px; }
 .visual-body :deep(.visual-youtube-name) { position: absolute; bottom: 12px; left: 16px; color: #ffffffc0; font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; }
 
+.visual-body :deep(.visual-drop-line) { position: relative; height: 2px; margin: 4px 0 25px; background: var(--admin-accent); pointer-events: none; }
+.visual-body :deep(.visual-drop-line::before), .visual-body :deep(.visual-drop-line::after) { position: absolute; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--admin-accent); content: ''; }
+.visual-body :deep(.visual-drop-line::before) { left: -4px; }
+.visual-body :deep(.visual-drop-line::after) { right: -4px; }
+.visual-body :deep(.visual-drop-line span) { position: absolute; top: -11px; left: 16px; padding: 2px 9px; border-radius: 999px; background: var(--admin-accent); color: var(--admin-accent-fg); font: 500 11px/1.5 ui-sans-serif, system-ui, sans-serif; white-space: nowrap; }
+.visual-body :deep(.visual-upload) {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  aspect-ratio: 16 / 7;
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px dashed var(--admin-control-border);
+  border-radius: 5px;
+  background: var(--admin-accent-soft);
+  color: var(--admin-muted);
+  font: 13px/1.5 ui-sans-serif, system-ui, sans-serif;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.visual-body :deep(.visual-upload .i-carbon-image) { width: 26px; height: 26px; }
+.visual-body :deep(.visual-upload-name) { color: var(--admin-fg); font-weight: 500; }
+.visual-body :deep(.visual-upload-progress) { display: flex; align-items: center; gap: 10px; width: min(320px, 100%); }
+.visual-body :deep(.visual-upload-progress progress) { flex: 1; height: 6px; border: 0; border-radius: 3px; background: var(--admin-border); overflow: hidden; appearance: none; }
+.visual-body :deep(.visual-upload-progress progress::-webkit-progress-bar) { background: var(--admin-border); }
+.visual-body :deep(.visual-upload-progress progress::-webkit-progress-value) { background: var(--admin-accent); }
+.visual-body :deep(.visual-upload-progress progress::-moz-progress-bar) { background: var(--admin-accent); }
+.visual-body :deep(.visual-upload-failed) { border-color: var(--admin-danger); background: color-mix(in srgb, var(--admin-danger) 8%, transparent); }
+.visual-body :deep(.visual-upload-message) { color: var(--admin-danger); }
+.visual-body :deep(.visual-upload-actions) { display: flex; gap: 8px; }
+.visual-body :deep(.visual-upload-actions button) { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: 12px; cursor: pointer; }
+
 @media (max-width: 700px) {
   .visual-body :deep(.visual-table-head), .visual-body :deep(.visual-table-foot) { flex-wrap: wrap; }
   .visual-body :deep(.visual-table button), .visual-body :deep(.visual-table select) { min-height: 44px; }
   .visual-body :deep(.visual-table-tools label) { margin-left: 0; }
   .visual-document { padding: 0 20px 55px; }
   .visual-body :deep(.visual-opaque-block button), .visual-body :deep(.visual-opaque-inline button) { min-height: 44px; }
+  .visual-body :deep(.visual-upload-actions button) { min-height: 44px; }
 }
 </style>

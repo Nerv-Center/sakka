@@ -59,8 +59,12 @@ export async function routeEditorApi(page: Page, store: DocumentStore): Promise<
     if (url.pathname.endsWith('/api/media') && method === 'POST') {
       const upload = route.request().postDataBuffer(), name = /filename="([^"]*)"/.exec(upload?.toString('latin1') ?? '')?.[1] ?? ''
       store.uploads.push({ name, bytes: upload?.length ?? 0 })
+      // Long enough for the placeholder and its progress to show.
+      await new Promise(resolve => setTimeout(resolve, 500))
       if (store.failNextUpload) { const { status, error } = store.failNextUpload; store.failNextUpload = undefined; await route.fulfill({ status, json: { error } }); return }
-      await route.fulfill({ json: {} }); return
+      const stored = { filename: `blog/${name}`, url: `/media/blog/${name}`, size: upload?.length ?? 0, content_type: 'image/png', is_private: false }
+      store.media.push(stored)
+      await route.fulfill({ json: [{ name: stored.filename, size: stored.size, url: stored.url }] }); return
     }
     if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
     await route.fulfill({ json: [] })

@@ -3,6 +3,7 @@ import { mediaAttributes } from './media-attributes'
 import { mediaExtension, type MediaViewOptions } from './tiptap-media-view'
 import { cellNode, isTable } from './table-projection'
 import type { TableBindingV1 } from './document-types'
+import type { MediaUploadErrorCode } from './editor-host'
 import { Node, type Extensions } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import type { Node as PMNode, Schema } from '@tiptap/pm/model'
@@ -29,6 +30,8 @@ export type WritingViewLabels = {
   tableSize: (rows: number, columns: number) => string; rowCount: (rows: number) => string
   youtube: string; imageNotFound: (name: string) => string; videoNotFound: (name: string) => string; youtubeVideo: (title: string) => string
   couldNotLoadImage: (name: string) => string; couldNotLoadVideo: (name: string) => string
+  dropToUpload: string; uploadFailed: (reason: string) => string; uploadReason: Record<MediaUploadErrorCode, string>
+  uploadRetry: string; remove: string; notAdded: (name: string) => string
 }
 export type PresentationOptions = TableViewOptions & MediaViewOptions & { requestSource?: (locator: SourceLocator) => void }
 

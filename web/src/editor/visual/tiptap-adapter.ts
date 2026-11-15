@@ -18,7 +18,8 @@ import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
-import type { PasteMode } from './editor-host'
+import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
+import type { MediaItem, PasteMode } from './editor-host'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, MediaNode, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
@@ -31,6 +32,14 @@ export interface VisualEditorAdapter {
   requestSource(block: number, inline?: number): ByteRange | undefined
   tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
   insertMedia(insert: MediaInsert): boolean
+  /**
+   * Inserts an uploaded file as a `#media` block before the first block starting at or after raw offset `at`,
+   * as its own undo step, leaving the writer's selection where it is. `'retry'` while a composition runs or
+   * the view waits for a parse; `'refused'`, also reported, when the source does not allow it.
+   */
+  insertMediaBefore(item: MediaItem, at: number): InsertResult
+  /** The installed frame. */
+  readonly frame: VisualFrame
   /** Rewrites one argument of the image at `block`, or its source. */
   changeMedia(block: number, change: MediaChange): boolean
   /** Deletes the media block at `block`. */
@@ -42,7 +51,9 @@ export interface VisualEditorAdapter {
   /** Focuses the view, or once the pending parse makes it editable again. */
   focus(): void
 }
-export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void; pasteMode?: () => PasteMode }
+export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void; pasteMode?: () => PasteMode
+  /** Files pasted as files, and the raw offset after the block holding the caret, where they go. */
+  onPasteFiles?: (files: File[], at: number, html: string) => void }
 type Composition = { state: EditorState; frame: VisualFrame; revision: number }
 type Cached = { body: string; projection: Projection }
 type SelectionHint = { raw: RawSelection; anchor: number; head: number; revision: number }
@@ -279,10 +290,19 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
     return commitPlan(plan)
   }
-  /** Paste clipboard text or HTML over the selection as one undo step; a stale refusal stays silent as for range edits. */
+  /**
+   * Paste clipboard text or HTML over the selection as one undo step; a stale refusal stays silent as for range edits.
+   * Files go to `onPasteFiles` instead, unless the paste is plain or they come with text that is not a copied
+   * image: Word and Excel add a picture of the copied selection next to its text.
+   */
   function paste(data: DataTransfer, plain: boolean): void {
-    const parsed = parseClipboardContent({ text: data.getData('text/plain'), html: data.getData('text/html') }, plain || options.pasteMode?.() === 'plain' ? 'plain' : 'formatted')
-    // Files alone, or blank text, paste nothing.
+    const files = Array.from(data.files ?? []), text = data.getData('text/plain'), html = data.getData('text/html')
+    if (!plain && files.length && (!text.trim() || (!!html && !!new DOMParser().parseFromString(html, 'text/html').querySelector('img')))) {
+      pasteFiles(files, html)
+      return
+    }
+    const parsed = parseClipboardContent({ text, html }, plain || options.pasteMode?.() === 'plain' ? 'plain' : 'formatted')
+    // Blank text pastes nothing.
     if ('kind' in parsed) { if (parsed.code === 'limit') report('limit'); return }
     // Control characters alone leave nothing to paste.
     if (cleanPaste(parsed)?.length === 0) return
@@ -296,6 +316,24 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const plan = planPaste(frame.projection, { from, to }, parsed, session.snapshot(), { anchor: forward ? from : to, head: forward ? to : from, affinity: 'after' }, `visual-paste:${++sequence}`)
     if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return }
     commitPlan(plan)
+  }
+  /** Hands pasted files to the host with the raw offset after the top-level block holding the caret. */
+  function pasteFiles(files: File[], html: string): void {
+    if (!options.onPasteFiles) return
+    synchronizeDOMSelection()
+    const projection = frame.projection, selected = editor.state.selection
+    let at: number | undefined
+    if (!session.snapshot().document.body) at = projection.byteLength
+    else if (selected instanceof NodeSelection && selected.$from.depth === 0) {
+      const block = frame.blocks.find(entry => entry.from === selected.from)
+      at = block && projection.nodes[block.node]?.range.to
+    } else {
+      const head = selection()?.head
+      const holds = (node: { range: ByteRange }) => head !== undefined && node.range.from <= head && head <= node.range.to
+      at = (projection.nodes.find(node => node.kind === 'editable' && holds(node)) ?? projection.nodes.find(holds))?.range.to
+    }
+    if (at === undefined) { report('unsupported_edit'); return }
+    options.onPasteFiles(files, at, html)
   }
   function dispatch(transaction: Transaction): void {
     if (destroyed) return
@@ -434,6 +472,17 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     }
     return transactOutside(planMediaInsert(frame.projection, insert, point, session.snapshot()))
   }
+  function insertMediaBefore(item: MediaItem, at: number): InsertResult {
+    if (destroyed) return 'refused'
+    if (composition) return 'retry'
+    const snapshot = session.snapshot(), block = insertionBlock(frame.projection.nodes, snapshot.document.body, at)
+    const plan = planMediaInsert(frame.projection, { call: 'media', name: item.name }, { kind: 'before', block }, snapshot)
+    if ('kind' in plan) { if (plan.code === 'stale_revision') return 'retry'; options.onRejected?.(plan); return 'refused' }
+    // An upload finishing in the background leaves the writer's selection where it was.
+    const writer = selection()
+    if (writer) plan.selectionAfter = { anchor: mapRawOffset(writer.anchor, plan.edits, 'after'), head: mapRawOffset(writer.head, plan.edits, 'after'), affinity: writer.affinity }
+    return transactOutside(plan) ? 'inserted' : 'refused'
+  }
   function changeMedia(block: number, change: MediaChange): boolean {
     if (destroyed || composition) return false
     return transactOutside(planMediaChange(frame.projection, block, change, session.snapshot()))
@@ -569,7 +618,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, changeMedia, removeMedia,
+  return { get composing() { return !!composition }, get frame() { return frame }, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, changeMedia, removeMedia,
     mediaState(block) {
       const node = frame.projection.nodes[block]
       return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined

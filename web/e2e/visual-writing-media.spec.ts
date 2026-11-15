@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { deflateSync } from 'node:zlib'
 import { documentFixture, postFixture } from '../src/composables/visual-post/test-fixtures'
 import { createDocumentStore, reloadStored, routeEditorApi, savedBody, startFixtureServer, type DocumentStore } from './support/visual-writing'
@@ -267,4 +267,87 @@ test('Remove deletes the image block', async ({ page }) => {
   await reloadStored(page, baseURL)
   await expect(editor.locator('figure.visual-media')).toHaveCount(0)
   await expect(editor.locator('p')).toHaveText(['Before.', 'After.'])
+})
+
+/** Drags a file named `name` over the upper half of `target` and, unless `drop` is false, drops it there. */
+async function dropFile(page: Page, target: Locator, name: string, drop = true) {
+  const dataTransfer = await page.evaluateHandle(({ bytes, name }) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }))
+    return transfer
+  }, { bytes: [...png(40, 30)], name })
+  const box = (await target.boundingBox())!, at = { clientX: box.x + 10, clientY: box.y + 3 }
+  await target.dispatchEvent('dragenter', { dataTransfer, ...at })
+  await target.dispatchEvent('dragover', { dataTransfer, ...at })
+  if (drop) await target.dispatchEvent('drop', { dataTransfer, ...at })
+}
+async function openUploadPost(page: Page) {
+  store.record(postFixture(documentFixture('First\n\nSecond')))
+  await page.route('**/media/blog/*.png', route => route.fulfill({ body: png(320, 200), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  return page.getByRole('textbox', { name: 'Document body' })
+}
+
+test('dropping an image shows progress and inserts it', async ({ page }) => {
+  const editor = await openUploadPost(page)
+  const second = editor.locator('p', { hasText: 'Second' })
+  await dropFile(page, second, 'cat.png', false)
+  const line = editor.locator('.visual-drop-line')
+  await expect(line).toHaveText('Drop to upload')
+  expect(await line.evaluate(element => [element.previousElementSibling?.textContent, element.nextElementSibling?.textContent])).toEqual(['First', 'Second'])
+  await dropFile(page, second, 'cat.png')
+  await expect(line).toHaveCount(0)
+  const placeholder = editor.getByRole('status')
+  await expect(placeholder).toContainText('cat.png')
+  await expect(placeholder.getByRole('progressbar', { name: 'cat.png' })).toBeVisible()
+  await expect(placeholder).toContainText('%')
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(placeholder).toHaveCount(0)
+  await expect(editor.locator('p')).toHaveText(['First', 'Second'])
+  expect(store.uploads.map(upload => upload.name)).toEqual(['cat.png'])
+  await editor.locator('p', { hasText: 'First' }).click()
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("blog/cat.png")\n\nSecond')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(editor.locator('p')).toHaveText(['First', 'Second'])
+})
+
+test('a failed upload shows the reason and Retry succeeds', async ({ page }) => {
+  store.failNextUpload = { status: 413, error: 'too large' }
+  const editor = await openUploadPost(page)
+  await dropFile(page, editor.locator('p', { hasText: 'Second' }), 'cat.png')
+  const failed = editor.getByRole('alert')
+  await expect(failed).toContainText('cat.png')
+  await expect(failed).toContainText('Upload failed: the file is too large.')
+  await failed.getByRole('button', { name: 'Retry' }).click()
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(failed).toHaveCount(0)
+  expect(store.uploads.map(upload => upload.name)).toEqual(['cat.png', 'cat.png'])
+  await editor.locator('p', { hasText: 'First' }).click()
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("blog/cat.png")\n\nSecond')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+})
+
+test('a pasted screenshot is named after the post', async ({ page }) => {
+  const editor = await openUploadPost(page)
+  await editor.locator('p', { hasText: 'First' }).click()
+  await page.keyboard.press('End')
+  await editor.evaluate((element, bytes) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+  }, [...png(40, 30)])
+  await expect(editor.getByRole('status')).toBeVisible()
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  expect(store.uploads[0]!.name).toBe('a-story-1.png')
+  // The caret stayed in the paragraph it was in.
+  await page.keyboard.type('x')
+  await expect(editor.locator('p')).toHaveText(['Firstx', 'Second'])
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => savedBody(store)).toBe('#import "sakka.typ": media\n\nFirstx\n\n#media("blog/a-story-1.png")\n\nSecond')
+  await reloadStored(page, baseURL)
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
 })
