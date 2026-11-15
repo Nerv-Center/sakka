@@ -51,7 +51,16 @@ function acceptedExtension(name: string): string {
   throw new MediaUploadError('unsupported_type')
 }
 
-const sameExtension = (a: string, b: string) => (a === 'jpeg' ? 'jpg' : a) === (b === 'jpeg' ? 'jpg' : b)
+/** Extensions that name the same type: `jpg` and `jpeg`, `ogv` and `ogg`. */
+const typeOfExtension = (extension: string) => extension === 'jpeg' ? 'jpg' : extension === 'ogg' ? 'ogv' : extension
+const sameExtension = (a: string, b: string) => typeOfExtension(a) === typeOfExtension(b)
+
+/** A given name without leading and trailing dots, or undefined when that leaves no name before an extension (`''`, `.png`). */
+function cleanName(name: string): string | undefined {
+  const trimmed = name.replace(/\.+$/, ''), dot = trimmed.lastIndexOf('.')
+  if (trimmed === '' || (dot >= 0 && trimmed.slice(0, dot).replace(/^\.+/, '') === '')) return undefined
+  return trimmed.replace(/^\.+/, '')
+}
 
 /**
  * A given name with the extension of the file's type, since the server refuses content that does not match its extension.
@@ -105,15 +114,28 @@ export function createPostMediaOperations(options: { space: string; namePrefix: 
   const folder = `${options.space}/`
   // Names sent by uploads still in flight, so overlapping uploads choose different ones.
   const sending: string[] = []
-  async function takenNames(signal?: AbortSignal): Promise<Set<string>> {
-    const { items } = await abortable(library(), signal)
+  /** The space's library for naming an upload; a network failure while it loads is a NetworkError. */
+  async function namingLibrary(signal?: AbortSignal): Promise<Library> {
+    try { return await abortable(library(), signal) } catch (error) {
+      if (signal?.aborted) throw error
+      throw error instanceof TypeError ? new NetworkError() : error
+    }
+  }
+  function takenNames({ items }: Library): Set<string> {
     return new Set([...items.filter(item => item.name.startsWith(folder)).map(item => item.name.slice(folder.length)), ...sending])
   }
   async function uploadUnmapped(request: MediaUpload, signal?: AbortSignal): Promise<MediaItem> {
     // A server that stops reading a large body can reach the browser as a network error, so the size is checked here first.
     if (request.file.size > MAX_MEDIA_FILE_BYTES) throw new MediaUploadError('too_large')
-    const name = request.name !== undefined ? namedForType(request.file, request.name)
-      : nextMediaName(fileStem(options.namePrefix()), MEDIA_TYPE_EXTENSIONS.get(request.file.type) ?? acceptedExtension(request.file.name), await takenNames(signal))
+    const given = request.name === undefined ? undefined : cleanName(request.name)
+    let name: string
+    if (given !== undefined) name = namedForType(request.file, given)
+    else {
+      const extension = MEDIA_TYPE_EXTENSIONS.get(request.file.type) ?? acceptedExtension(request.file.name)
+      const loaded = await namingLibrary(signal)
+      // No await from here until the name is in `sending`, so uploads started together choose different names.
+      name = nextMediaName(fileStem(options.namePrefix()), extension, takenNames(loaded))
+    }
     sending.push(name)
     try {
       const entry = await uploadMediaFile({ file: request.file, name, space: options.space, onProgress: request.onProgress }, signal)

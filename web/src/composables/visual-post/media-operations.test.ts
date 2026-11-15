@@ -228,3 +228,52 @@ it('replaces only a media extension in a given name', async () => {
   await media.upload({ file: picture('x', 'video/quicktime'), name: 'clip.MOV' })
   expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['Screenshot 2026.11.15.png', 'photo.png', 'notes.txt.png', 'clip.MOV'])
 })
+
+it('gives nameless uploads started together different names', async () => {
+  for (const loadedFirst of [false, true]) {
+    list.mockResolvedValue([entry('blog/trip-1.png', 'image/png')])
+    upload.mockClear()
+    const media = operations('trip'), file = picture()
+    if (loadedFirst) await media.list('image')
+    await Promise.all([media.upload({ file }), media.upload({ file })])
+    expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['trip-2.png', 'trip-3.png'])
+  }
+})
+
+it('cleans the dots off a given name', async () => {
+  list.mockResolvedValue([entry('blog/trip-1.png', 'image/png')])
+  const sent = async (name: string) => { upload.mockClear(); await operations('trip').upload({ file: picture(), name }); return upload.mock.calls[0]![0].name }
+  expect(await sent('photo.')).toBe('photo.png')
+  expect(await sent('.png')).toBe('trip-2.png')
+  expect(await sent('')).toBe('trip-2.png')
+  expect(await sent('.hidden.png')).toBe('hidden.png')
+})
+
+it('counts ogg and ogv as the same type', async () => {
+  await operations().upload({ file: picture('x', 'video/ogg'), name: 'a.ogg' })
+  await operations().upload({ file: picture('song.ogg', 'audio/ogg'), name: 'song.ogg' })
+  expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['a.ogg', 'song.ogg'])
+})
+
+it('reports no response when the list cannot load before a nameless upload', async () => {
+  list.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  expect((await failure(operations().upload({ file: picture() }))).code).toBe('no_response')
+  expect(upload).not.toHaveBeenCalled()
+})
+
+it('refuses a given name whose extension an unknown type cannot use', async () => {
+  expect((await failure(operations().upload({ file: picture('notes.pdf', 'application/pdf'), name: 'notes.txt' }))).code).toBe('unsupported_type')
+  expect(upload).not.toHaveBeenCalled()
+})
+
+it('releases the name of an aborted nameless upload', async () => {
+  list.mockResolvedValue([entry('blog/trip-1.png', 'image/png')])
+  upload.mockImplementationOnce((_request, signal) => new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))))
+  const media = operations('trip'), controller = new AbortController()
+  const first = media.upload({ file: picture() }, controller.signal)
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+  controller.abort()
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+  await media.upload({ file: picture() })
+  expect(upload.mock.calls.map(([request]) => request.name)).toEqual(['trip-2.png', 'trip-2.png'])
+})
