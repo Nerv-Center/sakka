@@ -8,9 +8,10 @@ import { visualExtensions, type PreviewState, type SourceLocator } from '../../e
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState, TableViewAction } from '../../editor/visual/tiptap-table-view'
 import type { ParsedTable } from '../../editor/visual/clipboard'
+import type { PasteMode } from '../../editor/visual/editor-host'
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
 
-const props = defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; refreshStates?: Record<string, TableRefreshState> }>()
+const props = withDefaults(defineProps<{ session: SourceSession; projection: Projection; preview: PreviewState; refreshStates?: Record<string, TableRefreshState>; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
 const { t } = useWritingEditorI18n()
 const editor = shallowRef<Editor>(), composing = ref(false)
@@ -51,6 +52,7 @@ function attach() {
   bridge = attachVisualEditor(editor.value, session, () => props.session === session ? props.projection : projection, {
     onRejected: error => emit('editRejected', error),
     onCompositionChange: active => { composing.value = active },
+    pasteMode: () => props.pasteMode,
   })
 }
 onMounted(() => {

@@ -7,7 +7,7 @@ import type { LspConfig } from '../../composables/useCodemirror'
 import { runSourceCommand } from '../../editor/visual/source-commands'
 import { createCoordinates } from '../../editor/visual/source-coordinates'
 import { encodeTableInput } from '../../editor/visual/table-content'
-import type { EditorPreview } from '../../editor/visual/editor-host'
+import type { EditorPreview, PasteMode } from '../../editor/visual/editor-host'
 import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
@@ -18,7 +18,7 @@ import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import TableImportDialog from './TableImportDialog.vue'
 
-const props = defineProps<{ session: SourceSession; preview: EditorPreview; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean }>()
+const props = withDefaults(defineProps<{ session: SourceSession; preview: EditorPreview; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
 const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
@@ -110,7 +110,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :refresh-states="tableRefreshStates" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
     </div>

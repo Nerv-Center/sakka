@@ -13,6 +13,9 @@ import { advanceCommandProjection } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
 import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
+import { parseClipboardContent } from './clipboard-content'
+import { planPaste } from './paste-edit'
+import type { PasteMode } from './editor-host'
 import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, ImportProvenance, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
@@ -25,7 +28,7 @@ export interface VisualEditorAdapter {
   requestSource(block: number, inline?: number): ByteRange | undefined
   tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
 }
-export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void }
+export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void; pasteMode?: () => PasteMode }
 type Composition = { state: EditorState; frame: VisualFrame; revision: number }
 type Cached = { body: string; projection: Projection }
 type SelectionHint = { raw: RawSelection; anchor: number; head: number; revision: number }
@@ -38,6 +41,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   let destroyed = false, committing = false, sequence = 0, composition: Composition | undefined
   let endTimer: ReturnType<typeof setTimeout> | undefined, pendingSelection: RawSelection | undefined, deferredChange: AppliedTransaction | undefined
   let selectionHint: SelectionHint | undefined
+  // Set by the plain-paste shortcut for the paste the browser fires next.
+  let plainPaste = false
   const waiters: (() => void)[] = [], cache: Cached[] = []
   const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
   function remember(body: string, projection: Projection) {
@@ -190,6 +195,22 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       selection: { anchor: forward ? rawFrom : rawTo, head: forward ? rawTo : rawFrom, affinity: 'after' } }, session.snapshot())
     if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
     return commitPlan(plan)
+  }
+  /** Paste clipboard text or HTML over the selection as one undo step; a stale refusal stays silent as for range edits. */
+  function paste(data: DataTransfer, plain: boolean): void {
+    const parsed = parseClipboardContent({ text: data.getData('text/plain'), html: data.getData('text/html') }, plain || options.pasteMode?.() === 'plain' ? 'plain' : 'formatted')
+    // Files alone, or blank text, paste nothing.
+    if ('kind' in parsed) { if (parsed.code === 'limit') report('limit'); return }
+    synchronizeDOMSelection()
+    const selected = editor.state.selection
+    // A caret maps as typing there would, so a link or mark edge keeps the side the editor shows.
+    const caret = selected.empty ? selection() : undefined
+    const from = caret ? caret.head : pointToRaw(frame, selected.from, 'start'), to = caret ? caret.head : pointToRaw(frame, selected.to, 'end')
+    if (from === undefined || to === undefined || from > to) { report('unsupported_edit'); return }
+    const forward = selected.anchor <= selected.head
+    const plan = planPaste(frame.projection, { from, to }, parsed, session.snapshot(), { anchor: forward ? from : to, head: forward ? to : from, affinity: 'after' }, `visual-paste:${++sequence}`)
+    if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return }
+    commitPlan(plan)
   }
   function dispatch(transaction: Transaction): void {
     if (destroyed) return
@@ -366,6 +387,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   const undo = () => !composition && !!session.undo(), redo = () => !composition && !!session.redo()
   view.setProps({ dispatchTransaction: dispatch,
     handleKeyDown(view, event) {
+      // Mod+Shift+V marks the paste the browser fires next as plain; any other key clears that.
+      plainPaste = modKey(event) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'v'
+      if (plainPaste) return false
       if (event.isComposing || composition) return false
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { if (event.shiftKey) redo(); else undo(); event.preventDefault(); return true }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { redo(); event.preventDefault(); return true }
@@ -393,11 +417,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     handleKeyPress(view, event) { if (!composition) synchronizeDOMSelection(); return originalKeypress?.(view, event) ?? false },
     handleDOMEvents: { ...originalEvents,
       paste(view, event) {
-        if (!tableSelection()) return originalEvents?.paste?.(view, event) ?? false
+        const plain = plainPaste
+        plainPaste = false
         event.preventDefault()
         if (composition) { report('unsupported_edit'); return true }
         const data = event.clipboardData
         if (!data) { report('unsupported_edit'); return true }
+        if (!tableSelection()) { paste(data, plain); return true }
         const parsed = parseClipboardTable({ text: data.getData('text/plain'), html: data.getData('text/html') }, TABLE_LIMITS)
         if ('kind' in parsed) report(parsed.code === 'limit' ? 'limit' : 'unsupported_edit')
         else applyTable({ kind: 'paste', input: parsed })

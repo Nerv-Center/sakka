@@ -23,11 +23,15 @@ export type RangeEdit = { from: number; to: number; content: InlineRun[]; select
 export type RangePlan = { transaction: DocumentTransaction; projection: Projection }
 
 /** An endpoint and the node holding it; text endpoints carry the node's runs and the run they touch. */
-type End = { index: number; at: number; node: ProjectionNode; text?: { node: EditableNode; children: InlineNode[]; run?: LiteralRun } }
+export type End = { index: number; at: number; node: ProjectionNode; text?: { node: EditableNode; children: InlineNode[]; run?: LiteralRun } }
 export const isTextNode = (node: ProjectionNode): node is EditableNode =>
   node.kind === 'editable' && (node.role === undefined || node.role === 'heading' || node.role === 'listItem' || node.role === 'quote')
 const contentOf = (node: EditableNode) => node.contentRange ?? node.range
 export const isMark = (a: InlineMark, b: InlineMark) => a.kind === b.kind && same(a.range, b.range)
+// Delimiters are copied from the source, so they must be delimiters there.
+// A link closes with `]` or, when its content is an argument, with `])`.
+export const isCloser = (value: string) => /^(\*|_|`+|\](\s*\))?)$/.test(value)
+export const isOpener = (value: string) => /^(\*|_|`+|#link\(.*\[)$/s.test(value)
 
 /**
  * Plan an edit whose ends may lie in different runs, marks and blocks. Marks open at only one
@@ -56,9 +60,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   const closing = A.slice(common).reverse(), opening = B.slice(common)
   const closers = closing.map(mark => source({ from: mark.contentRange.to, to: mark.range.to }))
   const openers = opening.map(mark => source({ from: mark.range.from, to: mark.contentRange.from }))
-  // Delimiters are copied from the source, so they must be delimiters there.
-  // A link closes with `]` or, when its content is an argument, with `])`.
-  if (!closers.every(value => /^(\*|_|`+|\](\s*\))?)$/.test(value)) || !openers.every(value => /^(\*|_|`+|#link\(.*\[)$/s.test(value))) return reject('unsupported_edit')
+  if (!closers.every(isCloser) || !openers.every(isOpener)) return reject('unsupported_edit')
   const suffix = S ? source({ from: contentOf(S).to, to: S.range.to }) : ''
   const lowerSuffix: ByteRange = E ? { from: contentOf(E).to, to: E.range.to } : point(to)
   const moveSuffix = !!S && start.node !== end.node && source(lowerSuffix) !== suffix
@@ -104,11 +106,9 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   if (moveSuffix) base.push(make(lowerSuffix, suffix))
   // Retained punctuation next to a joint is escaped so it keeps its display; raw code text has no escapes.
   const joints = new Set<number>()
-  const inCode = (value: End, at: number) => value.text!.children.some(child => child.kind === 'text' && child.range.from <= at && at < child.range.to && child.marks.some(mark => mark.kind === 'code'))
-  const retained = (value: End | undefined, at: number) => !!value?.text && jointByte(raw, value.text.node, at) && !inCode(value, at)
-  if (retained(start, deleteFrom - 1)) joints.add(deleteFrom - 1)
-  if (retained(end, deleteTo)) joints.add(deleteTo)
-  if (moveSuffix && lowerSuffix.from - 1 >= deleteTo && retained(end, lowerSuffix.from - 1)) joints.add(lowerSuffix.from - 1)
+  if (retainedJoint(raw, start, deleteFrom - 1)) joints.add(deleteFrom - 1)
+  if (retainedJoint(raw, end, deleteTo)) joints.add(deleteTo)
+  if (moveSuffix && lowerSuffix.from - 1 >= deleteTo && retainedJoint(raw, end, lowerSuffix.from - 1)) joints.add(lowerSuffix.from - 1)
   // Each respelled source byte range, by its start: a joint's one byte, or a blank run.
   const spellings = new Map([...joints].map(at => [at, { length: 1, spelling: '\\' + String.fromCharCode(raw[at]!) }]))
   // A deletion from a line start must not leave blanks there: Typst skips spaces, tabs and a single
@@ -119,7 +119,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
     let runEnd = deleteTo
     while (runEnd < contentEnd && blank(raw[runEnd])) runEnd++
     const owner = end.text.children.find((child): child is LiteralRun => child.kind === 'text' && child.range.from <= deleteTo && runEnd <= child.range.to)
-    if (runEnd > deleteTo && runEnd < contentEnd && owner && !inCode(end, deleteTo)) {
+    if (runEnd > deleteTo && runEnd < contentEnd && owner && !inCodeAt(end, deleteTo)) {
       const from = rawToDisplay(owner, deleteTo), to = rawToDisplay(owner, runEnd)
       if (from === undefined || to !== from + 1 || owner.text[from] !== ' ') return reject('unsupported_edit')
       spellings.set(deleteTo, { length: runEnd - deleteTo, spelling: encodeLiteral(' ', { before: '', after: '', lineStart: true }, false)!.raw })
@@ -158,13 +158,25 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   }
 }
 
+/** Whether raw byte `at` lies in a code run of the endpoint's block. */
+export function inCodeAt(value: End, at: number): boolean {
+  return !!value.text?.children.some(child => child.kind === 'text' && child.range.from <= at && at < child.range.to && child.marks.some(mark => mark.kind === 'code'))
+}
+/** Retained punctuation next to a joint is escaped so it keeps its display; raw code text has no escapes. */
+export function retainedJoint(raw: Uint8Array, value: End | undefined, at: number): boolean {
+  return !!value?.text && jointByte(raw, value.text.node, at) && !inCodeAt(value, at)
+}
+
 /**
  * The node holding an endpoint. Text nodes come first: inside or at the edge of a literal run,
  * or at a content edge; a block's outer edge counts as its content edge. Another block is held
- * at its first or last byte that is not whitespace, so separators beside it stay.
+ * at its first or last byte that is not whitespace, so separators beside it stay. A text node of
+ * whitespace alone, such as the line ending between two list items, is not shown as a block, so
+ * it holds the endpoint only when no other text node does.
  */
-function resolve(raw: Uint8Array, nodes: ProjectionNode[], at: number, side: 'from' | 'to'): End | undefined {
+export function resolve(raw: Uint8Array, nodes: ProjectionNode[], at: number, side: 'from' | 'to'): End | undefined {
   const order = nodes.map((_, index) => side === 'from' ? index : nodes.length - 1 - index)
+  let whitespace: End | undefined
   for (const index of order) {
     const node = nodes[index]!
     if (!isTextNode(node) || at < node.range.from || at > node.range.to) continue
@@ -174,8 +186,12 @@ function resolve(raw: Uint8Array, nodes: ProjectionNode[], at: number, side: 'fr
     const children = inlineNodes(node)
     const runs = children.filter((child): child is LiteralRun => child.kind === 'text' && child.range.from <= inner && inner <= child.range.to && rawToDisplay(child, inner) !== undefined)
     const run = side === 'from' ? runs[0] : runs.at(-1)
-    if (run || inner === content.from || inner === content.to) return { index, at: inner, node, text: { node, children, run } }
+    if (!run && inner !== content.from && inner !== content.to) continue
+    const found: End = { index, at: inner, node, text: { node, children, run } }
+    if (node.range.from === node.range.to || !raw.subarray(node.range.from, node.range.to).every(blank)) return found
+    whitespace ??= found
   }
+  if (whitespace) return whitespace
   for (const index of order) {
     const node = nodes[index]!
     if (isTextNode(node) || at < node.range.from || at > node.range.to) continue
@@ -192,7 +208,7 @@ function resolve(raw: Uint8Array, nodes: ProjectionNode[], at: number, side: 'fr
  * ending where it starts, or comment syntax in an opaque node it covers in part. An opaque
  * node covered from its first to its last non-whitespace byte goes whole, comments included.
  */
-function holdsComment(raw: Uint8Array, nodes: ProjectionNode[], range: ByteRange): boolean {
+export function holdsComment(raw: Uint8Array, nodes: ProjectionNode[], range: ByteRange): boolean {
   const syntax = (from: number, to: number) => {
     for (let at = from; at + 1 < to; at++) if (raw[at] === 47 && (raw[at + 1] === 47 || raw[at + 1] === 42)) return true
     return false

@@ -4,7 +4,7 @@ import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { TextSelection } from '@tiptap/pm/state'
-import { attachVisualEditor, modKey } from './tiptap-adapter'
+import { attachVisualEditor, modKey, type VisualEditorOptions } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
 import { testLabels } from './test-labels'
 import { projectionFixture } from './test-projections'
@@ -21,13 +21,13 @@ const range = (from: number, to: number) => ({ from, to })
 function prose(text: string, revision = 0): Projection {
   return { revision, mode: 'visual', byteLength: bytes(text), nodes: [{ kind: 'editable', range: range(0, bytes(text)), text }], diagnostics: [] }
 }
-function fixture(body = 'Hello', initial = prose(body)) {
+function fixture(body = 'Hello', initial = prose(body), options: VisualEditorOptions = {}) {
   const doc: DocumentDraft = { body, frontmatter: { raw: 'unknown = 1\r\n', bodySeparator: '\r\n\r\n' }, metadata: { title: 'Title', tags: [], summary: '', byline: '', draft: true, date: '', publishAt: null,
     visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
   const session = createSourceSession(doc)
   let projection = initial
   const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
-  const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
+  const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { ...options, onRejected: rejected })
   const destroy = () => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() }
   live.push({ editor, destroy })
   return { editor, session, bridge, rejected, parse(next: Projection) { projection = next; return bridge.updateProjection() } }
@@ -37,6 +37,13 @@ function type(editor: Editor, text: string) { editor.view.dispatch(editor.state.
 function select(editor: Editor, from: number, to = from) { editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to))) }
 function key(editor: Editor, name: string, shiftKey = false) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true })) }
 function ctrl(editor: Editor, name: string) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, ctrlKey: true, bubbles: true, cancelable: true })) }
+function paste(editor: Editor, text: string, html = '', files = false): Event {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? html : type === 'text/plain' ? text : '',
+    files: files ? [new File(['x'], 'x.png')] : [], types: files ? ['Files'] : ['text/plain', 'text/html'] } })
+  editor.view.dom.dispatchEvent(event)
+  return event
+}
 
 describe('canonical-source visual editor bridge', () => {
   it('types into a new empty document immediately and commits before the view update', () => {
@@ -351,6 +358,82 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe('*Hello*')
     expect(editor.state.doc.child(0).child(0).marks[0]?.type.name).toBe('bold')
     expect(session.undo()?.document.body).toBe('Hello')
+  })
+})
+
+describe('paste', () => {
+  const html = '<p><b>x</b></p><p>y</p>'
+  it('pastes HTML paragraphs and formatting at the caret as one undo step', () => {
+    const { editor, session, rejected } = fixture('A B')
+    select(editor, 3)
+    expect(paste(editor, 'x\ny', html).defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('A *x*\n\nyB')
+    // The caret sits after the pasted content, before the text that followed it.
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.selection.head).toBe(editor.state.doc.child(0).nodeSize + 2)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.undo()?.document.body).toBe('A B')
+  })
+  it('Ctrl+Shift+V pastes plain text even when HTML is present', () => {
+    const { editor, session } = fixture('AB')
+    select(editor, 2)
+    const shortcut = new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
+    editor.view.dom.dispatchEvent(shortcut)
+    // The browser's own paste follows the shortcut.
+    expect(shortcut.defaultPrevented).toBe(false)
+    paste(editor, 'x\ny', html)
+    expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+  })
+  it('the paste after a plain paste is formatted again', () => {
+    const { editor, session, parse } = fixture('A B')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    paste(editor, 'x', '<b>x</b>')
+    expect(session.snapshot().document.body).toBe('Ax B')
+    expect(parse(prose('Ax B', 1))).toBe(true)
+    select(editor, 1)
+    paste(editor, 'z.', '<p><i>z</i>.</p>')
+    expect(session.snapshot().document.body).toBe('_z_.Ax B')
+  })
+  it('a key after Ctrl+Shift+V clears the plain paste', () => {
+    const { editor, session } = fixture('A B')
+    select(editor, 3)
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    key(editor, 'ArrowLeft'); select(editor, 3)
+    paste(editor, 'x\ny', html)
+    expect(session.snapshot().document.body).toBe('A *x*\n\nyB')
+  })
+  it('pastes plain text when the paste mode is plain', () => {
+    const { editor, session } = fixture('AB', prose('AB'), { pasteMode: () => 'plain' })
+    select(editor, 2)
+    paste(editor, 'x\ny', html)
+    expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+  })
+  it('does nothing for files alone or an empty clipboard, and reports a paste over the limit', () => {
+    const { editor, session, rejected } = fixture('AB')
+    select(editor, 2)
+    expect(paste(editor, '', '', true).defaultPrevented).toBe(true)
+    expect(paste(editor, '  \n ').defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('AB')
+    expect(rejected).not.toHaveBeenCalled()
+    paste(editor, 'x'.repeat(1048577))
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'limit' }))
+    expect(session.snapshot().document.body).toBe('AB')
+  })
+  it('pastes text when files come with it', () => {
+    const { editor, session } = fixture('AB')
+    select(editor, 2)
+    paste(editor, 'x', '', true)
+    expect(session.snapshot().document.body).toBe('AxB')
+  })
+  it('drops a paste on a locally built block without a message', () => {
+    const { editor, session, rejected } = fixture('AB')
+    select(editor, 2)
+    paste(editor, 'x\ny')
+    const body = session.snapshot().document.body
+    paste(editor, 'z\nw')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
   })
 })
 

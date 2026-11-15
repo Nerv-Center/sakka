@@ -1,0 +1,289 @@
+/**
+ * Plans pasted blocks into the source as one edit, with the projection of its result built without
+ * the parser. One block goes in inline through the range planner; several blocks split the block
+ * they land in. Pasted text is always escaped as text, never read as Typst.
+ */
+import { displayText, guardEnumMarker, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
+import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
+import { createCoordinates } from './source-coordinates'
+import { MAX_BODY_BYTES } from './source-session'
+import { encodeInline } from './table-content'
+import { editMapper, isTable, offsetInline } from './table-projection'
+import type { InlineRun } from './clipboard'
+import type { PastedBlock } from './clipboard-content'
+import type { EditRejected, RawSelection, SourceSnapshot } from './document-types'
+import type { ByteRange, EditableNode, InlineMark, InlineNode, ProjectionCapability, ProjectionNode, Projection, RawEdit } from './types'
+
+const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
+const size = (text: string) => encoder.encode(text).length
+const same = (a: ByteRange, b: ByteRange) => a.from === b.from && a.to === b.to
+const contentOf = (node: EditableNode) => node.contentRange ?? node.range
+const LIST_CAPABILITIES: ProjectionCapability[] = ['replace', 'paragraph', 'break', 'inlineMark', 'link']
+/** Characters at which Typst ends a line: vertical tab, form feed, next line, line and paragraph separators. */
+const LINE_ENDS = /[\u000b\u000c\u0085\u{2028}\u{2029}]/u
+/** Every other C0 control character except tab, line feed and carriage return. */
+const CONTROLS = /[\u0000-\u0008\u000e-\u001f]/g
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+class Refused extends Error {}
+
+type Kind = { role?: 'heading' | 'listItem'; level?: number; ordered?: boolean; prefix: string }
+
+/**
+ * Plan pasted blocks over raw bytes [from, to). The first block's content joins the text before
+ * `from` and that block keeps its role; middle blocks become new blocks; the last block's content
+ * is followed by the text after `to` and that block takes the last pasted block's kind. Inside a
+ * list item, pasted paragraphs and headings become items of its kind. The first block's content
+ * takes the marks open at `from` and the last block's content those open at `to`.
+ */
+export function planPaste(projection: Projection, range: { from: number; to: number }, blocks: PastedBlock[], snapshot: SourceSnapshot, selection: RawSelection, historyGroup: string): RangePlan | EditRejected {
+  const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: snapshot.revision, code })
+  if (projection.revision !== snapshot.revision) return reject('stale_revision')
+  if (projection.mode !== 'visual') return reject('unsupported_edit')
+  const raw = encoder.encode(snapshot.document.body)
+  if (raw.length !== projection.byteLength) return reject('source_mismatch')
+  const inBody = (at: number) => Number.isSafeInteger(at) && at >= 0 && at <= raw.length
+  if (!inBody(range.from) || !inBody(range.to) || range.from > range.to) return reject('invalid_boundary')
+  let pasted: PastedBlock[]
+  try {
+    pasted = blocks.map(block => ({ ...block, content: clean(block.content) })).filter(block => block.content.length)
+  } catch (error) {
+    if (error instanceof Refused) return reject('unsupported_edit')
+    throw error
+  }
+  if (!pasted.length) return reject('unsupported_edit')
+  // Escapes only add bytes, so the display text alone bounds the result from below.
+  const shown = pasted.reduce((sum, block) => sum + size(textOf(block.content)), 0)
+  if (raw.length - (range.to - range.from) + shown > MAX_BODY_BYTES) return reject('limit')
+
+  const start = resolve(raw, projection.nodes, range.from, 'from'), end = resolve(raw, projection.nodes, range.to, 'to')
+  const inCode = (value: End | undefined) => !!value?.text?.run?.marks.some(mark => mark.kind === 'code')
+  if (pasted.length === 1) {
+    let content = pasted[0]!.content
+    // Raw code holds one line of text: marks are dropped, and a link keeps only its text.
+    if (inCode(start)) {
+      const text = plainText(content)
+      if (text === undefined || /[\r\n`]/.test(text)) return reject('unsupported_edit')
+      content = [{ kind: 'text', text }]
+    }
+    return planRangeEdit(projection, { ...range, content, selection, historyGroup }, snapshot)
+  }
+  if (!start || !end) return reject('invalid_boundary')
+  if (inCode(start) || inCode(end)) return reject('unsupported_edit')
+  if (projection.nodes.some(node => isTable(node) && [range.from, range.to].some(at => node.range.from < at && at < node.range.to))) return reject('unsupported_edit')
+  return planBlocks({ projection, raw, start, end, blocks: pasted, snapshot, selection, historyGroup }, reject)
+}
+
+type Plan = { projection: Projection; raw: Uint8Array; start: End; end: End; blocks: PastedBlock[]; snapshot: SourceSnapshot; selection: RawSelection; historyGroup: string }
+
+function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditRejected): RangePlan | EditRejected {
+  const { projection, raw, start, end, blocks } = plan, revision = projection.revision
+  if (!start.text || !end.text || start.at > end.at || start.index > end.index) return reject('unsupported_edit')
+  const S = start.text.node, E = end.text.node, from = start.at, to = end.at
+  // A quote's closer and a block suffix cannot follow other blocks.
+  if (S.role === 'quote' || E.role === 'quote' || contentOf(E).to !== E.range.to) return reject('unsupported_edit')
+  if (S.role && (!S.prefixRange || !same(S.prefixRange, { from: S.range.from, to: contentOf(S).from }))) return reject('unsupported_edit')
+  if ([start, end].some(value => value.text?.run && !verifyRun(value.text.run, raw))) return reject('source_mismatch')
+  const affected = projection.nodes.slice(start.index, end.index + 1)
+  // A block built locally has no fresh source proof of its structure until the parser returns.
+  if (affected.some(node => node.kind === 'editable' && node.structuralRevision !== undefined && node.structuralRevision !== revision)) return reject('stale_revision')
+  if (holdsComment(raw, affected, { from, to })) return reject('unsupported_edit')
+  const source = (value: ByteRange) => decoder.decode(raw.subarray(value.from, value.to))
+
+  // Marks open at `from` close after the first block; marks open at `to` reopen before the last block's content.
+  // A closer is followed by a line ending and an opener follows a line start or a prefix, so none sits inside a word.
+  const A = start.text.run?.marks ?? [], B = end.text.run?.marks ?? []
+  const closing = [...A].reverse(), closers = closing.map(mark => source({ from: mark.contentRange.to, to: mark.range.to }))
+  const openers = B.map(mark => source({ from: mark.range.from, to: mark.contentRange.from }))
+  if (!closers.every(isCloser) || !openers.every(isOpener)) return reject('unsupported_edit')
+  const eol = createCoordinates(plan.snapshot.document.body).paragraphSeparator(from)
+  if (typeof eol !== 'string') return reject('invalid_boundary')
+
+  const kinds = blocks.map(block => kindOf(block, S))
+  const roles = [S.role as Kind['role'], ...kinds.slice(1).map(kind => kind.role)]
+  // Neighbouring list items are one list; every other pair of blocks is separated by a blank line.
+  const separators = roles.map((role, index) => index && roles[index - 1] === 'listItem' && role === 'listItem' ? eol : eol + eol)
+  const around = literalContext(raw, from, to, S)
+  const closed = closers.join(''), opened = openers.join('')
+  const first = encodeInline(blocks[0]!.content, { before: around.before, after: closed + separators[1], lineStart: around.lineStart }, A.map(mark => mark.kind))
+  if ('code' in first) return reject(first.code)
+
+  // Nodes in the coordinates after the paste, before any retained byte is respelled.
+  let insert = first.raw + closed, at = from + size(insert)
+  const upper = upperNode(start, from, first.children, closing, closers, at, revision)
+  const nodes: ProjectionNode[] = [upper]
+  let caret = at, lastNode: EditableNode | undefined
+  for (let index = 1; index < blocks.length; index++) {
+    const kind = kinds[index]!, last = index === blocks.length - 1, separator = separators[index]!
+    nodes.push(separatorNode({ from: at, to: at + size(separator) }, separator === eol, revision))
+    const blockFrom = at + size(separator), lead = kind.prefix + (last ? opened : '')
+    // After `*` or `_` a marker is text; after a link's `[` it starts a line again.
+    const encoded = encodeInline(blocks[index]!.content, last
+      ? { before: lead, after: around.after, lineStart: !opened || /\[[ \t]*$/.test(opened) }
+      : { before: lead, after: separators[index + 1]!, lineStart: true }, last ? B.map(mark => mark.kind) : [])
+    if ('code' in encoded) return reject(encoded.code)
+    insert += separator + lead + encoded.raw
+    const contentFrom = blockFrom + size(kind.prefix), encodedAt = blockFrom + size(lead)
+    at = encodedAt + size(encoded.raw)
+    if (!last) { nodes.push(blockNode(kind, blockFrom, contentFrom, at, encoded.children.map(child => offsetInline(child, encodedAt)), revision)); continue }
+    caret = at
+    lastNode = lowerNode({ end, to, kind, blockFrom, contentFrom, encodedAt, children: encoded.children, openers, delta: at - to, revision })
+    nodes.push(lastNode)
+  }
+  const delta = size(insert) - (to - from)
+
+  const make = (value: ByteRange, text: string): RawEdit => ({ range: value, expected: source(value), insert: text })
+  const joints = [from - 1, to].filter((value, index) => retainedJoint(raw, index ? end : start, value))
+  const base = [make({ from, to }, insert), ...joints.map(value => make({ from: value, to: value + 1 }, '\\' + String.fromCharCode(raw[value]!)))]
+    .sort((a, b) => a.range.from - b.range.from)
+  const guarded = guardEnumMarker(raw, base, S)
+  const edits = [joinEdits(raw, guarded.edits)]
+  const grown = size(edits[0]!.insert) - edits[0]!.range.to + edits[0]!.range.from
+  if (raw.length + grown > MAX_BODY_BYTES) return reject('limit')
+
+  let middle: ProjectionNode[] | undefined = nodes
+  for (const value of joints.map(item => item < from ? item : item + delta).sort((a, b) => b - a)) middle = middle && escapeAt(middle, value, 1, 2)
+  if (middle && guarded.period !== undefined) middle = escapeAt(middle, guarded.period, 1, 2)
+  if (!middle || !lastNode) return reject('unsupported_edit')
+  if (joints.includes(from - 1)) caret++
+  if (guarded.period !== undefined && guarded.period < caret) caret++
+  const map = editMapper(edits)
+  const after = projection.nodes.slice(end.index + 1).map(node => shiftNode(node, grown, map))
+  return {
+    transaction: { baseRevision: plan.snapshot.revision, origin: 'visual', edits, selection: plan.selection, selectionAfter: { anchor: caret, head: caret, affinity: 'after' }, historyGroup: plan.historyGroup },
+    projection: { ...projection, revision: revision + 1, byteLength: raw.length + grown, nodes: [...projection.nodes.slice(0, start.index), ...middle, ...after],
+      tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : map.point(projection.tableInsertionEnd, 1),
+      diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: map.range(diagnostic.range) })) },
+  }
+}
+
+/** The block a pasted block becomes. Inside a list item, paragraphs and headings become items of its kind; new ordered items use `+`. */
+function kindOf(block: PastedBlock, S: EditableNode): Kind {
+  const item = (ordered: boolean): Kind => ({ role: 'listItem', ordered, prefix: ordered ? '+ ' : '- ' })
+  if (block.kind === 'listItem') return item(block.ordered)
+  if (S.role === 'listItem') return item(!!S.ordered)
+  if (block.kind === 'heading') return { role: 'heading', level: block.level, prefix: '='.repeat(block.level) + ' ' }
+  return { prefix: '' }
+}
+
+/** The block holding `from`: its text before `from`, the first block's content, and closers for the marks open at `from`. */
+function upperNode(start: End, from: number, encoded: InlineNode[], closing: InlineMark[], closers: string[], end: number, revision: number): EditableNode {
+  const S = start.text!.node
+  let cursor = end - closers.reduce((sum, closer) => sum + size(closer), 0)
+  const ends = closing.map((mark, index) => { const contentTo = cursor; cursor += size(closers[index]!); return { mark, contentTo, to: cursor } })
+  const close = (mark: InlineMark): InlineMark => {
+    const found = ends.find(item => isMark(item.mark, mark))
+    return found ? { ...mark, range: { from: mark.range.from, to: found.to }, contentRange: { from: mark.contentRange.from, to: found.contentTo } } : { ...mark }
+  }
+  const retag = (child: InlineNode): InlineNode => child.kind === 'text' ? { ...child, marks: child.marks.map(close) } : { ...child }
+  const children: InlineNode[] = []
+  for (const child of start.text!.children) {
+    if (child === start.text!.run) {
+      const at = rawToDisplay(child, from)!
+      if (at) children.push(retag(sliceRun(child, 0, at)))
+    } else if (child.range.to <= from && !(child.kind === 'text' && !child.text)) children.push(retag(child))
+  }
+  const open = closing.slice().reverse().map(close)
+  for (const child of encoded) {
+    const value = offsetInline(child, from)
+    children.push(value.kind === 'text' ? { ...value, marks: [...open, ...value.marks] } : value)
+  }
+  const merged = joinRuns(children)
+  const node: EditableNode = { kind: 'editable', range: { from: S.range.from, to: end }, text: displayText(merged), children: merged, structuralRevision: revision }
+  for (const key of ['role', 'level', 'ordered', 'number'] as const) if (S[key] !== undefined) Object.assign(node, { [key]: S[key] })
+  if (S.contentRange) node.contentRange = { from: S.contentRange.from, to: end }
+  if (S.prefixRange) node.prefixRange = { ...S.prefixRange }
+  if (S.capabilities) node.capabilities = [...S.capabilities]
+  const trivia = (S.trivia ?? []).filter(item => item.to <= from)
+  if (trivia.length) node.trivia = trivia
+  return node
+}
+
+/** A new block of the given kind over [blockFrom, to) with its content from `contentFrom`. */
+function blockNode(kind: Kind, blockFrom: number, contentFrom: number, to: number, children: InlineNode[], revision: number): EditableNode {
+  const merged = joinRuns(children)
+  const node: EditableNode = { kind: 'editable', range: { from: blockFrom, to }, text: displayText(merged), children: merged, structuralRevision: revision }
+  if (!kind.role) return node
+  node.role = kind.role
+  node.contentRange = { from: contentFrom, to }
+  node.prefixRange = { from: blockFrom, to: contentFrom }
+  if (kind.role === 'heading') node.level = kind.level
+  else { node.ordered = kind.ordered; node.capabilities = [...LIST_CAPABILITIES] }
+  return node
+}
+
+type Lower = { end: End; to: number; kind: Kind; blockFrom: number; contentFrom: number; encodedAt: number; children: InlineNode[]; openers: string[]; delta: number; revision: number }
+/** The last pasted block: its prefix, openers for the marks open at `to`, its content and the text after `to`. */
+function lowerNode(plan: Lower): EditableNode {
+  const { end, to, delta } = plan, E = end.text!.node, B = end.text!.run?.marks ?? []
+  let cursor = plan.contentFrom
+  const starts = B.map((mark, index) => { const from = cursor; cursor += size(plan.openers[index]!); return { mark, from, contentFrom: cursor } })
+  const shift = (value: ByteRange): ByteRange => ({ from: value.from + delta, to: value.to + delta })
+  const open = (mark: InlineMark): InlineMark => {
+    const found = starts.find(item => isMark(item.mark, mark))
+    return found ? { ...mark, range: { from: found.from, to: mark.range.to + delta }, contentRange: { from: found.contentFrom, to: mark.contentRange.to + delta } }
+      : { ...mark, range: shift(mark.range), contentRange: shift(mark.contentRange) }
+  }
+  const moved = (child: InlineNode): InlineNode => child.kind !== 'text' ? { ...child, range: shift(child.range) }
+    : { ...child, range: shift(child.range), maps: child.maps.map(map => ({ ...map, range: shift(map.range) })), marks: child.marks.map(open) }
+  const inherited = B.map(open)
+  const children: InlineNode[] = plan.children.map(child => {
+    const value = offsetInline(child, plan.encodedAt)
+    return value.kind === 'text' ? { ...value, marks: [...inherited, ...value.marks] } : value
+  })
+  for (const child of end.text!.children) {
+    if (child === end.text!.run) {
+      const at = rawToDisplay(child, to)!
+      if (at < child.text.length) children.push(moved(sliceRun(child, at, child.text.length)))
+    } else if (child.range.from >= to && !(child.kind === 'text' && !child.text)) children.push(moved(child))
+  }
+  const node = blockNode(plan.kind, plan.blockFrom, plan.contentFrom, E.range.to + delta, children, plan.revision)
+  // A block the parser left ambiguous or holding comments only allows literal edits until it parses again.
+  if (E.capabilities?.length === 1 && E.capabilities[0] === 'replace') node.capabilities = ['replace']
+  const trivia = (E.trivia ?? []).filter(item => item.from >= to).map(shift)
+  if (trivia.length) node.trivia = trivia
+  return node
+}
+
+/** The line ending between two list items is shown as a space, as the parser projects it; a blank line is a separator. */
+function separatorNode(range: ByteRange, item: boolean, revision: number): ProjectionNode {
+  if (!item) return { kind: 'opaque', range, reason: 'paragraph_separator' }
+  return { kind: 'editable', range, text: ' ', structuralRevision: revision,
+    children: [{ kind: 'text', range, text: ' ', maps: [{ kind: 'space', range: { ...range }, display: { from: 0, to: 1 } }], marks: [] }] }
+}
+
+/**
+ * Text Typst or byte offsets cannot hold: a character that ends a line becomes a break, other C0
+ * controls go, and a lone surrogate in text or a link target refuses the paste.
+ */
+function clean(runs: InlineRun[]): InlineRun[] {
+  const result: InlineRun[] = []
+  for (const run of runs) {
+    if (run.kind === 'break') { result.push(run); continue }
+    if (run.kind === 'text') {
+      if (LONE_SURROGATE.test(run.text)) throw new Refused()
+      run.text.replace(CONTROLS, '').split(LINE_ENDS).forEach((piece, index) => {
+        if (index) result.push({ kind: 'break' })
+        if (piece) result.push({ kind: 'text', text: piece })
+      })
+      continue
+    }
+    if (run.kind === 'link' && LONE_SURROGATE.test(run.href)) throw new Refused()
+    const children = clean(run.children)
+    if (children.length) result.push({ ...run, children })
+  }
+  return result
+}
+function textOf(runs: InlineRun[]): string {
+  return runs.map(run => run.kind === 'text' ? run.text : run.kind === 'break' ? '\n' : textOf(run.children)).join('')
+}
+/** The runs' text without marks, or undefined when they hold a break. */
+function plainText(runs: InlineRun[]): string | undefined {
+  let text = ''
+  for (const run of runs) {
+    if (run.kind === 'break') return undefined
+    const value = run.kind === 'text' ? run.text : plainText(run.children)
+    if (value === undefined) return undefined
+    text += value
+  }
+  return text
+}

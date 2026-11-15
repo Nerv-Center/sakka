@@ -4,7 +4,7 @@ import type { LocalRevision, RawEdit } from './types'
 import { createCoordinates } from './source-coordinates'
 import { SourceHistory, type HistoryGroup, type HistoryStep } from './source-history'
 
-const MAX_BODY_BYTES = 4 * 1024 * 1024
+export const MAX_BODY_BYTES = 4 * 1024 * 1024
 const MAX_CSV_BYTES = 1024 * 1024
 const MAX_BINDINGS = 32
 /** Invalid initial documents fail before a session or history is created. */
