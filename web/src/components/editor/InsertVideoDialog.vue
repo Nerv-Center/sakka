@@ -8,15 +8,16 @@ import { formatFileSize } from '../../utils/file-size'
 const props = defineProps<{ media: EditorMediaOperations }>()
 const emit = defineEmits<{ insert: [value: { kind: 'youtube'; videoId: string } | { kind: 'file'; file: File }]; close: [] }>()
 const { t, locale } = useWritingEditorI18n()
-const ACCEPT = 'video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.ogv'
+const ACCEPT = 'video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.ogv,.ogg'
 const TITLE_DELAY_MS = 300
 const titleId = useId(), linkId = useId(), fileLabelId = useId(), errorId = useId()
-const dialog = ref<HTMLDialogElement>(), linkInput = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>()
+const dialog = ref<HTMLDialogElement>(), linkInput = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), removeButton = ref<HTMLButtonElement>()
 const link = ref(''), file = ref<File>(), fileError = ref(false), title = ref<string>()
 let returnFocus: HTMLElement | undefined, titleTimer: ReturnType<typeof setTimeout> | undefined, titleRequest: AbortController | undefined
 
 const trimmed = computed(() => link.value.trim())
-const videoId = computed(() => youtubeId(trimmed.value))
+// A link written without its scheme still names a video; `youtubeId` itself stays strict.
+const videoId = computed(() => youtubeId(trimmed.value) ?? (/^[a-z][a-z0-9+.-]*:/i.test(trimmed.value) ? undefined : youtubeId(`https://${trimmed.value}`)))
 const unsupportedSite = computed(() => !file.value && !!trimmed.value && !videoId.value)
 const canInsert = computed(() => !!file.value || !!videoId.value)
 
@@ -38,14 +39,16 @@ watch(videoId, id => {
   }, TITLE_DELAY_MS)
 })
 
-function chooseFile() { fileInput.value?.click() }
-function onFile(event: Event) {
+watch(link, () => { fileError.value = false })
+function chooseFile() { fileError.value = false; fileInput.value?.click() }
+async function onFile(event: Event) {
   const input = event.target as HTMLInputElement, picked = input.files?.[0]
   input.value = ''
   if (!picked) return
   const name = picked.name.toLowerCase()
   if (!VIDEO_EXTENSIONS.some(extension => name.endsWith(extension))) { fileError.value = true; return }
   fileError.value = false; file.value = picked
+  await nextTick(); removeButton.value?.focus()
 }
 async function removeFile() {
   file.value = undefined
@@ -77,7 +80,7 @@ onBeforeUnmount(() => { cancelTitle(); dialog.value?.close(); if (returnFocus?.i
           <span class="i-carbon-video" aria-hidden="true"></span>
           <span class="file-name">{{ file.name }}</span>
           <span class="file-size">{{ formatFileSize(file.size, locale) }}</span>
-          <button type="button" class="small" @click="removeFile">{{ t('video.remove') }}</button>
+          <button ref="removeButton" type="button" class="small" @click="removeFile">{{ t('video.remove') }}</button>
         </div>
       </template>
       <template v-else>
@@ -94,7 +97,7 @@ onBeforeUnmount(() => { cancelTitle(); dialog.value?.close(); if (returnFocus?.i
           </span>
           <span class="video-text">
             <span class="video-source">{{ t('video.youtube') }}</span>
-            <span class="video-title">{{ title ?? trimmed }}</span>
+            <span class="video-title" :title="title ?? trimmed">{{ title ?? trimmed }}</span>
           </span>
         </div>
         <p v-if="fileError" class="field-error" role="alert">{{ t('video.unsupportedFile') }}</p>
@@ -133,7 +136,7 @@ button.small { min-height: 32px; padding: 4px 11px; font-size: 12px; }
 .play span[class^='i-'] { width: 12px; height: 12px; }
 .video-text { display: flex; flex-direction: column; min-width: 0; }
 .video-source { color: var(--admin-muted); font-size: 11px; }
-.video-title { font-weight: 500; overflow-wrap: anywhere; }
+.video-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .file-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); }
 .file-row > span[class^='i-'] { flex: none; width: 18px; height: 18px; color: var(--admin-muted); }
 .file-name { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

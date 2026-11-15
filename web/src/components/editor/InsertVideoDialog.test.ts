@@ -117,7 +117,7 @@ describe('insert video dialog', () => {
 
   it('replaces the link field with the chosen file and restores it on Remove', async () => {
     const wrapper = fixture()
-    expect(wrapper.get('input[type="file"]').attributes('accept')).toBe('video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.ogv')
+    expect(wrapper.get('input[type="file"]').attributes('accept')).toBe('video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.ogv,.ogg')
     await link(wrapper).setValue(OTHER)
     await button(wrapper, 'Upload file')!.trigger('click')
     const file = mp4()
@@ -192,5 +192,95 @@ describe('insert video dialog', () => {
     expect(document.activeElement).toBe(link(wrapper).element)
     wrapper.unmount(); mounted.pop()
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+describe('insert video dialog, further behaviour', () => {
+  it('ignores a late answer for an earlier id when the host ignores the abort', async () => {
+    const answers = new Map<string, (title: string) => void>()
+    const wrapper = fixture({ ...testMedia, videoTitle: id => new Promise(resolve => { answers.set(id, resolve) }) })
+    await link(wrapper).setValue('https://youtu.be/AAAAAAAAAAA')
+    await vi.advanceTimersByTimeAsync(300)
+    await link(wrapper).setValue('https://youtu.be/BBBBBBBBBBB')
+    answers.get('AAAAAAAAAAA')!('Old title'); await flushPromises()
+    expect(wrapper.get('.video-title').text()).toBe('https://youtu.be/BBBBBBBBBBB')
+    await vi.advanceTimersByTimeAsync(300)
+    answers.get('BBBBBBBBBBB')!('New title'); await flushPromises()
+    expect(wrapper.get('.video-title').text()).toBe('New title')
+  })
+
+  it('starts no new request for the same id with different link text, and keeps the title', async () => {
+    const ids: string[] = []
+    const wrapper = fixture({ ...testMedia, videoTitle: async id => { ids.push(id); return 'A title' } })
+    await link(wrapper).setValue('https://youtu.be/AAAAAAAAAAA')
+    await vi.advanceTimersByTimeAsync(300); await flushPromises()
+    await link(wrapper).setValue('https://www.youtube.com/watch?v=AAAAAAAAAAA&t=4')
+    await vi.advanceTimersByTimeAsync(300); await flushPromises()
+    expect(ids).toEqual(['AAAAAAAAAAA'])
+    expect(wrapper.get('.video-title').text()).toBe('A title')
+  })
+
+  it('aborts the running request and clears the pending timer on close', async () => {
+    const signals: AbortSignal[] = []
+    let calls = 0
+    const media: EditorMediaOperations = { ...testMedia, videoTitle: (_id, signal) => { calls++; signals.push(signal!); return new Promise(() => {}) } }
+    const running = fixture(media)
+    await link(running).setValue('https://youtu.be/AAAAAAAAAAA')
+    await vi.advanceTimersByTimeAsync(300)
+    running.unmount(); mounted.pop()
+    expect(signals[0]!.aborted).toBe(true)
+    const waiting = fixture(media)
+    await link(waiting).setValue('https://youtu.be/BBBBBBBBBBB')
+    await vi.advanceTimersByTimeAsync(100)
+    waiting.unmount(); mounted.pop()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(calls).toBe(1)
+  })
+
+  it('moves focus to Remove when a file is accepted', async () => {
+    const wrapper = fixture()
+    await pick(wrapper, mp4())
+    await flushPromises()
+    expect(document.activeElement).toBe(button(wrapper, 'Remove')!.element)
+  })
+
+  it('clears the refused-file alert when the link changes', async () => {
+    const wrapper = fixture()
+    await pick(wrapper, new File(['x'], 'notes.txt'))
+    expect(alerts(wrapper)).toEqual([UNSUPPORTED_FILE])
+    await link(wrapper).setValue(WATCH)
+    expect(alerts(wrapper)).toEqual([])
+    await link(wrapper).setValue(OTHER)
+    expect(alerts(wrapper)).toEqual([UNSUPPORTED_SITE])
+  })
+
+  it('clears the refused-file alert when Upload file is pressed again', async () => {
+    const wrapper = fixture()
+    await pick(wrapper, new File(['x'], 'notes.txt'))
+    await button(wrapper, 'Upload file')!.trigger('click')
+    expect(alerts(wrapper)).toEqual([])
+  })
+
+  it.each(['youtu.be/q8Hn3eWx2Lk', 'www.youtube.com/watch?v=q8Hn3eWx2Lk'])('accepts %s without a scheme', async text => {
+    const wrapper = fixture()
+    await link(wrapper).setValue(text)
+    expect(wrapper.find('.video-preview').exists()).toBe(true)
+    expect(alerts(wrapper)).toEqual([])
+    await insertButton(wrapper).trigger('click')
+    expect(wrapper.emitted('insert')).toEqual([[{ kind: 'youtube', videoId: 'q8Hn3eWx2Lk' }]])
+  })
+
+  it('still refuses another site written without a scheme', async () => {
+    const wrapper = fixture()
+    await link(wrapper).setValue('videos.example.org/x')
+    expect(alerts(wrapper)).toEqual([UNSUPPORTED_SITE])
+    expect(insertButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('gives the preview text its full text as a title, for the line that is cut short', async () => {
+    const wrapper = fixture()
+    const long = `${WATCH}&x=${'a'.repeat(500)}`
+    await link(wrapper).setValue(long)
+    expect(wrapper.get('.video-title').attributes('title')).toBe(long)
   })
 })

@@ -116,8 +116,8 @@ async function insertImage(item: MediaItem) {
 async function insertVideo(value: { kind: 'youtube'; videoId: string } | { kind: 'file'; file: File }) {
   modal.value = null
   await settled(); if (!active) return
-  if (value.kind === 'file') visual.value?.uploadAfterCaret(value.file)
-  else if (visual.value?.insertMedia({ call: 'youtube', videoId: value.videoId })) visual.value?.focus()
+  const added = value.kind === 'file' ? visual.value?.uploadAfterCaret(value.file) : visual.value?.insertMedia({ call: 'youtube', videoId: value.videoId })
+  if (added) visual.value?.focus()
 }
 
 // The selected picture, and whether its controls were closed while it stayed selected.

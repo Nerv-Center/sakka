@@ -237,3 +237,33 @@ describe('cost of the placeholders while none is shown', () => {
     } finally { destroyFixtures() }
   })
 })
+
+describe('adding a file while the view waits for a parse', () => {
+  const clip = () => new File(['x'], 'clip.mp4', { type: 'video/mp4' })
+  const caretIn = (editor: Editor, pos: number) => editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)))
+  it.each([['dialog', 3, 'First'], ['dialog', 10, 'Second'], ['paste', 3, 'First'], ['paste', 10, 'Second']] as const)('puts a file from the %s with the caret at %i after %s', async (how, pos, block) => {
+    const { wrapper, dom, editor, session } = await mounted('two-paragraphs', async request => stored(request.file.name))
+    caretIn(editor, 3)
+    paste(dom, [png('cat.png')]); await flushPromises()
+    const one = projectionFixture('media-upload-one')
+    // The picture is in the body; the view still shows First and Second.
+    expect(session.snapshot().document.body).toBe(one.body)
+    caretIn(editor, pos)
+    if (how === 'dialog') (wrapper.vm as unknown as { uploadAfterCaret(file: File): boolean }).uploadAfterCaret(clip())
+    else paste(dom, [clip()])
+    await flushPromises()
+    await wrapper.setProps({ projection: { ...one.projection, revision: session.snapshot().revision } })
+    await flushPromises(); await flushPromises()
+    const body = session.snapshot().document.body, at = body.indexOf('#media("clip.mp4")')
+    expect(at).toBeGreaterThan(-1)
+    expect(body.indexOf(block)).toBeLessThan(at)
+    if (block === 'First') expect(at).toBeLessThan(body.indexOf('Second'))
+    else expect(body.indexOf('Second')).toBeLessThan(at)
+  })
+  it('returns false for a file that is neither an image nor a video, and says so', async () => {
+    const { wrapper, sent, notices } = await mounted()
+    expect((wrapper.vm as unknown as { uploadAfterCaret(file: File): boolean }).uploadAfterCaret(new File(['x'], 'notes.txt', { type: 'text/plain' }))).toBe(false)
+    expect(notices).toEqual(['notes.txt was not added. Only images and videos can be added here.'])
+    expect(sent).toEqual([])
+  })
+})

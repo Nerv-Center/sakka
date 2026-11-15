@@ -587,3 +587,49 @@ describe('insert video', () => {
     expect(session.snapshot().document.body).toBe('#import "sakka.typ": media\n\nFirst\n\n#media("clip.mp4")\n\nSecond')
   })
 })
+
+describe('focus after Insert video', () => {
+  async function open(name: string) {
+    const { body, projection } = projectionFixture(name)
+    parsed.projection = projection
+    const wrapper = mountEditor({}, { body, media: { ...testMedia, upload: () => new Promise(() => {}) }, visual: true })
+    await flushPromises()
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await wrapper.findAll('.insert-menu button').find(item => item.text() === 'Video')!.trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+  it('focuses the editor after a link is inserted and after a file is added, and not after a refusal', async () => {
+    const calls: string[] = []
+    let accepted = true
+    const visual = defineComponent({ name: 'VisualDocument', inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection'], setup(_, { expose }) {
+      expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus: () => { calls.push('focus') },
+        insertMedia: () => { calls.push('insert'); return accepted }, uploadAfterCaret: () => { calls.push('upload'); return accepted } })
+      return () => h('div')
+    } })
+    const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
+    const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview, media: testMedia }, global: { stubs: { VisualDocument: visual, ManagedSourceEditor: stubs.ManagedSourceEditor } }, attachTo: document.body })
+    wrappers.push(wrapper)
+    const emitInsert = async (value: object) => { wrapper.getComponent(InsertVideoDialog).vm.$emit('insert', value); await flushPromises() }
+    const openDialog = async () => {
+      await wrapper.get('button[aria-expanded]').trigger('click')
+      await wrapper.findAll('.insert-menu button').find(item => item.text() === 'Video')!.trigger('click')
+      await flushPromises()
+    }
+    await openDialog(); await emitInsert({ kind: 'youtube', videoId: 'q8Hn3eWx2Lk' })
+    await openDialog(); await emitInsert({ kind: 'file', file: new File(['x'], 'clip.mp4') })
+    expect(calls).toEqual(['insert', 'focus', 'upload', 'focus'])
+    accepted = false
+    await openDialog(); await emitInsert({ kind: 'file', file: new File(['x'], 'clip.mp4') })
+    expect(calls).toEqual(['insert', 'focus', 'upload', 'focus', 'upload'])
+  })
+  it('leaves the caret in the editor after a file', async () => {
+    const wrapper = await open('two-paragraphs')
+    const dialog = wrapper.getComponent(InsertVideoDialog), input = dialog.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })] })
+    await input.trigger('change'); await flushPromises()
+    await dialog.findAll('button').find(button => button.text() === 'Insert')!.trigger('click')
+    await flushPromises(); await flushPromises()
+    expect(wrapper.get('[role="textbox"]').element).toBe(document.activeElement)
+  })
+})

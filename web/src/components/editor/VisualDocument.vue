@@ -89,24 +89,21 @@ function redraw() {
     if (view && !view.isDestroyed) view.dispatch(view.state.tr.setMeta(uploadPluginKey, true))
   })
 }
-/** Uploads the images and videos among `files` to raw offset `at`, and names the rest in a notice. */
-function addFiles(files: File[], at: number, source: 'drop' | 'paste', html?: string) {
+/** Uploads the images and videos among `files` to raw offset `at`, and names the rest in a notice. Whether any was added. */
+function addFiles(files: File[], at: number, source: 'drop' | 'paste', html?: string): boolean {
   const { accepted, skipped } = uploadableFiles(files)
   if (skipped.length) emit('notice', labels.notAdded(skipped.map(file => file.name).join(', ')))
   if (accepted.length) uploads?.add(accepted, at, uploadNames(accepted, html, source))
+  return accepted.length > 0
 }
 /**
- * Adds a file chosen outside the text, such as in the Insert video dialog, to the upload queue after the block
- * holding the caret, with the name it has as a drop. Reports a change that needs Typst when no block holds it.
+ * Adds a file chosen outside the text to the upload queue after the block holding the caret, with the name it
+ * has as a drop. Whether it was added: false when no block holds the caret, which is reported as an edit that
+ * needs Typst, or when the file is neither an image nor a video, which a notice names.
  */
 function uploadAfterCaret(file: File): boolean {
   const at = bridge?.afterCaret()
-  if (at === undefined) {
-    emit('editRejected', { kind: 'rejected', revision: attachedSession?.snapshot().revision ?? 0, code: 'unsupported_edit' })
-    return false
-  }
-  addFiles([file], at, 'drop')
-  return true
+  return at !== undefined && addFiles([file], at, 'drop')
 }
 function clearDrop() {
   if (dragFrame) cancelAnimationFrame(dragFrame)

@@ -40,7 +40,7 @@ export interface VisualEditorAdapter {
    * `'refused'`, also reported, when the source does not allow it.
    */
   insertMediaBefore(item: MediaItem, at: number, writer?: RawSelection): InsertResult
-  /** The raw offset after the top-level block holding the caret, or undefined when no block holds it. */
+  /** The offset in the session's body after the top-level block holding the caret; undefined, reported as rejected, when no block holds it. */
   afterCaret(): number | undefined
   /** The installed frame. */
   readonly frame: VisualFrame
@@ -344,28 +344,34 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     return !!parsed.querySelector('img') && !parsed.body.textContent?.trim()
   }
   /**
-   * The raw offset after the top-level block holding the caret, where files added at the caret go; the end of
-   * an empty body; undefined when no block holds the caret. It reads the view's own selection, so a paste
-   * synchronizes the DOM selection first and the Insert video dialog, which has focus, does not.
+   * The offset in the session's body after the top-level block holding the caret, where files added at the
+   * caret go; the end of an empty document; undefined, reported as an edit that needs Typst, when no block holds
+   * the caret. The block is found in the installed frame, and its end is mapped through the changes the frame
+   * does not show yet. It reads the view's own selection and does not synchronize the DOM selection: a paste
+   * does that first, but a caller that has just given focus back to the editor must not, because the browser can
+   * put the DOM caret at the start of the editor then, and a synchronization would move the caret to the first block.
    */
   function afterCaret(): number | undefined {
     const projection = frame.projection, selected = editor.state.selection
-    if (!session.snapshot().document.body) return projection.byteLength
-    if (selected instanceof NodeSelection && selected.$from.depth === 0) {
+    let at: number | undefined
+    if (projection.byteLength === 0) at = 0
+    else if (selected instanceof NodeSelection && selected.$from.depth === 0) {
       const block = frame.blocks.find(entry => entry.from === selected.from)
-      return block && projection.nodes[block.node]?.range.to
+      at = block && projection.nodes[block.node]?.range.to
+    } else {
+      const head = selection()?.head
+      const holds = (node: { range: ByteRange }) => head !== undefined && node.range.from <= head && head <= node.range.to
+      at = (projection.nodes.find(node => node.kind === 'editable' && holds(node)) ?? projection.nodes.find(holds))?.range.to
     }
-    const head = selection()?.head
-    const holds = (node: { range: ByteRange }) => head !== undefined && node.range.from <= head && head <= node.range.to
-    return (projection.nodes.find(node => node.kind === 'editable' && holds(node)) ?? projection.nodes.find(holds))?.range.to
+    if (at === undefined) { report('unsupported_edit'); return undefined }
+    return rawFromFrame(at)
   }
   /** Hands pasted files to the host with the raw offset after the top-level block holding the caret. */
   function pasteFiles(files: File[], html: string): void {
     if (!options.onPasteFiles) return
     synchronizeDOMSelection()
     const at = afterCaret()
-    if (at === undefined) { report('unsupported_edit'); return }
-    options.onPasteFiles(files, at, html)
+    if (at !== undefined) options.onPasteFiles(files, at, html)
   }
   function dispatch(transaction: Transaction): void {
     if (destroyed) return
