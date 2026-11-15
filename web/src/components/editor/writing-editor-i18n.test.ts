@@ -78,7 +78,7 @@ const videoLink = 'https://www.youtube.com/watch?v=q8Hn3eWx2Lk'
 const videoData = [videoLink, 'clip.mp4', '48.2 MB']
 async function mountImageControls() {
   return keep(mount(ImageControls, { props: { state: { name: 'blog/cat.png', align: 'center', fit: 'cover', widthPercent: 50, scaling: 'smooth', alt: 'A cat', caption: 'On the mat' },
-    anchor: new DOMRect(0, 0, 400, 300) }, global, attachTo: document.body }))
+    anchor: new DOMRect(0, 0, 400, 300), bounds: new DOMRect(0, 0, 1280, 800) }, global, attachTo: document.body }))
 }
 /** The video dialog after `act` has typed a link or chosen a file in it. */
 async function mountVideoDialog(act?: (wrapper: VueWrapper) => Promise<void>) {

@@ -120,17 +120,18 @@ async function insertVideo(value: { kind: 'youtube'; videoId: string } | { kind:
   if (added) visual.value?.focus()
 }
 
-// The selected picture, and whether its controls were closed while it stayed selected.
-const selectedImage = shallowRef<MediaSelection>(), imageControlsClosed = ref(false), imageAnchor = shallowRef<DOMRect>()
+// The selected picture, and whether its controls were closed while it stayed selected; the picture's and the scroll area's rects place the controls.
+const selectedImage = shallowRef<MediaSelection>(), imageControlsClosed = ref(false), imageAnchor = shallowRef<DOMRect>(), imageBounds = shallowRef<DOMRect>()
 const controls = ref<InstanceType<typeof ImageControls>>(), scroller = ref<HTMLElement>(), imageInView = ref(true)
 // The picture is followed while its controls are open, also while it is scrolled out of view and they are hidden.
 const imageTracked = computed(() => mode.value === 'visual' && !!selectedImage.value && !imageControlsClosed.value)
-const imageControlsShown = computed(() => imageTracked.value && !!imageAnchor.value && imageInView.value)
+const imageControlsShown = computed(() => imageTracked.value && !!imageAnchor.value && !!imageBounds.value && imageInView.value)
 let anchorFrame = 0, resizes: ResizeObserver | undefined
 function measureImage() {
   anchorFrame = 0
   const anchor = selectedImage.value?.element.getBoundingClientRect(), view = scroller.value?.getBoundingClientRect()
   imageAnchor.value = anchor
+  imageBounds.value = view
   imageInView.value = !anchor || !view || !(anchor.bottom < view.top || anchor.top > view.bottom || anchor.right < view.left || anchor.left > view.right)
 }
 function measureSoon() { if (!anchorFrame) anchorFrame = requestAnimationFrame(measureImage) }
@@ -225,7 +226,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
     <InsertVideoDialog v-if="modal === 'video'" :media="media" @close="closeModal" @insert="insertVideo" />
     <InsertImageDialog v-if="modal === 'replace'" :media="media" :used-names="imageNames" :title="t('imageControls.replaceTitle')" :confirm-label="t('imageControls.replaceConfirm')" @close="closeModal" @insert="replaceImage" />
-    <ImageControls v-if="imageControlsShown" :key="selectedImage!.block" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" :aria-busy="imageBusy || undefined" @change="changeImage" @replace="openReplace" @remove="removeImage" @close="closeImageControls" @undo="command('undo')" @redo="command('redo')" />
+    <ImageControls v-if="imageControlsShown" :key="selectedImage!.block" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" :bounds="imageBounds!" :aria-busy="imageBusy || undefined" @change="changeImage" @replace="openReplace" @remove="removeImage" @close="closeImageControls" @undo="command('undo')" @redo="command('redo')" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>

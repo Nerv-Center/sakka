@@ -11,8 +11,9 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { e
 const state: MediaControlState = { name: 'blog/karens-prison-1.png', align: 'center', fit: 'contain', widthPercent: 75, scaling: 'smooth', alt: 'The east wing', caption: 'Wait…' }
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals() })
-function mountControls(props: { state?: MediaControlState; anchor?: DOMRect } = {}) {
-  const wrapper = mount(ImageControls, { props: { state: props.state ?? state, anchor: props.anchor ?? new DOMRect(100, 120, 400, 300) }, attachTo: document.body })
+function mountControls(props: { state?: MediaControlState; anchor?: DOMRect; bounds?: DOMRect } = {}) {
+  const bounds = props.bounds ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
+  const wrapper = mount(ImageControls, { props: { state: props.state ?? state, anchor: props.anchor ?? new DOMRect(100, 120, 400, 300), bounds }, attachTo: document.body })
   wrappers.push(wrapper)
   return wrapper
 }
@@ -160,23 +161,46 @@ it('emits replace, remove and close', async () => {
 
 it('sits right of the picture, top-aligned, when it fits', () => {
   vi.stubGlobal('innerWidth', 1280); vi.stubGlobal('innerHeight', 800)
-  const style = (mountControls({ anchor: new DOMRect(100, 120, 600, 300) }).get('[role="group"]').element as HTMLElement).style
+  const style = (mountControls({ anchor: new DOMRect(100, 120, 600, 300), bounds: new DOMRect(0, 0, 1280, 800) }).get('[role="group"]').element as HTMLElement).style
   expect([style.left, style.top]).toEqual(['716px', '120px'])
 })
 
 it('is placed on the left when there is no room on the right, and never outside the viewport', async () => {
   vi.stubGlobal('innerWidth', 1000); vi.stubGlobal('innerHeight', 600)
-  const left = (mountControls({ anchor: new DOMRect(400, -200, 560, 300) }).get('[role="group"]').element as HTMLElement).style
+  const left = (mountControls({ anchor: new DOMRect(400, -200, 560, 300), bounds: new DOMRect(0, 0, 1000, 600) }).get('[role="group"]').element as HTMLElement).style
   expect([left.left, left.top]).toEqual(['104px', '16px'])
   // No room on either side: below the picture, kept inside the viewport with the whole panel's height.
   vi.stubGlobal('innerWidth', 700)
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400)
   try {
-    const wrapper = mountControls({ anchor: new DOMRect(200, 100, 480, 900) })
+    const wrapper = mountControls({ anchor: new DOMRect(200, 100, 480, 900), bounds: new DOMRect(0, 0, 700, 600) })
     await wrapper.vm.$nextTick()
     const below = (wrapper.get('[role="group"]').element as HTMLElement).style
     expect([below.left, below.top]).toEqual(['200px', '184px'])
   } finally { height.mockRestore() }
+})
+
+// The editor's scroll area at 1280x800, right of the 52 px navigation rail.
+const editorArea = new DOMRect(52, 115, 1228, 650)
+const placed = (anchor: DOMRect) => (mountControls({ anchor, bounds: editorArea }).get('[role="group"]').element as HTMLElement).style
+
+it('is placed below a picture that fills the column, inside the editor area', async () => {
+  vi.stubGlobal('innerWidth', 1280); vi.stubGlobal('innerHeight', 800)
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400)
+  try {
+    const wrapper = mountControls({ anchor: new DOMRect(312, 320, 708, 380), bounds: editorArea })
+    await wrapper.vm.$nextTick()
+    const style = (wrapper.get('[role="group"]').element as HTMLElement).style
+    expect(style.left).toBe('312px')
+    expect(parseFloat(style.top)).toBeLessThanOrEqual(765 - 16 - 400)
+    expect(parseFloat(style.left)).toBeGreaterThanOrEqual(68)
+  } finally { height.mockRestore() }
+})
+
+it('judges the room beside the picture against the editor area', () => {
+  vi.stubGlobal('innerWidth', 1280); vi.stubGlobal('innerHeight', 800)
+  expect(placed(new DOMRect(400, 320, 500, 380)).left).toBe('916px')
+  expect(placed(new DOMRect(380, 320, 720, 380)).left).toBe('84px')
 })
 
 it('sends undo and redo keys outside the text fields to the document', async () => {

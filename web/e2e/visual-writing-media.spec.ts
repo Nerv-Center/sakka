@@ -204,6 +204,27 @@ test('uploads an image from the dialog and inserts it', async ({ page }) => {
   await expect(editor.locator('figure.visual-media img')).toBeVisible()
 })
 
+test('keeps the picture panel inside the editor area at 1280 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  store.record(postFixture(documentFixture('First')))
+  store.media = [{ filename: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, content_type: 'image/png', is_private: false }]
+  await page.route('**/media/blog/cat.png', route => route.fulfill({ body: png(1600, 900), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  await editor.locator('p', { hasText: 'First' }).click()
+  await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Image', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Insert image' })
+  await dialog.locator('.image-card', { hasText: 'cat.png' }).click()
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await editor.locator('figure.visual-media img').click()
+  const controls = page.getByRole('group', { name: 'cat.png' })
+  await expect(controls).toBeVisible()
+  const area = (await page.locator('.editor-scroll').boundingBox())!, panel = (await controls.boundingBox())!
+  expect(panel.x).toBeGreaterThanOrEqual(area.x + 16)
+})
+
 const wing = { filename: 'blog/wing.png', url: '/media/blog/wing.png', size: 2048, content_type: 'image/png', is_private: false }
 /** Opens a stored post with the body `text` and wing.png and cat.png in the library, and selects its picture. */
 async function selectPicture(page: Page, text: string) {

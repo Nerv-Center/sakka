@@ -7,7 +7,7 @@ import { modKey } from '../../editor/visual/shortcut-keys'
 import SegmentedControl, { type SegmentOption } from '../ui/SegmentedControl.vue'
 import RangeSlider from '../ui/RangeSlider.vue'
 
-const props = defineProps<{ state: MediaControlState; anchor: DOMRect }>()
+const props = defineProps<{ state: MediaControlState; anchor: DOMRect; bounds: DOMRect }>()
 const emit = defineEmits<{ change: [change: MediaChange]; replace: []; remove: []; close: []; undo: []; redo: [] }>()
 const { t } = useWritingEditorI18n()
 
@@ -53,14 +53,18 @@ const scalings = computed<SegmentOption[]>(() => [{ value: 'smooth', label: t('i
 function reset() { for (const item of [width, alt, caption]) item.reset() }
 defineExpose({ reset })
 
-/** Right of the picture, then left of it, then below it; always inside the viewport. */
+/**
+ * Right of the picture, then left of it, then below it; always inside `bounds`, the editor's scroll
+ * area. When the panel is larger than the area, its left or top edge stays inside.
+ */
 const position = computed(() => {
-  const anchor = props.anchor, viewportWidth = window.innerWidth, viewportHeight = window.innerHeight
+  const { anchor, bounds } = props
   let left = anchor.left, top = anchor.bottom + GAP
-  if (anchor.right + GAP + PANEL_WIDTH <= viewportWidth - MARGIN) { left = anchor.right + GAP; top = anchor.top }
-  else if (anchor.left - GAP - PANEL_WIDTH >= MARGIN) { left = anchor.left - GAP - PANEL_WIDTH; top = anchor.top }
-  const clamp = (value: number, max: number) => Math.max(MARGIN, Math.min(value, max))
-  return { left: `${clamp(left, viewportWidth - MARGIN - PANEL_WIDTH)}px`, top: `${clamp(top, viewportHeight - MARGIN - height.value)}px` }
+  if (anchor.right + GAP + PANEL_WIDTH <= bounds.right - MARGIN) { left = anchor.right + GAP; top = anchor.top }
+  else if (anchor.left - GAP - PANEL_WIDTH >= bounds.left + MARGIN) { left = anchor.left - GAP - PANEL_WIDTH; top = anchor.top }
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
+  return { left: `${clamp(left, bounds.left + MARGIN, bounds.right - MARGIN - PANEL_WIDTH)}px`,
+    top: `${clamp(top, bounds.top + MARGIN, bounds.bottom - MARGIN - height.value)}px` }
 })
 let resizes: ResizeObserver | undefined
 onMounted(() => {
