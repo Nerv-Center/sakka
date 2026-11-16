@@ -2,8 +2,8 @@
  * Refuses raw edits that would turn a kept bold or emphasis marker into text. Typst reads a `*`
  * or `_` between two word characters as text, so an edit next to a marker it keeps must not leave
  * a word character on both sides of it. Every transaction the writing view applies passes this
- * check. Markers an edit writes itself are the planner's to check; this looks only at the opener
- * kept at an edit's end and the closer kept at its start.
+ * check. Markers an edit writes itself are the planner's to check; this looks only at kept
+ * markers that touch an edit, on their outer or their inner side.
  */
 import { inlineNodes, inWord } from './projection'
 import { mapRawOffset } from './media-uploads'
@@ -15,8 +15,8 @@ const isMarker = (byte: number | undefined) => byte === 42 || byte === 95
 
 /**
  * Whether applying `edits` to `body`, which `projection` describes, leaves a strong or emphasis
- * marker outside every edit with a word character on both sides: an opener starting at an edit's
- * `to` or a closer ending at its `from`. Its neighbours are read in the result, so inserted text,
+ * marker outside every edit with a word character on both sides: an opener or a closer that starts
+ * at an edit's `to` or ends at its `from`. Its neighbours are read in the result, so inserted text,
  * the kept text across a deletion and a touching edit's text all count.
  */
 export function gluesMarker(projection: Projection, body: string, edits: readonly RawEdit[]): boolean {
@@ -35,12 +35,11 @@ export function gluesMarker(projection: Projection, body: string, edits: readonl
       }
     }
   }
-  // Each kept marker byte next to an edit: the opener at its end, the closer before its start.
+  // Each kept marker byte touching an edit on either side: an opener or a closer starting at its
+  // end or ending at its start.
   const markers = new Set<number>()
-  for (const { range } of sorted) {
-    if (marks.has(range.to) && kept(range.to)) markers.add(range.to)
-    if (ends.has(range.from) && kept(range.from - 1)) markers.add(range.from - 1)
-  }
+  const touch = (at: number) => { if ((marks.has(at) || ends.has(at + 1)) && kept(at)) markers.add(at) }
+  for (const { range } of sorted) { touch(range.to); touch(range.from - 1) }
   if (!markers.size) return false
   const result = apply(raw, sorted)
   return [...markers].some(at => {

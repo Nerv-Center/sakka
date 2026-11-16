@@ -44,6 +44,23 @@ describe('a kept bold or emphasis marker next to an edit', () => {
     }
   })
 
+  it('refuses an edit just inside bold that leaves its marker between two letters', () => {
+    // `x*b)*` and `*(b*x`: the parser reads neither marker as one.
+    expect(glues('letter-then-bracketed-bold', 2, 3, '')).toBe(true)
+    expect(glues('bracketed-bold-then-letter', 3, 4, '')).toBe(true)
+    expect(marks('opener-glued-inside')).toEqual([])
+    expect(marks('closer-glued-inside')).toEqual([])
+  })
+
+  it('accepts an edit just inside bold that keeps its marker a marker', () => {
+    // `y *x(b)*`: a space before the opener.
+    expect(glues('word-space-bracketed-bold', 3, 3, 'x')).toBe(false)
+    expect(marks('typed-inside-bracketed-bold')).toEqual(['strong'])
+    // `x*)*`: deleting `(b` leaves `)` after the opener, which is not a word character.
+    expect(glues('letter-then-bracketed-bold', 2, 4, '')).toBe(false)
+    expect(marks('bracket-left-in-bold')).toEqual(['strong'])
+  })
+
   it('reads the neighbour from a touching edit', () => {
     // Deleting the space and inserting a letter right after it are two edits that meet at the closer's side.
     const { body, projection } = projectionFixture('short-bold-then-word')
