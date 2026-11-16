@@ -180,5 +180,8 @@
     "downloadBundle": "Download bundle",
     "restore": "Restore draft",
     "loadFailed": "Versions could not be loaded. Retry."
+  },
+  "diff": {
+    "unchangedLines": "{n} unchanged lines"
   }
 }

@@ -1,0 +1,37 @@
+import { expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import SourceDiff from './SourceDiff.vue'
+
+const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
+const before = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`)
+const after = before.map((text, index) => index === 9 ? 'changed' : text)
+const props = { before: before.join('\n'), after: after.join('\n') }
+
+it('shows line numbers and markers in the unified layout', () => {
+  const wrapper = mount(SourceDiff, { props: { ...props, layout: 'unified' }, global })
+  const removed = wrapper.get('.diff-line.removed'), added = wrapper.get('.diff-line.added')
+  expect(removed.findAll('.diff-number').map(item => item.text())).toEqual(['10', ''])
+  expect(added.findAll('.diff-number').map(item => item.text())).toEqual(['', '10'])
+  expect(removed.get('.diff-marker').text()).toBe('-')
+  expect(added.get('.diff-marker').text()).toBe('+')
+  expect(removed.text()).toContain('line 10')
+  expect(added.text()).toContain('changed')
+})
+
+it('expands a fold when clicked', async () => {
+  const wrapper = mount(SourceDiff, { props: { ...props, layout: 'unified' }, global })
+  expect(wrapper.findAll('.diff-line')).toHaveLength(6)
+  const fold = wrapper.findAll('button.diff-fold').find(item => item.text() === '8 unchanged lines')!
+  await fold.trigger('click')
+  expect(wrapper.findAll('.diff-line')).toHaveLength(14)
+  expect(wrapper.findAll('button.diff-fold')).toHaveLength(1)
+})
+
+it('labels both columns', () => {
+  const wrapper = mount(SourceDiff, { props: { ...props, layout: 'columns', beforeLabel: 'Published now', afterLabel: 'Your draft' }, global })
+  expect(wrapper.findAll('h4').map(item => item.text())).toEqual(['Published now', 'Your draft'])
+  expect(wrapper.find('.diff-cell.removed').text()).toContain('line 10')
+  expect(wrapper.find('.diff-cell.added').text()).toContain('changed')
+})

@@ -14,6 +14,7 @@ import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
 import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
+import SourceDiff from './SourceDiff.vue'
 import { visibleStrings } from './visible-strings'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
@@ -66,7 +67,7 @@ function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
 const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString()]
 const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
-  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates]
+  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta']
 
 const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft }
 async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
@@ -98,6 +99,9 @@ const schedule = (state: 'waiting' | 'admitted' | 'blocked' | 'cancelled') => ({
 const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>) => async () => keep(mount(ManagedArticleSettings, {
   props: { metadata: documentFixture().metadata, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved },
   global: { ...global, stubs: { ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), h('button', { 'aria-label': p.closeLabel }), slots.default?.()]) }) } }, attachTo: document.body })).element
+
+// Eight unchanged lines on each side of one changed line, so each run folds.
+const sourceLines = (changed: string) => [...Array(8).fill('alpha'), changed, ...Array(8).fill('delta')].join(String.fromCharCode(10))
 
 const components: [string, () => Promise<Element>][] = [
   ['ManagedPostEditor with a saved article', async () => (await mountEditor({ initial: postFixture() })).element],
@@ -172,6 +176,8 @@ const components: [string, () => Promise<Element>][] = [
   ['ManagedEditorNotice with every action', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦Newer⟧', conflict: true, pending: true, recovery: outcome() }, global })).element],
   ['ManagedEditorNotice with details of a recovery copy saved on this device', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), saved: true } }, global })).element],
   ['ManagedEditorNotice with details of a recovery copy that was not saved', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), fallback: { saved: false, storage: null } } }, global })).element],
+  ['SourceDiff in the unified layout with a fold', async () => keep(mount(SourceDiff, { props: { before: sourceLines('beta'), after: sourceLines('gamma'), layout: 'unified' }, global })).element],
+  ['SourceDiff in the columns layout with both labels', async () => keep(mount(SourceDiff, { props: { before: sourceLines('beta'), after: sourceLines('gamma'), layout: 'columns', beforeLabel: '⟦Published now⟧', afterLabel: '⟦Your draft⟧' }, global })).element],
   ['ManagedEditorDialog', async () => keep(mount(ManagedEditorDialog, { props: { title: '⟦Versions⟧', closeLabel: '⟦Close versions⟧' }, global, attachTo: document.body })).element],
 ]
 
