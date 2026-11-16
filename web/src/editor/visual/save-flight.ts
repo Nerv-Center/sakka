@@ -6,7 +6,10 @@ import { RecoveryError, validSavedRevision, validUuid, validateRecoveryRecord, v
 export type { SourceTarget } from './recovery'
 /** Without a slug the server derives one from the title and returns it in the location. */
 export type SaveCreationContext = { category: string; slug?: string; file?: { sourceHash: string } }
-export type SaveFlight = { creation?: SaveCreationContext; requestId: string; target: SourceTarget; requested: SourceSnapshot; expectedRevision: SavedRevision | null }
+/** Whether a save was started by the timer or by the writer, and the edit session it belongs to. */
+export type SaveKind = 'automatic' | 'explicit'
+export type SaveMode = { kind: SaveKind; editSession: string }
+export type SaveFlight = { creation?: SaveCreationContext; mode?: SaveMode; requestId: string; target: SourceTarget; requested: SourceSnapshot; expectedRevision: SavedRevision | null }
 export type PostLocation = { space: string; category: string; slug: string }
 export type PostSchedule = { version: SavedRevision; savedRevision: SavedRevision; dueAt: string
   state: 'waiting' | 'admitted' | 'blocked' | 'cancelled'; operationId: string | null }
@@ -135,7 +138,7 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
   return {
     state() { assertScope(); return { key: structuredClone(key), baseRevision, busy, pending: pending ? structuredClone(pending) : undefined } },
     dispose() { disposed = true },
-    async save(requestId: string, creation?: SaveCreationContext): Promise<SaveResult> {
+    async save(requestId: string, creation?: SaveCreationContext, mode?: SaveMode): Promise<SaveResult> {
       if (busy) return failed('busy', false)
       if (pending) return failed('unresolved', 'unknown')
       if (!validUuid(requestId)) return failed('invalid_request', false)
@@ -149,7 +152,8 @@ export function createSaveFlightHandler(options: SaveFlightOptions) {
         const requested = session.snapshot()
         validateRecoveryRecord({ version: 1, baseRevision, snapshot: requested })
         const flight: SaveFlight = { requestId, target: structuredClone(key.target), requested, expectedRevision: baseRevision,
-          ...(creation === undefined ? {} : { creation: structuredClone(creation) }) }
+          ...(creation === undefined ? {} : { creation: structuredClone(creation) }),
+          ...(mode === undefined ? {} : { mode: { ...mode } }) }
         validateSaveFlight(flight)
         if (options.requireCreationContext && key.target.kind === 'draft' && !creation) return failed('invalid_request', false)
         pending = flight

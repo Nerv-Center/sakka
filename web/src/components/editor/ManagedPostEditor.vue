@@ -66,6 +66,8 @@ const binding = computed(() => document.value?.tableSources.find(value => value.
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
 const languageServer = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, documentPath: postDocumentPath(props.space, category.value, owner.value?.saved.value?.location.slug ?? '') }))
 const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
+/** One edit session per mount: every save from this editor names it. */
+const editSession = crypto.randomUUID()
 let active = true
 function selection() { return writing.value?.selection() ?? noSelection }
 async function settled() { await writing.value?.settled() }
@@ -86,7 +88,7 @@ async function save(retry = false) {
   const missing = retry ? '' : missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
-  const result = retry ? await owner.value.retry() : await owner.value.save(creation())
+  const result = retry ? await owner.value.retry() : await owner.value.save(creation(), 'explicit')
   if (!active || result?.kind !== 'saved') return
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
@@ -174,7 +176,7 @@ function beforeUnload(event: BeforeUnloadEvent) { if (owner.value?.dirty.value &
 function keyboard(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() } }
 onMounted(async () => {
   try {
-    const current = await useVisualPostDocument({ userId: props.userId, space: props.space,
+    const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
       initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility) })
     if (!active) { await current.dispose(); return }

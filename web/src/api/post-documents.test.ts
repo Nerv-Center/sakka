@@ -48,6 +48,29 @@ it('sends the first save of a file post to resolve with the source hash', async 
   expect(fetch.mock.calls[0]![1].method).toBe('POST')
   expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ requestId: ids.request, draftSessionId: ids.draft, expectedSourceHash: 'abc', document })
 })
+it('sends kind and editSession with every save', async () => {
+  const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(postFixture())))
+  vi.stubGlobal('fetch', fetch)
+  const document = documentFixture(), mode = { kind: 'automatic' as const, editSession: 'session-1_A' }
+  await saveDocumentFlight('blog', { requestId: ids.request, target: { kind: 'draft', draftSessionId: ids.draft },
+    requested: { revision: 3, document }, expectedRevision: null, creation: { category: 'journal', slug: 'a-story' }, mode })
+  await saveDocumentFlight('blog', { requestId: ids.request, target: { kind: 'draft', draftSessionId: ids.draft },
+    creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } }, expectedRevision: null, requested: { revision: 1, document }, mode })
+  await saveDocumentFlight('blog', { requestId: ids.request, target: { kind: 'post', postId: ids.post }, requested: { revision: 8, document }, expectedRevision: '12', mode })
+  const bodies = fetch.mock.calls.map(call => JSON.parse(call[1].body))
+  expect(bodies[0]).toEqual({ requestId: ids.request, draftSessionId: ids.draft, category: 'journal', slug: 'a-story', kind: 'automatic', editSession: 'session-1_A', document })
+  expect(bodies[1]).toEqual({ requestId: ids.request, draftSessionId: ids.draft, expectedSourceHash: 'abc', kind: 'automatic', editSession: 'session-1_A', document })
+  expect(bodies[2]).toEqual({ expectedRevision: '12', document, requestId: ids.request, kind: 'automatic', editSession: 'session-1_A' })
+})
+it('sends neither field for a pending save recovered without a mode', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(postFixture())))
+  vi.stubGlobal('fetch', fetch)
+  const document = documentFixture()
+  await saveDocumentFlight('blog', { requestId: ids.request, target: { kind: 'post', postId: ids.post }, requested: { revision: 8, document }, expectedRevision: '12' })
+  const body = JSON.parse(fetch.mock.calls[0]![1].body)
+  expect(body).not.toHaveProperty('kind')
+  expect(body).not.toHaveProperty('editSession')
+})
 it('publishes the exact revision string and keeps errors with their stable code', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Changed', code: 'conflict' }), { status: 409 }))
   vi.stubGlobal('fetch', fetch)

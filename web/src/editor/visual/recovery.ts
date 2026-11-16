@@ -243,14 +243,20 @@ function validateSnapshot(value: unknown): asserts value is SourceSnapshot {
   catch (error) { throw new RecoveryError((error as { code?: string }).code === 'limit' ? 'limit' : 'invalid_record') }
 }
 export function validateSaveFlight(value: unknown): asserts value is SaveFlight {
-  if (!exact(value, value && typeof value === 'object' && 'creation' in value ? ['requestId', 'target', 'requested', 'expectedRevision', 'creation'] : ['requestId', 'target', 'requested', 'expectedRevision']) || !validUuid(value.requestId)
+  const optional = value && typeof value === 'object' ? ['creation', 'mode'].filter(name => name in value) : []
+  if (!exact(value, ['requestId', 'target', 'requested', 'expectedRevision', ...optional]) || !validUuid(value.requestId)
     || !validTarget(value.target) || (value.expectedRevision !== null && !validSavedRevision(value.expectedRevision))
     || ((value.target as SourceTarget).kind === 'draft' && value.expectedRevision !== null)) throw new RecoveryError('invalid_record')
   if ('creation' in value) {
     if ((value.target as SourceTarget).kind !== 'draft' || !validCreation(value.creation)) throw new RecoveryError('invalid_record')
     boundedJsonBytes(value.creation, 4096)
   }
+  if ('mode' in value && !validMode(value.mode)) throw new RecoveryError('invalid_record')
   validateSnapshot(value.requested)
+}
+function validMode(value: unknown): boolean {
+  return exact(value, ['kind', 'editSession']) && (value.kind === 'automatic' || value.kind === 'explicit')
+    && typeof value.editSession === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value.editSession)
 }
 /** A first save names its category and, unless the server derives it from the title, its slug. */
 function validCreation(value: unknown): boolean {

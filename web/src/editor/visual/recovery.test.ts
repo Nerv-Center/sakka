@@ -40,6 +40,21 @@ it('accepts a creation context for a file post', () => {
   expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null,
     creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } } })).not.toThrow()
 })
+it('accepts a pending save with a mode', () => {
+  const base = { requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null }
+  const creation = { category: 'journal' }
+  for (const kind of ['automatic', 'explicit'] as const) {
+    expect(() => validateSaveFlight({ ...base, mode: { kind, editSession: 'abc-DEF_123' } })).not.toThrow()
+    expect(() => validateSaveFlight({ ...base, creation, mode: { kind, editSession: 'abc-DEF_123' } })).not.toThrow()
+  }
+})
+it('refuses an edit session with other characters', () => {
+  const base = { requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null }
+  for (const mode of [{ kind: 'explicit', editSession: 'a b' }, { kind: 'explicit', editSession: '' }, { kind: 'explicit', editSession: 'a'.repeat(65) },
+    { kind: 'other', editSession: 'abc' }, { kind: 'explicit' }, { kind: 'explicit', editSession: 'abc', extra: 1 }]) {
+    expect(() => validateSaveFlight({ ...base, mode })).toThrow(expect.objectContaining({ code: 'invalid_record' }))
+  }
+})
 function browserStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial))
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }

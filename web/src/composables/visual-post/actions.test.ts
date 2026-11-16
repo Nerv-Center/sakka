@@ -7,7 +7,7 @@ import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-fli
 afterEach(() => vi.useRealTimers())
 it('publishes captured A while later edits B remain private', async () => {
   const response = deferred<PostDocumentState>(), sent = deferred<SaveFlight>(), publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: flight => { sent.resolve(flight); return response.promise } })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: flight => { sent.resolve(flight); return response.promise } })
   owner.editMetadata({ title: 'A' })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish })
   const result = actions.publish(); const flight = await sent.promise
@@ -18,7 +18,7 @@ it('publishes captured A while later edits B remain private', async () => {
 })
 it('retries an uncertain publication with the same captured revision and request key', async () => {
   const publish = vi.fn().mockRejectedValueOnce(new TypeError('Network failed')).mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish })
   await actions.publish(); owner.editMetadata({ title: 'Later' }); await actions.retry()
   expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0]); expect(owner.dirty.value).toBe(true)
@@ -28,7 +28,7 @@ it('schedules the selected saved revision and expected schedule version without 
   const state = postFixture(documentFixture(), '7')
   state.schedule = { version: '3', savedRevision: '4', state: 'waiting', dueAt: '2026-11-01T12:00:00Z', operationId: null }
   const schedule = vi.fn().mockResolvedValue({ ...state.schedule, version: '4', savedRevision: '7' })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: state, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: state, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { schedule })
   await actions.schedule('2026-11-01T12:00:00Z')
   expect(schedule.mock.calls[0]!.slice(0, 4)).toEqual([ids.post, '7', '3', '2026-11-01T12:00:00.000Z'])
@@ -38,7 +38,7 @@ it('reports publication completion for A without replacing a later saved draft B
   vi.useFakeTimers()
   const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
   const status = vi.fn().mockResolvedValue({ id: 'operation', status: 'succeeded', revision: 1, details: null })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish, status })
   await actions.publish()
   owner.saved.value = postFixture(documentFixture('Private B'), '2')
@@ -52,7 +52,7 @@ it('retries uncertain deletion with the same identity and reports removal only a
   vi.useFakeTimers()
   const remove = vi.fn().mockRejectedValueOnce(new TypeError('Lost response')).mockResolvedValue({ id: 'delete-operation', status: 'queued', revision: 1, details: null })
   const status = vi.fn().mockResolvedValue({ id: 'delete-operation', status: 'succeeded', revision: 1, details: null })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { remove, status })
   await actions.remove()
   expect(actions.removed.value).toBe(false); expect(actions.pending.value?.kind).toBe('delete')
@@ -66,7 +66,7 @@ it('retries uncertain deletion with the same identity and reports removal only a
 })
 it('reports a queued publication as a notice code', async () => {
   const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish })
   await actions.publish()
   expect(actions.notice.value).toEqual({ action: 'publish', state: 'queued' })
@@ -78,7 +78,7 @@ it('reports a scheduled publication with its due time and then its cancellation'
   state.schedule = { version: '3', savedRevision: '4', state: 'waiting', dueAt: '2026-11-01T12:00:00Z', operationId: null }
   const schedule = vi.fn().mockResolvedValue({ ...state.schedule, version: '4' })
   const cancel = vi.fn().mockResolvedValue({ ...state.schedule, version: '5', state: 'cancelled' })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: state, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: state, recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { schedule, cancel })
   await actions.schedule('2026-11-01T12:00:00Z')
   expect(actions.notice.value).toEqual({ action: 'schedule', state: 'scheduled', dueAt: '2026-11-01T12:00:00Z' })
@@ -90,7 +90,7 @@ it('reports a lost status check and an interrupted publication as notice codes',
   vi.useFakeTimers()
   const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
   const status = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce({ id: 'operation', status: 'interrupted', revision: 1, details: null })
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish, status })
   await actions.publish()
   await vi.advanceTimersByTimeAsync(2000)
@@ -100,7 +100,7 @@ it('reports a lost status check and an interrupted publication as notice codes',
   actions.dispose(); await owner.dispose()
 })
 it('reports a server message after the article was saved and then a pending request as failure codes', async () => {
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
   const publish = vi.fn().mockRejectedValue(new TypeError('Network failed'))
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish })
   await actions.publish()
@@ -110,7 +110,7 @@ it('reports a server message after the article was saved and then a pending requ
   actions.dispose(); await owner.dispose()
 })
 it('reports a pending save as a failure code', async () => {
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'draft', draftSessionId: ids.draft }, document: documentFixture(), recovery: createRecoveryStore(memoryStorage()), transport: async () => { throw new TypeError('Connection lost') } })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'draft', draftSessionId: ids.draft }, document: documentFixture(), recovery: createRecoveryStore(memoryStorage()), transport: async () => { throw new TypeError('Connection lost') } })
   const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish: vi.fn() })
   await owner.save({ category: 'journal', slug: 'a-story' })
   await actions.publish()

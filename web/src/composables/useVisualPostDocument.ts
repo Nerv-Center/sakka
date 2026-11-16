@@ -3,11 +3,12 @@ import { computed, ref, shallowRef } from 'vue'
 import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
 import { createRecoveryStore, same, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
-import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveResult } from '../editor/visual/save-flight'
+import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
 
-export type VisualPostOptions = { userId: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
+/** `editSession` names one edit session; every save of this owner carries it. */
+export type VisualPostOptions = { userId: string; editSession: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
   recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState> }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
 /** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
@@ -68,13 +69,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       historyGroup: `metadata:${Object.keys(patch).sort().join(',')}` })
     if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
-  async function execute(retry: boolean, creation?: SaveCreationContext): Promise<SaveResult | undefined> {
+  async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit'): Promise<SaveResult | undefined> {
     if (disposed || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
     busy.value = true; failure.value = null; acknowledged = undefined
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
-        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined)
+        : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, { kind, editSession: options.editSession })
       if (disposed) return result
       lastResult.value = result
       if (result.recovery) { recoveryOutcome.value = result.recovery; recoveryCurrent.value = result.recovery.saved }
@@ -128,5 +129,5 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   }
   return { session, snapshot, saved, target, busy, dirty, recovered, conflict, failure, lastResult, pendingSave,
     recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, dispose,
-    save: (creation: SaveCreationContext) => execute(false, creation), retry: () => execute(true) }
+    save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

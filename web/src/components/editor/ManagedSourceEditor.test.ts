@@ -23,7 +23,7 @@ function compose(view: EditorView, type: 'compositionstart' | 'compositionend') 
 }
 it('waits for canonical composition after native compositionend before Save and a visual edit', async () => {
   const transport = vi.fn(async flight => postFixture(flight.requested.document, '2'))
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(documentFixture('a')), recovery: createRecoveryStore(memoryStorage()), transport })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(documentFixture('a')), recovery: createRecoveryStore(memoryStorage()), transport })
   const { wrapper, view } = mountSource(owner.session)
   compose(view, 'compositionstart')
   view.dispatch({ changes: { from: 0, insert: 'に' }, userEvent: 'input.type.compose' })

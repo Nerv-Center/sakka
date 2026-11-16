@@ -5,7 +5,7 @@ import { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord
   DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation, ResolvedPost,
   VersionList, VersionSource, LiveComparison } from './generated'
 import { validateSaveFlight, type SourceTarget } from '../editor/visual/recovery'
-import type { SaveFlight } from '../editor/visual/save-flight'
+import type { SaveFlight, SaveMode } from '../editor/visual/save-flight'
 
 export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation, ResolvedPost, VersionList, VersionSource, LiveComparison }
 const segment = encodeURIComponent
@@ -22,15 +22,15 @@ export async function saveDocumentFlight(space: string, flight: SaveFlight): Pro
     if (!flight.creation) throw new Error('The pending save has no captured article location.')
     if (flight.creation.file) {
       return request(`${spacePath(space)}/resolve/${segment(flight.creation.category)}/${segment(flight.creation.slug!)}`,
-        json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId, expectedSourceHash: flight.creation.file.sourceHash, document: flight.requested.document }), PostDocumentState)
+        json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId, expectedSourceHash: flight.creation.file.sourceHash, ...flight.mode, document: flight.requested.document }), PostDocumentState)
     }
     return request(spacePath(space), json('POST', { requestId: flight.requestId, draftSessionId: flight.target.draftSessionId,
-      ...flight.creation, document: flight.requested.document }), PostDocumentState)
+      ...flight.creation, ...flight.mode, document: flight.requested.document }), PostDocumentState)
   }
   if (flight.expectedRevision === null) throw new Error('The saved article revision is missing.')
-  return savePostDocument(flight.target.postId, flight.expectedRevision, flight.requested.document, flight.requestId)
+  return savePostDocument(flight.target.postId, flight.expectedRevision, flight.requested.document, flight.requestId, flight.mode)
 }
-export const savePostDocument = (id: string, expectedRevision: string, document: DocumentDraft, requestId: string) => request(postPath(id), json('PUT', { expectedRevision, document, requestId }), PostDocumentState)
+export const savePostDocument = (id: string, expectedRevision: string, document: DocumentDraft, requestId: string, mode?: SaveMode) => request(postPath(id), json('PUT', { expectedRevision, document, requestId, ...mode }), PostDocumentState)
 export const getDocumentHistory = (id: string, before?: string) => request(`${postPath(id)}/history?limit=50${before ? `&before=${segment(before)}` : ''}`, undefined, Type.Array(RevisionSummary))
 export const getDocumentRevision = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}`, undefined, RevisionRecord)
 export const getRevisionDocument = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}/document`, undefined, DocumentDraft)
