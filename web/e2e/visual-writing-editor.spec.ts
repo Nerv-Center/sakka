@@ -191,8 +191,15 @@ test('visual table insertion uses the current paragraph caret with the real pars
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' }); await expect(body).toBeEditable()
   const before = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document.body)
-  await body.click(); await page.keyboard.press('Control+Home')
+  // Playwright acts a few milliseconds after a key press, before the page delivers the selectionchange
+  // for it, and ProseMirror acts on the caret it last read: an ArrowRight sent right after
+  // Control+Home moves from the clicked position past the opaque block at the end. Wait until the
+  // editor has read each caret move. Tiptap puts the editor on its root element for tests.
+  const caret = () => page.evaluate(() =>
+    document.querySelector<HTMLElement & { editor: { state: { selection: { head: number } } } }>('.ProseMirror')!.editor.state.selection.head)
+  await body.click(); await page.keyboard.press('Control+Home'); await expect.poll(caret).toBe(1)
   for (let index = 0; index < 6; index++) await page.keyboard.press('ArrowRight')
+  await expect.poll(caret).toBe(7)
   await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Table', exact: true }).click()
   await page.getByRole('button', { name: 'Insert table', exact: true }).click()
   await expect(page.getByRole('table', { name: 'Editable table data' })).toBeVisible()
