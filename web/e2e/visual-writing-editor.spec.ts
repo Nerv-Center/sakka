@@ -99,6 +99,20 @@ test('100 KiB visual typing stays immediate on desktop and at four times CPU thr
   await writeFile(resolve(output, 'managed-input-latency.json'), JSON.stringify({ measuredAt: new Date().toISOString(), browserVersion: page.context().browser()?.version(), results }, null, 2))
   for (const result of results) { expect(result.sourceImmediate).toBe(true); expect(result.p95).toBeLessThanOrEqual(result.rate === 1 ? 50 : 100) }
 })
+test('the text box is read-only until the loading post can be edited', async ({ page }) => {
+  // Four times slower, the 100 KiB body takes a few hundred milliseconds to reach the writing view.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  try {
+    await page.goto(`${baseURL}/visual-writing-editor.html?existing&large`)
+    const body = page.getByRole('textbox', { name: 'Document body' })
+    // Text only arrives, so text missing after the read-only check was missing during it.
+    await expect(body).not.toBeEditable()
+    expect(await body.textContent()).not.toContain('The morning walk')
+    await expect(body).toContainText('The morning walk')
+    await expect(body).toBeEditable()
+  } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }) }
+})
 test('native source IME commits before immediate Save and a mode switch followed by visual typing', async ({ page }) => {
   const updates: DocumentDraft[] = []
   page.on('request', request => { if (request.method() === 'PUT' && /\/post-documents\/[^/]+$/.test(new URL(request.url()).pathname)) updates.push(request.postDataJSON().document) })

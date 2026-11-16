@@ -177,11 +177,18 @@ function attach() {
   redraw()
 }
 onMounted(() => {
+  // The adapter turns editing off until the post can be edited here; the text box then says it is read-only.
+  // ProseMirror computes the attributes again on every state update and every setEditable. Tiptap builds the
+  // view inside its constructor, before `editor.value` holds the editor, so until then they use the option
+  // the editor starts with.
+  const startsEditable = true
+  const readOnly = () => !(editor.value ? editor.value.isEditable : startsEditable)
   editor.value = new Editor({
     extensions: visualExtensions({ labels, requestSource, tableAction, refreshState: id => props.refreshStates?.[id], subscribeRefresh: listener => { refreshListeners.add(listener); return () => refreshListeners.delete(listener) },
       get media() { return props.media } }), content: '', injectCSS: false,
-    enableInputRules: false, enablePasteRules: false,
-    editorProps: { attributes: { role: 'textbox', 'aria-label': t('editor.documentBody'), 'aria-multiline': 'true', spellcheck: 'true' } },
+    enableInputRules: false, enablePasteRules: false, editable: startsEditable,
+    editorProps: { attributes: () => ({ role: 'textbox', 'aria-label': t('editor.documentBody'), 'aria-multiline': 'true', spellcheck: 'true',
+      ...(readOnly() ? { 'aria-readonly': 'true' } : {}) }) },
   })
   // A plugin, not editor props: the editor sets its props again whenever it turns editing on or off, which would
   // drop the adapter's own DOM handlers. It goes first so a file drag shows the drop line, not the drop cursor.
