@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { PostEditableMetadata } from '../../editor/visual/document-types'
+import { usePostPageI18n } from '../../composables/usePostPageI18n'
 defineProps<{ metadata: PostEditableMetadata; category: string; readingMinutes: number }>()
 const emit = defineEmits<{ edit: [patch: Partial<PostEditableMetadata>]; settings: []; history: [redo: boolean] }>()
+const { t } = usePostPageI18n()
 function input(key: 'title' | 'summary', event: Event) {
   if ((event as InputEvent).isComposing) return
   emit('edit', { [key]: (event.target as HTMLTextAreaElement).value })
@@ -11,9 +13,9 @@ function undo(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && ['
 <template>
   <header class="manuscript-head" @keydown="undo">
     <p class="article-kicker">{{ category }}</p>
-    <textarea :value="metadata.title" class="article-title" rows="1" aria-label="Article title" placeholder="Untitled article" spellcheck="true" @input="input('title', $event)" @compositionend="input('title', $event)"></textarea>
-    <textarea :value="metadata.summary" class="article-summary" rows="2" aria-label="Article summary" placeholder="Add a summary" spellcheck="true" @input="input('summary', $event)" @compositionend="input('summary', $event)"></textarea>
-    <div class="article-byline"><span v-if="metadata.byline">By {{ metadata.byline }}</span><span>{{ readingMinutes }} min read</span><button @click="emit('settings')">Article settings<span class="i-carbon-chevron-down" aria-hidden="true"></span></button></div>
+    <textarea :value="metadata.title" class="article-title" rows="1" :aria-label="t('manuscript.title')" :placeholder="t('manuscript.titlePlaceholder')" spellcheck="true" @input="input('title', $event)" @compositionend="input('title', $event)"></textarea>
+    <textarea :value="metadata.summary" class="article-summary" rows="2" :aria-label="t('manuscript.summary')" :placeholder="t('manuscript.summaryPlaceholder')" spellcheck="true" @input="input('summary', $event)" @compositionend="input('summary', $event)"></textarea>
+    <div class="article-byline"><span v-if="metadata.byline">{{ t('manuscript.by', { byline: metadata.byline }) }}</span><span>{{ t('manuscript.readingTime', { n: readingMinutes }) }}</span><button @click="emit('settings')">{{ t('manuscript.settings') }}<span class="i-carbon-chevron-down" aria-hidden="true"></span></button></div>
     <div class="manuscript-rule"></div>
   </header>
 </template>

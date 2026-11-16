@@ -1,0 +1,199 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import { defineComponent, h, markRaw, ref } from 'vue'
+import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
+import type { RecoveryOutcome } from '../../editor/visual/recovery'
+import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
+import { getDocumentHistory, getDocumentRevision } from '../../api/post-documents'
+import { listTableSources } from '../../api/table-sources'
+import ManagedPostEditor from './ManagedPostEditor.vue'
+import ManagedArticleSettings from './ManagedArticleSettings.vue'
+import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
+import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
+import ManagedEditorNotice from './ManagedEditorNotice.vue'
+import ManagedEditorDialog from './ManagedEditorDialog.vue'
+import { visibleStrings } from './visible-strings'
+
+// Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
+// The build compiles locale JSON to message ASTs: static text, or items that mix text and named parameters.
+type Body = { static?: string; items?: object[]; cases?: Body[] }
+type Leaf = { body: Body }
+vi.mock('@/i18n/locales/post-page.en.json', async importOriginal => {
+  const wrapBody = (body: Body): Body => body.static !== undefined ? { ...body, static: `⟦${body.static}⟧` }
+    : body.items ? { ...body, items: [{ type: 3, value: '⟦' }, ...body.items, { type: 3, value: '⟧' }] }
+    : { ...body, cases: body.cases?.map(wrapBody) }
+  const wrap = (value: object): object => 'body' in value
+    ? { ...value, body: wrapBody((value as Leaf).body) }
+    : Object.fromEntries(Object.entries(value).map(([key, child]) => [key, wrap(child as object)]))
+  const original = await importOriginal<{ default: object }>()
+  return { default: wrap(original.default) }
+})
+
+const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
+vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
+  const original = await importOriginal<typeof import('../../composables/useVisualPostDocument')>()
+  const { createRecoveryStore } = await import('../../editor/visual/recovery')
+  return { ...original, useVisualPostDocument: (options: Parameters<typeof original.useVisualPostDocument>[0]) =>
+    original.useVisualPostDocument({ ...options, recovery: createRecoveryStore(memoryStorage()), transport: flight => hoisted.transport(flight) }) }
+})
+vi.mock('../../api/post-documents', async importOriginal => ({
+  ...await importOriginal<typeof import('../../api/post-documents')>(),
+  getDocumentHistory: vi.fn(), getDocumentRevision: vi.fn(),
+  getRevisionDocument: async () => (await import('../../composables/visual-post/test-fixtures')).documentFixture('Saved'),
+  publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'queued', revision: 2, details: null })),
+}))
+vi.mock('../../api/table-sources', () => ({ listTableSources: vi.fn() }))
+vi.mock('../../composables/visual-post/preview', () => ({
+  createDocumentPreview: () => ({ state: ref({ status: 'idle' }), html: ref(''), compile() {}, invalidate() {}, setEnabled() {}, dispose() {} }),
+}))
+vi.mock('../../composables/visual-post/refresh', () => ({
+  createTableRefresh: () => ({ states: ref({}), refresh() {}, dispose() {} }),
+}))
+
+// WritingEditor and its toolbar have their own locale; the page under test is what surrounds them.
+const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, setup(_, { expose, slots }) {
+  expose({ settled: async () => {}, composing: () => false, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), undo() {}, redo() {}, focus() {} })
+  return () => h('div', [slots.notices?.(), slots.head?.()])
+} })
+const toolbar = defineComponent({ name: 'ManagedWritingToolbar', setup: () => () => h('div') })
+const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { WritingEditor: writing, ManagedWritingToolbar: toolbar } }
+const wrappers: VueWrapper[] = []
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.clearAllMocks() })
+function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
+
+// Values the page shows but does not own: names, dates, file names and the server's own wording.
+const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString()]
+const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
+  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates]
+
+const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft }
+async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
+  hoisted.transport = async flight => ({ ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'a-story' } })
+  const wrapper = keep(mount(ManagedPostEditor, { props: { ...props, ...(options.space ? { space: options.space } : {}), ...(options.initial ? { initial: markRaw(options.initial) } : {}) },
+    global: { ...global, stubs: { ...global.stubs, ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), slots.default?.()]) }) } }, attachTo: document.body }))
+  if (options.settle !== false) await flushPromises()
+  return wrapper
+}
+const settingsButton = (wrapper: VueWrapper) => wrapper.findAll('.managed-rail button')[3]!
+const button = (wrapper: VueWrapper, name: string) => wrapper.findAll('button').find(item => item.text().includes(name))!
+const withTableSource = () => {
+  const state = postFixture(), connection = ids.connection
+  state.document = { ...state.document, tableSources: [{ version: 1, id: ids.binding, connectionId: connection, connectionRevision: '1', resolution: 'linked',
+    snapshot: { id: ids.snapshot, csvUtf8: 'A', sha256: 'a'.repeat(64), fetchedAt: '2026-11-01T12:00:00Z' } }] }
+  return state
+}
+const outcome = (): RecoveryOutcome => ({ operation: 'save', saved: false, error: new Error('Quota exceeded'), fallback: { saved: true, storage: 'memory' } })
+async function mountVersions(after?: (wrapper: VueWrapper) => Promise<void>) {
+  const entries = [7, 6].map(revision => ({ revision: String(revision), createdAt: 100, createdBy: 7, sourceHash: 'hash', location: { space: 'blog', category: 'journal', slug: 'story' } }))
+  vi.mocked(getDocumentHistory).mockImplementation(async () => entries)
+  vi.mocked(getDocumentRevision).mockImplementation(async (_id, revision) => ({ ...entries.find(entry => entry.revision === revision)!, rawPost: `Exact source ${revision}` }))
+  const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog' }, global, attachTo: document.body }))
+  await flushPromises()
+  await after?.(wrapper)
+  return wrapper.element
+}
+const schedule = (state: 'waiting' | 'admitted' | 'blocked' | 'cancelled') => ({ version: '3', savedRevision: '4', state, dueAt: '2026-11-01T12:00:00Z', operationId: null })
+const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>) => async () => keep(mount(ManagedArticleSettings, {
+  props: { metadata: documentFixture().metadata, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved },
+  global: { ...global, stubs: { ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), slots.default?.()]) }) } }, attachTo: document.body })).element
+
+const components: [string, () => Promise<Element>][] = [
+  ['ManagedPostEditor with a saved article', async () => (await mountEditor({ initial: postFixture() })).element],
+  ['ManagedPostEditor with an unsaved article', async () => (await mountEditor()).element],
+  ['ManagedPostEditor while the draft loads', async () => (await mountEditor({ settle: false })).element],
+  ['ManagedPostEditor when the article cannot be opened', async () => (await mountEditor({ initial: postFixture(), space: 'elsewhere' })).element],
+  ['ManagedPostEditor with unsaved changes and a missing title', async () => {
+    const wrapper = await mountEditor()
+    await button(wrapper, 'Save').trigger('click'); await flushPromises()
+    expect(wrapper.find('.editor-notice').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['ManagedPostEditor with a stored recovery copy', async () => {
+    const wrapper = await mountEditor({ initial: postFixture() })
+    const owner = (wrapper.vm as unknown as { owner: import('../../composables/useVisualPostDocument').VisualPostDocument }).owner
+    owner.editMetadata({ title: 'Changed' }); await owner.flushRecovery(); await flushPromises()
+    expect(wrapper.find('.editor-notice').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['ManagedPostEditor publish dialog', async () => {
+    const wrapper = await mountEditor({ initial: postFixture() })
+    await wrapper.get('.document-actions button.primary').trigger('click')
+    expect(wrapper.find('.publish-article-title').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['ManagedPostEditor schedule dialog', async () => {
+    const wrapper = await mountEditor({ initial: postFixture() })
+    await settingsButton(wrapper).trigger('click')
+    wrapper.findComponent(ManagedArticleSettings).vm.$emit('schedule'); await flushPromises()
+    expect(wrapper.find('input[type="datetime-local"]').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['ManagedPostEditor table source dialog', async () => {
+    vi.mocked(listTableSources).mockResolvedValue([{ id: ids.connection, label: 'Ada Lovelace' } as never])
+    const wrapper = await mountEditor({ initial: withTableSource() })
+    wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('requestTableSource', ids.binding)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Ada Lovelace')
+    return wrapper.element
+  }],
+  ['ManagedPostEditor table source dialog when the sources cannot be listed', async () => {
+    vi.mocked(listTableSources).mockRejectedValue(new Error('offline'))
+    const wrapper = await mountEditor({ initial: withTableSource() })
+    wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('requestTableSource', ids.binding)
+    await flushPromises()
+    expect(wrapper.find('.field-error').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['ManagedArticleSettings for an unsaved article', mountSettings(false)],
+  ['ManagedArticleSettings with a waiting schedule', mountSettings(true, schedule('waiting'))],
+  ['ManagedArticleSettings with a blocked schedule', mountSettings(true, schedule('blocked'))],
+  ['ManagedArticleSettings with a queued schedule', mountSettings(true, schedule('admitted'))],
+  ['ManagedArticleSettings with a cancelled schedule', mountSettings(true, schedule('cancelled'))],
+  ['ManagedVersionsDialog', () => mountVersions()],
+  ['ManagedVersionsDialog showing the preview', () => mountVersions(async wrapper => {
+    await wrapper.findAll('.version-view button')[1]!.trigger('click'); await flushPromises()
+  })],
+  ['ManagedVersionsDialog when the history cannot be loaded', async () => {
+    vi.mocked(getDocumentHistory).mockRejectedValue(new Error('offline'))
+    const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog' }, global, attachTo: document.body }))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    return wrapper.element
+  }],
+  ['ManagedVersionsDialog with no versions', async () => {
+    vi.mocked(getDocumentHistory).mockResolvedValue([])
+    const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog' }, global, attachTo: document.body }))
+    await flushPromises()
+    return wrapper.element
+  }],
+  ['ManagedManuscriptHead', async () => keep(mount(ManagedManuscriptHead, { props: { metadata: { ...documentFixture().metadata, title: '', byline: 'Ada Lovelace' }, category: 'journal', readingMinutes: 2 }, global })).element],
+  ['ManagedEditorNotice with every action', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦Newer⟧', conflict: true, pending: true, recovery: outcome() }, global })).element],
+  ['ManagedEditorNotice with details of a recovery copy saved on this device', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), saved: true } }, global })).element],
+  ['ManagedEditorNotice with details of a recovery copy that was not saved', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), fallback: { saved: false, storage: null } } }, global })).element],
+  ['ManagedEditorDialog', async () => keep(mount(ManagedEditorDialog, { props: { title: '⟦Versions⟧' }, global, attachTo: document.body })).element],
+]
+
+it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {
+  const strings = visibleStrings(await mountIt())
+  expect(strings.length).toBeGreaterThan(0)
+  expect(strings.filter(value => !/^⟦.*⟧$/.test(value) && !data.includes(value))).toEqual([])
+})
+
+it.each([[false, '⟦Delete this article?⟧'], [true, '⟦Delete this article? Unsaved changes will be lost.⟧']])('takes the delete confirmation from the locale with unsaved changes %s', async (dirty, text) => {
+  const confirm = vi.fn(() => false); vi.stubGlobal('confirm', confirm)
+  const wrapper = await mountEditor({ initial: postFixture() })
+  if (dirty) (wrapper.vm as unknown as { owner: { editMetadata(patch: object): void } }).owner.editMetadata({ summary: 'Not saved yet' })
+  await settingsButton(wrapper).trigger('click')
+  wrapper.findComponent(ManagedArticleSettings).vm.$emit('delete'); await flushPromises()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(text)
+})
+
+it('takes the restore confirmation from the locale', async () => {
+  const confirm = vi.fn(() => false); vi.stubGlobal('confirm', confirm)
+  const wrapper = await mountEditor({ initial: postFixture() })
+  await button(wrapper, 'Versions').trigger('click')
+  wrapper.findComponent(ManagedVersionsDialog).vm.$emit('restore', '7'); await flushPromises()
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('⟦Restore this saved version as the current draft? Unsaved changes will be replaced.⟧')
+})

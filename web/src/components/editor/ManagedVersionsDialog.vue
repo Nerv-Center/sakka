@@ -4,22 +4,26 @@ import { downloadDocumentRevision, getDocumentHistory, getDocumentRevision, getR
 import { createSourceSession } from '../../editor/visual/source-session'
 import { createDocumentPreview } from '../../composables/visual-post/preview'
 import { toErrorMessage } from '../../utils/error'
+import { usePostPageI18n } from '../../composables/usePostPageI18n'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 const props = defineProps<{ postId: string; space: string; busy?: boolean }>()
 const emit = defineEmits<{ close: []; restore: [revision: string] }>()
-const entries = ref<RevisionSummary[]>([]), selected = ref(''), record = shallowRef<RevisionRecord>(), loading = ref(true), error = ref(''), view = ref<'source' | 'preview'>('source')
+const { t } = usePostPageI18n()
+class OrderError extends Error {}
+const fail = (reason: unknown) => reason instanceof OrderError ? {} : { detail: toErrorMessage(reason) }
+const entries = ref<RevisionSummary[]>([]), selected = ref(''), record = shallowRef<RevisionRecord>(), loading = ref(true), error = ref<{ detail?: string } | null>(null), view = ref<'source' | 'preview'>('source')
 const preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const loadingOlder = ref(false), hasMore = ref(false)
 let epoch = 0, listEpoch = 0, disposed = false
 async function load() {
   const current = ++listEpoch
-  loading.value = true; error.value = ''; loadingOlder.value = false; hasMore.value = false
+  loading.value = true; error.value = null; loadingOlder.value = false; hasMore.value = false
   try {
     const next = await getDocumentHistory(props.postId)
     if (disposed || current !== listEpoch) return
     entries.value = next; hasMore.value = next.length === 50
     if (next[0]) await select(next[0].revision)
-  } catch (reason) { if (!disposed && current === listEpoch) error.value = toErrorMessage(reason) }
+  } catch (reason) { if (!disposed && current === listEpoch) error.value = fail(reason) }
   finally { if (!disposed && current === listEpoch) loading.value = false }
 }
 async function loadOlder(event: Event) {
@@ -36,15 +40,15 @@ async function loadOlder(event: Event) {
     let previous = BigInt(before)
     for (const item of next) {
       const revision = BigInt(item.revision)
-      if (revision >= previous) throw new Error('Versions could not be loaded. Retry.')
+      if (revision >= previous) throw new OrderError()
       previous = revision
     }
     entries.value = [...entries.value, ...next]; hasMore.value = next.length === 50
-  } catch (reason) { if (!disposed && current === listEpoch) error.value = toErrorMessage(reason) }
+  } catch (reason) { if (!disposed && current === listEpoch) error.value = fail(reason) }
   finally { if (!disposed && current === listEpoch) loadingOlder.value = false }
 }
 async function select(revision: string) {
-  const current = ++epoch; selected.value = revision; record.value = undefined; error.value = ''; loading.value = true
+  const current = ++epoch; selected.value = revision; record.value = undefined; error.value = null; loading.value = true
   preview.value?.dispose(); preview.value = undefined
   try {
     const [source, document] = await Promise.all([getDocumentRevision(props.postId, revision), getRevisionDocument(props.postId, revision)])
@@ -52,7 +56,7 @@ async function select(revision: string) {
     record.value = source
     preview.value = createDocumentPreview({ session: createSourceSession(document), space: props.space, target: () => ({ kind: 'post', postId: props.postId }) })
     if (view.value === 'preview') await preview.value.compile()
-  } catch (reason) { if (!disposed && current === epoch) error.value = toErrorMessage(reason) }
+  } catch (reason) { if (!disposed && current === epoch) error.value = fail(reason) }
   finally { if (!disposed && current === epoch) loading.value = false }
 }
 async function showPreview() { view.value = 'preview'; await preview.value?.compile() }
@@ -64,28 +68,28 @@ async function download(format: 'source' | 'bundle') {
     if (disposed) return
     const url = URL.createObjectURL(blob), anchor = document.createElement('a')
     anchor.href = url; anchor.download = `article-${revision}.${format === 'source' ? 'typ' : 'json'}`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch (reason) { if (!disposed) error.value = toErrorMessage(reason) }
+  } catch (reason) { if (!disposed) error.value = fail(reason) }
 }
 onMounted(load)
 onBeforeUnmount(() => { disposed = true; epoch++; preview.value?.dispose() })
 </script>
 <template>
-  <ManagedEditorDialog title="Versions" wide @close="emit('close')">
-    <p v-if="error" class="field-error" role="alert">{{ error }} <button @click="load">Retry</button></p>
+  <ManagedEditorDialog :title="t('versions.title')" wide @close="emit('close')">
+    <p v-if="error" class="field-error" role="alert">{{ error.detail ?? t('versions.loadFailed') }} <button @click="load">{{ t('versions.retry') }}</button></p>
     <div class="version-layout" :aria-busy="loading">
-      <nav aria-label="Saved versions" :aria-busy="loadingOlder" @scroll="loadOlder"><p v-if="!entries.length">{{ loading ? 'Loading versions…' : 'No saved versions.' }}</p><button v-for="entry in entries" :key="entry.revision" :aria-current="selected === entry.revision ? 'true' : undefined" @click="select(entry.revision)"><strong>Version {{ entry.revision }}</strong><span>{{ new Date(entry.createdAt * 1000).toLocaleString() }}</span></button></nav>
+      <nav :aria-label="t('versions.list')" :aria-busy="loadingOlder" @scroll="loadOlder"><p v-if="!entries.length">{{ loading ? t('versions.loadingList') : t('versions.none') }}</p><button v-for="entry in entries" :key="entry.revision" :aria-current="selected === entry.revision ? 'true' : undefined" @click="select(entry.revision)"><strong>{{ t('versions.version', { revision: entry.revision }) }}</strong><span>{{ new Date(entry.createdAt * 1000).toLocaleString() }}</span></button></nav>
       <section class="version-content">
-        <div class="version-view"><button :aria-pressed="view === 'source'" @click="view = 'source'">Source</button><button :aria-pressed="view === 'preview'" :disabled="!record" @click="showPreview">Preview</button></div>
-        <p v-if="loading" role="status">Loading version…</p>
-        <pre v-else-if="view === 'source' && record" tabindex="0" aria-label="Saved Typst source">{{ record.rawPost }}</pre>
+        <div class="version-view"><button :aria-pressed="view === 'source'" @click="view = 'source'">{{ t('versions.source') }}</button><button :aria-pressed="view === 'preview'" :disabled="!record" @click="showPreview">{{ t('versions.preview') }}</button></div>
+        <p v-if="loading" role="status">{{ t('versions.loading') }}</p>
+        <pre v-else-if="view === 'source' && record" tabindex="0" :aria-label="t('versions.savedSource')">{{ record.rawPost }}</pre>
         <template v-else-if="preview">
-          <p v-if="preview.state.value.status === 'loading'" role="status">Compiling preview…</p>
-          <p v-if="preview.state.value.status === 'error'" class="field-error" role="alert">Preview failed. <button @click="preview.compile">Retry</button></p>
-          <iframe v-if="preview.html.value" title="Saved article preview" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
+          <p v-if="preview.state.value.status === 'loading'" role="status">{{ t('versions.compiling') }}</p>
+          <p v-if="preview.state.value.status === 'error'" class="field-error" role="alert">{{ t('versions.previewFailed') }} <button @click="preview.compile">{{ t('versions.retry') }}</button></p>
+          <iframe v-if="preview.html.value" :title="t('versions.previewTitle')" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
         </template>
       </section>
     </div>
-    <div class="modal-actions"><button :disabled="!record" @click="download('source')">Download Typst</button><button :disabled="!record" @click="download('bundle')">Download bundle</button><button class="primary" :disabled="!record || busy" @click="emit('restore', selected)">Restore draft</button></div>
+    <div class="modal-actions"><button :disabled="!record" @click="download('source')">{{ t('versions.downloadTypst') }}</button><button :disabled="!record" @click="download('bundle')">{{ t('versions.downloadBundle') }}</button><button class="primary" :disabled="!record || busy" @click="emit('restore', selected)">{{ t('versions.restore') }}</button></div>
   </ManagedEditorDialog>
 </template>
 <style scoped>

@@ -71,8 +71,9 @@ it('does not call a previous durable revision current while newer edits wait for
   expect(owner.recoveryCurrent.value).toBe(true)
   owner.editMetadata({ title: 'Later' })
   expect(owner.recoveryCurrent.value).toBe(false)
-  expect(owner.storageMessage.value).not.toBe('Saved on this device')
+  expect(owner.storageState.value).toBeNull()
   await owner.flushRecovery(); expect(owner.recoveryCurrent.value).toBe(true)
+  expect(owner.storageState.value).toBe('saved_here')
   await owner.dispose()
 })
 it('an explicit restore discard is not recreated during unmount', async () => {
@@ -144,11 +145,11 @@ it('a used address on first save does not block a later save with another slug',
   expect(await owner.save({ category: 'journal', slug: 'taken' })).toMatchObject({ kind: 'failed', saved: false })
   expect(owner.conflict.value).toBe(false)
   expect(owner.pendingSave.value).toBeUndefined()
-  expect(owner.error.value).toBe('This address is already in use. Change the slug in Settings.')
+  expect(owner.failure.value).toEqual({ code: 'address_in_use' })
   expect(await owner.save({ category: 'journal', slug: 'free' })).toMatchObject({ kind: 'saved' })
   expect(calls.map(flight => flight.creation)).toEqual([{ category: 'journal', slug: 'taken' }, { category: 'journal', slug: 'free' }])
   expect(owner.saved.value?.location.slug).toBe('free')
-  expect(owner.error.value).toBe('')
+  expect(owner.failure.value).toBeNull()
   await owner.dispose()
 })
 it('a revision conflict still blocks saving until it is resolved', async () => {
@@ -161,14 +162,40 @@ it('a revision conflict still blocks saving until it is resolved', async () => {
   expect(transport).toHaveBeenCalledTimes(1)
   await owner.dispose()
 })
-it('tells the author to sign in again when the session has ended', async () => {
+it('reports a 401 save as the signed_out code', async () => {
   const transport = vi.fn(async () => { throw Object.assign(new Error('Your session has ended. Sign in again.'), { status: 401 }) })
   const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport })
   owner.editMetadata({ summary: 'Kept' })
   expect(await owner.save({ category: 'journal', slug: 'a-story' })).toMatchObject({ kind: 'failed', saved: false })
-  expect(owner.error.value).toBe('You are signed out. Sign in again to save.')
+  expect(owner.failure.value).toEqual({ code: 'signed_out' })
   expect(owner.pendingSave.value).toBeUndefined()
   expect(owner.conflict.value).toBe(false)
   expect(owner.snapshot.value.document.metadata.summary).toBe('Kept')
+  await owner.dispose()
+})
+
+it('reports a revision conflict and a server message as codes', async () => {
+  const failures: unknown[] = []
+  const attempt = async (transport: (flight: SaveFlight) => Promise<PostDocumentState>) => {
+    const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport })
+    owner.editMetadata({ summary: 'Mine' })
+    await owner.save({ category: 'journal', slug: 'a-story' })
+    failures.push(owner.failure.value); await owner.dispose()
+  }
+  await attempt(async () => { throw new HttpError('Document changed. Reload before saving.', 409, 'conflict') })
+  await attempt(async () => { throw new HttpError('The title is too long.', 422, 'invalid') })
+  expect(failures).toEqual([{ code: 'conflict' }, { code: 'server', detail: 'The title is too long.' }])
+})
+it('reports a save whose outcome is unknown as the unconfirmed code', async () => {
+  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(memoryStorage()), transport: async () => { throw new TypeError('Connection lost') } })
+  owner.editMetadata({ summary: 'Mine' })
+  await owner.save({ category: 'journal', slug: 'a-story' })
+  expect(owner.failure.value).toEqual({ code: 'unconfirmed' })
+  await owner.dispose()
+})
+it('reports a refused metadata edit as the field code', async () => {
+  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'draft', draftSessionId: ids.draft }, document: documentFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  owner.editMetadata({ title: 'Changed' }, { anchor: 99, head: 99, affinity: 'after' })
+  expect(owner.failure.value).toEqual({ code: 'field' })
   await owner.dispose()
 })

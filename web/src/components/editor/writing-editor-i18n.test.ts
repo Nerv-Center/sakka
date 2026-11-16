@@ -19,6 +19,7 @@ import InsertImageDialog from './InsertImageDialog.vue'
 import InsertVideoDialog from './InsertVideoDialog.vue'
 import { uploadDecorations } from '../../editor/visual/tiptap-upload-view'
 import ImageControls from './ImageControls.vue'
+import { visibleStrings } from './visible-strings'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
 // The build compiles locale JSON to message ASTs: static text, or items that mix text and named parameters.
@@ -48,19 +49,6 @@ const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: {
 const wrappers: VueWrapper[] = []
 afterEach(() => { Object.assign(projectionState, { failed: false, loading: false }); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
 
-/** Text nodes and the attributes a reader sees or hears; icons and glyphs marked aria-hidden are skipped. */
-function visibleStrings(root: Element): string[] {
-  const found: string[] = []
-  const walk = (node: Node) => {
-    if (node instanceof Element) {
-      if (node.getAttribute('aria-hidden') === 'true') return
-      for (const name of ['aria-label', 'title', 'placeholder']) found.push(node.getAttribute(name) ?? '')
-    } else if (node.nodeType === Node.TEXT_NODE) found.push(node.textContent ?? '')
-    node.childNodes.forEach(walk)
-  }
-  walk(root)
-  return found.map(value => value.trim()).filter(Boolean)
-}
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
 async function pasteInto(wrapper: VueWrapper, text: string) {
   await wrapper.get('button[data-tab="paste"]').trigger('click')

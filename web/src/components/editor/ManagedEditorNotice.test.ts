@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { config, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import ManagedEditorNotice from './ManagedEditorNotice.vue'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
 it('renders nothing without a message', () => {
   expect(mount(ManagedEditorNotice, { props: { message: '' } }).find('.editor-notice').exists()).toBe(false)

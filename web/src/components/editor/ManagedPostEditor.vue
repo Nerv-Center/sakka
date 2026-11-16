@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useAdminTheme } from '../../composables/useAdminTheme'
-import { emptyArticle, useVisualPostDocument, type VisualPostDocument } from '../../composables/useVisualPostDocument'
+import { ArticleScopeError, emptyArticle, useVisualPostDocument, type OwnerFailure, type VisualPostDocument } from '../../composables/useVisualPostDocument'
+import { usePostPageI18n } from '../../composables/usePostPageI18n'
 import { createDocumentPreview } from '../../composables/visual-post/preview'
-import { createDocumentActions } from '../../composables/visual-post/actions'
+import { createDocumentActions, type ActionFailure, type ActionNotice } from '../../composables/visual-post/actions'
 import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
 import { getPostDocument, movePostDocument, restorePostDocument } from '../../api/post-documents'
@@ -28,7 +29,11 @@ const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const writing = ref<InstanceType<typeof WritingEditor>>()
-const loading = ref(true), loadError = ref(''), feedback = ref(''), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'tableSource'>(null)
+const { t } = usePostPageI18n()
+type PageKey = Parameters<typeof t>[0]
+/** A sentence the page itself produced: a locale key, plus the server's own words when it has them. */
+type PageMessage = { key: PageKey; detail?: string }
+const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'tableSource'>(null)
 const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false)
 const theme = useAdminTheme()
@@ -39,9 +44,23 @@ const words = computed(() => countWords(document.value?.body ?? ''))
 // the title gives none here (no Latin letters), and the server derives one from the title.
 const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
 const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value)
-const error = computed(() => owner.value?.error.value || actions.value?.error.value || feedback.value)
-const status = computed(() => owner.value?.busy.value ? 'Saving…' : owner.value?.pendingSave.value ? 'Save not confirmed' : owner.value?.conflict.value ? 'Newer saved version available' : owner.value?.dirty.value ? 'Unsaved changes' : owner.value?.saved.value ? 'All changes saved' : 'Not saved')
-const notice = computed(() => ({ message: error.value || actions.value?.message.value || owner.value?.storageMessage.value || '', conflict: !!owner.value?.conflict.value,
+const ownerKeys = { unconfirmed: 'save.unconfirmed', transport: 'save.transport', conflict: 'save.conflict', address_in_use: 'save.addressInUse', signed_out: 'save.signedOut',
+  unresolved: 'save.unresolved', recovery: 'save.recovery', field: 'save.field', server: 'save.server' } as const satisfies Record<OwnerFailure['code'], PageKey>
+const actionKeys = { pending_save: 'notice.failure.pendingSave', conflict: 'notice.failure.conflict', not_saved: 'notice.failure.notSaved', request_pending: 'notice.failure.requestPending',
+  choose_time: 'notice.failure.chooseTime', delete_blocked: 'notice.failure.deleteBlocked', delete_unconfirmed: 'notice.failure.deleteUnconfirmed', saved_server: 'notice.failure.savedServer',
+  server: 'notice.failure.server' } as const satisfies Record<ActionFailure['code'], PageKey>
+const storageKeys = { tab_only: 'save.storageTabOnly', not_saved: 'save.storageNotSaved', saved_here: 'save.storageSavedHere' } as const
+function say(key: PageKey, detail = '') { return t(key, { detail }) }
+function failureText(failure: OwnerFailure) { return say(ownerKeys[failure.code], failure.detail) }
+function actionFailureText(failure: ActionFailure) { return say(actionKeys[failure.code], failure.detail) }
+function noticeText(value: ActionNotice) {
+  if (value.action === 'schedule') return value.state === 'scheduled' ? t('notice.schedule.scheduled', { dueAt: new Date(value.dueAt).toLocaleString() }) : t('notice.schedule.cancelled')
+  const state = value.state.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase())
+  return t(`notice.${value.action}.${state}` as 'notice.publish.queued')
+}
+const error = computed(() => owner.value?.failure.value ? failureText(owner.value.failure.value) : actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : feedback.value ? say(feedback.value.key, feedback.value.detail) : '')
+const status = computed(() => t(owner.value?.busy.value ? 'status.saving' : owner.value?.pendingSave.value ? 'status.unconfirmed' : owner.value?.conflict.value ? 'status.conflict' : owner.value?.dirty.value ? 'status.unsaved' : owner.value?.saved.value ? 'status.saved' : 'status.notSaved'))
+const notice = computed(() => ({ message: error.value || (actions.value?.notice.value ? noticeText(actions.value.notice.value) : '') || (owner.value?.storageState.value ? t(storageKeys[owner.value.storageState.value]) : ''), conflict: !!owner.value?.conflict.value,
   pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value), recovery: owner.value?.recoveryOutcome.value }))
 const binding = computed(() => document.value?.tableSources.find(value => value.id === selectedBinding.value))
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
@@ -56,14 +75,17 @@ function creation(): SaveCreationContext {
   if (props.file && !owner.value?.saved.value) return { category: props.file.location.category, slug: props.file.location.slug, file: { sourceHash: props.file.sourceHash } }
   return slug.value ? { category: category.value, slug: slug.value } : { category: category.value }
 }
-function missingLocation(action: 'saving' | 'publishing') {
-  return !document.value?.metadata.title.trim() ? `Enter an article title before ${action}.` : !category.value ? `Choose a category before ${action}.` : ''
+function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
+  const publishing = action === 'publishing'
+  return !document.value?.metadata.title.trim() ? { key: publishing ? 'save.titleBeforePublishing' : 'save.titleBeforeSaving' }
+    : !category.value ? { key: publishing ? 'save.categoryBeforePublishing' : 'save.categoryBeforeSaving' } : null
 }
+const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
 async function save(retry = false) {
   await settled(); if (!active || !owner.value) return
   const missing = retry ? '' : missingLocation('saving')
   if (missing) { feedback.value = missing; return }
-  feedback.value = ''
+  feedback.value = null
   const result = retry ? await owner.value.retry() : await owner.value.save(creation())
   if (!active || result?.kind !== 'saved') return
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
@@ -73,7 +95,7 @@ async function publish() {
   await settled(); if (!active || !actions.value) return
   const missing = missingLocation('publishing')
   if (missing) { feedback.value = missing; return }
-  feedback.value = ''
+  feedback.value = null
   const kind = modal.value; modal.value = null
   if (kind === 'schedule') await actions.value.schedule(dueAt.value)
   else await actions.value.publish()
@@ -86,14 +108,14 @@ async function applySettings(value: { slug: string; category: string; metadata: 
   if (location && (location.slug !== value.slug || location.category !== value.category)) {
     operationBusy.value = true
     try {
-      if (owner.value.pendingSave.value || owner.value.conflict.value) throw new Error('Resolve the pending save before moving the article.')
+      if (owner.value.pendingSave.value || owner.value.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return }
       if (!owner.value.saved.value || owner.value.dirty.value) { const result = await owner.value.save(creation()); if (result?.kind !== 'saved') return }
       const saved = owner.value.saved.value!
       const result = await movePostDocument(saved.postId, saved.draftRevision, value.category, value.slug)
       if (!active) return
-      if (!await owner.value.resolveConflict(result)) throw new Error('Article moved. Reopen it to load the saved location.')
+      if (!await owner.value.resolveConflict(result)) { feedback.value = { key: 'save.moved' }; return }
       emit('saved', result)
-    } catch (error) { feedback.value = toErrorMessage(error); return }
+    } catch (reason) { feedback.value = failed(reason); return }
     finally { operationBusy.value = false }
   }
   customSlug.value = value.slug; category.value = value.category; closeModal()
@@ -101,52 +123,52 @@ async function applySettings(value: { slug: string; category: string; metadata: 
 async function restore(revision: string) {
   await settled()
   const current = owner.value, saved = current?.saved.value
-  if (!current || !saved || current.pendingSave.value || !window.confirm('Restore this saved version as the current draft? Unsaved changes will be replaced.')) return
+  if (!current || !saved || current.pendingSave.value || !window.confirm(t('confirm.restore'))) return
   operationBusy.value = true
   const localRevision = current.snapshot.value.revision
   try {
     const result = await restorePostDocument(saved.postId, saved.draftRevision, revision)
     if (!active) return
-    if (current.snapshot.value.revision !== localRevision) { feedback.value = 'Version restored. Later local changes were kept; reopen the article to review them.'; return }
-    if (!await current.resolveConflict(result)) throw new Error('Version restored. Reopen the article to load it.')
+    if (current.snapshot.value.revision !== localRevision) { feedback.value = { key: 'save.restoredKeptLocal' }; return }
+    if (!await current.resolveConflict(result)) { feedback.value = { key: 'save.restoredReopen' }; return }
     await settled()
     if (!active || owner.value !== current) return
-    if (current.snapshot.value.revision !== localRevision) { feedback.value = 'Version restored. Later local changes were kept; reopen the article to review them.'; return }
-    if (!await current.discardRecovery(localRevision)) throw new Error('Version restored, but local recovery was kept. Reopen the article to review it.')
+    if (current.snapshot.value.revision !== localRevision) { feedback.value = { key: 'save.restoredKeptLocal' }; return }
+    if (!await current.discardRecovery(localRevision)) { feedback.value = { key: 'save.restoredRecoveryKept' }; return }
     await settled()
     if (!active || owner.value !== current) return
     if (current.snapshot.value.revision !== localRevision || composing()) {
       await current.flushRecovery()
-      feedback.value = 'Version restored. Later local changes were kept; reopen the article to review them.'
+      feedback.value = { key: 'save.restoredKeptLocal' }
       return
     }
     emit('restored', result)
-  } catch (error) { feedback.value = toErrorMessage(error) }
+  } catch (reason) { feedback.value = failed(reason) }
   finally { operationBusy.value = false }
 }
 async function resolveConflict() {
   const current = owner.value
-  if (!current?.saved.value || !window.confirm('Keep your current changes and use the newer saved version as their base? Your next Save will replace that draft.')) return
+  if (!current?.saved.value || !window.confirm(t('confirm.keep'))) return
   try { await current.resolveConflict(await getPostDocument(current.saved.value.postId)) }
-  catch (error) { feedback.value = toErrorMessage(error) }
+  catch (reason) { feedback.value = failed(reason) }
 }
 async function remove() {
   await settled()
   if (!active || !owner.value?.saved.value || !actions.value) return
-  if (!window.confirm(owner.value.dirty.value ? 'Delete this article? Unsaved changes will be lost.' : 'Delete this article?')) return
+  if (!window.confirm(t(owner.value.dirty.value ? 'confirm.deleteUnsaved' : 'confirm.delete'))) return
   closeModal(); await actions.value.remove()
 }
 watch(() => actions.value?.removed.value, removed => { if (active && removed) emit('back') })
 async function tableSource(id: string) {
   selectedBinding.value = id; modal.value = 'tableSource'; sourceInfoError.value = ''
   try { const values = await listTableSources(props.space); if (active) connections.value = values }
-  catch (error) { if (active) sourceInfoError.value = toErrorMessage(error) }
+  catch (reason) { if (active) sourceInfoError.value = toErrorMessage(reason) }
 }
 async function canLeave() {
   await settled()
   if (!owner.value) return true
   const result = await owner.value.flushRecovery()
-  return (result.saved && owner.value.recoveryCurrent.value) || !owner.value.dirty.value || window.confirm('Recovery could not be saved on this device. Leave this article and lose changes kept only in this tab?')
+  return (result.saved && owner.value.recoveryCurrent.value) || !owner.value.dirty.value || window.confirm(t('leave.confirm'))
 }
 function beforeUnload(event: BeforeUnloadEvent) { if (owner.value?.dirty.value && !owner.value.recoveryCurrent.value) { event.preventDefault(); event.returnValue = '' } }
 function keyboard(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() } }
@@ -163,7 +185,7 @@ onMounted(async () => {
     actions.value = createDocumentActions(current, creation)
     refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing })
     window.addEventListener('beforeunload', beforeUnload)
-  } catch (error) { if (active) loadError.value = toErrorMessage(error) }
+  } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
 onBeforeUnmount(() => { active = false; preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload) })
@@ -172,20 +194,20 @@ defineExpose({ canLeave, owner })
 
 <template>
   <main class="managed-editor" @keydown="keyboard">
-    <aside class="managed-rail" aria-label="Sakka navigation">
+    <aside class="managed-rail" :aria-label="t('header.navigation')">
       <span class="rail-logo" aria-label="Sakka">S</span>
-      <button aria-label="Posts" title="Posts" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
-      <button class="active" aria-label="Editor" title="Editor" @click="closeModal"><span class="i-carbon-edit" aria-hidden="true"></span></button>
-      <button aria-label="Attachments" title="Attachments" @click="emit('attachments')"><span class="i-carbon-image" aria-hidden="true"></span></button>
+      <button :aria-label="t('header.posts')" :title="t('header.posts')" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
+      <button class="active" :aria-label="t('header.editor')" :title="t('header.editor')" @click="closeModal"><span class="i-carbon-edit" aria-hidden="true"></span></button>
+      <button :aria-label="t('header.attachments')" :title="t('header.attachments')" @click="emit('attachments')"><span class="i-carbon-image" aria-hidden="true"></span></button>
       <span class="rail-rule"></span>
-      <button aria-label="Article settings" title="Article settings" :disabled="!owner" @click="modal = 'settings'"><span class="i-carbon-settings-adjust" aria-hidden="true"></span></button>
-      <button aria-label="Change theme" title="Change theme" @click="theme.setMode(theme.resolvedMode.value === 'dark' ? 'light' : 'dark')"><span class="i-carbon-contrast" aria-hidden="true"></span></button>
+      <button :aria-label="t('header.articleSettings')" :title="t('header.articleSettings')" :disabled="!owner" @click="modal = 'settings'"><span class="i-carbon-settings-adjust" aria-hidden="true"></span></button>
+      <button :aria-label="t('header.changeTheme')" :title="t('header.changeTheme')" @click="theme.setMode(theme.resolvedMode.value === 'dark' ? 'light' : 'dark')"><span class="i-carbon-contrast" aria-hidden="true"></span></button>
       <span class="rail-spacer"></span><span class="author-avatar" :aria-label="author">{{ author.charAt(0).toUpperCase() }}</span>
     </aside>
     <section class="managed-shell">
       <header class="document-header">
-        <div class="document-path"><span>Blog</span><span aria-hidden="true">/</span><span>{{ spaceName }}</span><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? 'Published' : 'Draft' }}</span></div>
-        <div class="document-actions"><span class="save-status" role="status">{{ status }}</span><button :disabled="!owner || blocked" @click="save(!!owner?.pendingSave.value)">{{ owner?.pendingSave.value ? 'Retry save' : 'Save draft' }}</button><button class="primary" :disabled="!owner || blocked" @click="modal = 'publish'">Publish now<span class="i-carbon-arrow-right" aria-hidden="true"></span></button></div>
+        <div class="document-path"><span>{{ t('header.blog') }}</span><span aria-hidden="true">/</span><span>{{ spaceName }}</span><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? t('header.published') : t('header.draft') }}</span></div>
+        <div class="document-actions"><span class="save-status" role="status">{{ status }}</span><button :disabled="!owner || blocked" @click="save(!!owner?.pendingSave.value)">{{ owner?.pendingSave.value ? t('header.retrySave') : t('header.saveDraft') }}</button><button class="primary" :disabled="!owner || blocked" @click="modal = 'publish'">{{ t('header.publishNow') }}<span class="i-carbon-arrow-right" aria-hidden="true"></span></button></div>
       </header>
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
@@ -198,21 +220,21 @@ defineExpose({ canLeave, owner })
       <template v-else>
         <ManagedWritingToolbar mode="visual" :disabled="true" />
         <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
-        <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">Loading draft…</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
-        <p v-else-if="loadError" class="loading-document" role="alert">{{ loadError }}</p>
+        <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">{{ t('status.loading') }}</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+        <p v-else-if="loadError" class="loading-document" role="alert">{{ say(loadError.key, loadError.detail) }}</p>
       </template>
-      <footer class="editor-status"><span>{{ words }} {{ words === 1 ? 'word' : 'words' }}</span><span>Typst document</span><span v-if="owner?.recovered.value">Recovered from this device</span><button v-if="owner?.saved.value" @click="modal = 'versions'">Versions</button></footer>
+      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><span v-if="owner?.recovered.value">{{ t('status.recovered') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="slug" :category="category" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
     <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value" :post-id="owner.saved.value.postId" :space="space" :busy="blocked" @close="closeModal" @restore="restore" />
-    <ManagedEditorDialog v-if="modal === 'publish' || modal === 'schedule'" :title="modal === 'schedule' ? 'Schedule article' : 'Publish article'" @close="closeModal">
-      <p class="publish-article-title">{{ document?.metadata.title || 'Untitled article' }}</p>
-      <dl><div><dt>Space</dt><dd>{{ spaceName }}</dd></div><div><dt>Visibility</dt><dd>{{ document?.metadata.visibility }}</dd></div><div><dt>Publish</dt><dd>{{ modal === 'schedule' ? 'Scheduled time' : 'Now' }}</dd></div></dl>
-      <label v-if="modal === 'schedule'">Publication time<input v-model="dueAt" type="datetime-local" required></label>
-      <p v-else>{{ document?.metadata.visibility === 'public' ? 'Your article will be visible to everyone.' : document?.metadata.visibility === 'unlisted' ? 'Anyone with the address can read this article.' : 'Only people with access can read this article.' }}</p>
-      <div class="modal-actions"><button @click="closeModal">Cancel</button><button class="primary" :disabled="blocked || (modal === 'schedule' && !dueAt)" @click="publish">{{ modal === 'schedule' ? 'Schedule' : 'Publish now' }}</button></div>
+    <ManagedEditorDialog v-if="modal === 'publish' || modal === 'schedule'" :title="modal === 'schedule' ? t('publish.scheduleTitle') : t('publish.publishTitle')" @close="closeModal">
+      <p class="publish-article-title">{{ document?.metadata.title || t('publish.untitled') }}</p>
+      <dl><div><dt>{{ t('publish.space') }}</dt><dd>{{ spaceName }}</dd></div><div><dt>{{ t('publish.visibility') }}</dt><dd>{{ document?.metadata.visibility }}</dd></div><div><dt>{{ t('publish.when') }}</dt><dd>{{ modal === 'schedule' ? t('publish.scheduledTime') : t('publish.now') }}</dd></div></dl>
+      <label v-if="modal === 'schedule'">{{ t('publish.time') }}<input v-model="dueAt" type="datetime-local" required></label>
+      <p v-else>{{ document?.metadata.visibility === 'public' ? t('publish.publicNote') : document?.metadata.visibility === 'unlisted' ? t('publish.unlistedNote') : t('publish.privateNote') }}</p>
+      <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="blocked || (modal === 'schedule' && !dueAt)" @click="publish">{{ modal === 'schedule' ? t('publish.schedule') : t('publish.publishNow') }}</button></div>
     </ManagedEditorDialog>
-    <ManagedEditorDialog v-if="modal === 'tableSource'" title="Table source" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>Source</dt><dd>{{ bindingLabel || 'Unavailable source' }}</dd></div><div><dt>Status</dt><dd>{{ binding.resolution === 'linked' ? 'Linked' : 'Unresolved' }}</dd></div><div><dt>Updated at</dt><dd>{{ new Date(binding.snapshot.fetchedAt).toLocaleString() }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">Done</button></div></ManagedEditorDialog>
+    <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ new Date(binding.snapshot.fetchedAt).toLocaleString() }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
   </main>
 </template>
 <style src="./managed-editor.css"></style>

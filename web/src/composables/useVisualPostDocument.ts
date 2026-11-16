@@ -10,6 +10,10 @@ import { toErrorMessage } from '../utils/error'
 export type VisualPostOptions = { userId: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
   recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState> }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
+/** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
+export type OwnerFailure = { code: 'unconfirmed' | 'transport' | 'conflict' | 'address_in_use' | 'signed_out' | 'unresolved' | 'recovery' | 'field' | 'server'; detail?: string }
+/** Opening an article that belongs to another space. */
+export class ArticleScopeError extends Error { constructor() { super('Article scope changed. Reopen the article.') } }
 export function emptyArticle(byline = '', visibility = 'public'): DocumentDraft {
   return { frontmatter: { raw: '', bodySeparator: '' }, body: '', tableSources: [],
     metadata: { title: '', summary: '', byline, tags: [], draft: true, date: new Date().toISOString().slice(0, 10), publishAt: null,
@@ -19,12 +23,12 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   const recovery = options.recovery ?? createRecoveryStore()
   const key = { userId: options.userId, space: options.space, target: options.target }
   recovery.setScope(key)
-  if (options.initial && (options.initial.location.space !== options.space || options.target.kind !== 'post' || options.initial.postId !== options.target.postId)) throw new Error('Article scope changed. Reopen the article.')
+  if (options.initial && (options.initial.location.space !== options.space || options.target.kind !== 'post' || options.initial.postId !== options.target.postId)) throw new ArticleScopeError()
   const restored = await recovery.readRecovery(key)
   const initial = restored.record?.snapshot ?? { revision: 0, document: options.initial?.document ?? options.document ?? emptyArticle() }
   const session = createSourceSession(initial.document, initial.revision)
   const snapshot = shallowRef(session.snapshot()), saved = shallowRef(options.initial)
-  const target = shallowRef<SourceTarget>({ ...options.target }), busy = ref(false), error = ref('')
+  const target = shallowRef<SourceTarget>({ ...options.target }), busy = ref(false), failure = shallowRef<OwnerFailure | null>(null)
   const recovered = ref(!!restored.record), conflict = ref(!!restored.record && !!options.initial && restored.record.baseRevision !== options.initial.draftRevision)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
   const lastResult = shallowRef<SaveResult>(), recoveryCurrent = ref(restored.outcome.saved)
@@ -62,12 +66,12 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!changed) return
     const result = session.transact({ baseRevision: current.revision, origin: 'metadata', edits: [], envelope: { metadata: patch }, selection,
       historyGroup: `metadata:${Object.keys(patch).sort().join(',')}` })
-    if (result.kind === 'rejected') error.value = 'The article field could not be changed.'
+    if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
   async function execute(retry: boolean, creation?: SaveCreationContext): Promise<SaveResult | undefined> {
     if (disposed || busy.value) return
-    if (conflict.value && !retry) { error.value = 'A newer saved version exists. Review it before saving.'; return }
-    busy.value = true; error.value = ''; acknowledged = undefined
+    if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
+    busy.value = true; failure.value = null; acknowledged = undefined
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
         : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined)
@@ -82,13 +86,9 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
         conflict.value = false; recovered.value = false
       } else {
         if (result.code === 'conflict') conflict.value = true
-        error.value = result.saved === 'unknown' ? 'Save not confirmed. Retry the pending save.'
-          : result.code === 'conflict' ? 'A newer saved version exists. Review it before saving.'
-          : result.code === 'address_in_use' ? 'This address is already in use. Change the slug in Settings.'
-          : result.code === 'signed_out' ? 'You are signed out. Sign in again to save.'
-          : result.code === 'unresolved' ? 'Retry the pending save before saving again.'
-          : result.code === 'recovery' ? 'The save could not be retained on this device. Try again.'
-          : result.error ? toErrorMessage(result.error) : 'The article could not be saved. Try again.'
+        failure.value = result.saved === 'unknown' ? { code: 'unconfirmed' }
+          : result.code === 'conflict' || result.code === 'address_in_use' || result.code === 'signed_out' || result.code === 'unresolved' || result.code === 'recovery' ? { code: result.code }
+          : result.error ? { code: 'server', detail: toErrorMessage(result.error) } : { code: 'transport' }
       }
       return result
     } finally { busy.value = false }
@@ -99,13 +99,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!await handler.rebaseRevision(latest.draftRevision)) return false
     const current = session.snapshot()
     if (!session.rebaseFrontmatter(current.document.frontmatter.raw, latest.document.frontmatter)) return false
-    saved.value = latest; snapshot.value = session.snapshot(); conflict.value = false; error.value = ''
+    saved.value = latest; snapshot.value = session.snapshot(); conflict.value = false; failure.value = null
     await flushRecovery()
     return true
   }
-  const storageMessage = computed(() => recoveryOutcome.value.error !== undefined
-    ? recoveryOutcome.value.fallback.saved ? 'Recovery is available only in this tab.' : 'Recovery could not be saved.'
-    : recoveryCurrent.value && dirty.value ? 'Saved on this device' : '')
+  const storageState = computed<'tab_only' | 'not_saved' | 'saved_here' | null>(() => recoveryOutcome.value.error !== undefined
+    ? recoveryOutcome.value.fallback.saved ? 'tab_only' : 'not_saved'
+    : recoveryCurrent.value && dirty.value ? 'saved_here' : null)
   async function discardRecovery(expectedRevision: number): Promise<boolean> {
     if (disposed || busy.value || pendingSave.value || session.snapshot().revision !== expectedRevision) return false
     const state = handler.state(), result = await recovery.removeRecovery(state.key, expectedRevision)
@@ -126,7 +126,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     await flushRecovery()
     disposed = true; unsubscribe(); handler.dispose(); recovery.setScope(null); await recovery.close()
   }
-  return { session, snapshot, saved, target, busy, dirty, recovered, conflict, error, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageMessage, editMetadata, flushRecovery, resolveConflict, discardRecovery, dispose,
+  return { session, snapshot, saved, target, busy, dirty, recovered, conflict, failure, lastResult, pendingSave,
+    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, dispose,
     save: (creation: SaveCreationContext) => execute(false, creation), retry: () => execute(true) }
 }
