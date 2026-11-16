@@ -13,7 +13,7 @@ import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
 import { postDocumentPath } from '../../editor/lspClient'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
-import type { PostDocumentState, PostLocation, SaveCreationContext } from '../../editor/visual/save-flight'
+import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
 import { toErrorMessage } from '../../utils/error'
 import WritingEditor from './WritingEditor.vue'
@@ -99,8 +99,11 @@ async function save(retry = false) {
   const missing = retry ? '' : missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
-  const result = retry ? await owner.value.retry() : await owner.value.save(creation(), 'explicit')
-  if (!active || result?.kind !== 'saved') return
+  reportSaved(retry ? await owner.value.retry() : await owner.value.save(creation(), 'explicit'))
+}
+/** Tells the page about a confirmed save, so its address follows the saved post. */
+function reportSaved(result: SaveResult | undefined) {
+  if (!active || result?.kind !== 'saved' || !owner.value) return
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
 function closeModal() { modal.value = null }
@@ -197,7 +200,8 @@ onMounted(async () => {
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value })
     actions.value = createDocumentActions(current, creation)
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
-      save: () => current.save(creation(), 'automatic'), retry: () => current.retry() })
+      save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },
+      retry: async () => { const result = await current.retry(); reportSaved(result); return result } })
     refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing })
     window.addEventListener('beforeunload', beforeUnload)
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }

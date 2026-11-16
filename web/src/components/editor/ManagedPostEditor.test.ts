@@ -212,3 +212,15 @@ it('sends no automatic save after Save draft saved the change', async () => {
   await flushPromises()
   expect(flights.map(flight => flight.mode?.kind)).toEqual(['explicit'])
 })
+
+it('an automatic first save moves the page to the post address', async () => {
+  const created = { ...postFixture(), location: { space: 'blog', category: 'journal', slug: 'night-market' } }
+  hoisted.transport = async flight => ({ ...created, document: flight.requested.document })
+  const { wrapper, owner } = await mountWithFakeTimers()
+  owner.editMetadata({ title: 'Night market' })
+  await waitForAutomaticSave()
+  const saved = wrapper.emitted('saved') as [PostDocumentState][] | undefined
+  expect(saved).toHaveLength(1)
+  expect(saved![0]![0].postId).toBe(created.postId)
+  expect(saved![0]![0].location).toEqual(created.location)
+})
