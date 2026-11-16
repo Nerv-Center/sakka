@@ -138,7 +138,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   const grown = edits.reduce((sum, item) => sum + size(item.insert) - item.range.to + item.range.from, 0)
   if (raw.length + grown > MAX_BODY_BYTES) return reject('limit')
   if (gluesMarker(projection, snapshot.document.body, edits)) return reject('unsupported_edit')
-  let caret =(keepPrefix ? deleteFrom + size(prefix) : deleteFrom) + size(encoded.raw) + (spellings.has(deleteFrom - 1) ? 1 : 0)
+  let caret = (keepPrefix ? deleteFrom + size(prefix) : deleteFrom) + size(encoded.raw) + (spellings.has(deleteFrom - 1) ? 1 : 0)
   if (guarded.period !== undefined && guarded.period < caret) caret++
 
   // The local result: S..E become one block in the base edits' coordinates, then each escape is applied.

@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { gluesMarker } from './marker-guard'
 import { inlineNodes } from './projection'
 import { projectionFixture } from './test-projections'
-import type { RawEdit } from './types'
+import type { ByteRange, Projection, ProjectionNode, RawEdit } from './types'
 
 const encoder = new TextEncoder(), decoder = new TextDecoder()
 /** Whether the edit `[from, to)` writing `insert` into the named fixture would glue a kept marker. */
@@ -59,6 +59,27 @@ describe('a kept bold or emphasis marker next to an edit', () => {
     // `x*)*`: deleting `(b` leaves `)` after the opener, which is not a word character.
     expect(glues('letter-then-bracketed-bold', 2, 4, '')).toBe(false)
     expect(marks('bracket-left-in-bold')).toEqual(['strong'])
+  })
+
+  it('does no whole-body work for an edit that touches no marker', () => {
+    // A 1 MiB plain paragraph, then `*b* c` from the parser, shifted after it.
+    const plain = 'a'.repeat(1 << 20), gap = plain.length + 2
+    const tail = projectionFixture('short-bold-then-word')
+    const shift = (value: unknown, key = ''): unknown => Array.isArray(value) ? value.map(item => shift(item))
+      : value && typeof value === 'object' ? (key !== 'display' && 'from' in value && 'to' in value
+        ? { ...value, from: (value as ByteRange).from + gap, to: (value as ByteRange).to + gap }
+        : Object.fromEntries(Object.entries(value).map(([name, item]) => [name, shift(item, name)]))) : value
+    const body = `${plain}\n\n${tail.body}`
+    const projection: Projection = { ...tail.projection, byteLength: gap + tail.projection.byteLength,
+      nodes: [{ kind: 'editable', range: { from: 0, to: plain.length }, text: plain }, ...shift(tail.projection.nodes) as ProjectionNode[]] }
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode')
+    try {
+      const middle = plain.length / 2
+      expect(gluesMarker(projection, body, [{ range: { from: middle, to: middle }, expected: '', insert: 'x' }])).toBe(false)
+      expect(encode.mock.calls.filter(([text]) => text === body)).toHaveLength(0)
+      // Deleting the space after the closer of `*b* c` still glues it to the `c`.
+      expect(gluesMarker(projection, body, [{ range: { from: gap + 3, to: gap + 4 }, expected: ' ', insert: '' }])).toBe(true)
+    } finally { encode.mockRestore() }
   })
 
   it('reads the neighbour from a touching edit', () => {

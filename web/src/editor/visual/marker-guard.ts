@@ -8,7 +8,7 @@
 import { inlineNodes, inWord } from './projection'
 import { mapRawOffset } from './media-uploads'
 import { flattenTables } from './table-projection'
-import type { InlineMark, Projection, RawEdit } from './types'
+import type { Projection, RawEdit } from './types'
 
 const encoder = new TextEncoder()
 const isMarker = (byte: number | undefined) => byte === 42 || byte === 95
@@ -20,32 +20,41 @@ const isMarker = (byte: number | undefined) => byte === 42 || byte === 95
  * the kept text across a deletion and a touching edit's text all count.
  */
 export function gluesMarker(projection: Projection, body: string, edits: readonly RawEdit[]): boolean {
+  // Only the byte before an edit or the byte at its end can be such a marker. Their marks are
+  // looked up in the blocks holding them, so an edit next to no marker costs no whole-body work.
+  const markers = new Set<number>()
+  for (const { range } of edits) for (const at of [range.to, range.from - 1]) if (markAt(projection, at)) markers.add(at)
+  if (!markers.size) return false
   const raw = encoder.encode(body)
-  if (!edits.length || raw.length !== projection.byteLength) return false
+  if (raw.length !== projection.byteLength) return false
   const sorted = [...edits].sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to)
   const kept = (at: number) => isMarker(raw[at]) && !sorted.some(edit => edit.range.from <= at && at < edit.range.to)
-  const marks = new Map<number, InlineMark>(), ends = new Map<number, InlineMark>()
-  for (const node of flattenTables(projection).projection.nodes) {
-    if (node.kind !== 'editable') continue
-    for (const child of inlineNodes(node)) {
-      if (child.kind !== 'text') continue
-      for (const mark of child.marks) {
-        if (mark.kind !== 'strong' && mark.kind !== 'emphasis') continue
-        marks.set(mark.range.from, mark); ends.set(mark.range.to, mark)
-      }
-    }
-  }
-  // Each kept marker byte touching an edit on either side: an opener or a closer starting at its
-  // end or ending at its start.
-  const markers = new Set<number>()
-  const touch = (at: number) => { if ((marks.has(at) || ends.has(at + 1)) && kept(at)) markers.add(at) }
-  for (const { range } of sorted) { touch(range.to); touch(range.from - 1) }
-  if (!markers.size) return false
   const result = apply(raw, sorted)
   return [...markers].some(at => {
+    if (!kept(at)) return false
     const moved = mapRawOffset(at, sorted, 'after')
     return inWord(result, moved, moved + 1)
   })
+}
+
+/**
+ * Whether a strong or emphasis mark in the block holding byte `at` opens at `at` or closes right
+ * after it. The blocks are in source order, so the block is found by binary search.
+ */
+function markAt(projection: Projection, at: number): boolean {
+  const nodes = projection.nodes
+  let low = 0, high = nodes.length
+  while (low < high) { const mid = (low + high) >>> 1; if (nodes[mid]!.range.from <= at) low = mid + 1; else high = mid }
+  const node = nodes[low - 1]
+  if (at < 0 || !node || node.kind !== 'editable' || at >= node.range.to) return false
+  for (const block of flattenTables({ ...projection, nodes: [node] }).projection.nodes) {
+    if (block.kind !== 'editable') continue
+    for (const child of inlineNodes(block)) {
+      if (child.kind === 'text' && child.marks.some(mark => (mark.kind === 'strong' || mark.kind === 'emphasis')
+        && (mark.range.from === at || mark.range.to === at + 1))) return true
+    }
+  }
+  return false
 }
 
 /** The bytes after `edits`, which are ascending and do not overlap. */
