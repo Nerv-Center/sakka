@@ -376,14 +376,14 @@ export function inWord(raw: Uint8Array, before: number, after: number): boolean 
   return wordy(rawScalarBefore(raw, before)) && wordy(rawScalarAt(raw, after))
 }
 /** The scalar ending at raw byte `at`, or '' at the start of the body. */
-export function rawScalarBefore(raw: Uint8Array, at: number): string {
+function rawScalarBefore(raw: Uint8Array, at: number): string {
   if (at <= 0) return ''
   let start = at - 1
   while (start > 0 && (raw[start]! & 0xc0) === 0x80) start--
   return decoder.decode(raw.subarray(start, at))
 }
 /** The scalar starting at raw byte `at`, or '' at the end of the body. */
-export function rawScalarAt(raw: Uint8Array, at: number): string {
+function rawScalarAt(raw: Uint8Array, at: number): string {
   if (at >= raw.length) return ''
   let end = at + 1
   while (end < raw.length && (raw[end]! & 0xc0) === 0x80) end++

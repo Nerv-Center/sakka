@@ -71,7 +71,19 @@ test('Backspace before bold at a paragraph start keeps both paragraphs', async (
   // Joining would write `Word*bold*`, which Typst reads as text and an unclosed `*`.
   await expect(editor.locator('p')).toHaveText(['Word', 'bold'])
   expect(await current(page)).toBe('Word\n\n*bold*')
+  await expect(page.getByRole('status').filter({ hasText: 'This change needs Typst source' })).toHaveText('This change needs Typst source. Open Typst to edit it.')
   await save(page, 'Word\n\n*bold*')
   await expect(editor.locator('p')).toHaveText(['Word', 'bold'])
   await expect(editor.locator('strong')).toHaveText('bold')
+})
+test('Backspace on the space after bold text keeps the space', async ({ page }) => {
+  const editor = await open(page, '*b* c')
+  await editor.locator('p').click(); await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Backspace')
+  // Deleting it would write `*b*c`, which Typst reads as text with stray markers.
+  await expect(editor.locator('p')).toHaveText('b c')
+  expect(await current(page)).toBe('*b* c')
+  await expect(page.getByRole('status').filter({ hasText: 'This change needs Typst source' })).toHaveText('This change needs Typst source. Open Typst to edit it.')
+  await save(page, '*b* c')
+  await expect(editor.locator('strong')).toHaveText('b')
 })

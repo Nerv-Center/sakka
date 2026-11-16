@@ -18,6 +18,7 @@ import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
+import { gluesMarker } from './marker-guard'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
 import { rawBytes } from './raw-text'
 import type { MediaItem, PasteMode } from './editor-host'
@@ -84,6 +85,16 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   const isCurrent = (revision = session.snapshot().revision) => !composition && frame.projection.revision === revision
   function releaseCurrent(revision?: number) { if (isCurrent(revision)) for (const resolve of behind.splice(0)) resolve() }
   const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
+  /**
+   * Every transaction planned from the view goes to the session here, with the projection it was
+   * planned against. One that would leave a kept bold or emphasis marker between two word
+   * characters is refused, whichever planner made it.
+   */
+  function transact(transaction: DocumentTransaction, projection: Projection): AppliedTransaction | EditRejected {
+    const snapshot = session.snapshot()
+    if (gluesMarker(projection, snapshot.document.body, transaction.edits)) return { kind: 'rejected', revision: snapshot.revision, code: 'unsupported_edit' }
+    return session.transact(transaction)
+  }
   function remember(body: string, projection: Projection) {
     const existing = cache.findIndex(entry => entry.body === body)
     if (existing >= 0) cache.splice(existing, 1)
@@ -228,7 +239,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     committing = true
     let change: AppliedTransaction
     try {
-      const result = session.transact(planned)
+      const result = transact(planned, before.projection)
       if (result.kind === 'rejected') { options.onRejected?.(result); return false }
       change = result
     } finally { committing = false }
@@ -283,7 +294,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     committing = true
     let change: AppliedTransaction
     try {
-      const result = session.transact(plan.transaction)
+      const result = transact(plan.transaction, frame.projection)
       if (result.kind === 'rejected') { options.onRejected?.(result); return false }
       change = result
     } finally { committing = false; session.closeHistoryGroup() }
@@ -463,7 +474,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     committing = true
     let change: AppliedTransaction
     try {
-      const result = session.transact(prepared.transaction)
+      const result = transact(prepared.transaction, frame.projection)
       if (result.kind === 'rejected') { options.onRejected?.(result); return false }
       change = result
     } finally { committing = false; session.closeHistoryGroup() }
@@ -482,7 +493,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     committing = true
     let change: AppliedTransaction
     try {
-      const result = session.transact(prepared.transaction)
+      const result = transact(prepared.transaction, frame.projection)
       if (result.kind === 'rejected') { options.onRejected?.(result); return false }
       change = result
     } finally { committing = false; session.closeHistoryGroup() }
@@ -537,7 +548,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if ('kind' in plan) { options.onRejected?.(plan); return false }
     session.closeHistoryGroup(); remember(session.snapshot().document.body, frame.projection)
     try {
-      const result = session.transact(plan)
+      const result = transact(plan, frame.projection)
       if (result.kind === 'rejected') { options.onRejected?.(result); return false }
     } finally { session.closeHistoryGroup() }
     return true

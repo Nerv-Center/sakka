@@ -5,7 +5,8 @@
  * the block they land in. Pasted text is always escaped as text, never read as Typst.
  */
 import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
-import { escapeAt, gluesMarker, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
+import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
+import { gluesMarker } from './marker-guard'
 import { moveProjectionOffsets } from './projection-offsets'
 import { createCoordinates } from './source-coordinates'
 import { MAX_BODY_BYTES } from './source-session'
@@ -153,7 +154,6 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
     lastNode = lower[0]
     nodes.push(...lower)
   }
-  if (gluesMarker(raw, start, end, insert)) return reject('unsupported_edit')
   const delta = size(insert) - (to - from)
 
   const make = (value: ByteRange, text: string): RawEdit => ({ range: value, expected: source(value), insert: text })
@@ -162,6 +162,7 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
     .sort((a, b) => a.range.from - b.range.from)
   const guarded = guardEnumMarker(raw, base, S)
   const edits = [joinEdits(raw, guarded.edits)]
+  if (gluesMarker(projection, plan.snapshot.document.body, edits)) return reject('unsupported_edit')
   const grown = size(edits[0]!.insert) - edits[0]!.range.to + edits[0]!.range.from
   if (raw.length + grown > MAX_BODY_BYTES) return reject('limit')
 

@@ -256,6 +256,19 @@ describe('canonical-source visual editor bridge', () => {
     type(editor, 'Y')
     expect(session.snapshot().document.body).toBe('#link("https://example.test")[XabcY]')
   })
+  it('refuses deleting the space after bold text inside one run', () => {
+    // `*b*c` would read the closing `*` as text.
+    const { body, projection } = projectionFixture('short-bold-then-word')
+    const { editor, session, rejected } = fixture(body, projection)
+    select(editor, 3)
+    const before = editor.state.doc
+    // The transaction the browser's Backspace makes for the space, which lies inside the run ` c`.
+    editor.view.dispatch(editor.state.tr.delete(2, 3))
+    expect(session.snapshot().document.body).toBe('*b* c')
+    expect(editor.getText()).toBe('b c')
+    expect(editor.state.doc.eq(before)).toBe(true)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
   it('rejects unsupported structural transactions without source or cursor loss', () => {
     const { editor, session, rejected } = fixture()
     select(editor, 3)

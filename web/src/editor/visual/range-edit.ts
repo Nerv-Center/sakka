@@ -1,4 +1,5 @@
-import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, markerInWord, rawScalarAt, rawScalarBefore, rawToDisplay, sliceMaps, verifyRun } from './projection'
+import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, markerInWord, rawToDisplay, sliceMaps, verifyRun } from './projection'
+import { gluesMarker } from './marker-guard'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline, type EncodedCell } from './table-content'
@@ -22,26 +23,6 @@ const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte ==
 export type RangeEdit = { from: number; to: number; content: InlineRun[]; selection: RawSelection; historyGroup: string }
 /** The source edit and the projection of its result, built without the parser. */
 export type RangePlan = { transaction: DocumentTransaction; projection: Projection }
-
-/**
- * Whether an edit writing `written` between `start` and `end` leaves a kept bold or emphasis
- * marker as text to Typst: an opener at `end`, or a closer ending at `start`, with a word
- * character on both sides afterwards. The outer side is the written raw's last or first scalar,
- * or the kept text across the edit when nothing is written; the inner side is the mark content's
- * first or last scalar.
- */
-export function gluesMarker(raw: Uint8Array, start: End, end: End, written: string): boolean {
-  const from = start.at, to = end.at
-  const marker = (byte: number | undefined) => byte === 42 || byte === 95
-  const kept = (value: End, at: (mark: InlineMark) => boolean) => value.text?.children.flatMap(child => child.kind === 'text' ? child.marks : [])
-    .find(mark => (mark.kind === 'strong' || mark.kind === 'emphasis') && at(mark))
-  const opener = marker(raw[to]) ? kept(end, mark => mark.range.from === to) : undefined
-  const closer = marker(raw[from - 1]) ? kept(start, mark => mark.range.to === from) : undefined
-  const before = written ? lastScalar(written) : rawScalarBefore(raw, from)
-  const after = written ? String.fromCodePoint(written.codePointAt(0)!) : rawScalarAt(raw, to)
-  return !!opener && markerInWord(before, rawScalarAt(raw, opener.contentRange.from))
-    || !!closer && markerInWord(rawScalarBefore(raw, closer.contentRange.to), after)
-}
 
 /** An endpoint and the node holding it; text endpoints carry the node's runs and the run they touch. */
 export type End = { index: number; at: number; node: ProjectionNode; text?: { node: EditableNode; children: InlineNode[]; run?: LiteralRun } }
@@ -104,7 +85,6 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
     if ((delimiter === '*' || delimiter === '_') && markerInWord(previous, next)) return reject('unsupported_edit')
     previous = lastScalar(delimiter)
   }
-  if (gluesMarker(raw, start, end, encoded.raw + delimiters)) return reject('unsupported_edit')
 
   const insert = encoded.raw + delimiters
   let deleteFrom = from, deleteTo = to, lo = start.index, hi = end.index
@@ -157,7 +137,8 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   }
   const grown = edits.reduce((sum, item) => sum + size(item.insert) - item.range.to + item.range.from, 0)
   if (raw.length + grown > MAX_BODY_BYTES) return reject('limit')
-  let caret = (keepPrefix ? deleteFrom + size(prefix) : deleteFrom) + size(encoded.raw) + (spellings.has(deleteFrom - 1) ? 1 : 0)
+  if (gluesMarker(projection, snapshot.document.body, edits)) return reject('unsupported_edit')
+  let caret =(keepPrefix ? deleteFrom + size(prefix) : deleteFrom) + size(encoded.raw) + (spellings.has(deleteFrom - 1) ? 1 : 0)
   if (guarded.period !== undefined && guarded.period < caret) caret++
 
   // The local result: S..E become one block in the base edits' coordinates, then each escape is applied.
