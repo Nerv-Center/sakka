@@ -11,7 +11,7 @@ const slug = ref(props.slug), category = ref(props.category), tags = ref(props.m
 function apply() { emit('apply', { slug: slug.value, category: category.value, metadata: { tags: tags.value.split(',').map(value => value.trim()).filter(Boolean), visibility: visibility.value, byline: byline.value, date: date.value } }) }
 </script>
 <template>
-  <ManagedEditorDialog :title="t('settings.title')" @close="emit('close')">
+  <ManagedEditorDialog :title="t('settings.title')" :close-label="t('dialog.close', { title: t('settings.title').toLowerCase() })" @close="emit('close')">
     <form @submit.prevent="apply">
       <label>{{ t('settings.slug') }}<input v-model="slug" required></label>
       <label v-if="categories.length > 1">{{ t('settings.category') }}<select v-model="category"><option v-for="item in categories" :key="item.slug" :value="item.slug">{{ item.name }}</option></select></label>

@@ -36,6 +36,7 @@
   },
   "link": {
     "title": "Insert link",
+    "close": "Close insert link",
     "text": "Text",
     "url": "URL",
     "cancel": "Cancel",
@@ -44,6 +45,7 @@
   },
   "preview": {
     "title": "Article preview",
+    "close": "Close article preview",
     "current": "Preview up to date",
     "loading": "Compiling preview…",
     "failedWithLast": "Preview failed. Showing the last successful preview.",

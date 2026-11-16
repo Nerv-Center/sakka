@@ -74,7 +74,7 @@ onMounted(load)
 onBeforeUnmount(() => { disposed = true; epoch++; preview.value?.dispose() })
 </script>
 <template>
-  <ManagedEditorDialog :title="t('versions.title')" wide @close="emit('close')">
+  <ManagedEditorDialog :title="t('versions.title')" :close-label="t('dialog.close', { title: t('versions.title').toLowerCase() })" wide @close="emit('close')">
     <p v-if="error" class="field-error" role="alert">{{ error.detail ?? t('versions.loadFailed') }} <button @click="load">{{ t('versions.retry') }}</button></p>
     <div class="version-layout" :aria-busy="loading">
       <nav :aria-label="t('versions.list')" :aria-busy="loadingOlder" @scroll="loadOlder"><p v-if="!entries.length">{{ loading ? t('versions.loadingList') : t('versions.none') }}</p><button v-for="entry in entries" :key="entry.revision" :aria-current="selected === entry.revision ? 'true' : undefined" @click="select(entry.revision)"><strong>{{ t('versions.version', { revision: entry.revision }) }}</strong><span>{{ new Date(entry.createdAt * 1000).toLocaleString() }}</span></button></nav>

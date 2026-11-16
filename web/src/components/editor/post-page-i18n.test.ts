@@ -72,7 +72,7 @@ const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', c
 async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
   hoisted.transport = async flight => ({ ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'a-story' } })
   const wrapper = keep(mount(ManagedPostEditor, { props: { ...props, ...(options.space ? { space: options.space } : {}), ...(options.initial ? { initial: markRaw(options.initial) } : {}) },
-    global: { ...global, stubs: { ...global.stubs, ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), slots.default?.()]) }) } }, attachTo: document.body }))
+    global: { ...global, stubs: { ...global.stubs, ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), h('button', { 'aria-label': p.closeLabel }), slots.default?.()]) }) } }, attachTo: document.body }))
   if (options.settle !== false) await flushPromises()
   return wrapper
 }
@@ -97,7 +97,7 @@ async function mountVersions(after?: (wrapper: VueWrapper) => Promise<void>) {
 const schedule = (state: 'waiting' | 'admitted' | 'blocked' | 'cancelled') => ({ version: '3', savedRevision: '4', state, dueAt: '2026-11-01T12:00:00Z', operationId: null })
 const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>) => async () => keep(mount(ManagedArticleSettings, {
   props: { metadata: documentFixture().metadata, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved },
-  global: { ...global, stubs: { ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), slots.default?.()]) }) } }, attachTo: document.body })).element
+  global: { ...global, stubs: { ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), h('button', { 'aria-label': p.closeLabel }), slots.default?.()]) }) } }, attachTo: document.body })).element
 
 const components: [string, () => Promise<Element>][] = [
   ['ManagedPostEditor with a saved article', async () => (await mountEditor({ initial: postFixture() })).element],
@@ -172,7 +172,7 @@ const components: [string, () => Promise<Element>][] = [
   ['ManagedEditorNotice with every action', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦Newer⟧', conflict: true, pending: true, recovery: outcome() }, global })).element],
   ['ManagedEditorNotice with details of a recovery copy saved on this device', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), saved: true } }, global })).element],
   ['ManagedEditorNotice with details of a recovery copy that was not saved', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), fallback: { saved: false, storage: null } } }, global })).element],
-  ['ManagedEditorDialog', async () => keep(mount(ManagedEditorDialog, { props: { title: '⟦Versions⟧' }, global, attachTo: document.body })).element],
+  ['ManagedEditorDialog', async () => keep(mount(ManagedEditorDialog, { props: { title: '⟦Versions⟧', closeLabel: '⟦Close versions⟧' }, global, attachTo: document.body })).element],
 ]
 
 it.each(components)('%s takes every visible string from the locale', async (_, mountIt) => {

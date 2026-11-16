@@ -122,6 +122,13 @@ const components: [string, () => Promise<Element>][] = [
     expect(wrapper.find('.editor-notice').exists()).toBe(true)
     return wrapper.element
   }],
+  ['WritingEditor with the preview dialog open', async () => {
+    const wrapper = mountWritingEditor()
+    wrapper.findComponent(ManagedWritingToolbar).vm.$emit('preview')
+    await flushPromises()
+    expect(wrapper.find('dialog .close-button').exists()).toBe(true)
+    return wrapper.element
+  }],
   ['WritingEditor while the writing view opens', async () => {
     projectionState.loading = true
     const wrapper = mountWritingEditor()

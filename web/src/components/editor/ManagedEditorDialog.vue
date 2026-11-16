@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
-import { usePostPageI18n } from '../../composables/usePostPageI18n'
-defineProps<{ title: string; wide?: boolean }>()
+defineProps<{ title: string; closeLabel: string; wide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
-const { t } = usePostPageI18n()
 const dialog = ref<HTMLDialogElement>(), titleId = useId()
 let returnFocus: HTMLElement | undefined
 onMounted(async () => { returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined; dialog.value?.showModal(); await nextTick(); dialog.value?.querySelector<HTMLElement>('input,select,textarea,button')?.focus() })
@@ -11,7 +9,7 @@ onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) ret
 </script>
 <template>
   <dialog ref="dialog" class="managed-dialog" :class="{ wide }" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
-    <div class="dialog-heading"><h2 :id="titleId">{{ title }}</h2><button type="button" class="close-button" :aria-label="t('dialog.close', { title: title.toLowerCase() })" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
+    <div class="dialog-heading"><h2 :id="titleId">{{ title }}</h2><button type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
     <slot></slot>
   </dialog>
 </template>
