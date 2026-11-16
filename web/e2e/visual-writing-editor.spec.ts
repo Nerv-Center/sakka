@@ -4,7 +4,8 @@ import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { ManagedFixture } from './fixtures/visual-writing-editor'
 import type { DocumentDraft } from '../src/editor/visual/document-types'
-import { createDocumentStore, routeEditorApi, startFixtureServer, type DocumentStore } from './support/visual-writing'
+import { createDocumentStore, startFixtureServer, type DocumentStore } from './support/visual-writing'
+import { routePostPageApi } from './support/post-page'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
 type FixtureWindow = Window & { managedFixture: ManagedFixture }
@@ -12,7 +13,7 @@ let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, sto
 test.use({ channel: 'chromium' })
 test.beforeAll(async () => { server = await startFixtureServer(output); baseURL = server.baseURL })
 test.afterAll(async () => { await server.close() })
-test.beforeEach(async ({ page }) => { store = createDocumentStore(); await routeEditorApi(page, store) })
+test.beforeEach(async ({ page }) => { store = createDocumentStore(); await routePostPageApi(page, store) })
 test('real managed shell edits in both modes, shares undo and keeps source syntax and toolbar visible', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
@@ -34,20 +35,26 @@ test('real managed shell edits in both modes, shares undo and keeps source synta
   await page.screenshot({ path: resolve(output, 'managed-desktop-light.png') })
   expect(errors).toEqual([])
 })
-test('new articles remain local through typing and reload, then create once on Save', async ({ page }) => {
+test('untitled articles remain local through typing and reload, then create once on Save', async ({ page }) => {
   const creates: DocumentDraft[] = []
   page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/post-documents')) creates.push(request.postDataJSON().document) })
   await page.goto(`${baseURL}/visual-writing-editor.html`)
-  await page.getByRole('textbox', { name: 'Article title', exact: true }).fill('My recovered article')
   const body = page.getByRole('textbox', { name: 'Document body' }); await expect(body).toBeEditable(); await body.fill('A local paragraph')
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)).toBe('A local paragraph')
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible()
+  // Past the automatic save delay: a post without a title is not sent.
+  await page.waitForTimeout(4_000)
   expect(creates).toEqual([])
-  await page.reload(); await expect(page.getByRole('textbox', { name: 'Article title', exact: true })).toHaveValue('My recovered article')
+  await page.reload(); await expect(body).toBeEditable(); await expect(body).toHaveText('A local paragraph')
+  await page.getByRole('textbox', { name: 'Article title', exact: true }).fill('My recovered article')
   await page.getByRole('button', { name: 'Save draft', exact: true }).click()
   await expect.poll(() => creates.length).toBe(1)
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.saved()?.postId)).toBeTruthy()
   expect(creates[0]?.body).toBe('A local paragraph')
+  expect(creates[0]?.metadata.title).toBe('My recovered article')
+  // Save draft took the change, so no automatic save follows it.
+  await page.waitForTimeout(4_000)
+  expect(creates).toHaveLength(1)
 })
 test('table dialog inserts a literal table and remains contained at phone width in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
