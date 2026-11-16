@@ -1,12 +1,12 @@
 /**
  * Line-by-line comparison of two text sources.
  *
- * Uses the diff of @codemirror/merge, with a time limit so a rewrite of a very
- * large source returns a coarser result instead of blocking. It compares whole
- * lines only and does not mark changed words inside a line.
+ * Every distinct line becomes one character, so the character diff of
+ * @codemirror/merge compares whole lines and returns line indexes directly.
+ * It has a time limit, so a rewrite of a very large source returns a coarser
+ * result instead of blocking. It does not mark changed words inside a line.
  */
-import { Chunk } from '@codemirror/merge'
-import { Text } from '@codemirror/state'
+import { diff } from '@codemirror/merge'
 
 export type DiffLine = { kind: 'same' | 'removed' | 'added'; text: string; oldLine: number | null; newLine: number | null }
 export type DiffRow = DiffLine | { kind: 'fold'; count: number; lines: DiffLine[] }
@@ -14,40 +14,50 @@ export type DiffRow = DiffLine | { kind: 'fold'; count: number; lines: DiffLine[
 // An empty string is zero lines, not one empty line.
 const split = (source: string) => source === '' ? [] : source.split(/\r?\n/)
 
-/** Line numbers (1-based, inclusive) covered by a chunk side, or none when the side is empty. */
-function lineRange(doc: Text, from: number, to: number, end: number): [number, number] | null {
-  if (from >= to) return null
-  return [doc.lineAt(from).number, doc.lineAt(Math.min(Math.max(end, from), doc.length)).number]
+// Code units 1 to 0xFFFF without the surrogate range, which would pair up into other characters.
+const SURROGATES = 0xE000 - 0xD800
+export const MAX_DISTINCT_LINES = 0xFFFF - SURROGATES
+const characterFor = (index: number) => String.fromCharCode(index + 1 < 0xD800 ? index + 1 : index + 1 + SURROGATES)
+
+const mark = (kind: DiffLine['kind'], text: string, oldLine: number | null, newLine: number | null): DiffLine => ({ kind, text, oldLine, newLine })
+
+/** Common leading and trailing lines are the same; the rest of the old side is removed, then the rest of the new side added. */
+function plainDiff(old: string[], next: string[]): DiffLine[] {
+  let head = 0
+  while (head < old.length && head < next.length && old[head] === next[head]) head++
+  let tail = 0
+  while (tail < old.length - head && tail < next.length - head && old[old.length - 1 - tail] === next[next.length - 1 - tail]) tail++
+  return [
+    ...old.slice(0, head).map((text, index) => mark('same', text, index + 1, index + 1)),
+    ...old.slice(head, old.length - tail).map((text, index) => mark('removed', text, head + index + 1, null)),
+    ...next.slice(head, next.length - tail).map((text, index) => mark('added', text, null, head + index + 1)),
+    ...old.slice(old.length - tail).map((text, index) => mark('same', text, old.length - tail + index + 1, next.length - tail + index + 1)),
+  ]
 }
 
-export function diffLines(before: string, after: string, options?: { timeoutMs?: number }): { lines: DiffLine[]; precise: boolean } {
+/** `distinctLimit` exists so a test can reach the plain result without building tens of thousands of distinct lines. */
+export function diffLines(before: string, after: string, options?: { timeoutMs?: number; distinctLimit?: number }): { lines: DiffLine[] } {
   const old = split(before), next = split(after)
-  if (old.length === 0 || next.length === 0) {
-    return {
-      precise: true,
-      lines: [
-        ...old.map((text, index): DiffLine => ({ kind: 'removed', text, oldLine: index + 1, newLine: null })),
-        ...next.map((text, index): DiffLine => ({ kind: 'added', text, oldLine: null, newLine: index + 1 })),
-      ],
-    }
+  const codes = new Map<string, string>()
+  const limit = options?.distinctLimit ?? MAX_DISTINCT_LINES
+  for (const text of [...old, ...next]) {
+    if (codes.has(text)) continue
+    if (codes.size >= limit) return { lines: plainDiff(old, next) }
+    codes.set(text, characterFor(codes.size))
   }
-  // A closing line break on both sides, so a last line that gains a successor is not reported as changed.
-  const a = Text.of([...old, '']), b = Text.of([...next, ''])
-  const chunks = Chunk.build(a, b, { timeout: options?.timeoutMs ?? 1000 })
+  const encode = (rows: string[]) => rows.map(text => codes.get(text)!).join('')
   const lines: DiffLine[] = []
-  let oldLine = 1, newLine = 1
+  let oldLine = 0, newLine = 0
   const copySame = (untilOld: number) => {
-    while (oldLine < untilOld) lines.push({ kind: 'same', text: old[oldLine - 1]!, oldLine: oldLine++, newLine: newLine++ })
+    while (oldLine < untilOld) lines.push(mark('same', old[oldLine]!, ++oldLine, ++newLine))
   }
-  for (const chunk of chunks) {
-    const removed = lineRange(a, chunk.fromA, chunk.toA, chunk.endA)
-    const added = lineRange(b, chunk.fromB, chunk.toB, chunk.endB)
-    copySame(removed ? removed[0] : a.lineAt(Math.min(chunk.fromA, a.length)).number)
-    if (removed) for (; oldLine <= removed[1]; oldLine++) lines.push({ kind: 'removed', text: old[oldLine - 1]!, oldLine, newLine: null })
-    if (added) for (; newLine <= added[1]; newLine++) lines.push({ kind: 'added', text: next[newLine - 1]!, oldLine: null, newLine })
+  for (const change of diff(encode(old), encode(next), { timeout: options?.timeoutMs ?? 1000 })) {
+    copySame(change.fromA)
+    for (; oldLine < change.toA; oldLine++) lines.push(mark('removed', old[oldLine]!, oldLine + 1, null))
+    for (; newLine < change.toB; newLine++) lines.push(mark('added', next[newLine]!, null, newLine + 1))
   }
-  copySame(old.length + 1)
-  return { lines, precise: chunks.every(chunk => chunk.precise) }
+  copySame(old.length)
+  return { lines }
 }
 
 /** Keeps `context` unchanged lines next to each change and folds a longer run when it hides at least `minFold` lines. */

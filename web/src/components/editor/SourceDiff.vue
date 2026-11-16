@@ -29,7 +29,7 @@ const marker = (line: DiffLine) => line.kind === 'removed' ? '-' : line.kind ===
         <span class="diff-number" aria-hidden="true">{{ item.row.oldLine ?? '' }}</span>
         <span class="diff-number" aria-hidden="true">{{ item.row.newLine ?? '' }}</span>
         <span class="diff-marker" aria-hidden="true">{{ marker(item.row) }}</span>
-        <span class="diff-text">{{ item.row.text }}</span>
+        <span class="diff-text"><del v-if="item.row.kind === 'removed'">{{ item.row.text }}</del><ins v-else-if="item.row.kind === 'added'">{{ item.row.text }}</ins><template v-else>{{ item.row.text }}</template></span>
       </div>
     </template>
   </div>
@@ -37,7 +37,7 @@ const marker = (line: DiffLine) => line.kind === 'removed' ? '-' : line.kind ===
     <div v-for="side in (['left', 'right'] as const)" :key="side" class="diff-column">
       <h4 v-if="side === 'left' ? beforeLabel : afterLabel">{{ side === 'left' ? beforeLabel : afterLabel }}</h4>
       <div class="diff-body">
-        <div v-for="(pair, index) in pairs" :key="index" class="diff-cell" :class="pair[side]?.kind ?? 'empty'">{{ pair[side]?.text }}</div>
+        <div v-for="(pair, index) in pairs" :key="index" class="diff-cell" :class="pair[side]?.kind ?? 'empty'"><del v-if="pair[side]?.kind === 'removed'">{{ pair[side]?.text }}</del><ins v-else-if="pair[side]?.kind === 'added'">{{ pair[side]?.text }}</ins><template v-else>{{ pair[side]?.text }}</template></div>
       </div>
     </div>
   </div>
@@ -67,6 +67,7 @@ const marker = (line: DiffLine) => line.kind === 'removed' ? '-' : line.kind ===
 .diff-cell { min-height: 1.6em; padding: 3px 12px; border-left: 3px solid transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-cell.removed { background: color-mix(in srgb, var(--admin-danger) 12%, transparent); border-left-color: var(--admin-danger); }
 .diff-cell.added { background: color-mix(in srgb, var(--admin-success) 14%, transparent); border-left-color: var(--admin-success); }
+del, ins { text-decoration: none; }
 
 @media (max-width: 699px) {
   .diff-columns { grid-template-columns: 1fr; }

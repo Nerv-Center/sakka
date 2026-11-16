@@ -35,3 +35,9 @@ it('labels both columns', () => {
   expect(wrapper.find('.diff-cell.removed').text()).toContain('line 10')
   expect(wrapper.find('.diff-cell.added').text()).toContain('changed')
 })
+
+it.each(['unified', 'columns'] as const)('marks removed text as a deletion and added text as an insertion in the %s layout', layout => {
+  const wrapper = mount(SourceDiff, { props: { ...props, layout }, global })
+  expect(wrapper.findAll('del').map(item => item.text())).toEqual(['line 10'])
+  expect(wrapper.findAll('ins').map(item => item.text())).toEqual(['changed'])
+})
