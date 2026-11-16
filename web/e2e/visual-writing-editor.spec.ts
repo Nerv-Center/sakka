@@ -100,18 +100,18 @@ test('100 KiB visual typing stays immediate on desktop and at four times CPU thr
   for (const result of results) { expect(result.sourceImmediate).toBe(true); expect(result.p95).toBeLessThanOrEqual(result.rate === 1 ? 50 : 100) }
 })
 test('the text box is read-only until the loading post can be edited', async ({ page }) => {
-  // Four times slower, the 100 KiB body takes a few hundred milliseconds to reach the writing view.
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-  try {
-    await page.goto(`${baseURL}/visual-writing-editor.html?existing&large`)
-    const body = page.getByRole('textbox', { name: 'Document body' })
-    // Text only arrives, so text missing after the read-only check was missing during it.
-    await expect(body).not.toBeEditable()
-    expect(await body.textContent()).not.toContain('The morning walk')
-    await expect(body).toContainText('The morning walk')
-    await expect(body).toBeEditable()
-  } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }) }
+  // The post stays in its loading state until the parser's worker script is served.
+  let serve!: () => void
+  const held = new Promise<void>(resolve => { serve = resolve })
+  await page.route('**/assets/syntax-worker-*.js', async route => { await held; await route.continue() })
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  await expect(body).toHaveAttribute('contenteditable', 'false')
+  await expect(body).not.toBeEditable()
+  await expect(body).not.toContainText('Hello world')
+  serve()
+  await expect(body).toContainText('Hello world')
+  await expect(body).toBeEditable()
 })
 test('native source IME commits before immediate Save and a mode switch followed by visual typing', async ({ page }) => {
   const updates: DocumentDraft[] = []
