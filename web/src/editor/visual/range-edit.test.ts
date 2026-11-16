@@ -62,6 +62,10 @@ const cases: Case[] = [
   { name: 'keeps two blanks at the body start from making an enum item', source: 'two-spaces-before-enum', from: 0, to: 3, content: [], result: 'enum-kept-off-body-start', body: '\\u{20}1. x' },
   { name: 'keeps a line break at a line start from ending the paragraph', source: 'newline-after-deleted-word', from: 3, to: 5, content: [], result: 'blank-kept-off-line-start', body: 'ab\n\\u{20}ef' },
   { name: 'closes a link written with its content inside the parentheses', source: 'link-with-content-argument', from: 23, to: 32, content: [], result: 'link-with-content-argument-joined', body: 'a #link("https://x", [a])e' },
+  // A kept `*` next to a space or a bracket is still a delimiter to Typst.
+  { name: 'types text after a space behind bold text', source: 'bold-word', from: 6, to: 6, content: [text(' x')], result: 'typed-after-bold-with-space', body: '*bold* x' },
+  { name: 'joins a paragraph onto bold text that starts with a bracket', source: 'paragraph-then-bold-bracket', from: 4, to: 6, content: [], result: 'joined-before-bold-bracket', body: 'Word*(x)*' },
+  { name: 'joins bold text onto a paragraph that starts with a bracket', source: 'bold-then-bracket-paragraph', from: 6, to: 8, content: [], result: 'joined-bold-and-bracket', body: '*bold*\\(word)' },
   { name: 'escapes a retained slash next to a written delimiter', source: 'bold-before-slash', from: 4, to: 7, content: [], result: 'bold-joined-at-slash', body: 'x *a*\\/cd' },
 ]
 function check(entry: Case): RangePlan {
@@ -108,6 +112,19 @@ describe('range edits across runs and paragraphs', () => {
     // `D*bold*` is text to Typst, with an unclosed `*` at the end.
     const { body, projection } = projectionFixture('bold-word')
     expect(plan(projection, body, rangeEdit(0, 0, [text('D')]))).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
+  it('refuses an edit that leaves a kept bold marker between two letters', () => {
+    // Typst would read each `*` as text: `Word*bold*`, `a*c*`, `*bold*word`, `*b*c`, `*bold*x`.
+    const refused: [string, number, number, InlineRun[]][] = [
+      ['paragraph-then-bold', 4, 6, []], ['bold-runs-after-word', 1, 7, []],
+      ['bold-then-paragraph', 6, 8, []], ['short-bold-then-word', 3, 4, []], ['bold-word', 6, 6, [text('x')]],
+    ]
+    for (const [name, from, to, content] of refused) {
+      const { body, projection } = projectionFixture(name), owner = session(body)
+      expect(planRangeEdit(projection, rangeEdit(from, to, content), owner.snapshot()), `${name} [${from}, ${to})`).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+      expect(owner.snapshot().document.body).toBe(body)
+    }
   })
 
   it('refuses a range that contains a comment', () => {

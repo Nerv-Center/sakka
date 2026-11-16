@@ -5,7 +5,7 @@
  * the block they land in. Pasted text is always escaped as text, never read as Typst.
  */
 import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
-import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, opensInWord, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
+import { escapeAt, gluesMarker, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
 import { moveProjectionOffsets } from './projection-offsets'
 import { createCoordinates } from './source-coordinates'
 import { MAX_BODY_BYTES } from './source-session'
@@ -106,8 +106,7 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
 
   // Marks open at `from` close after the first block; marks open at `to` reopen before the last block's content.
   // A closer is followed by a line ending and an opener follows a line start or a prefix, so none sits inside a word.
-  // The text kept after `to` can start with an opener of its own, which the last block's text must
-  // not turn into text by ending in a word character before a word character (`opensInWord`).
+  // A marker kept at either edge must not end up between two word characters (`gluesMarker`).
   const A = start.text.run?.marks ?? [], B = end.text.run?.marks ?? []
   const closing = [...A].reverse(), closers = closing.map(mark => source({ from: mark.contentRange.to, to: mark.range.to }))
   const openers = B.map(mark => source({ from: mark.range.from, to: mark.contentRange.from }))
@@ -145,7 +144,6 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
       ? { before: lead, after: around.after, lineStart: !opened || /\[[ \t]*$/.test(opened) }
       : { before: lead, after: separators[index + 1]!, lineStart: true }, last ? B.map(mark => mark.kind) : [])
     if ('code' in encoded) return reject(encoded.code)
-    if (last && opensInWord(raw, end, encoded.raw || opened)) return reject('unsupported_edit')
     insert += separator + lead + encoded.raw
     const contentFrom = blockFrom + size(kind.prefix), encodedAt = blockFrom + size(lead)
     at = encodedAt + size(encoded.raw)
@@ -155,6 +153,7 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
     lastNode = lower[0]
     nodes.push(...lower)
   }
+  if (gluesMarker(raw, start, end, insert)) return reject('unsupported_edit')
   const delta = size(insert) - (to - from)
 
   const make = (value: ByteRange, text: string): RawEdit => ({ range: value, expected: source(value), insert: text })

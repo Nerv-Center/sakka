@@ -250,6 +250,12 @@ describe('paste into the writing view', () => {
     expect(plan('bold-word', 0, 0, [p('D')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
   })
 
+  it('refuses pasted text starting with a letter after kept bold text', () => {
+    // `*bold*x` reads the closing `*` as text.
+    expect(plan('bold-word', 6, 6, [p('x')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+    expect(plan('bold-word', 6, 6, [p('x'), p('D')])).toMatchObject({ kind: 'rejected', code: 'unsupported_edit' })
+  })
+
   it('refuses a stale projection', () => {
     const { body, projection } = projectionFixture('two-letters')
     const result = planPaste({ ...projection, revision: 3 }, { from: 1, to: 1 }, [p('x'), p('y')], session(body).snapshot(), { anchor: 1, head: 1, affinity: 'after' }, 'paste')

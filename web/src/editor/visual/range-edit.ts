@@ -1,4 +1,4 @@
-import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, markerInWord, rawToDisplay, sliceMaps, verifyRun } from './projection'
+import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, markerInWord, rawScalarAt, rawScalarBefore, rawToDisplay, sliceMaps, verifyRun } from './projection'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline, type EncodedCell } from './table-content'
@@ -24,14 +24,23 @@ export type RangeEdit = { from: number; to: number; content: InlineRun[]; select
 export type RangePlan = { transaction: DocumentTransaction; projection: Projection }
 
 /**
- * Whether the text kept from `end` starts with a `*` or `_` opening bold or emphasis that Typst
- * would read as text after `written`, the raw written right before it.
+ * Whether an edit writing `written` between `start` and `end` leaves a kept bold or emphasis
+ * marker as text to Typst: an opener at `end`, or a closer ending at `start`, with a word
+ * character on both sides afterwards. The outer side is the written raw's last or first scalar,
+ * or the kept text across the edit when nothing is written; the inner side is the mark content's
+ * first or last scalar.
  */
-export function opensInWord(raw: Uint8Array, end: End, written: string): boolean {
-  if (raw[end.at] !== 42 && raw[end.at] !== 95) return false
-  const mark = end.text?.children.flatMap(child => child.kind === 'text' ? child.marks : [])
-    .find(item => (item.kind === 'strong' || item.kind === 'emphasis') && item.range.from === end.at)
-  return !!mark && markerInWord(lastScalar(written), decoder.decode(raw.subarray(mark.contentRange.from, mark.contentRange.to)))
+export function gluesMarker(raw: Uint8Array, start: End, end: End, written: string): boolean {
+  const from = start.at, to = end.at
+  const marker = (byte: number | undefined) => byte === 42 || byte === 95
+  const kept = (value: End, at: (mark: InlineMark) => boolean) => value.text?.children.flatMap(child => child.kind === 'text' ? child.marks : [])
+    .find(mark => (mark.kind === 'strong' || mark.kind === 'emphasis') && at(mark))
+  const opener = marker(raw[to]) ? kept(end, mark => mark.range.from === to) : undefined
+  const closer = marker(raw[from - 1]) ? kept(start, mark => mark.range.to === from) : undefined
+  const before = written ? lastScalar(written) : rawScalarBefore(raw, from)
+  const after = written ? String.fromCodePoint(written.codePointAt(0)!) : rawScalarAt(raw, to)
+  return !!opener && markerInWord(before, rawScalarAt(raw, opener.contentRange.from))
+    || !!closer && markerInWord(rawScalarBefore(raw, closer.contentRange.to), after)
 }
 
 /** An endpoint and the node holding it; text endpoints carry the node's runs and the run they touch. */
@@ -95,7 +104,7 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
     if ((delimiter === '*' || delimiter === '_') && markerInWord(previous, next)) return reject('unsupported_edit')
     previous = lastScalar(delimiter)
   }
-  if (opensInWord(raw, end, encoded.raw + delimiters)) return reject('unsupported_edit')
+  if (gluesMarker(raw, start, end, encoded.raw + delimiters)) return reject('unsupported_edit')
 
   const insert = encoded.raw + delimiters
   let deleteFrom = from, deleteTo = to, lo = start.index, hi = end.index

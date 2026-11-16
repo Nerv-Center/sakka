@@ -373,11 +373,21 @@ export function markerInWord(before: string, after: string): boolean {
  * word characters, so a `*` or `_` written between them is text to Typst, not a delimiter.
  */
 export function inWord(raw: Uint8Array, before: number, after: number): boolean {
-  if (before <= 0 || after >= raw.length) return false
-  let start = before - 1, end = after + 1
+  return wordy(rawScalarBefore(raw, before)) && wordy(rawScalarAt(raw, after))
+}
+/** The scalar ending at raw byte `at`, or '' at the start of the body. */
+export function rawScalarBefore(raw: Uint8Array, at: number): string {
+  if (at <= 0) return ''
+  let start = at - 1
   while (start > 0 && (raw[start]! & 0xc0) === 0x80) start--
+  return decoder.decode(raw.subarray(start, at))
+}
+/** The scalar starting at raw byte `at`, or '' at the end of the body. */
+export function rawScalarAt(raw: Uint8Array, at: number): string {
+  if (at >= raw.length) return ''
+  let end = at + 1
   while (end < raw.length && (raw[end]! & 0xc0) === 0x80) end++
-  return wordy(decoder.decode(raw.subarray(start, before))) && wordy(decoder.decode(raw.subarray(after, end)))
+  return decoder.decode(raw.subarray(at, end))
 }
 /**
  * Whether raw byte `at` starts a Typst line for markers: the node's content start, after

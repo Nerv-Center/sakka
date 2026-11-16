@@ -64,3 +64,14 @@ test('Bold twice removes it', async ({ page }) => {
   await expect(editor.locator('p')).toHaveText('one two')
   await expect(editor.locator('strong')).toHaveCount(0)
 })
+test('Backspace before bold at a paragraph start keeps both paragraphs', async ({ page }) => {
+  const editor = await open(page, 'Word\n\n*bold*')
+  await editor.locator('strong').click(); await page.keyboard.press('Home')
+  await page.keyboard.press('Backspace')
+  // Joining would write `Word*bold*`, which Typst reads as text and an unclosed `*`.
+  await expect(editor.locator('p')).toHaveText(['Word', 'bold'])
+  expect(await current(page)).toBe('Word\n\n*bold*')
+  await save(page, 'Word\n\n*bold*')
+  await expect(editor.locator('p')).toHaveText(['Word', 'bold'])
+  await expect(editor.locator('strong')).toHaveText('bold')
+})
