@@ -7,6 +7,7 @@ import { createDocumentPreview } from '../../composables/visual-post/preview'
 import { createDocumentActions, type ActionFailure, type ActionNotice } from '../../composables/visual-post/actions'
 import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
+import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
 import { getPostDocument, movePostDocument, restorePostDocument } from '../../api/post-documents'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
@@ -28,6 +29,7 @@ const props = defineProps<{ userId: string; author: string; space: string; space
 const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState]; attachments: [] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
+const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
 const writing = ref<InstanceType<typeof WritingEditor>>()
 const { t } = usePostPageI18n()
 type PageKey = Parameters<typeof t>[0]
@@ -40,8 +42,8 @@ const theme = useAdminTheme()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => slug.value })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
-// A saved article's slug is the one the server stored. A first save sends no slug when
-// the title gives none here (no Latin letters), and the server derives one from the title.
+// A saved article's slug is the one the server stored. A first save sends a slug only when
+// the author typed one; otherwise the server derives it from the title and follows the title.
 const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
 const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value)
 const ownerKeys = { unconfirmed: 'save.unconfirmed', transport: 'save.transport', conflict: 'save.conflict', address_in_use: 'save.addressInUse', signed_out: 'save.signedOut',
@@ -75,8 +77,17 @@ function composing() { return !!writing.value?.composing() }
 function editMetadata(patch: Partial<PostEditableMetadata>) { owner.value?.editMetadata(patch, selection()) }
 function creation(): SaveCreationContext {
   if (props.file && !owner.value?.saved.value) return { category: props.file.location.category, slug: props.file.location.slug, file: { sourceHash: props.file.sourceHash } }
-  return slug.value ? { category: category.value, slug: slug.value } : { category: category.value }
+  return customSlug.value ? { category: category.value, slug: customSlug.value } : { category: category.value }
 }
+/** Whether an automatic save may go out: something to save, an address for a new post, and no other request running. Composition is checked when the timer fires. */
+const automaticReady = computed(() => {
+  const current = owner.value
+  if (!current || !actions.value) return false
+  const located = !!current.saved.value || (!!current.snapshot.value.document.metadata.title.trim() && !!category.value)
+  return located && (current.dirty.value || !!current.pendingSave.value) && !current.busy.value && !current.conflict.value
+    && current.failure.value?.code !== 'signed_out' && !operationBusy.value && !actions.value.busy.value
+})
+watch(automaticReady, ready => { if (ready) automatic.value?.resume() })
 function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
   const publishing = action === 'publishing'
   return !document.value?.metadata.title.trim() ? { key: publishing ? 'save.titleBeforePublishing' : 'save.titleBeforeSaving' }
@@ -185,12 +196,14 @@ onMounted(async () => {
     if (pending?.creation) { customSlug.value = pending.creation.slug ?? ''; category.value = pending.creation.category }
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value })
     actions.value = createDocumentActions(current, creation)
+    automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
+      save: () => current.save(creation(), 'automatic'), retry: () => current.retry() })
     refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing })
     window.addEventListener('beforeunload', beforeUnload)
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
-onBeforeUnmount(() => { active = false; preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload) })
+onBeforeUnmount(() => { active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload) })
 defineExpose({ canLeave, owner })
 </script>
 

@@ -8,6 +8,7 @@ import type { VisualPostDocument } from '../../composables/useVisualPostDocument
 import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import ManagedPostEditor from './ManagedPostEditor.vue'
 import { movePostDocument } from '../../api/post-documents'
+import { HttpError } from '../../api/http-error'
 
 const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
@@ -41,7 +42,7 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
 const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false }
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
+afterEach(() => { vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
@@ -101,13 +102,20 @@ it('names the missing title or category before saving', async () => {
   expect(transport).not.toHaveBeenCalled()
 })
 
-it('sends a slug the author typed or a Latin title gives', async () => {
+it('sends a slug only when the author typed one, so the address follows the title', async () => {
   const flights: SaveFlight[] = []
-  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: flight.creation!.slug! } } }
+  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: flight.creation!.slug ?? 'night-market' } } }
   const { wrapper, owner } = await mountEditor()
   owner.editMetadata({ title: 'Night Market' })
   await clickSave(wrapper)
-  expect(flights[0]!.creation).toEqual({ category: 'journal', slug: 'night-market' })
+  expect(flights[0]!.creation).toEqual({ category: 'journal' })
+  const typed = await mountEditor()
+  typed.owner.editMetadata({ title: 'Night Market' })
+  await typed.wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  typed.wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('apply', { slug: 'stalls', category: 'journal', metadata: {} })
+  await flushPromises()
+  await clickSave(typed.wrapper)
+  expect(flights[1]!.creation).toEqual({ category: 'journal', slug: 'stalls' })
 })
 
 it('publishes a first draft titled in Japanese and names a missing category', async () => {
@@ -152,4 +160,55 @@ it('gives the source editor the saved post file for the language server', async 
   hoisted.transport = vi.fn()
   const { wrapper } = await mountEditor(markRaw(postFixture()))
   expect(wrapper.findComponent({ name: 'WritingEditor' }).vm.$attrs.lsp).toEqual({ enabled: false, projectRootUri: '', space: 'blog', documentPath: 'content/blog/journal/a-story.typ' })
+})
+
+/** Mounts with fake timers so a test can run the automatic save timer; `flushPromises` keeps its real scheduler. */
+async function mountWithFakeTimers() {
+  const mounted = await mountEditor()
+  vi.useFakeTimers()
+  return mounted
+}
+async function waitForAutomaticSave() {
+  await vi.advanceTimersByTimeAsync(3_000)
+  await flushPromises()
+}
+
+it('shows Not saved with the server reason when an automatic save is refused', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); throw new HttpError('Enter a title with letters or numbers.', 400, 'invalid') }
+  const { wrapper, owner } = await mountWithFakeTimers()
+  owner.editMetadata({ title: '!!!' })
+  const document = owner.snapshot.value.document
+  await waitForAutomaticSave()
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['automatic'])
+  expect(notice(wrapper)).toBe('Enter a title with letters or numbers.')
+  expect(owner.snapshot.value.document).toEqual(document)
+  expect(owner.snapshot.value.document.metadata.title).toBe('!!!')
+  const status = wrapper.find('.save-status').text()
+  expect(status).not.toBe('All changes saved')
+  expect(status).not.toBe('Saving…')
+})
+
+it('Save draft and automatic saves name one edit session', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } } }
+  const { wrapper, owner } = await mountWithFakeTimers()
+  owner.editMetadata({ title: 'Night market' })
+  await clickSave(wrapper)
+  owner.editMetadata({ summary: 'Stalls by the river' })
+  await waitForAutomaticSave()
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['explicit', 'automatic'])
+  expect(flights[0]!.mode!.editSession).toMatch(/^[0-9a-f-]{36}$/)
+  expect(flights[1]!.mode!.editSession).toBe(flights[0]!.mode!.editSession)
+})
+
+it('sends no automatic save after Save draft saved the change', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } } }
+  const { wrapper, owner } = await mountWithFakeTimers()
+  owner.editMetadata({ title: 'Night market' })
+  await clickSave(wrapper)
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['explicit'])
 })
