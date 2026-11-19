@@ -221,13 +221,14 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
   if (change.origin !== 'visual' || change.edits.length !== 1) return needsParse
   const edit = change.edits[0]!
   // Text typed into an empty block where no paragraph starts writes the missing paragraph breaks
-  // first: the block moves after them and the text is advanced as typed into it there.
-  const lead = /^(?:\r\n|\n|\r)+/.exec(edit.insert)?.[0]
-  if (lead) {
+  // around it: the block moves between them and the text is advanced as typed into it there.
+  const lead = /^(?:\r\n|\n|\r)+/.exec(edit.insert)?.[0] ?? ''
+  const trail = /(?:\r\n|\n|\r)+$/.exec(edit.insert.slice(lead.length))?.[0] ?? ''
+  if (lead || trail) {
     const block = edit.range.from === edit.range.to ? emptyBlockAt(projection, edit.range.from) : undefined
     if (!block) return needsParse
-    const at = edit.range.from + size(lead)
-    return advanceLiteralProjection(openProjection(projection, block, lead), { ...change, edits: [{ range: point(at), expected: '', insert: edit.insert.slice(lead.length) }] })
+    const at = edit.range.from + size(lead), text = edit.insert.slice(lead.length, edit.insert.length - trail.length)
+    return advanceLiteralProjection(openProjection(projection, block, lead, trail), { ...change, edits: [{ range: point(at), expected: '', insert: text }] })
   }
   const candidates: { node: EditableNode; run: LiteralRun; from: number; to: number }[] = []
   for (const node of projection.nodes) {

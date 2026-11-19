@@ -27,7 +27,7 @@ import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads
 import { rawBytes } from './raw-text'
 import type { MediaItem, PasteMode } from './editor-host'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
-import type { ByteRange, ImportProvenance, MediaNode, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
+import type { ByteRange, EditableNode, ImportProvenance, MediaNode, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
 
 export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'link'; href: string }
   | { kind: 'inlineMark'; mark: 'strong' | 'emphasis'; action: 'add' | 'remove' | 'toggle' } | { kind: 'inlineMark'; mark: 'code'; action: 'add' | 'remove' }
@@ -421,8 +421,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (destroyed) return
     if (!transaction.before.eq(editor.state.doc)) { report('stale_revision'); return }
     if (transaction.selectionSet) selectionHint = undefined
+    if (!composition && transaction.docChanged && editor.state.selection instanceof GapCursor && typeAtGap(editor.state.selection.from, transaction)) return
     // Deleting a selection can set stored marks; a selection across runs or blocks goes to the range planner first.
-    const range = !composition && transaction.docChanged ? selectionEdit(frame, editor.state, transaction, `visual-range:${sequence + 1}`) : undefined
+    const range =!composition && transaction.docChanged ? selectionEdit(frame, editor.state, transaction, `visual-range:${sequence + 1}`) : undefined
     if (range) { sequence++; if (!commitRange(range)) view.updateState(view.state); return }
     if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { report('unsupported_edit'); return }
     if (composition || !transaction.docChanged) { originalDispatch(transaction.setMeta('addToHistory', false)); return }
@@ -447,6 +448,36 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const intent = literalTransaction(editor.state, transaction.doc, frame)
     if (!intent) { report('unsupported_edit'); view.updateState(view.state); return }
     if (!commit(intent, transaction)) view.updateState(view.state)
+  }
+  /**
+   * Text typed at a gap caret beside a picture, Typst block or rule starts a paragraph of its own: the
+   * edit is planned into an empty paragraph placed at the gap, before the next block's line or at the
+   * body's end, and the planner writes the paragraph breaks around it. False when the transaction is
+   * not plain text typed there, which leaves it to the other paths.
+   */
+  function typeAtGap(position: number, transaction: Transaction): boolean {
+    const projection = frame.projection, snapshot = session.snapshot()
+    if (projection.mode !== 'visual' || projection.revision !== snapshot.revision) return false
+    const raw = rawBytes(snapshot.document.body), next = frame.blocks.find(block => block.from === position)
+    let at: number, index: number
+    if (next) {
+      at = next.source.from
+      while (at > 0 && (raw[at - 1] === 32 || raw[at - 1] === 9)) at--
+      if (at > 0 && raw[at - 1] !== 10 && raw[at - 1] !== 13) at = next.source.from
+      index = next.node
+    } else if (position === editor.state.doc.content.size) { at = raw.length; index = projection.nodes.length }
+    else return false
+    const empty: EditableNode = { kind: 'editable', range: { from: at, to: at }, text: '' }
+    const opened = present({ ...projection, nodes: [...projection.nodes.slice(0, index), empty, ...projection.nodes.slice(index)] },
+      editor.schema, snapshot.document.body, snapshot.document.tableSources)
+    const inserted = editor.state.tr.insert(position, editor.schema.nodes.paragraph!.create())
+    const base = editor.state.apply(inserted.setSelection(TextSelection.create(inserted.doc, position + 1)))
+    const intent = literalTransaction(base, transaction.doc, opened)
+    if (intent?.kind !== 'replace' || !intent.text) return false
+    if (!commit(intent, transaction, opened)) { view.updateState(view.state); return true }
+    // Undo back to this body shows it as parsed, without the empty paragraph.
+    remember(snapshot.document.body, projection)
+    return true
   }
   function synchronizeDOMSelection(): void {
     // Native navigation can precede the browser's deferred selectionchange event.

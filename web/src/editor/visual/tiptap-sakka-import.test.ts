@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { AllSelection, NodeSelection } from '@tiptap/pm/state'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import type { Editor } from '@tiptap/core'
 import { bytes, destroyFixtures, fixture, key, range, select, type } from './tiptap-adapter-test-support'
 import { projectionFixture } from './test-projections'
@@ -149,6 +150,25 @@ describe('the sakka.typ import in the writing view', () => {
     expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
     key(editor, 'Backspace'); key(editor, 'Delete')
     expect(body()).toBe(start)
+  })
+  it('text typed at the start of a post holding only a picture becomes a paragraph before it, key after key', () => {
+    const start = `${IMPORT}\n\n#media("cat.png")`, { editor, bridge, body, rejected, session } = open(start)
+    bridge.focus('start')
+    expect(editor.state.selection).toBeInstanceOf(GapCursor)
+    type(editor, 'H'); type(editor, 'i')
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\nHi\n\n#media("cat.png")`)
+    expect(drawn(editor)).toEqual(['paragraph', 'sourceMedia'])
+    expect(editor.state.selection.$head.parent.textContent).toBe('Hi')
+    expect(session.undo()?.document.body).toBe(start)
+    expect(drawn(editor)).toEqual(['sourceMedia'])
+  })
+  it('text typed at a caret after a closing picture becomes a paragraph after it', () => {
+    const { editor, body, rejected } = open(`${IMPORT}\n\n#media("cat.png")`)
+    editor.view.dispatch(editor.state.tr.setSelection(new GapCursor(editor.state.doc.resolve(editor.state.doc.content.size))))
+    type(editor, 'Hi')
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\n#media("cat.png")\n\nHi`)
   })
   it.each([
     ['one line', 'Hello', `${IMPORT}\n\nHello`],

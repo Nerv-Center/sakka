@@ -536,4 +536,39 @@ describe('text typed into an empty block where no paragraph starts', () => {
     expect(projection.nodes.map(node => node.kind === 'editable' ? node.text : node.kind)).toEqual(['opaque', 'opaque', 'Hello'])
     expect(projection.sakkaImport?.range).toEqual(range(0, bytes(IMPORT)))
   })
+  /** A picture after the import, and the empty block the writing view adds before it for a gap caret there. */
+  function beforePicture(revision = 0): Projection {
+    const at = bytes(`${IMPORT}\n\n`), end = at + bytes('#media("cat.png")')
+    return { revision, mode: 'visual', byteLength: end, diagnostics: [],
+      nodes: [{ kind: 'opaque', range: range(0, at), reason: 'unsupported_syntax' }, { kind: 'editable', range: range(at, at), text: '' },
+        { kind: 'editable', range: range(at, end), text: '', role: 'media', contentRange: range(end, end), capabilities: [],
+          media: { call: 'media', kind: 'image', source: { value: 'cat.png', valueRange: range(at + 7, end - 1) }, arguments: [], appendAt: end - 1 } }],
+      sakkaImport: { range: range(0, bytes(IMPORT)), itemsEnd: bytes(IMPORT), names: ['media'], wildcard: false } }
+  }
+  it('writes the paragraph breaks after text typed into an empty block that a block follows on its line', () => {
+    const owner = session(`${IMPORT}\n\n#media("cat.png")`), projection = beforePicture()
+    const node = projection.nodes[1] as EditableNode
+    apply(owner, projection, { ...target(node, inlineNodes(node)[0] as LiteralRun, 0), kind: 'replace', text: '-' })
+    expect(owner.snapshot().document.body).toBe(`${IMPORT}\n\n\\-\n\n#media("cat.png")`)
+  })
+  it('advances text typed before a following block locally, so the next keys land before any parse', () => {
+    const owner = session(`${IMPORT}\n\n#media("cat.png")`)
+    let projection = beforePicture()
+    for (const value of 'Hi') {
+      const node = projection.nodes[1] as EditableNode, run = inlineNodes(node)[0] as LiteralRun
+      const change = apply(owner, projection, { ...target(node, run, run.text.length), kind: 'replace', text: value, historyGroup: 'typing' })
+      const local = advanceLiteralProjection(projection, change)
+      expect(local).not.toHaveProperty('kind', 'needsParse')
+      projection = local as Projection
+    }
+    const body = owner.snapshot().document.body
+    expect(body).toBe(`${IMPORT}\n\nHi\n\n#media("cat.png")`)
+    expect(projection.byteLength).toBe(bytes(body))
+    const text = projection.nodes[1] as EditableNode
+    expect(text.text).toBe('Hi')
+    expect(verifyRun(inlineNodes(text)[0] as LiteralRun, new TextEncoder().encode(body))).toBe(true)
+    const picture = projection.nodes.at(-1) as EditableNode
+    expect(picture.range).toEqual(range(bytes(`${IMPORT}\n\nHi\n\n`), bytes(body)))
+    expect(picture.media?.source.valueRange).toEqual(range(bytes(`${IMPORT}\n\nHi\n\n`) + 7, bytes(body) - 1))
+  })
 })
