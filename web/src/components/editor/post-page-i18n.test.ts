@@ -76,9 +76,9 @@ function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return
 const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString(),
   ...[100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en'))]
 const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
-  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved']
+  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png']
 
-const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft }
+const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft }
 async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
   hoisted.transport = async flight => ({ ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'a-story' } })
   const wrapper = keep(mount(ManagedPostEditor, { props: { ...props, ...(options.space ? { space: options.space } : {}), ...(options.initial ? { initial: markRaw(options.initial) } : {}) },
@@ -108,7 +108,9 @@ async function mountVersions(after?: (wrapper: VueWrapper) => Promise<void>) {
 }
 const schedule = (state: 'waiting' | 'admitted' | 'blocked' | 'cancelled') => ({ version: '3', savedRevision: '4', state, dueAt: '2026-11-01T12:00:00Z', operationId: null })
 const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>, addressInUse = false) => async () => keep(mount(ManagedArticleSettings, {
-  props: { metadata: documentFixture().metadata, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved, addressInUse },
+  props: { metadata: { ...documentFixture().metadata, cover: saved ? 'blog/cat.png' : null }, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved, addressInUse,
+    status: saved ? postStatus() : null, versionCounts: saved ? { published: 4, drafts: 5 } : null, defaultLicense: 'CC BY 4.0', space: 'blog',
+    media: { list: async () => [], resolve: async () => '/media/blog/cat.png', upload: async () => { throw new Error('not used') } } },
   global: { ...global, stubs: { ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), h('button', { 'aria-label': p.closeLabel }), slots.default?.()]) }) } }, attachTo: document.body })).element
 
 // Eight unchanged lines on each side of one changed line, so each run folds.

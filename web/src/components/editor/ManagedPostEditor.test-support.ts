@@ -58,7 +58,7 @@ export async function mountEditor(initial?: PostDocumentState, file?: { location
   // Each test file imports the component itself first, so this returns that mocked copy.
   const { default: ManagedPostEditor } = await import('./ManagedPostEditor.vue')
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
-    categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs: { ...stubs, ...Object.fromEntries(real.map(name => [name, false])) }, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+    categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs: { ...stubs, ...Object.fromEntries(real.map(name => [name, false])) }, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   wrappers.push(wrapper)
   await flushPromises()
   const owner = (wrapper.vm as unknown as { owner: VisualPostDocument }).owner

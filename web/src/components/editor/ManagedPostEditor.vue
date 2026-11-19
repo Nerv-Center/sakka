@@ -11,7 +11,7 @@ import { createAutomaticSave } from '../../composables/visual-post/automatic-sav
 import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
 import { saveState } from '../../composables/visual-post/header-state'
 import { useAuth } from '../../composables/useAuth'
-import { discardPostDraft, getLiveComparison, getPostDocument, movePostDocument, restorePostVersion, type LiveComparison } from '../../api/post-documents'
+import { discardPostDraft, getLiveComparison, getPostDocument, getPostVersions, movePostDocument, restorePostVersion, type LiveComparison } from '../../api/post-documents'
 import type { PostStatus } from '../../api/generated'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
@@ -33,7 +33,8 @@ import LiveComparisonDialog from './LiveComparisonDialog.vue'
 import PublishDialog from './PublishDialog.vue'
 import ConfirmModal from '../ui/ConfirmModal.vue'
 
-const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[];
+/** `defaultLicense`: the name of the licence a post without one gets, from the space or the site. */
+const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[]; defaultLicense: string;
   draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
 const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
@@ -169,7 +170,22 @@ async function signedIn() {
 function closeModal() { modal.value = null; pendingMove.value = undefined }
 /** The category Article settings shows: the saved post's, which another tab may have changed, else the one chosen here. */
 const settingsCategory = computed(() => owner.value?.saved.value?.location.category ?? category.value)
-function openSettings() { openedAddress = { category: settingsCategory.value, slug: addressSlug.value }; addressInUse.value = false; pendingMove.value = undefined; modal.value = 'settings' }
+/** The saved post's version counts shown in Article settings; null while they load or when they could not be loaded. */
+const versionCounts = ref<{ published: number; drafts: number } | null>(null)
+let versionCountsRequest = 0
+function openSettings() {
+  openedAddress = { category: settingsCategory.value, slug: addressSlug.value }; addressInUse.value = false; pendingMove.value = undefined; modal.value = 'settings'
+  void loadVersionCounts()
+}
+async function loadVersionCounts() {
+  const request = ++versionCountsRequest, postId = owner.value?.saved.value?.postId
+  versionCounts.value = null
+  if (!postId) return
+  try {
+    const versions = await getPostVersions(postId)
+    if (active && request === versionCountsRequest) versionCounts.value = { published: versions.publishedTotal, drafts: versions.drafts.length }
+  } catch { /* The row keeps Open without the counts. */ }
+}
 /** Whether the post has the title and category publishing needs; says which is missing otherwise. */
 async function readyToPublish() {
   await settled(); if (!active || !actions.value) return false
@@ -561,8 +577,9 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       </template>
       <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
     </section>
-    <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked"
-      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
+    <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
+      :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"
+      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @unpublish="confirmUnpublish" @delete="remove" />
     <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
       <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>

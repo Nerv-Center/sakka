@@ -36,7 +36,7 @@ useAdminTheme()
 // Discarding restored changes opens the given saved draft, or a new draft, in a new editor, as the page does.
 const opened = shallowRef(initial), draftSessionId = ref(ids.draft), editorKey = ref(0)
 function restored(state: PostDocumentState | undefined) { opened.value = state; if (!state) draftSessionId.value = crypto.randomUUID(); editorKey.value++ }
-const app = createApp({ setup() { return () => h(ManagedPostEditor, { key: editorKey.value, ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: draftSessionId.value, initial: opened.value, onBack: () => { backEvents++ }, onRestored: restored }) } }).use(i18n)
+const app = createApp({ setup() { return () => h(ManagedPostEditor, { key: editorKey.value, ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: draftSessionId.value, initial: opened.value, onBack: () => { backEvents++ }, onRestored: restored }) } }).use(i18n)
 app.mount('#app')
 ;(window as Window & { managedFixture: ManagedFixture }).managedFixture = { snapshot: () => editor.value?.owner?.snapshot.value, saved: () => editor.value?.owner?.saved.value, backEvents: () => backEvents,
   async close() { await editor.value?.owner?.dispose(); app.unmount() } }

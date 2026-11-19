@@ -16,6 +16,10 @@ const props = withDefaults(defineProps<{
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
+  /** Accessible name of the dropdown, when no visible label names it. */
+  ariaLabel?: string
+  /** Stretch the dropdown to the width of its container. */
+  fullWidth?: boolean
 }>(), {
   size: 'small',
   placeholder: 'None',
@@ -61,6 +65,8 @@ function handleSelect(val: string) {
       :aria-describedby="ariaDescribedby"
       :aria-busy="ariaBusy"
       :aria-invalid="ariaInvalid"
+      :aria-label="ariaLabel"
+      :full-width="fullWidth"
       @update:model-value="handleSelect($event as string)"
     />
 

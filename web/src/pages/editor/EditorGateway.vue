@@ -7,6 +7,7 @@ import { useAuth } from '../../composables/useAuth'
 import { useLocale } from '../../composables/useLocale'
 import { fileDraftSession, validUuid } from '../../editor/visual/recovery'
 import { toErrorMessage } from '../../utils/error'
+import { resolveLicense } from '../../editor/resolveLicense'
 import type { CategoryInfo, SpaceInfo } from '../../api/types'
 import EditorDocument from './EditorDocument.vue'
 import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
@@ -14,7 +15,7 @@ import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
 const route = useRoute(), router = useRouter(), auth = useAuth()
 const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
 const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string; status: PostDocumentState['status'] }>()
-const loading = ref(true), error = ref(''), draftSessionId = ref(''), category = ref(''), editorKey = ref(0)
+const loading = ref(true), error = ref(''), draftSessionId = ref(''), category = ref(''), editorKey = ref(0), defaultLicense = ref('')
 const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
 function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>) {
   return JSON.stringify([auth.user.value?.id, location.params.space, location.params.category, location.params.slug,
@@ -36,6 +37,7 @@ async function load() {
     categories.value = items; category.value = String(route.params.category ?? '') || items[0]?.slug || ''
     // The post page formats its dates with the site's locale.
     useLocale().setSiteConfig(settings.config)
+    defaultLicense.value = resolveLicense(null, space, settings.config).name
     lsp.value = { enabled: settings.config.editor?.tinymist_lsp ?? false, projectRootUri: settings.project_root_uri ?? '' }
     const slug = String(route.params.slug ?? '')
     if (slug) {
@@ -143,7 +145,7 @@ onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutH
 <template>
   <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
   <EditorDocument v-else-if="current?.space_type === 'notes' || current?.space_type === 'wiki'" />
-  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" />
+  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :default-license="defaultLicense" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" />
 </template>
 <style scoped>
 .gateway-state { min-height: 100dvh; padding: 48px; background: var(--admin-bg); color: var(--admin-fg); }
