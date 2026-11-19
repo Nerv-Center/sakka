@@ -179,12 +179,14 @@ function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'n
 /**
  * Back on the page, possibly after signing in in another tab. Asks who is signed in without changing the
  * app-wide user. Another user signs this page out; once this page's author is signed in again, it resumes saving.
- * A lookup that fails changes nothing.
+ * A lookup that fails changes nothing, and neither does one answered after a newer lookup started.
  */
+let userLookups = 0
 async function signedIn() {
+  const lookup = ++userLookups
   const id = await auth.currentUserId()
   const current = owner.value
-  if (!active || !current || !id) return
+  if (!active || !current || !id || lookup !== userLookups) return
   if (id !== props.userId) { gate.signOut(); return }
   if (!signedOut.value) return
   gate.signIn()

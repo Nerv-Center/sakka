@@ -5,7 +5,7 @@ import { markRaw } from 'vue'
 import { signedOut as endSession } from '../../api/http-request'
 import { SignedOutError } from '../../api/http-error'
 import type { EditorMediaOperations } from '../../editor/visual/editor-host'
-import { answers, api, mountEditor, signInAs, waitForAutomaticSave, wrappers } from './ManagedPostEditor.test-support'
+import { answers, api, auth, mountEditor, signInAs, waitForAutomaticSave, wrappers } from './ManagedPostEditor.test-support'
 import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
@@ -108,4 +108,22 @@ it('signs the page out when another user is signed in, sends nothing for it, and
   expect(flights).toHaveLength(1)
   expect(flights[0]!.requested.document.metadata.summary).toBe('Typed while someone else is signed in')
   expect(status(wrapper)).toBe('Saved')
+})
+
+it('takes only the newest answer to who is signed in', async () => {
+  const flights = answers()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  vi.useFakeTimers()
+  let answerFirst!: (id: string) => void
+  const lookups = [new Promise<string>(resolve => { answerFirst = resolve }), Promise.resolve('8')]
+  auth.currentUserId = vi.fn(() => lookups.shift()!)
+  window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(status(wrapper)).toBe(signedOutStatus)
+  // The older lookup answers last, with the author: someone else is still signed in.
+  answerFirst('7'); await flushPromises()
+  expect(status(wrapper)).toBe(signedOutStatus)
+  owner.editMetadata({ summary: 'Typed while someone else is signed in' })
+  await waitForAutomaticSave()
+  expect(flights).toHaveLength(0)
 })
