@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /** The signed-in user's own settings: profile and editor preferences in the shared settings shell. */
 import { ref, computed, watch, nextTick, provide, readonly, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import SettingsShell, { type ShellSection } from '@/components/settings/SettingsShell.vue'
 import type { SettingsSearchEntry } from '@/settings/search-entry'
@@ -15,7 +14,6 @@ import { buildEditorIndex } from '@/settings/search-index'
 import { USER_SETTINGS_SECTIONS, type UserSettingsSectionId } from '@/settings/user-sections'
 
 const { t } = useI18n()
-const router = useRouter()
 
 // /profile and /settings/editor both render this page and differ only in
 // the section they open on.
@@ -93,16 +91,10 @@ watch([isFiltering, matchingSectionIds], () => {
 
 function onQueryChange(q: string) { searchQuery.value = q }
 
-/** Jump contract: identical to SettingsPage.vue's. An entry whose control
- *  lives on another top-level page carries `route` and navigates straight
- *  there. Everything else lives in this page's own DOM across its sections,
- *  so the handler switches to the owning section and then scrolls to and
- *  highlights the matching data-setting-id. */
+/** Every editor search entry's control is in this page's own DOM, so a
+ *  jump switches to the owning section and then scrolls to and highlights
+ *  the matching data-setting-id. */
 async function onJump(entry: SettingsSearchEntry) {
-  if (entry.route) {
-    router.push(entry.route)
-    return
-  }
   activeId.value = entry.sectionId as UserSettingsSectionId
   await nextTick()
   requestAnimationFrame(async () => {

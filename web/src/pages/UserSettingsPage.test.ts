@@ -45,8 +45,6 @@ function makeRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/settings/editor', component: Stub },
-      // Cross-route jump target used by the "jump with a route" test below.
-      { path: '/profile', component: Stub },
     ],
   })
 }
