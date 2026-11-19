@@ -810,3 +810,46 @@ it.each([['a confirmed save', 'saved'], ['a session that ended', 'signed_out'], 
   expect(logged).not.toHaveBeenCalled()
   logged.mockRestore()
 })
+
+it('closing the editor during the sign-out question answers only once its last copy is written', async () => {
+  hoisted.transport = vi.fn()
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const storage = memoryStorage()
+  let held: Promise<void> | undefined
+  hoisted.storage = () => ({ ...storage, async write(key, value, update) { await held; return storage.write(key, value, update) } })
+  const { wrapper, owner } = await mountEditor()
+  owner.editMetadata({ summary: 'Stalls by the river' }); await owner.flushRecovery()
+  const answer = canSignOut(wrapper)
+  await flushPromises()
+  expect(signOutDialogs(wrapper)).toHaveLength(1)
+  const release = deferred<void>(); held = release.promise
+  owner.editMetadata({ summary: 'Typed before closing' })
+  let answered: boolean | undefined
+  void answer.then(value => { answered = value })
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  await new Promise(resolve => setTimeout(resolve, 50)); await flushPromises()
+  // Logout waits for this answer before it clears the store, so it must not come while the write is held.
+  expect(answered).toBeUndefined()
+  release.resolve()
+  expect(await answer).toBe(true)
+  expect((await storage.read(draftKey) as { snapshot: { document: { metadata: { summary: string } } } } | undefined)?.snapshot.document.metadata.summary).toBe('Typed before closing')
+})
+
+it('an editor still opening when sign-out goes ahead writes nothing once it opens or closes', async () => {
+  hoisted.transport = vi.fn()
+  const storage = storedCopy('post'), write = vi.spyOn(storage, 'write')
+  const opening = deferred<void>()
+  hoisted.storage = () => ({ ...storage, async read(key) { await opening.promise; return storage.read(key) } })
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  const vm = wrapper.vm as unknown as { owner?: VisualPostDocument }
+  expect(vm.owner).toBeUndefined()
+  stopForSignOut(wrapper)
+  write.mockClear()
+  opening.resolve()
+  await flushPromises()
+  expect(vm.owner?.recovered.value).toBe(true)
+  await vm.owner!.flushRecovery()
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  await flushPromises()
+  expect(write).not.toHaveBeenCalled()
+})

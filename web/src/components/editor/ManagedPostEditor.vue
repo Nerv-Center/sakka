@@ -240,7 +240,7 @@ async function tableSource(id: string) {
 /** A post that has never reached the server: no saved state, and not opened from a file. */
 const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !props.file)
 /** A question asked before the page goes; one at a time, and a check made while it is open shares its answer. */
-type Question = { kind: 'leave' | 'signOut'; resolve: (go: boolean) => void }
+type Question = { kind: 'leave' | 'signOut'; resolve: (go: boolean | PromiseLike<boolean>) => void }
 const questionKeys = {
   leave: { title: 'leave.untitledTitle', name: 'leave.untitledName', text: 'leave.untitledText', go: 'leave.leave' },
   signOut: { title: 'signOut.title', name: 'signOut.name', text: 'signOut.text', go: 'signOut.signOut' },
@@ -309,6 +309,8 @@ onMounted(async () => {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
       initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility) })
+    // Sign-out went ahead while this owner was opening: it must not write the copy it restored.
+    if (signingOut.value) current.stopRecovery()
     if (!active) { await current.dispose(); return }
     owner.value = current
     const pending = current.pendingSave.value
@@ -324,7 +326,13 @@ onMounted(async () => {
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
-onBeforeUnmount(() => { active = false; question.value?.resolve(true); automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
+onBeforeUnmount(() => {
+  active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose()
+  const closed = Promise.resolve(owner.value?.dispose()).catch(() => {})
+  // An open question is answered once the last copy is written, so a logout waiting on it clears that copy too.
+  question.value?.resolve(closed.then(() => true))
+  window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn)
+})
 defineExpose({ canLeave, canSignOut, stopForSignOut, owner })
 </script>
 
