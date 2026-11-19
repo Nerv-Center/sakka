@@ -139,21 +139,49 @@ it('offers both downloads under More', async () => {
   expect(names).toEqual(['article-98.typ', 'article-98.json'])
 })
 
-it('loads older published versions at the end of the list', async () => {
+/** Sixty published versions, fifty to a page; the second page brings a draft the dialog ignores. */
+function sixtyPublished() {
   const all = Array.from({ length: 60 }, (_, index) => published(60 - index))
   vi.mocked(getPostVersions).mockImplementation(async (_id, before) => ({ published: all.filter(item => before === undefined || item.version < before).slice(0, 50),
     drafts: before === undefined ? [draft(1), draft(2)] : [draft(9)], publishedTotal: 60 }))
+}
+/** IntersectionObserver stand-in: `show(element)` reports that element in view to whoever observes it. */
+function observeIntersections() {
+  const observers: { callback: IntersectionObserverCallback; targets: Set<Element> }[] = []
+  vi.stubGlobal('IntersectionObserver', class {
+    targets = new Set<Element>()
+    constructor(callback: IntersectionObserverCallback) { observers.push({ callback, targets: this.targets }) }
+    observe(target: Element) { this.targets.add(target) }
+    unobserve(target: Element) { this.targets.delete(target) }
+    disconnect() { this.targets.clear() }
+  })
+  return {
+    observed: () => observers.flatMap(observer => [...observer.targets]),
+    show(target: Element) { for (const observer of observers) if (observer.targets.has(target)) observer.callback([{ isIntersecting: true, target } as unknown as IntersectionObserverEntry], {} as IntersectionObserver) },
+  }
+}
+
+it('loads older published versions when the last one scrolls into view', async () => {
+  sixtyPublished()
+  const view = observeIntersections()
   const wrapper = await mountDialog()
-  const nav = wrapper.get('nav')
   expect(rows(wrapper)).toHaveLength(52)
-  Object.defineProperties(nav.element, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 }, scrollTop: { configurable: true, value: 800 } })
-  await nav.trigger('scroll'); await nav.trigger('scroll'); await flushPromises()
+  const fiftieth = rows(wrapper)[49]!.element
+  expect(view.observed()).toEqual([fiftieth])
+  view.show(fiftieth); view.show(fiftieth); await flushPromises()
   expect(vi.mocked(getPostVersions).mock.calls).toEqual([['post'], ['post', 11]])
   expect(rows(wrapper)).toHaveLength(62)
   expect(wrapper.findAll('nav .version-group').map(group => group.text())).toEqual(['Published', 'Drafts'])
-  await nav.trigger('scroll'); await flushPromises()
-  expect(getPostVersions).toHaveBeenCalledTimes(2)
+  expect(view.observed()).toEqual([])
   expect(wrapper.emitted('restore')).toBeUndefined()
+})
+
+it('selecting the oldest loaded published version loads the next page before its label', async () => {
+  sixtyPublished()
+  const wrapper = await mountDialog()
+  await rows(wrapper)[49]!.trigger('click'); await flushPromises()
+  expect(vi.mocked(getPostVersions).mock.calls).toEqual([['post'], ['post', 11]])
+  expect(wrapper.get('.version-compared').text()).toBe(`Compared with ${date(published(10).publishedAt)}`)
 })
 
 it('the Preview tab shows the themed page of the selected entry', async () => {

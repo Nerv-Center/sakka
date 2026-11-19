@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { downloadDocumentRevision, getDraftSlotSource, getPostVersions, getPublishedVersionSource, getRevisionDocument, type VersionSource } from '../../api/post-documents'
 import type { DraftSlotEntry, PostSchedule, PublishedVersion } from '../../api/generated'
 import { createSourceSession } from '../../editor/visual/source-session'
@@ -72,10 +72,16 @@ async function loadOlder() {
   } catch { if (!disposed && current === listEpoch) olderFailed.value = true }
   finally { if (!disposed && current === listEpoch) loadingOlder.value = false }
 }
-function scrolled(event: Event) {
-  const list = event.currentTarget as HTMLElement
-  if (list.scrollHeight - list.scrollTop - list.clientHeight <= 80) void loadOlder()
-}
+// Older published versions load when the last loaded one scrolls into view, where they are added.
+const list = ref<HTMLElement>()
+let olderObserver: IntersectionObserver | undefined
+watch([() => published.value.length, moreOlder, list], () => {
+  olderObserver?.disconnect(); olderObserver = undefined
+  const last = list.value?.querySelector('[data-oldest-loaded]')
+  if (!moreOlder.value || !last || typeof IntersectionObserver === 'undefined') return
+  olderObserver = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) void loadOlder() })
+  olderObserver.observe(last)
+}, { flush: 'post' })
 
 function disposePreview() { preview.value?.dispose(); preview.value = undefined }
 async function select(entry: Entry) {
@@ -127,17 +133,17 @@ function restore() {
   emit('restore', entry.kind === 'draft' ? { draftSlot: entry.item.slot } : { publishedVersion: entry.item.version })
 }
 onMounted(load)
-onBeforeUnmount(() => { disposed = true; epoch++; disposePreview() })
+onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserver?.disconnect() })
 </script>
 <template>
   <ManagedEditorDialog :title="t('versions.title')" :close-label="t('dialog.close', { title: t('versions.title').toLowerCase() })" wide @close="emit('close')">
     <div class="version-layout" :aria-busy="loading">
-      <nav :aria-label="t('versions.list')" :aria-busy="loadingOlder" @scroll="scrolled">
+      <nav ref="list" :aria-label="t('versions.list')" :aria-busy="loadingOlder">
         <p v-if="listFailed" class="field-error" role="alert">{{ t('versions.loadFailed') }} <button type="button" @click="load">{{ t('versions.retry') }}</button></p>
         <p v-else-if="!published.length && !drafts.length">{{ loading ? t('versions.loadingList') : t('versions.none') }}</p>
         <template v-if="published.length">
           <div class="version-group">{{ t('versions.published') }}</div>
-          <button v-for="item in published" :key="`published-${item.version}`" type="button" class="version-row" :aria-current="isSelected({ kind: 'published', item }) ? 'true' : undefined" @click="select({ kind: 'published', item })">
+          <button v-for="(item, index) in published" :key="`published-${item.version}`" type="button" class="version-row" :data-oldest-loaded="index === published.length - 1 ? '' : undefined" :aria-current="isSelected({ kind: 'published', item }) ? 'true' : undefined" @click="select({ kind: 'published', item })">
             <span class="version-top"><strong>{{ date(item.publishedAt) }}</strong></span>
             <span v-if="item.publishedBy" class="version-person">{{ item.publishedBy.name }}</span>
             <span v-if="item.note !== null" class="version-note">{{ item.note }}</span>

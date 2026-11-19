@@ -50,13 +50,13 @@ test('restoring a draft slot makes it the current draft', async ({ page }) => {
   expect(await bodyText(page)).toContain('The east wing holds fifty-eight.')
 })
 
-test('scrolling to the end of the list loads older published versions without restoring anything', async ({ page }) => {
+test('scrolling to the last published version loads older ones without restoring anything', async ({ page }) => {
   api.versions.published = Array.from({ length: 60 }, (_, index) => published(60 - index))
   api.versions.drafts = [draft(1, '1')]
   const { dialog, rows } = await openVersions(page)
   const current = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)
   await expect(rows).toHaveCount(51)
-  await dialog.getByRole('navigation', { name: 'Saved versions' }).evaluate(element => { element.scrollTop = element.scrollHeight })
+  await rows.nth(49).scrollIntoViewIfNeeded()
   await expect(rows).toHaveCount(61)
   const pages = requests.filter(request => request.method === 'GET' && request.path.endsWith('/versions'))
   expect(pages).toHaveLength(2)
