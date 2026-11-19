@@ -155,3 +155,55 @@ it('discarding restored changes of a file post opens the file again', async () =
   expect(leave).not.toHaveBeenCalled()
   wrapper.unmount()
 })
+
+/** An editor whose leave check confirms a save of a new post, as a waiting automatic save does, and then answers. */
+const SavingOnLeave = (answer: () => boolean, mounted: string[]) => defineComponent({ name: 'ManagedPostEditor', props: { draftSessionId: String }, emits: ['saved'], setup(props, { expose, emit }) {
+  mounted.push(props.draftSessionId!)
+  const saved = shallowRef<ReturnType<typeof postFixture>>()
+  expose({ owner: { saved }, canLeave: async () => { saved.value = postFixture(); emit('saved', postFixture()); await flushPromises(); return answer() } })
+  return () => h('div', 'Editor')
+} })
+function leaveRouter() {
+  return createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }, { path: '/home', component: { render: () => h('p', 'Home') } }] })
+}
+
+it('a save confirmed while leaving lets the navigation finish', async () => {
+  const mounted: string[] = [], Stub = SavingOnLeave(() => true, mounted)
+  const router = leaveRouter()
+  await router.push('/write/blog/journal'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(mounted).toHaveLength(1))
+  const failure = await router.push('/home'); await flushPromises()
+  expect(failure).toBeUndefined()
+  expect(router.currentRoute.value.fullPath).toBe('/home')
+  wrapper.unmount()
+})
+
+it('a save confirmed while going back leaves the previous history entry unchanged', async () => {
+  const mounted: string[] = [], Stub = SavingOnLeave(() => true, mounted)
+  const router = leaveRouter()
+  await router.push('/home'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await router.push('/write/blog/journal'); await flushPromises()
+  await vi.waitFor(() => expect(mounted).toHaveLength(1))
+  const draft = router.currentRoute.value.fullPath
+  router.back(); await flushPromises()
+  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/home'))
+  await flushPromises()
+  expect(router.options.history.location).toBe('/home')
+  router.forward(); await flushPromises()
+  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(draft))
+  wrapper.unmount()
+})
+
+it('when the author stays, the address follows a save confirmed while leaving', async () => {
+  const mounted: string[] = [], Stub = SavingOnLeave(() => false, mounted)
+  const router = leaveRouter()
+  await router.push('/write/blog/journal'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(mounted).toHaveLength(1))
+  await router.push('/home'); await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/write/blog/journal/a-story')
+  expect(mounted).toHaveLength(1)
+  wrapper.unmount()
+})

@@ -62,7 +62,11 @@ async function load() {
   finally { if (epoch === generation) loading.value = false }
 }
 function back() { void router.push(current.value ? `/s/${encodeURIComponent(current.value.slug)}/posts` : '/home') }
+/** Leave checks still waiting on the editor, and the newest save confirmed meanwhile. */
+let leaveChecks = 0, savedWhileLeaving: PostDocumentState | undefined
 function saved(state: PostDocumentState) {
+  // Replacing the URL now would cancel the navigation the leave check is guarding.
+  if (leaveChecks) { savedWhileLeaving = state; return }
   const path = `/write/${encodeURIComponent(state.location.space)}/${encodeURIComponent(state.location.category)}/${encodeURIComponent(state.location.slug)}`
   if (route.path === path) return
   // The live owner has already accepted this identity. Updating its URL must not remount it.
@@ -83,7 +87,20 @@ async function restored(state: PostDocumentState | undefined) {
   }
   await load()
 }
-async function canLeave() { return await editor.value?.canLeave() ?? true }
+/**
+ * Asks the editor whether the page may go. A save confirmed during the check moves the URL only when the page
+ * stays; a page that goes leaves or reloads, and if it stays after all the next confirmed save emits again.
+ */
+async function canLeave() {
+  leaveChecks++
+  let leave = false
+  try { leave = await editor.value?.canLeave() ?? true; return leave }
+  finally {
+    const kept = --leaveChecks ? undefined : savedWhileLeaving
+    if (!leaveChecks) savedWhileLeaving = undefined
+    if (kept && !leave) saved(kept)
+  }
+}
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(async to => {
   if (routeScope(to) === internalScope) return true
