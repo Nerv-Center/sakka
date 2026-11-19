@@ -147,7 +147,7 @@ describe('PostTable interactions', () => {
 })
 
 
-it('updates a Scheduled badge when its publication time arrives', async () => {
+it('updates the Scheduled badge of an entry without a server status when its time arrives', async () => {
   vi.useFakeTimers()
   try {
     vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
@@ -158,5 +158,20 @@ it('updates a Scheduled badge when its publication time arrives', async () => {
     expect(w.get('tbody').text()).not.toContain('Scheduled')
     w.unmount()
     expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('a server-scheduled row stays Scheduled after its time passes', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
+    const scheduled: PostEntry = { ...first, publish_at: '2026-10-12T00:01:00Z', status: {
+      state: 'scheduled', draftDiffers: false, liveChanged: false, scheduledFor: '2026-10-12T00:01:00Z', draftSavedAt: null, live: null,
+    } }
+    const w = render(undefined, { posts: [scheduled] })
+    expect(w.get('tbody .status-cell').text()).toContain('Scheduled')
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(w.get('tbody .status-cell').text()).toContain('Scheduled')
+    expect(w.get('tbody .status-cell').text()).not.toContain('Published')
   } finally { vi.useRealTimers() }
 })
