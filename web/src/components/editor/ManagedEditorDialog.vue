@@ -34,5 +34,5 @@ onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) ret
 .managed-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; }
 .managed-dialog dt { color: var(--admin-muted); }
 .managed-dialog dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 700px) { .managed-dialog { padding: 20px; } .managed-dialog button:not(:where([role='switch'])), .managed-dialog .close-button, .managed-dialog input, .managed-dialog select { min-height: 44px; } .managed-dialog .close-button { width: 44px; } }
+@media (max-width: 700px) { .managed-dialog { padding: 20px; } .managed-dialog button:not(:where([role='switch'])), .managed-dialog .close-button, .managed-dialog input:not([type='checkbox']), .managed-dialog select { min-height: 44px; } .managed-dialog .close-button { width: 44px; } }
 </style>

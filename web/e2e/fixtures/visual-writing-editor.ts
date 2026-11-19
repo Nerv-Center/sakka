@@ -9,7 +9,7 @@ import i18n from '../../src/i18n'
 import { useAdminTheme } from '../../src/composables/useAdminTheme'
 import type { SourceSnapshot } from '../../src/editor/visual/document-types'
 import type { PostDocumentState } from '../../src/editor/visual/save-flight'
-export type ManagedFixture = { snapshot(): SourceSnapshot | undefined; saved(): PostDocumentState | undefined; backEvents(): number; close(): Promise<void> }
+export type ManagedFixture = { snapshot(): SourceSnapshot | undefined; saved(): PostDocumentState | undefined; backEvents(): number; leave(): void; close(): Promise<void> }
 const editor = ref<InstanceType<typeof ManagedPostEditor>>(), params = new URLSearchParams(location.search)
 let initial = params.has('existing') ? postFixture(documentFixture('Hello world\r\n\r\n== A heading\n\nA paragraph with *bold* text.\n\n#custom[keep this exactly]')) : undefined
 if (params.has('stored')) initial = await getPostDocument(ids.post)
@@ -43,4 +43,6 @@ function restored(state: PostDocumentState | undefined) { opened.value = state; 
 const app = createApp({ setup() { return () => h(ManagedPostEditor, { key: editorKey.value, ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: draftSessionId.value, initial: opened.value, onBack: () => { backEvents++ }, onRestored: restored }) } }).use(i18n)
 app.mount('#app')
 ;(window as Window & { managedFixture: ManagedFixture }).managedFixture = { snapshot: () => editor.value?.owner?.snapshot.value, saved: () => editor.value?.owner?.saved.value, backEvents: () => backEvents,
+  // Asks the editor whether the page may go, as the router does; the answer is not awaited, so a question it asks stays open.
+  leave() { void editor.value?.canLeave() },
   async close() { await editor.value?.owner?.dispose(); app.unmount() } }
