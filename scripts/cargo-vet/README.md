@@ -18,7 +18,9 @@ sh scripts/cargo-vet/install.sh
 ```
 
 Arguments are passed to `cargo install`; use `--root /path/to/tools` for an
-isolated installation. Build files are created in a private temporary directory
+isolated installation. `sh scripts/cargo-vet/audit.sh` runs only the audit of
+the tool's lockfile; CI runs it on every pipeline, also when it installs a
+cargo-vet build it did not compile, because the advisory database changes. Build files are created in a private temporary directory
 and removed on exit. The installer checks the exact source revision, rejects a
 patch that no longer applies, audits the tool with no advisory exceptions, and
 runs upstream tests with warnings treated as errors before installation.

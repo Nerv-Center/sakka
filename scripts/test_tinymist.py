@@ -131,6 +131,16 @@ class TinymistInstallTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "download"):
                         installer.build(Path(raw) / "work", Path(raw) / "out")
 
+    def test_cargo_uses_four_jobs_unless_the_caller_sets_them(self):
+        work = Path("work")
+        self.assertEqual(installer.cargo_environment(work, {}, "stable")["CARGO_BUILD_JOBS"], "4")
+        # CI sets "default" so Cargo uses every CPU of the agent.
+        environment = installer.cargo_environment(work, {"CARGO_BUILD_JOBS": "default"}, "stable")
+        self.assertEqual(environment["CARGO_BUILD_JOBS"], "default")
+        self.assertEqual(environment["CARGO_TARGET_DIR"], str(work / "target"))
+        self.assertEqual(environment["RUSTUP_TOOLCHAIN"], "stable")
+        self.assertEqual(environment["RUSTFLAGS"], "-Dwarnings")
+
     def test_build_refuses_a_disk_without_room_for_it(self):
         with tempfile.TemporaryDirectory() as raw:
             with mock.patch.object(installer.shutil, "disk_usage", return_value=mock.Mock(free=1024**3)):

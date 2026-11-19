@@ -40,9 +40,12 @@ def write_manifest(output: Path, source_hash: str, version: str) -> None:
         "bridgeSha256": hashlib.sha256((output / names[0]).read_bytes()).hexdigest(),
         "wasmSha256": hashlib.sha256(wasm).hexdigest(), "sources": source_paths()}
     (output / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+def bindgen_version(root: Path = ROOT) -> str:
+    """The wasm-bindgen version that the parser crate pins."""
+    config = tomllib.loads((root / CRATE / "Cargo.toml").read_text(encoding="utf-8"))
+    return config["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
 def main() -> None:
-    config = tomllib.loads((ROOT / CRATE / "Cargo.toml").read_text(encoding="utf-8"))
-    version = config["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
+    version = bindgen_version()
     bridge = os.environ.get("SAKKA_WASM_BINDGEN") or shutil.which("wasm-bindgen")
     if not bridge:
         raise RuntimeError(f"Install wasm-bindgen-cli {version} or set SAKKA_WASM_BINDGEN; then run just editor-syntax")

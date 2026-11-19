@@ -52,6 +52,21 @@ inline CSS is not certified as a sandbox. The full upstream suite was not run,
 and the historical baseline remains an exemption rather than a whole-crate audit.
 """
 
+[[audits.ammonia]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "4.1.8 -> 4.1.9"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+The only production change is in the namespace check: a MathML text integration
+point now accepts an SVG child only if it is <svg>, and SVG foreignObject
+accepts a MathML child only if it is <math>. Other children of those elements
+are removed. The manifest changes only the version; the packaged lockfile and
+changelog also differ. No new dependency, feature, build script or unsafe code.
+Reviewed the two added upstream tests; the upstream suite was not run. Sakka's
+regressions fail on 4.1.8 and pass on 4.1.9.
+"""
+
 [[audits.aws-lc-rs]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -284,6 +299,42 @@ control. No dependency, feature or build-script changes. No blocking correctness
 security, performance or architecture issue identified in the delta. The
 upstream tests were inspected, not executed; this is not a live QUIC or
 whole-crate certification. The existing 0.11.16 baseline is still an exemption.
+"""
+
+[[audits.quinn-proto]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.11.18 -> 0.11.19"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+A received MAX_STREAM_DATA frame on a bidirectional stream now validates the
+stream ID against the peer's stream limit, and implicit stream opening refuses
+indices above that limit. An Initial packet whose peer-provided token leaves no
+room for a CRYPTO or CONNECTION_CLOSE frame now closes the connection with
+PROTOCOL_VIOLATION; ACK frames reserve room for CONNECTION_CLOSE and the size
+subtraction saturates. Initial padding and the loss-probe clamp use the
+configured minimum MTU, capped by the path MTU, instead of a fixed 1200 bytes.
+A failed TLS session start removes the connection ID it had just issued. The
+manifest changes only the version. No new dependency, feature, build script or
+unsafe code. Upstream tests were read, not run. No Sakka build compiles this
+crate: it is an optional reqwest dependency that no enabled feature selects.
+"""
+
+[[audits.quinn-udp]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.5.15 -> 0.5.16"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+The only production change is in the single-message receive loop used on
+OpenBSD, NetBSD, Solaris/illumos and Apple systems without the fast path. The
+message header is prepared again before every recvmsg call, and the truncation
+flag is checked only after a successful read, so a failed read no longer retries
+on a flag left from the previous datagram. The existing unsafe recvmsg call is
+unchanged. The manifest changes only the version; build.rs is unchanged. No new
+dependency or feature. Reviewed the two added upstream tests; they were not run.
+No Sakka build compiles this crate: it is an optional reqwest dependency that
+no enabled feature selects.
 """
 
 [[audits.rtoolbox]]

@@ -5,8 +5,9 @@
 #                       frontend build
 #   Rust-side changes:  Rust tests and cargo audits (paths under variables)
 #   Tags only:          parser and frontend builds; then all checks and binary
-#                       builds side by side; then full browser suite, sign and
-#                       release
+#                       builds side by side; then the browser suite beside the
+#                       engine binaries' unit tests; then sign; then release
+#                       beside the upload of tools built from source
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -85,8 +86,11 @@ steps:
     commands:
       - apt-get update -qq && apt-get install -yqq python3
       - rustup target add wasm32-unknown-unknown
-      - cargo install wasm-bindgen-cli --version 0.2.126 --locked --root target/tools/wasm-bindgen
-      - SAKKA_WASM_BINDGEN=target/tools/wasm-bindgen/bin/wasm-bindgen python3 scripts/_editor_syntax.py
+      # The tools that steps install with scripts/_prebuilt.py are the builds
+      # pinned in scripts/prebuilt.json, or built from source when their
+      # recipe changed.
+      - python3 scripts/_prebuilt.py install wasm-bindgen target/tools/bin/wasm-bindgen
+      - SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py
     depends_on: []
 
   # ── Frontend for the release binaries (tags) ───────────────────────────
@@ -118,8 +122,12 @@ steps:
     environment: *cargo_network
     commands:
       - cargo fetch --locked
-      - cargo install cargo-deny cargo-audit --locked
-      - sh scripts/cargo-vet/install.sh
+      # A cargo-vet build from source audits its lockfile with cargo-audit.
+      - export PATH="$PWD/target/tools/bin:$PATH"
+      - python3 scripts/_prebuilt.py install cargo-deny target/tools/bin/cargo-deny
+      - python3 scripts/_prebuilt.py install cargo-audit target/tools/bin/cargo-audit
+      - python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet
+      - sh scripts/cargo-vet/audit.sh
       - cargo deny check
       - cargo audit
       - cargo vet --locked
@@ -137,7 +145,8 @@ steps:
       - python3 -W error -m unittest discover -s scripts -p 'test_test_*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_cargo_vet.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_pre_push.py'
-      - python3 scripts/_tests.py engine
+      - python3 -W error -m unittest discover -s scripts -p 'test_prebuilt.py'
+      - python3 scripts/_tests.py engine --no-bin-tests
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
       - cargo test --workspace --locked export_ -- --ignored
@@ -146,18 +155,46 @@ steps:
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
   # The PostgreSQL backend: sakka-db and the engine against the postgres
-  # service, with the same isolation passes as test-engine.
+  # service, with the same isolation passes as test-engine. It builds with
+  # other features than test-engine, which runs at the same time, so it has its
+  # own target directory: in a shared one each step waits for the other's
+  # build lock, and both write target/debug/examples/compiler_probe.
   test-engine-postgres:
     image: rust:1.94-bookworm
     when: *rust_changes
-    environment:
+    environment: &postgres_tests
       <<: *cargo_network
+      CARGO_TARGET_DIR: target/postgres
       SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - python3 scripts/_tests.py postgres
+      - python3 scripts/_tests.py postgres --no-bin-tests
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+
+  # The binaries' unit tests, mostly sakka's own, take most of the engine test
+  # time. test-engine and test-engine-postgres build them and run every other
+  # test; these two steps run them from the same target directory one stage
+  # later, beside test-browser, which would otherwise wait for both engine
+  # steps. A failed first part skips its second part.
+
+  test-engine-bins:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment: *cargo_network
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py engine --bin-tests
+    depends_on: [test-engine]
+
+  test-engine-postgres-bins:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment: *postgres_tests
+    commands:
+      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - python3 scripts/_tests.py postgres --bin-tests
+    depends_on: [test-engine-postgres]
 
 
   test-web:
@@ -189,8 +226,9 @@ steps:
   # ── Release builds (tags) ──────────────────────────────────────────────
   # Each build has its own Cargo target directory, because a cross build locks
   # the host's release directory as well as its target's, and the other build
-  # would wait for that lock. test-engine uses the default target/, and
-  # scripts/_tinymist.py sets its own directory under target/tools/.
+  # would wait for that lock. test-engine uses the default target/,
+  # test-engine-postgres target/postgres, and scripts/_tinymist.py sets its own
+  # directory under target/tools/.
 
   build-amd64:
     image: rust:1.94-bookworm
@@ -201,23 +239,44 @@ steps:
       CARGO_TARGET_DIR: target/amd64
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
-      - sh scripts/cargo-cyclonedx/install.sh
-      - cargo build --release --locked --features s3,analytics,monitor
-      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
+      # Only the sakka package: the release does not ship the workspace's
+      # baitai and baitai-hub binaries.
+      - cargo build --release --locked -p sakka --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/amd64/release/sakka dist/sakka-linux-x86_64
+    depends_on: [build-web]
+
+  # The SBOM lists the amd64 build's dependencies, which Cargo's metadata
+  # gives without compiling them. Building and testing the SBOM tool takes
+  # about 6 min, so it runs beside the binary builds instead of before one.
+  build-sbom:
+    image: rust:1.94-bookworm
+    when:
+      - event: tag
+    environment: *cargo_network
+    commands:
+      - export PATH="$PWD/target/tools/bin:$PATH"
+      - python3 scripts/_prebuilt.py install cargo-cyclonedx target/tools/bin/cargo-cyclonedx
+      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features s3,analytics,monitor
+      - mkdir -p dist
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
+    # The SBOM does not read web/dist; this keeps it in the builds' stage.
     depends_on: [build-web]
 
   build-tinymist:
     image: rust:1.94-bookworm
     when:
       - event: tag
-    environment: *cargo_network
+    environment: &tinymist_environment
+      <<: *cargo_network
+      # scripts/_tinymist.py builds with four jobs unless this is set.
+      CARGO_BUILD_JOBS: default
     commands: &tinymist_commands
       - apt-get update -qq && apt-get install -yqq python3 git
       - python3 -W error -m unittest discover -s scripts -p 'test_tinymist.py'
-      - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64
+      # Downloads the build pinned in scripts/prebuilt.json when the Tinymist
+      # inputs still match it; builds from source otherwise.
+      - python3 scripts/_prebuilt.py install tinymist-sakka dist/tinymist-sakka-linux-x86_64
       - python3 scripts/_tinymist.py --output dist/tinymist-sakka-linux-x86_64 --check
     # Tinymist does not read web/dist; this keeps it in the other builds' stage.
     depends_on: [build-web]
@@ -241,7 +300,7 @@ steps:
         TOML
       - export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-linux-gnu
       - export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
-      - cargo build --release --locked --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
+      - cargo build --release --locked -p sakka --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/arm64/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
     depends_on: [build-web]
@@ -293,7 +352,8 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, test-engine, test-engine-postgres, test-web, build-amd64, build-arm64, test-browser]
+    depends_on: [audit-deps, test-engine, test-engine-postgres, test-engine-bins, test-engine-postgres-bins, test-web,
+                 build-amd64, build-arm64, build-sbom, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 
@@ -316,6 +376,22 @@ steps:
         - dist/checksums-sha256.txt
         - dist/checksums-sha256.txt.minisig
       title: "${CI_COMMIT_TAG}"
+    depends_on: [sign]
+
+  # Uploads the executables that this run built from source to Codeberg's
+  # package registry and prints the command that pins each one in
+  # scripts/prebuilt.json. Later runs then download them instead of building
+  # them. codeberg_package_token needs only package write access.
+  publish-prebuilt:
+    image: alpine
+    when:
+      - event: tag
+    environment:
+      CODEBERG_PACKAGE_TOKEN:
+        from_secret: codeberg_package_token
+    commands:
+      - apk add --no-cache python3
+      - python3 scripts/_prebuilt.py publish dist/tinymist-sakka.json target/tools/bin/*.json
     depends_on: [sign]
 
   # ── Publish container image ───────────────────────────────────────────────
@@ -361,7 +437,7 @@ steps:
     when:
       - event: manual
         branch: main
-    environment: *cargo_network
+    environment: *tinymist_environment
     commands: *tinymist_commands
     depends_on: [prepare-existing-release]
 

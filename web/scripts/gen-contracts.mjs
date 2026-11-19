@@ -7,12 +7,13 @@
 // Rust -> JSON -> TS chain).
 // @sinclair/typebox + schema2typebox are exact-pinned: a version bump can change the emitted format and would spuriously trip the staleness gate.
 import { schema2typebox } from 'schema2typebox'
-import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, unlink } from 'node:fs/promises'
 import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizeSchema } from './schema-contracts.mjs'
 import { hasRecursiveReferences, recursiveContract } from './recursive-contracts.mjs'
 import { pureContracts } from './pure-contracts.mjs'
+import { writeIfChanged } from './write-if-changed.mjs'
 
 const webDir = fileURLToPath(new URL('..', import.meta.url))
 const schemaDir = join(webDir, '..', 'engine', 'schema')
@@ -45,7 +46,7 @@ for (const file of files) {
     ? recursiveContract(normalized)
     : await schema2typebox({ input })
   const stem = basename(file, '.json')
-  await writeFile(join(outDir, `${stem}.tb.ts`), pureContracts(code))
+  await writeIfChanged(join(outDir, `${stem}.tb.ts`), pureContracts(code))
   // Export name = the schema's title (PascalCase root struct name).
   const title = JSON.parse(input).title
   names.push({ stem, title })
@@ -65,7 +66,7 @@ const barrel = [
   ...names.map(({ stem, title }) => `export { ${title} } from './${stem}.tb'`),
   '',
 ].join('\n')
-await writeFile(join(outDir, 'index.ts'), barrel)
+await writeIfChanged(join(outDir, 'index.ts'), barrel)
 console.log('generated index.ts')
 
 // Settings manifest metadata: a flat data array, not a JSON-Schema document,
@@ -152,5 +153,5 @@ const manifestTs = [
   "export type SettingScope = SettingsManifestEntry['scope']",
   '',
 ].join('\n')
-await writeFile(join(outDir, 'settings-manifest.ts'), manifestTs)
+await writeIfChanged(join(outDir, 'settings-manifest.ts'), manifestTs)
 console.log('generated settings-manifest.ts')
