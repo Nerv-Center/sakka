@@ -672,3 +672,47 @@ async fn page_preview_uses_the_space_theme_instead_of_the_site_default() {
         .await;
     assert!(fixture.page(&preview).await.contains("data-lantern-page"));
 }
+
+#[tokio::test]
+async fn page_failure_keeps_the_template_error_cause() {
+    let fixture = Fixture::new("public").await;
+    fixture.use_theme("{{ no_such_variable }}").await;
+    let draft = document("Lantern", "Lantern text");
+    let post = fixture.save("entry", draft.clone()).await;
+    let envelope = SourceEnvelope::from_draft(&draft)
+        .unwrap()
+        .without_root_keys(&["draft", "publish_at"])
+        .unwrap();
+    let sources = Arc::new(
+        crate::mutation_store::recovery::read(&fixture.state.project_dir, &fixture.state.pool)
+            .await
+            .unwrap(),
+    );
+    let user = crate::api::auth::AuthUser {
+        id: fixture.uid,
+        username: "preview-owner".into(),
+        role: "user".into(),
+    };
+    let error = crate::api::post_documents::preview_page::render_page(
+        &fixture.state,
+        &user,
+        sources,
+        post.location,
+        post.post_id,
+        envelope,
+        "<p>Lantern text</p>".into(),
+        fixture
+            .state
+            .preview_semaphore
+            .clone()
+            .try_acquire_owned()
+            .unwrap(),
+    )
+    .await
+    .unwrap_err();
+    let detail = format!("{error:#}");
+    assert!(
+        detail.contains("no_such_variable"),
+        "template error cause missing: {detail}"
+    );
+}

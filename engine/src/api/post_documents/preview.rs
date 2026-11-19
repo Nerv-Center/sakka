@@ -15,6 +15,7 @@ use crate::{
     },
     serve::AppState,
 };
+use anyhow::Context;
 use axum::{
     Extension, Json,
     extract::{Path, State},
@@ -150,29 +151,23 @@ async fn render(
                 .clone()
                 .try_acquire_owned()
                 .map(|permit| (location, permit))
-                .map_err(|_| {
-                    AuthoringError::new(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "unavailable",
-                        "Preview server busy. Try again.",
-                    )
-                })
+                .context("Preview server busy")
         })
     } else {
         None
     };
+    let page_sources = matches!(page_request, Some(Ok(_))).then(|| sources.clone());
     let (input, page_request) = tokio::task::spawn_blocking(move || {
         let source = SourceEnvelope::from_draft(&document)?;
         let input = compile_inputs(&source)?;
-        let page_request = page_request.map(|request| -> Result<_, AuthoringError> {
+        let page_request = page_request.map(|request| -> anyhow::Result<_> {
             let (location, permit) = request?;
             let mut draft = document.clone();
             if draft.metadata.visibility == "private" {
                 draft.metadata.visibility = "unlisted".into();
             }
             let envelope = SourceEnvelope::from_draft(&draft)
-                .and_then(|envelope| envelope.without_root_keys(&["draft", "publish_at"]))
-                .map_err(store::DocumentError::from)?;
+                .and_then(|envelope| envelope.without_root_keys(&["draft", "publish_at"]))?;
             Ok((location, permit, envelope))
         });
         Ok::<_, sakka_content::source_error::SourceError>((input, page_request))
@@ -186,7 +181,6 @@ async fn render(
         )
     })?
     .map_err(store::DocumentError::from)?;
-    let page_sources = page.then(|| sources.clone());
     let context = preview_context::inputs(&state, input.body.len(), sources).await?;
     let dependency_fingerprint = context.fingerprint.clone();
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
@@ -213,10 +207,11 @@ async fn render(
         Err(CompileError::Source(message)) => (None, vec![PreviewDiagnostic { message }]),
         Err(error) => return Err(compiler_error(error)),
     };
-    let page_url = match (page_request, html.as_ref(), page_sources) {
-        (Some(request), Some(compiled), Some(sources)) => {
+    let page_url = match (page_request, html.as_ref()) {
+        (Some(request), Some(compiled)) => {
             let result = async {
                 let (location, permit, envelope) = request?;
+                let sources = page_sources.context("Preview source snapshot is unavailable")?;
                 preview_page::render_page(
                     &state,
                     &user,
@@ -235,9 +230,7 @@ async fn render(
                 Err(error) => {
                     tracing::warn!(
                         user_id = user.id,
-                        code = error.code,
-                        status = error.status.as_u16(),
-                        error = %error.message,
+                        error = %format!("{error:#}"),
                         "Post page preview failed"
                     );
                     None
