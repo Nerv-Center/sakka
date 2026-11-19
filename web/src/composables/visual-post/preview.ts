@@ -10,7 +10,7 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
   context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument }) {
   const state = shallowRef<PreviewState>({ status: 'idle' })
   const html = computed(() => state.value.status === 'idle' ? '' : state.value.lastGood?.html ?? '')
-  // The page address of the last compile that returned html; cleared when the preview closes, since the address expires.
+  // The page address of the last compile that returned html while the preview was open; cleared when it closes, since the address expires.
   const pageUrl = shallowRef(''), frame = computed(() => pageUrl.value)
   let enabled = false, disposed = false, epoch = 0, fingerprint: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined, abort: AbortController | undefined
@@ -48,7 +48,8 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
         if (result.localRevision !== snapshot.revision || result.dependencyKey !== key) throw new Error('Preview response did not match this article.')
         if (result.dependencyFingerprint !== fingerprint) { fingerprint = undefined; continue }
         const diagnostics = result.diagnostics.map(diagnostic => ({ ...diagnostic, range: { from: 0, to: 0 } }))
-        if (result.html !== null) pageUrl.value = result.pageUrl ?? ''
+        // A closed preview keeps no address: it may have expired by the next open.
+        if (result.html !== null) pageUrl.value = enabled ? result.pageUrl ?? '' : ''
         state.value = result.html === null ? { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood, diagnostics }
           : { status: 'current', revision: snapshot.revision, dependencyKey: key, lastGood: { revision: snapshot.revision, dependencyKey: key, html: result.html }, diagnostics }
         return

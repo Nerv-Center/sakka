@@ -47,7 +47,7 @@ it('requests a page when asked and exposes its address', async () => {
   const session = createSourceSession(documentFixture()), request = vi.fn().mockImplementation(reply('<p>A</p>', '/api/preview/html/t1'))
   const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
   expect(preview.frame.value).toBe('')
-  await preview.compile()
+  preview.setEnabled(true); await preview.compile()
   const body = request.mock.calls[0]![2]
   expect(body.page).toBe(true); expect(body).not.toHaveProperty('category')
   expect(preview.frame.value).toBe('/api/preview/html/t1'); preview.dispose()
@@ -57,7 +57,7 @@ it('keeps the page address when a compile fails and clears it when only the body
   const request = vi.fn().mockImplementationOnce(reply('<p>A</p>', '/api/preview/html/t1')).mockImplementationOnce(reply(null, null))
     .mockRejectedValueOnce(new Error('Compile failed')).mockImplementationOnce(reply('<p>B</p>', null))
   const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
-  await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  preview.setEnabled(true); await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
   await preview.compile(); expect(preview.state.value.status).toBe('error'); expect(preview.frame.value).toBe('/api/preview/html/t1')
   await preview.compile(); expect(preview.state.value.status).toBe('error'); expect(preview.frame.value).toBe('/api/preview/html/t1')
   await preview.compile(); expect(preview.state.value.status).toBe('current'); expect(preview.html.value).toBe('<p>B</p>'); expect(preview.frame.value).toBe('')
@@ -66,9 +66,9 @@ it('keeps the page address when a compile fails and clears it when only the body
 it('clears the page address when the preview is turned off', async () => {
   const session = createSourceSession(documentFixture()), request = vi.fn().mockImplementation(reply('<p>A</p>', '/api/preview/html/t1'))
   const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
-  await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  preview.setEnabled(true); await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
   preview.setEnabled(false); expect(preview.frame.value).toBe('')
-  await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  preview.setEnabled(true); await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
   preview.dispose(); expect(preview.frame.value).toBe('')
 })
 it('previews the body alone when a new draft has no category', async () => {
@@ -79,4 +79,17 @@ it('previews the body alone when a new draft has no category', async () => {
   expect(request.mock.calls[0]![2]).not.toHaveProperty('page'); expect(request.mock.calls[0]![2]).not.toHaveProperty('category')
   category = 'journal'; await preview.compile()
   expect(request.mock.calls[1]![2]).toMatchObject({ page: true, category: 'journal' }); preview.dispose()
+})
+it('a page address that arrives after the preview closes is not kept', async () => {
+  vi.useFakeTimers()
+  const session = createSourceSession(documentFixture()), pending = deferred<DocumentPreview>()
+  const request = vi.fn().mockImplementation(() => pending.promise)
+  const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
+  preview.setEnabled(true); await vi.advanceTimersByTimeAsync(400); await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+  preview.setEnabled(false)
+  const body = request.mock.calls[0]![2]
+  pending.resolve({ localRevision: body.localRevision, dependencyKey: body.dependencyKey, dependencyFingerprint: 'context', html: '<p>A</p>', pageUrl: '/api/preview/html/t1', diagnostics: [] })
+  await vi.waitFor(() => expect(preview.state.value.status).toBe('current'))
+  expect(preview.html.value).toBe('<p>A</p>'); expect(preview.frame.value).toBe('')
+  preview.dispose()
 })
