@@ -1,7 +1,8 @@
 //! Themed draft previews use temporary projects and leave published output intact.
 use super::*;
 use crate::api::post_documents::contracts::{DraftPreviewRequest, PreviewRequest};
-use sakka_content::content::source_envelope::DocumentDraft;
+use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
+use sakka_content::navigation::{Destination, NavigationDraft, NavigationItem};
 use sakka_db::post_documents::{CreateDocumentRequest, PostDocumentState, SaveMode};
 use std::sync::Arc;
 
@@ -132,6 +133,161 @@ impl Fixture {
         )
         .await;
         response_text(response).await
+    }
+
+    async fn rendered_page(&self, post: &PostDocumentState, mut draft: DocumentDraft) -> String {
+        if draft.metadata.visibility == "private" {
+            draft.metadata.visibility = "unlisted".into();
+        }
+        let envelope = SourceEnvelope::from_draft(&draft)
+            .unwrap()
+            .without_root_keys(&["draft", "publish_at"])
+            .unwrap();
+        let sources = Arc::new(
+            crate::mutation_store::recovery::read(&self.state.project_dir, &self.state.pool)
+                .await
+                .unwrap(),
+        );
+        let user = crate::api::auth::AuthUser {
+            id: self.uid,
+            username: "preview-owner".into(),
+            role: "user".into(),
+        };
+        let url = crate::api::post_documents::preview_page::render_page(
+            &self.state,
+            &user,
+            sources,
+            post.location.clone(),
+            post.post_id.clone(),
+            envelope,
+            format!("<p>{}</p>", draft.body),
+            self.state
+                .preview_semaphore
+                .clone()
+                .try_acquire_owned()
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        self.page(&serde_json::json!({"pageUrl": url})).await
+    }
+
+    async fn published_private(&self, slug: &str, title: &str) -> PostDocumentState {
+        let mut draft = document(title, "Private published text");
+        draft.metadata.visibility = "private".into();
+        let post = self.save(slug, draft).await;
+        self.publish(&post).await;
+        let inputs = sakka_db::publications::posts::list_published_inputs(&self.state.pool, None)
+            .await
+            .unwrap();
+        assert!(
+            inputs
+                .posts
+                .iter()
+                .any(|input| input.post_id == post.post_id
+                    && input.envelope.metadata().visibility.as_str() == "private")
+        );
+        post
+    }
+
+    async fn published_future(&self) {
+        let post = self
+            .published_private("future", "Future published title")
+            .await;
+        let mut draft = document("Future published title", "Future published text");
+        draft.metadata.publish_at = Some("2999-01-01T00:00:00Z".into());
+        let envelope = SourceEnvelope::from_draft(&draft).unwrap();
+        std::fs::write(
+            self.tmp.path().join("content/news/general/future.typ"),
+            envelope.raw(),
+        )
+        .unwrap();
+        let outcome = sakka_db::post_documents::record_file_edit(
+            &self.state.pool,
+            &post.location,
+            envelope.raw(),
+            Some(self.uid),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            outcome,
+            sakka_db::post_documents::FileEditOutcome::Recorded { .. }
+        ));
+        let inputs = sakka_db::publications::posts::list_published_inputs(&self.state.pool, None)
+            .await
+            .unwrap();
+        assert!(
+            inputs
+                .posts
+                .iter()
+                .any(|input| input.post_id == post.post_id
+                    && input.envelope.metadata().publish_at.as_deref()
+                        == Some("2999-01-01T00:00:00Z"))
+        );
+    }
+
+    async fn publish_navigation(&self) {
+        let draft = NavigationDraft {
+            menus: [(
+                "header".into(),
+                vec![NavigationItem {
+                    id: "map".into(),
+                    label: "Lantern Map".into(),
+                    target: Destination::Url {
+                        url: "https://example.com/map".into(),
+                    },
+                    section_id: None,
+                    new_tab: false,
+                    icon: None,
+                }],
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let saved = sakka_db::test_support::space_write(&self.state.pool, "news")
+            .await
+            .save_navigation(&draft, 0)
+            .await
+            .unwrap()
+            .unwrap();
+        let operation = sakka_db::test_support::space_write(&self.state.pool, "news")
+            .await
+            .enqueue_navigation_publication(saved.revision, &uuid::Uuid::new_v4().to_string())
+            .await
+            .unwrap()
+            .unwrap();
+        sakka_db::publications::start(
+            &self.state.pool,
+            &operation.id,
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await
+        .unwrap();
+        sakka_db::publications::succeed(&self.state.pool, &operation.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            sakka_db::space_navigation::list_published(&self.state.pool)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    async fn use_theme(&self, template: &str) {
+        let theme = self.tmp.path().join("themes/lantern");
+        std::fs::create_dir(&theme).unwrap();
+        std::fs::write(
+            theme.join("theme.toml"),
+            "name = \"Lantern\"\ninherits = \"vanilla-base\"\n",
+        )
+        .unwrap();
+        std::fs::write(theme.join("post.html"), template).unwrap();
+        sakka_db::theme_assignments::set(&self.state.pool, "space.news", "lantern")
+            .await
+            .unwrap();
     }
 }
 
@@ -311,12 +467,29 @@ async fn page_preview_leaves_out_other_unpublished_posts() {
     .await
     .unwrap();
     assert!(hidden.published_revision.is_none());
+    fixture
+        .published_private("private", "Published private title")
+        .await;
+    fixture.published_future().await;
+    fixture.use_theme("{% extends \"base.html\" %}{% block content %}{{ post.body | safe }}<span data-post-count=\"{{ category.post_count }}\"></span>{% for item in recent_posts %}{{ item.title }}{% endfor %}{% endblock %}").await;
+    let rendered = fixture
+        .rendered_page(&post, document("Lantern", "Visible lantern text"))
+        .await;
+    assert!(
+        rendered.contains("data-post-count=\"1\""),
+        "future post reached the graph: {rendered}"
+    );
+    assert!(!rendered.contains("Published private title"));
+    assert!(!rendered.contains("Future published title"));
     let preview = fixture
         .preview(&format!("/post-documents/{}/preview", post.post_id), body)
         .await;
     let page = fixture.page(&preview).await;
     assert!(page.contains("Visible lantern text"));
     assert!(!page.contains("Other unpublished title"));
+    assert!(!page.contains("Published private title"));
+    assert!(!page.contains("Future published title"));
+    assert!(page.contains("data-post-count=\"1\""));
 }
 
 #[tokio::test]
@@ -346,12 +519,25 @@ async fn page_preview_of_a_private_post_in_a_private_space_renders() {
     let mut other = document("Other private title", "Other private text");
     other.metadata.visibility = "private".into();
     fixture.save("other", other).await;
+    fixture
+        .published_private("published-private", "Published private title")
+        .await;
+    let rendered = fixture.rendered_page(&post, document_private()).await;
+    assert!(rendered.contains("Private lantern text"));
+    assert!(!rendered.contains("Published private title"));
     let preview = fixture
         .preview(&format!("/post-documents/{}/preview", post.post_id), body)
         .await;
     let page = fixture.page(&preview).await;
     assert!(page.contains("Private lantern text"));
     assert!(!page.contains("Other private title"));
+    assert!(!page.contains("Published private title"));
+}
+
+fn document_private() -> DocumentDraft {
+    let mut draft = document("Private lantern", "Private lantern text");
+    draft.metadata.visibility = "private".into();
+    draft
 }
 
 #[tokio::test]
@@ -373,4 +559,116 @@ async fn page_preview_of_an_unsaved_draft_in_an_unknown_category_is_refused() {
     assert_eq!(error["code"], "invalid");
     assert_eq!(error["error"], "Choose a category of this space");
     assert!(fixture.state.preview_store.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn page_preview_shows_the_space_navigation_menu() {
+    let fixture = Fixture::new("public").await;
+    fixture.publish_navigation().await;
+    let draft = document("Lantern", "Lantern text");
+    let post = fixture.save("entry", draft.clone()).await;
+    let rendered = fixture.rendered_page(&post, draft.clone()).await;
+    assert!(
+        rendered.contains("Lantern Map"),
+        "published menu missing from preview"
+    );
+    let preview = fixture
+        .preview(
+            &format!("/post-documents/{}/preview", post.post_id),
+            saved_body(draft, true),
+        )
+        .await;
+    assert!(fixture.page(&preview).await.contains("Lantern Map"));
+}
+
+#[tokio::test]
+async fn a_busy_page_renderer_still_returns_the_body_preview() {
+    let fixture = Fixture::new("public").await;
+    let draft = document("Lantern", "Busy lantern text");
+    let post = fixture.save("entry", draft.clone()).await;
+    let _permits = fixture
+        .state
+        .preview_semaphore
+        .clone()
+        .acquire_many_owned(fixture.state.preview_semaphore.available_permits() as u32)
+        .await
+        .unwrap();
+    let preview = fixture
+        .preview(
+            &format!("/post-documents/{}/preview", post.post_id),
+            saved_body(draft, true),
+        )
+        .await;
+    assert!(
+        preview["html"]
+            .as_str()
+            .unwrap()
+            .contains("Busy lantern text")
+    );
+    assert_eq!(preview["pageUrl"], serde_json::Value::Null);
+    assert!(fixture.state.preview_store.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn page_preview_with_a_compile_diagnostic_returns_no_page_url() {
+    let fixture = Fixture::new("public").await;
+    let post = fixture
+        .save("entry", document("Lantern", "Saved text"))
+        .await;
+    let preview = fixture
+        .preview(
+            &format!("/post-documents/{}/preview", post.post_id),
+            saved_body(document("Lantern", "#let = ("), true),
+        )
+        .await;
+    assert!(preview["html"].is_null());
+    assert_eq!(preview["pageUrl"], serde_json::Value::Null);
+    assert!(!preview["diagnostics"].as_array().unwrap().is_empty());
+    assert!(fixture.state.preview_store.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn page_preview_of_an_unsaved_draft_without_a_category_is_refused() {
+    let fixture = Fixture::new("public").await;
+    let mut body = new_body(document("Lantern", "Lantern text"), "general");
+    body.as_object_mut().unwrap().remove("category");
+    let response = fixture
+        .router
+        .clone()
+        .oneshot(post_request(
+            "/spaces/news/post-documents/preview",
+            Some(&fixture.token),
+            body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let error = json_body(response).await;
+    assert_eq!(error["code"], "invalid");
+    assert_eq!(error["error"], "Choose a category for the preview");
+    assert!(fixture.state.preview_store.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn page_preview_uses_the_space_theme_instead_of_the_site_default() {
+    let fixture = Fixture::new("public").await;
+    fixture.use_theme("{% extends \"base.html\" %}{% block content %}<main data-lantern-page>Lantern theme only{{ post.body | safe }}</main>{% endblock %}").await;
+    assert_eq!(
+        crate::site_themes::default_theme(&fixture.state.pool, fixture.tmp.path())
+            .await
+            .unwrap(),
+        "vanilla-base"
+    );
+    let draft = document("Lantern", "Lantern text");
+    let post = fixture.save("entry", draft.clone()).await;
+    let rendered = fixture.rendered_page(&post, draft.clone()).await;
+    assert!(rendered.contains("data-lantern-page"));
+    assert!(rendered.contains("Lantern theme only"));
+    let preview = fixture
+        .preview(
+            &format!("/post-documents/{}/preview", post.post_id),
+            saved_body(draft, true),
+        )
+        .await;
+    assert!(fixture.page(&preview).await.contains("data-lantern-page"));
 }

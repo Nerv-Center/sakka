@@ -20,6 +20,7 @@ use sakka_content::{
     render::{pages, templates::TemplateEngine},
 };
 use std::sync::Arc;
+use tokio::sync::OwnedSemaphorePermit;
 
 pub(crate) async fn render_page(
     state: &Arc<AppState>,
@@ -29,36 +30,26 @@ pub(crate) async fn render_page(
     post_id: String,
     envelope: SourceEnvelope,
     compiled: String,
+    permit: OwnedSemaphorePermit,
 ) -> Result<String, AuthoringError> {
-    let permit = state
-        .preview_semaphore
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| {
-            AuthoringError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "unavailable",
-                "Preview server busy. Try again.",
-            )
-        })?;
     let mut config = crate::site_config::load(&state.project_dir)
         .await
-        .map_err(crate::api::ApiError::from)?;
+        .map_err(page_error)?;
     config.apply_overrides(
         &sakka_db::settings::get_site_overrides(&state.pool)
             .await
-            .map_err(crate::api::ApiError::from)?,
+            .map_err(page_error)?,
     );
     config.nav_links = sakka_db::settings::get(&state.pool, sakka_db::settings::NAV_LINKS)
         .await
-        .map_err(crate::api::ApiError::from)?
+        .map_err(page_error)?
         .map(|json| serde_json::from_str(&json))
         .transpose()
-        .map_err(crate::api::ApiError::from)?
+        .map_err(page_error)?
         .unwrap_or_else(|| config.nav_links.clone());
     config.nav_pages = sakka_db::pages::list_full(&state.pool)
         .await
-        .map_err(crate::api::ApiError::from)?
+        .map_err(page_error)?
         .into_iter()
         .filter(|page| page.in_nav)
         .map(|page| sakka_content::config::NavLink {
@@ -70,7 +61,22 @@ pub(crate) async fn render_page(
     let snippets = catalog::load_snippets(&state.pool).await?;
     let sidebars = sakka_db::sidebars::list_published(&state.pool)
         .await
-        .map_err(crate::api::ApiError::from)?;
+        .map_err(page_error)?;
+    let portals = sakka_db::space_portals::list_published(&state.pool)
+        .await
+        .map_err(page_error)?;
+    let owned = sakka_content::navigation::identity::OwnedSnapshots {
+        portals: vec![],
+        pages: sakka_db::space_pages::list_published(&state.pool)
+            .await
+            .map_err(page_error)?,
+        navigation: sakka_db::space_navigation::list_published(&state.pool)
+            .await
+            .map_err(page_error)?,
+        references: sakka_db::space_exports::references(&state.pool)
+            .await
+            .map_err(page_error)?,
+    };
     let mut preloaded = preview::context::preload(state).await?;
     if let Some(space) = preloaded.spaces.get_mut(&location.space)
         && !space.visibility.is_readable_without_role()
@@ -82,11 +88,8 @@ pub(crate) async fn render_page(
     let (html, script_sources, theme, _permit) =
         tokio::task::spawn_blocking(move || -> Result<_, AuthoringError> {
             let _sources = capture;
-            let mut overlay = preloaded
-                .post_inputs
-                .as_deref()
-                .ok_or_else(page_failed)?
-                .clone();
+            let mut overlay =
+                Arc::unwrap_or_clone(preloaded.post_inputs.take().ok_or_else(page_failed)?);
             overlay
                 .posts
                 .retain(|post| post.post_id != post_id && post.location != location);
@@ -98,7 +101,9 @@ pub(crate) async fn render_page(
             preloaded.post_inputs = Some(Arc::new(overlay));
             let mut graph =
                 ContentGraph::load(&project.join("content"), config, false, Some(&preloaded))
-                    .map_err(crate::api::ApiError::from)?;
+                    .map_err(page_error)?;
+            graph.set_portals(&portals).map_err(page_error)?;
+            graph.set_owned_snapshots(owned).map_err(page_error)?;
             let id = graph
                 .all_content()
                 .into_iter()
@@ -111,7 +116,7 @@ pub(crate) async fn render_page(
                         && post.slug == location.slug)
                         .then_some(id)
                 })
-                .ok_or_else(|| AuthoringError::invalid("Choose a category of this space"))?;
+                .ok_or_else(page_failed)?;
             let (_, space) = graph.parent_space_of_content(id);
             let theme = space
                 .config
@@ -128,12 +133,10 @@ pub(crate) async fn render_page(
                         true,
                     )?))
                 })
-                .map_err(crate::api::ApiError::from)?;
+                .map_err(page_error)?;
             graph.set_compiled_html(id, compiled);
-            let mut html =
-                pages::render_post_page(&engine, &graph, id).map_err(crate::api::ApiError::from)?;
-            preview::append_site_snippets(&mut html, &snippets, false)
-                .map_err(crate::api::ApiError::from)?;
+            let mut html = pages::render_post_page(&engine, &graph, id).map_err(page_error)?;
+            preview::append_site_snippets(&mut html, &snippets, false).map_err(page_error)?;
             if html.len() > 10 * 1024 * 1024 {
                 return Err(AuthoringError::new(
                     StatusCode::PAYLOAD_TOO_LARGE,
@@ -146,7 +149,7 @@ pub(crate) async fn render_page(
                 &theme,
                 graph.config().theme(),
             )
-            .map_err(crate::api::ApiError::from)?;
+            .map_err(page_error)?;
             Ok((html, script_sources, theme, permit))
         })
         .await
@@ -161,5 +164,13 @@ fn page_failed() -> AuthoringError {
         StatusCode::SERVICE_UNAVAILABLE,
         "unavailable",
         "Preview page failed. Try again.",
+    )
+}
+
+fn page_error(error: impl std::fmt::Display) -> AuthoringError {
+    AuthoringError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+        error.to_string(),
     )
 }

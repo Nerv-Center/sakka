@@ -39,7 +39,7 @@ pub(crate) async fn preview_new(
     Json(body): Json<DraftPreviewRequest>,
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
     let credential = writer(&state, &user, &headers)?;
-    if body.page {
+    let location = if body.page {
         let category = body
             .category
             .as_deref()
@@ -50,19 +50,22 @@ pub(crate) async fn preview_new(
         if !categories.iter().any(|row| row.slug == category) {
             return Err(AuthoringError::invalid("Choose a category of this space"));
         }
-    }
-    let location = PostLocation {
-        space,
-        category: body.category.unwrap_or_default(),
-        slug: format!(
-            "preview-{}",
-            body.draft_session_id.chars().take(8).collect::<String>()
-        ),
+        Some(PostLocation {
+            space: space.clone(),
+            category: category.to_owned(),
+            slug: format!(
+                "preview-{}",
+                body.draft_session_id.chars().take(8).collect::<String>()
+            ),
+        })
+    } else {
+        None
     };
     render(
         state,
         user,
         credential.actor(),
+        space,
         location,
         uuid::Uuid::new_v4().to_string(),
         body.page,
@@ -84,11 +87,13 @@ pub(crate) async fn preview(
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
     let credential = writer(&state, &user, &headers)?;
     let saved = store::get_document(&state.pool, &reader(&user), &post).await?;
+    let space = saved.location.space.clone();
     render(
         state,
         user,
         credential.actor(),
-        saved.location,
+        space,
+        body.page.then_some(saved.location),
         saved.post_id,
         body.page,
         SourceTarget::Post { post_id: post },
@@ -102,7 +107,8 @@ async fn render(
     state: Arc<AppState>,
     user: AuthUser,
     actor: GrantActor<'_>,
-    location: PostLocation,
+    space: String,
+    location: Option<PostLocation>,
     post_id: String,
     page: bool,
     target: SourceTarget,
@@ -123,7 +129,7 @@ async fn render(
     candidates::validate_preview(
         &state.pool,
         actor,
-        &location.space,
+        &space,
         &target,
         &document.table_sources,
         chrono::Utc::now().timestamp(),
@@ -137,19 +143,39 @@ async fn render(
             "Preview rate limit exceeded. Try again.",
         ));
     }
-    let (input, envelope) = tokio::task::spawn_blocking(move || {
+    let page_request = if page {
+        location.map(|location| {
+            state
+                .preview_semaphore
+                .clone()
+                .try_acquire_owned()
+                .map(|permit| (location, permit))
+                .map_err(|_| {
+                    AuthoringError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "unavailable",
+                        "Preview server busy. Try again.",
+                    )
+                })
+        })
+    } else {
+        None
+    };
+    let (input, page_request) = tokio::task::spawn_blocking(move || {
         let source = SourceEnvelope::from_draft(&document)?;
         let input = compile_inputs(&source)?;
-        let envelope = if page {
+        let page_request = page_request.map(|request| -> Result<_, AuthoringError> {
+            let (location, permit) = request?;
             let mut draft = document.clone();
             if draft.metadata.visibility == "private" {
                 draft.metadata.visibility = "unlisted".into();
             }
-            Some(SourceEnvelope::from_draft(&draft)?.without_root_keys(&["draft", "publish_at"])?)
-        } else {
-            None
-        };
-        Ok::<_, sakka_content::source_error::SourceError>((input, envelope))
+            let envelope = SourceEnvelope::from_draft(&draft)
+                .and_then(|envelope| envelope.without_root_keys(&["draft", "publish_at"]))
+                .map_err(store::DocumentError::from)?;
+            Ok((location, permit, envelope))
+        });
+        Ok::<_, sakka_content::source_error::SourceError>((input, page_request))
     })
     .await
     .map_err(|_| {
@@ -160,7 +186,8 @@ async fn render(
         )
     })?
     .map_err(store::DocumentError::from)?;
-    let context = preview_context::inputs(&state, input.body.len(), sources.clone()).await?;
+    let page_sources = page.then(|| sources.clone());
+    let context = preview_context::inputs(&state, input.body.len(), sources).await?;
     let dependency_fingerprint = context.fingerprint.clone();
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let cancel = CancelSignal::default();
@@ -186,19 +213,37 @@ async fn render(
         Err(CompileError::Source(message)) => (None, vec![PreviewDiagnostic { message }]),
         Err(error) => return Err(compiler_error(error)),
     };
-    let page_url = match (envelope, html.as_ref()) {
-        (Some(envelope), Some(compiled)) => Some(
-            preview_page::render_page(
-                &state,
-                &user,
-                sources,
-                location,
-                post_id,
-                envelope,
-                compiled.clone(),
-            )
-            .await?,
-        ),
+    let page_url = match (page_request, html.as_ref(), page_sources) {
+        (Some(request), Some(compiled), Some(sources)) => {
+            let result = async {
+                let (location, permit, envelope) = request?;
+                preview_page::render_page(
+                    &state,
+                    &user,
+                    sources,
+                    location,
+                    post_id,
+                    envelope,
+                    compiled.clone(),
+                    permit,
+                )
+                .await
+            }
+            .await;
+            match result {
+                Ok(url) => Some(url),
+                Err(error) => {
+                    tracing::warn!(
+                        user_id = user.id,
+                        code = error.code,
+                        status = error.status.as_u16(),
+                        error = %error.message,
+                        "Post page preview failed"
+                    );
+                    None
+                }
+            }
+        }
         _ => None,
     };
     Ok(PrivateJson(DocumentPreview {
