@@ -12,8 +12,15 @@ test('the preview dialog shows the themed page', async ({ page }) => {
   await routePostPageApi(page, createDocumentStore())
   // Registered after the editor mocks, so these answer first.
   const previews: Record<string, unknown>[] = []
+  let previewed!: () => void
+  const firstPreview = new Promise<void>(resolve => { previewed = resolve })
+  // The automatic save waits for the first preview, so that preview always goes to the new-draft route.
+  await page.route('**/api/spaces/*/post-documents', async route => {
+    if (route.request().method() === 'POST') await firstPreview
+    await route.fallback()
+  })
   await page.route('**/api/spaces/*/post-documents/preview', async route => {
-    const payload = route.request().postDataJSON(); previews.push(payload)
+    const payload = route.request().postDataJSON(); previews.push(payload); previewed()
     await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context',
       html: '<!doctype html><p>Compiled article</p>', pageUrl: '/api/preview/html/t1', diagnostics: [] } })
   })
