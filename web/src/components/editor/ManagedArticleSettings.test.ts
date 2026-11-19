@@ -227,3 +227,23 @@ it("a parent in the post's own category written without its category shows its t
   await wrapper.get('form').trigger('submit')
   expect(wrapper.emitted('apply')![0]![0]).toMatchObject({ metadata: { parentCategory: null, parentSlug: 'first-winter' } })
 })
+
+it('reads a cover stored as a media address as its library name', async () => {
+  const operations = media()
+  const wrapper = await mountSettings({ metadata: { ...documentFixture().metadata, cover: '/media/blog/cat.png' }, media: operations })
+  expect(operations.resolve).toHaveBeenCalledWith('blog/cat.png')
+  const cover = group(wrapper, 'Cover image')
+  expect(cover.get('img').attributes('src')).toBe('/media/blog/cat.png')
+  expect(cover.get('.cover-name').text()).toBe('cat.png')
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('apply')![0]![0]).toMatchObject({ metadata: { cover: 'blog/cat.png' } })
+})
+
+it('moves focus to Change after choosing a cover, and to Choose image after Remove', async () => {
+  const wrapper = await mountSettings()
+  await button(wrapper, 'Choose image', '.cover')!.trigger('click')
+  wrapper.findComponent(imageDialog).vm.$emit('insert', { name: 'cat.png', url: '/media/blog/cat.png', size: 10, kind: 'image' }); await flushPromises()
+  expect(document.activeElement).toBe(button(wrapper, 'Change', '.cover')!.element)
+  await button(wrapper, 'Remove', '.cover')!.trigger('click'); await flushPromises()
+  expect(document.activeElement).toBe(button(wrapper, 'Choose image', '.cover')!.element)
+})

@@ -23,7 +23,8 @@ const emit = defineEmits<{ close: []; apply: [value: { location: AddressInput; m
 const { t, dateLocale } = usePostPageI18n()
 const addressErrorId = useId(), coverId = useId(), licenceId = useId(), parentId = useId(), scheduleId = useId(), versionsId = useId()
 const slug = ref(props.slug), category = ref(props.category), tags = ref(props.metadata.tags.join(', ')), visibility = ref(props.metadata.visibility), byline = ref(props.metadata.byline), date = ref(props.metadata.date)
-const cover = ref(props.metadata.cover), sticky = ref(props.metadata.sticky), parent = ref({ category: props.metadata.parentCategory, slug: props.metadata.parentSlug })
+/** The old editor stored covers as `/media/<name>`; the library and the engine use `<name>`. */
+const cover = ref(props.metadata.cover?.replace(/^\/media\//, '') ?? null), sticky = ref(props.metadata.sticky), parent = ref({ category: props.metadata.parentCategory, slug: props.metadata.parentSlug })
 /** The picker's empty option is the site default, which the post stores as no licence. */
 const licence = ref(props.metadata.license ?? '')
 const choosingCover = ref(false), choosingParent = ref(false)
@@ -40,7 +41,14 @@ watch(cover, async name => {
   try { url = await props.media.resolve(name) } catch { url = undefined }
   if (request === coverRequest) coverUrl.value = url
 }, { immediate: true })
-function chooseCover(item: MediaItem) { cover.value = item.name; choosingCover.value = false }
+const coverChange = ref<HTMLButtonElement>(), coverChoose = ref<HTMLButtonElement>()
+/** Sets or removes the cover, then focuses the button that replaces the one used. */
+async function setCover(name: string | null) {
+  cover.value = name; choosingCover.value = false
+  await nextTick()
+  ;(name ? coverChange : coverChoose).value?.focus()
+}
+function chooseCover(item: MediaItem) { void setCover(item.name) }
 
 const notes = useSpaceNotesCache(toRef(props, 'space'))
 onMounted(() => { void notes.refresh() })
@@ -90,13 +98,13 @@ function apply() {
           <div v-if="coverUrl" class="cover-thumb"><img :src="coverUrl" alt=""></div>
           <div class="cover-meta">
             <span class="cover-name" :title="cover">{{ coverName }}</span>
-            <button type="button" class="small" @click="choosingCover = true">{{ t('settings.change') }}</button>
-            <button type="button" class="small danger-text" @click="cover = null">{{ t('settings.remove') }}</button>
+            <button ref="coverChange" type="button" class="small" @click="choosingCover = true">{{ t('settings.change') }}</button>
+            <button type="button" class="small danger-text" @click="setCover(null)">{{ t('settings.remove') }}</button>
           </div>
         </template>
         <div v-else class="cover-empty">
           <span class="i-carbon-image" aria-hidden="true"></span>{{ t('settings.noCover') }}
-          <button type="button" class="small" @click="choosingCover = true">{{ t('settings.chooseImage') }}</button>
+          <button ref="coverChoose" type="button" class="small" @click="choosingCover = true">{{ t('settings.chooseImage') }}</button>
         </div>
       </div>
 
