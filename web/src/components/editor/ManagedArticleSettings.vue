@@ -98,7 +98,7 @@ function apply() {
 
       <div class="setting">
         <span :id="licenceId" class="field-name">{{ t('settings.licence') }}</span>
-        <LicensePicker v-model="licence" class="licence" :aria-label="t('settings.licence')" full-width :placeholder="t('settings.siteDefault', { name: defaultLicense })" />
+        <LicensePicker v-model="licence" class="licence" :aria-labelledby="licenceId" :clearable="false" full-width :placeholder="t('settings.siteDefault', { name: defaultLicense })" />
       </div>
 
       <div class="toggle-row">
@@ -163,11 +163,10 @@ button span[class^='i-'] { display: inline-block; flex: none; width: 14px; heigh
 .cover-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; border: 1px dashed var(--admin-border); border-radius: 6px; background: var(--admin-bg); color: var(--admin-muted); font-size: 12px; }
 .cover-empty > span[class^='i-'] { width: 24px; height: 24px; }
 .cover-empty button { margin-top: 6px; }
-.licence :deep(.select-trigger) { width: 100%; min-height: 40px; padding: 9px 11px; font-size: 13px; }
+.licence :deep(.select-trigger) { width: 100%; min-height: 40px; font-size: 13px; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* A 44 px tall touch target around the 20 px switch. */
 .toggle-row :deep(.toggle-switch)::after { content: ''; position: absolute; inset: -12px -4px; }
-.managed-dialog .licence :deep(.select-trigger ~ button) { min-height: 0; padding: 0; border: 0; background: transparent; }
 .parent-row { display: flex; align-items: center; gap: 10px; }
 .parent-name, .parent-none { flex: 1; min-width: 0; overflow: hidden; padding: 9px 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; text-overflow: ellipsis; white-space: nowrap; }
 .parent-none { border-style: dashed; color: var(--admin-muted); }

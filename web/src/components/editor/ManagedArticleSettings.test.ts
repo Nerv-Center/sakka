@@ -79,8 +79,24 @@ it('shows the cover file name without a thumbnail when the library has no such f
 
 it('offers the site default licence by name', async () => {
   const wrapper = await mountSettings()
-  const licence = wrapper.get('button[aria-label="Licence"]')
+  const licence = wrapper.get('.licence .select-trigger')
   expect(licence.text()).toBe('Site default (CC BY 4.0)')
+})
+
+it('names the licence control by its field name, then its value, with no clear button', async () => {
+  const wrapper = await mountSettings({ metadata: { ...documentFixture().metadata, license: 'CC-BY-SA-4.0' } })
+  const licence = wrapper.get('.licence .select-trigger')
+  expect(licence.attributes('aria-label')).toBeUndefined()
+  const ids = licence.attributes('aria-labelledby')!.split(' ')
+  expect(ids.map(id => wrapper.get(`[id="${id}"]`).text())).toEqual(['Licence', 'CC BY-SA 4.0'])
+  expect(wrapper.find('.licence button[aria-label="Clear"]').exists()).toBe(false)
+})
+
+it('shows a licence outside the list and keeps it', async () => {
+  const wrapper = await mountSettings({ metadata: { ...documentFixture().metadata, license: 'My own terms' } })
+  expect(wrapper.get('.licence .select-trigger').text()).toBe('My own terms')
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('apply')![0]![0]).toMatchObject({ metadata: { license: 'My own terms' } })
 })
 
 it('applies pinned, licence, cover and parent into the metadata', async () => {
