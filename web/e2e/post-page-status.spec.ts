@@ -34,3 +34,16 @@ test('discarding changes returns the draft to the live text', async ({ page }) =
   await expect(header.locator('.status-pill .changes')).toHaveCount(0)
   await expect(header.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled()
 })
+
+test('View changes shows text typed a second earlier in the draft column', async ({ page }) => {
+  await page.goto(`${baseURL}/visual-writing-editor.html?published`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  await expect(body).toBeEditable(); await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Typed just now.')
+  await page.waitForTimeout(1_000)
+  await page.locator('.document-header').getByRole('button', { name: 'Published Changes not published' }).click()
+  await page.getByRole('dialog', { name: 'Publication status' }).getByRole('button', { name: 'View changes' }).click()
+  const comparison = page.getByRole('dialog', { name: 'Draft compared with the live post' })
+  await expect(comparison.locator('.diff-column').last()).toContainText('The draft text, not yet published. Typed just now.')
+  const saves = requests.filter(request => request.method === 'PUT' && request.path.includes('/post-documents/'))
+  expect(saves.map(request => (request.body as { kind?: string }).kind)).toEqual(['automatic'])
+})

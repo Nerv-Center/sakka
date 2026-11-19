@@ -935,6 +935,33 @@ it('View changes opens the draft compared with the live post', async () => {
   expect(wrapper.find('.publish-article-title').exists()).toBe(true)
 })
 
+it('View changes first sends an edit made a second earlier, so the draft column holds the text on screen', async () => {
+  const order: string[] = [], flights: SaveFlight[] = []
+  hoisted.transport = async flight => { order.push('save'); flights.push(flight); return { ...publishedState(true, '', '2'), document: flight.requested.document } }
+  vi.mocked(getLiveComparison).mockImplementation(async () => { order.push('compare'); return { liveSource: 'Live', draftSource: 'Typed just now', liveVersion: 3, liveChanged: false, baseSource: null, baseVersion: null } })
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState(true)))
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Typed just now' })
+  await vi.advanceTimersByTimeAsync(1_000)
+  statusPill(wrapper).vm.$emit('view')
+  await vi.advanceTimersByTimeAsync(0); await flushPromises()
+  expect(order).toEqual(['save', 'compare'])
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['automatic'])
+  expect(flights[0]!.requested.document.metadata.summary).toBe('Typed just now')
+  expect(wrapper.findComponent({ name: 'LiveComparisonDialog' }).exists()).toBe(true)
+})
+
+it('View changes still opens the comparison when sending the waiting edit fails', async () => {
+  hoisted.transport = async () => { throw new TypeError('Failed to fetch') }
+  vi.mocked(getLiveComparison).mockResolvedValue({ liveSource: 'Live', draftSource: 'Draft', liveVersion: 3, liveChanged: false, baseSource: null, baseVersion: null })
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState(true)))
+  owner.editMetadata({ summary: 'Not sent' })
+  statusPill(wrapper).vm.$emit('view')
+  await flushPromises()
+  expect(getLiveComparison).toHaveBeenCalledExactlyOnceWith(ids.post)
+  expect(wrapper.findComponent({ name: 'LiveComparisonDialog' }).exists()).toBe(true)
+})
+
 it('has no Attachments button', async () => {
   hoisted.transport = vi.fn()
   const { wrapper } = await mountEditor(markRaw(postFixture()))

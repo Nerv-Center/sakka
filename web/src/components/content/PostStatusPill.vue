@@ -11,8 +11,7 @@ import Badge from '../ui/Badge.vue'
  */
 withDefaults(defineProps<{ status: PostStatus; interactive?: boolean }>(), { interactive: false })
 const emit = defineEmits<{ view: []; discard: []; publish: [] }>()
-// Dates follow the reader's regional format; relative times are words, so they follow the page language.
-const { t, locale } = usePostPageI18n()
+const { t, dateLocale } = usePostPageI18n()
 </script>
 
 <template>
@@ -28,9 +27,9 @@ const { t, locale } = usePostPageI18n()
         <div class="status-popover">
           <dl>
             <div v-if="status.live"><dt>{{ t('postStatus.live') }}</dt><dd>{{ status.live.publishedBy
-              ? t('postStatus.publishedBy', { when: formatDateTime(status.live.publishedAt), name: status.live.publishedBy.name })
-              : t('postStatus.publishedAt', { when: formatDateTime(status.live.publishedAt) }) }}</dd></div>
-            <div v-if="status.draftSavedAt !== null"><dt>{{ t('postStatus.draftLine') }}</dt><dd>{{ t('postStatus.savedAt', { when: formatRelative(status.draftSavedAt, Date.now(), locale) }) }}</dd></div>
+              ? t('postStatus.publishedBy', { when: formatDateTime(status.live.publishedAt, dateLocale), name: status.live.publishedBy.name })
+              : t('postStatus.publishedAt', { when: formatDateTime(status.live.publishedAt, dateLocale) }) }}</dd></div>
+            <div v-if="status.draftSavedAt !== null"><dt>{{ t('postStatus.draftLine') }}</dt><dd>{{ t('postStatus.savedAt', { when: formatRelative(status.draftSavedAt, Date.now(), dateLocale) }) }}</dd></div>
           </dl>
           <div v-if="status.draftDiffers" class="status-actions">
             <button type="button" @click="close(); emit('view')">{{ t('postStatus.view') }}</button>
@@ -44,7 +43,7 @@ const { t, locale } = usePostPageI18n()
       <span class="segment published"><span class="dot" aria-hidden="true"></span>{{ t('postStatus.published') }}</span> <span v-if="status.draftDiffers" class="segment changes"><span class="dot" aria-hidden="true"></span>{{ t('postStatus.changes') }}</span>
     </span>
   </template>
-  <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor) }) }}</Badge>
+  <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>
   <Badge v-else variant="draft" dot>{{ t('postStatus.draft') }}</Badge>
 </template>
 

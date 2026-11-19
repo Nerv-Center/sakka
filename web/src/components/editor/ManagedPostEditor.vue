@@ -248,9 +248,16 @@ const postStatus = computed(() => owner.value?.saved.value?.status ?? (owner.val
 const published = computed(() => postStatus.value?.state === 'published')
 /** A published post with nothing new in its draft has nothing to publish. */
 const nothingToPublish = computed(() => published.value && !postStatus.value?.draftDiffers && !owner.value?.dirty.value)
+/** Sends the waiting change first, without adding a version, so "Your draft" is the text on screen. A failed save still opens what the server has. */
 async function viewChanges() {
-  const saved = owner.value?.saved.value
-  if (!active || !saved || blocked.value) return
+  const current = owner.value
+  if (!active || !current?.saved.value || blocked.value) return
+  await settled()
+  if (!active || owner.value !== current) return
+  if (current.pendingSave.value) await save(true)
+  else if (automaticReady.value && !composing()) await automatic.value?.flush()
+  const saved = current.saved.value
+  if (!active || owner.value !== current || !saved) return
   try { const value = await getLiveComparison(saved.postId); if (active) { comparison.value = value; modal.value = 'compare' } }
   catch (reason) { if (active) feedback.value = failed(reason) }
 }

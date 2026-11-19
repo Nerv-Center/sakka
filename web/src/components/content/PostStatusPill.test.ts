@@ -3,11 +3,12 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostStatus } from '../../api/generated'
-import { formatDateTime } from '../../utils/time-format'
+import { formatDateTime, formatRelative } from '../../utils/time-format'
 import PostStatusPill from './PostStatusPill.vue'
+import { useLocale } from '../../composables/useLocale'
 
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
+afterEach(() => { useLocale().setLocale(null); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
 const publishedAt = 1_794_492_120
 function status(overrides: Partial<PostStatus> = {}): PostStatus {
   return { state: 'published', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
@@ -31,7 +32,7 @@ it('shows one Published pill when the draft matches', async () => {
   expect(wrapper.get('.status-pill').text()).toBe('Published')
   expect(wrapper.find('.status-pill .changes').exists()).toBe(false)
   const popover = await openPopover(wrapper)
-  expect(rows(popover)).toEqual([['Live:', `published ${formatDateTime(publishedAt)} by Mara Lindqvist`], ['Draft:', 'saved 2 minutes ago']])
+  expect(rows(popover)).toEqual([['Live:', `published ${formatDateTime(publishedAt, 'en')} by Mara Lindqvist`], ['Draft:', 'saved 2 minutes ago']])
   expect(popover.querySelectorAll('button')).toHaveLength(0)
 })
 
@@ -61,18 +62,30 @@ it('shows Draft and Scheduled badges', () => {
   expect(draft.find('button').exists()).toBe(false)
   const scheduledFor = '2026-11-14T09:00:00Z'
   const scheduled = mountPill(status({ state: 'scheduled', live: null, scheduledFor }), true)
-  expect(scheduled.text()).toBe('Scheduled: ' + formatDateTime(scheduledFor))
+  expect(scheduled.text()).toBe('Scheduled: ' + formatDateTime(scheduledFor, 'en'))
   expect(scheduled.find('button').exists()).toBe(false)
 })
 
 it('leaves out "by" when nobody is recorded as publisher', async () => {
   const wrapper = mountPill(status({ live: { version: 3, publishedAt, publishedBy: null } }), true)
   const popover = await openPopover(wrapper)
-  expect(rows(popover)[0]).toEqual(['Live:', `published ${formatDateTime(publishedAt)}`])
+  expect(rows(popover)[0]).toEqual(['Live:', `published ${formatDateTime(publishedAt, 'en')}`])
 })
 
 it('is a plain pill without a popover unless interactive', () => {
   const wrapper = mountPill(status({ draftDiffers: true }))
   expect(wrapper.find('button').exists()).toBe(false)
   expect(wrapper.get('.status-pill').text()).toBe('Published Changes not published')
+})
+
+it('formats dates in the site locale when one is set, and in the page language otherwise', async () => {
+  const pageLanguage = await openPopover(mountPill(status(), true))
+  expect(rows(pageLanguage)[0]![1]).toBe(`published ${formatDateTime(publishedAt, 'en')} by Mara Lindqvist`)
+  wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''
+  useLocale().setLocale('de-DE')
+  const site = await openPopover(mountPill(status(), true))
+  expect(rows(site)).toEqual([['Live:', `published ${formatDateTime(publishedAt, 'de-DE')} by Mara Lindqvist`], ['Draft:', `saved ${formatRelative(Math.floor(Date.now() / 1000) - 120, Date.now(), 'de-DE')}`]])
+  expect(formatDateTime(publishedAt, 'de-DE')).not.toBe(formatDateTime(publishedAt, 'en'))
+  const scheduledFor = '2026-11-14T09:00:00Z'
+  expect(mountPill(status({ state: 'scheduled', live: null, scheduledFor })).text()).toBe('Scheduled: ' + formatDateTime(scheduledFor, 'de-DE'))
 })
