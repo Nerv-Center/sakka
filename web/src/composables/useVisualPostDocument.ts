@@ -1,8 +1,11 @@
-/** Managed article ownership, durable recovery and captured saves. Views never own persistence state. */
-import { computed, ref, shallowRef } from 'vue'
+/**
+ * Managed article ownership, durable recovery and captured saves. Views never own persistence state.
+ * The browser keeps a copy of the article only while it differs from the server or a save is pending.
+ */
+import { computed, readonly, ref, shallowRef } from 'vue'
 import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
-import { createRecoveryStore, same, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
+import { createRecoveryStore, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
 import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
@@ -26,15 +29,23 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   recovery.setScope(key)
   if (options.initial && (options.initial.location.space !== options.space || options.target.kind !== 'post' || options.initial.postId !== options.target.postId)) throw new ArticleScopeError()
   const restored = await recovery.readRecovery(key)
+  // A copy equal to the saved draft has nothing to restore. Its revision still starts the session, so later copies stay newer.
+  const stale = !!restored.record && !restored.record.pendingSave && !!options.initial && same(restored.record.snapshot.document, options.initial.document)
+  const left = stale ? await recovery.removeRecovery(key, restored.record!.snapshot.revision).catch(() => undefined) : undefined
+  const reported = stale ? undefined : restored.record
   const initial = restored.record?.snapshot ?? { revision: 0, document: options.initial?.document ?? options.document ?? emptyArticle() }
   const session = createSourceSession(initial.document, initial.revision)
   const snapshot = shallowRef(session.snapshot()), saved = shallowRef(options.initial)
   const target = shallowRef<SourceTarget>({ ...options.target }), busy = ref(false), failure = shallowRef<OwnerFailure | null>(null)
-  const recovered = ref(!!restored.record), conflict = ref(!!restored.record && !!options.initial && restored.record.baseRevision !== options.initial.draftRevision)
+  const recovered = ref(!!reported), conflict = ref(!!reported && !!options.initial && reported.baseRevision !== options.initial.draftRevision)
+  /** A restored copy no one has edited yet: the page must not send it on its own. */
+  const recoveredUntouched = ref(!!reported)
   const recoveryOutcome = shallowRef<RecoveryOutcome>(restored.outcome), pendingSave = shallowRef(restored.record?.pendingSave)
   const lastResult = shallowRef<SaveResult>(), recoveryCurrent = ref(restored.outcome.saved)
   const dirty = computed(() => saved.value ? !same(snapshot.value.document, saved.value.document) : snapshot.value.revision > 0)
   let disposed = false, discarded = false, writeTimer: ReturnType<typeof setTimeout> | undefined, acknowledged: PostDocumentState | undefined
+  /** Revision of the newest copy this owner restored or wrote, which a clean state removes. */
+  let stored = stale && left?.saved ? undefined : restored.record?.snapshot.revision
   const handler = createSaveFlightHandler({ session, recovery, key, requireCreationContext: true,
     baseRevision: restored.record?.baseRevision ?? options.initial?.draftRevision ?? null,
     transport: async flight => { const state = await (options.transport ?? (flight => saveDocumentFlight(options.space, flight)))(flight); acknowledged = state; return state } })
@@ -44,6 +55,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     writeTimer = undefined
     if (disposed || discarded) return recoveryOutcome.value
     const state = handler.state(), captured = session.snapshot()
+    if (!dirty.value && !state.pending && !pendingSave.value) return removeStored(state.key)
+    stored = Math.max(stored ?? 0, captured.revision)
     try {
       const outcome = await recovery.saveRecovery(state.key, { version: 1, baseRevision: state.baseRevision, snapshot: captured })
       if (!disposed) { recoveryOutcome.value = outcome; recoveryCurrent.value = outcome.saved && session.snapshot().revision === captured.revision }
@@ -54,8 +67,17 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       return outcome
     }
   }
+  /** Nothing differs from the server: drop the copy this owner left, if any. A failed removal leaves the copy and reports nothing. */
+  async function removeStored(target: RecoveryKey): Promise<RecoveryOutcome> {
+    const revision = stored
+    if (revision === undefined) return recoveryOutcome.value
+    const outcome = await recovery.removeRecovery(target, revision)
+      .catch((error: unknown): RecoveryOutcome => ({ operation: 'clear', saved: false, error, fallback: { saved: false, storage: null } }))
+    if (outcome.saved) { if (stored === revision) stored = undefined; if (!disposed) recoveryOutcome.value = outcome }
+    return outcome
+  }
   const unsubscribe = session.subscribe(change => {
-    discarded = false
+    discarded = false; recoveredUntouched.value = false
     snapshot.value = { revision: change.revision, document: change.document }; recoveryCurrent.value = false
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     writeTimer = setTimeout(() => { void flushRecovery() }, 200)
@@ -73,6 +95,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (disposed || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
     busy.value = true; failure.value = null; acknowledged = undefined
+    // The save writes the current text to the browser copy before it is sent.
+    stored = Math.max(stored ?? 0, session.snapshot().revision)
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
         : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, { kind, editSession: options.editSession })
@@ -118,7 +142,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       return false
     }
     if (!result.saved) return false
-    discarded = true
+    discarded = true; stored = undefined
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     return true
   }
@@ -129,7 +153,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   }
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
-  return { session, snapshot, saved, target, busy, dirty, recovered, conflict, failure, lastResult, pendingSave,
+  return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), conflict, failure, lastResult, pendingSave,
     recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, clearFailure, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

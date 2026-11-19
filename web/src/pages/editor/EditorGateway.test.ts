@@ -2,15 +2,16 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, isReactive, ref, shallowRef } from 'vue'
 import { resolvePostDocument } from '../../api/post-documents'
+import { getSpace } from '../../api/client'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { fileDraftSession } from '../../editor/visual/recovery'
 import { documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
 import EditorGateway from './EditorGateway.vue'
-vi.mock('../../api/client', () => ({ getSpace: async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' }), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
+vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }), onBeforeLogout: () => () => {} }) }))
 vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
-beforeEach(() => { localStorage.clear(); vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
+beforeEach(() => { localStorage.clear(); vi.mocked(getSpace).mockClear(); vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
 
 it('opens a file post without creating a record or a draft query', async () => {
   const file = { kind: 'file' as const, location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status }
@@ -114,5 +115,43 @@ it('query-only navigation to another draft settles and guards before replacing t
   leave.mockResolvedValue(true)
   await router.push(`/write/blog/journal?draft=${secondId}`); await flushPromises()
   expect(mounted).toEqual([firstId, secondId]); expect(router.currentRoute.value.query.draft).toBe(secondId)
+  wrapper.unmount()
+})
+
+const RestoringEditor = (leave: () => Promise<boolean>, mounted: (string | undefined)[]) => defineComponent({ name: 'ManagedPostEditor', props: { draftSessionId: String, file: Object }, emits: ['restored'],
+  setup(props, { expose }) { mounted.push(props.draftSessionId); expose({ canLeave: leave }); return () => h('div') } })
+it('discarding restored changes of a never-saved draft opens a new empty draft without asking to leave', async () => {
+  const firstId = '11111111-1111-4111-8111-111111111111', leave = vi.fn(async () => false), mounted: (string | undefined)[] = []
+  const Stub = RestoringEditor(leave, mounted)
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push(`/write/blog/journal?draft=${firstId}`); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  expect(mounted).toEqual([firstId])
+  wrapper.findComponent(Stub).vm.$emit('restored', undefined); await flushPromises()
+  const next = router.currentRoute.value.query.draft
+  expect(next).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  expect(next).not.toBe(firstId)
+  expect(router.currentRoute.value.path).toBe('/write/blog/journal')
+  expect(mounted).toEqual([firstId, next])
+  expect(getSpace).toHaveBeenCalledTimes(2)
+  expect(leave).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+it('discarding restored changes of a file post opens the file again', async () => {
+  const file = { kind: 'file' as const, location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status }
+  vi.mocked(resolvePostDocument).mockResolvedValue(file)
+  const leave = vi.fn(async () => false), mounted: (string | undefined)[] = []
+  const Stub = RestoringEditor(leave, mounted)
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(mounted).toHaveLength(1))
+  wrapper.findComponent(Stub).vm.$emit('restored', undefined); await flushPromises()
+  await vi.waitFor(() => expect(mounted).toHaveLength(2))
+  expect(resolvePostDocument).toHaveBeenCalledTimes(2)
+  expect(mounted[1]).toBe(await fileDraftSession('7', file.location))
+  expect(router.currentRoute.value.fullPath).toBe('/write/blog/journal/a-story')
+  expect(wrapper.findComponent(Stub).props('file')).toEqual({ location: file.location, document: file.document, sourceHash: 'abc' })
+  expect(leave).not.toHaveBeenCalled()
   wrapper.unmount()
 })

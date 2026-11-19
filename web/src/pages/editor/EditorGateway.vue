@@ -71,7 +71,18 @@ function saved(state: PostDocumentState) {
   }
   void router.replace({ path }).then(failure => { if (failure) internalScope = undefined }).catch(() => { internalScope = undefined })
 }
-function restored(state: PostDocumentState) { initial.value = markRaw(state); editorKey.value++ }
+/** Opens the given saved draft in a new editor. Without one, a post never saved as a record opens again from the start. */
+async function restored(state: PostDocumentState | undefined) {
+  if (state) { initial.value = markRaw(state); editorKey.value++; return }
+  if (!route.params.slug) {
+    // A new draft id, so the next editor reads no copy. The move is internal: no leave check, no second load.
+    const query = { ...route.query, draft: crypto.randomUUID() }
+    internalScope = routeScope({ params: route.params, query })
+    const failure = await router.replace({ path: route.path, query })
+    if (failure) { internalScope = undefined; return }
+  }
+  await load()
+}
 async function canLeave() { return await editor.value?.canLeave() ?? true }
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(async to => {

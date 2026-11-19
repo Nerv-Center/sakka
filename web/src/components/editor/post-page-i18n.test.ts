@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { defineComponent, h, markRaw, ref } from 'vue'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
-import type { RecoveryOutcome } from '../../editor/visual/recovery'
+import type { RecoveryOutcome, RecoveryStorage } from '../../editor/visual/recovery'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { getDocumentHistory, getDocumentRevision } from '../../api/post-documents'
 import { listTableSources } from '../../api/table-sources'
@@ -34,12 +34,12 @@ vi.mock('@/i18n/locales/post-page.en.json', async importOriginal => {
   return { default: wrap(original.default) }
 })
 
-const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
+const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState>, storage: undefined as undefined | RecoveryStorage }))
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
   const original = await importOriginal<typeof import('../../composables/useVisualPostDocument')>()
   const { createRecoveryStore } = await import('../../editor/visual/recovery')
   return { ...original, useVisualPostDocument: (options: Parameters<typeof original.useVisualPostDocument>[0]) =>
-    original.useVisualPostDocument({ ...options, recovery: createRecoveryStore(memoryStorage()), transport: flight => hoisted.transport(flight) }) }
+    original.useVisualPostDocument({ ...options, recovery: createRecoveryStore(hoisted.storage ?? memoryStorage()), transport: flight => hoisted.transport(flight) }) }
 })
 vi.mock('../../api/post-documents', async importOriginal => ({
   ...await importOriginal<typeof import('../../api/post-documents')>(),
@@ -63,7 +63,7 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
 const toolbar = defineComponent({ name: 'ManagedWritingToolbar', setup: () => () => h('div') })
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { WritingEditor: writing, ManagedWritingToolbar: toolbar } }
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.clearAllMocks() })
+afterEach(() => { hoisted.storage = undefined; wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.clearAllMocks() })
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
 
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
@@ -128,6 +128,14 @@ const components: [string, () => Promise<Element>][] = [
     expect(wrapper.find('.editor-notice').exists()).toBe(true)
     return wrapper.element
   }],
+  ['ManagedPostEditor with restored changes', async () => {
+    const storage = memoryStorage()
+    void storage.write(JSON.stringify(['7', 'blog', 'post', ids.post]), { version: 1, baseRevision: '1', snapshot: { revision: 3, document: documentFixture('Unsent') } })
+    hoisted.storage = storage
+    const wrapper = await mountEditor({ initial: postFixture() })
+    expect(wrapper.findAll('.editor-notice button')).toHaveLength(1)
+    return wrapper.element
+  }],
   ['ManagedPostEditor publish dialog', async () => {
     const wrapper = await mountEditor({ initial: postFixture() })
     await wrapper.get('.document-actions button.primary').trigger('click')
@@ -180,7 +188,7 @@ const components: [string, () => Promise<Element>][] = [
     return wrapper.element
   }],
   ['ManagedManuscriptHead', async () => keep(mount(ManagedManuscriptHead, { props: { metadata: { ...documentFixture().metadata, title: '', byline: 'Ada Lovelace' }, category: 'journal', readingMinutes: 2 }, global })).element],
-  ['ManagedEditorNotice with every action', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦Newer⟧', conflict: true, pending: true, recovery: outcome() }, global })).element],
+  ['ManagedEditorNotice with every action', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦Newer⟧', conflict: true, pending: true, discard: true, recovery: outcome() }, global })).element],
   ['ManagedEditorNotice with details of a recovery copy saved on this device', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), saved: true } }, global })).element],
   ['ManagedEditorNotice with details of a recovery copy that was not saved', async () => keep(mount(ManagedEditorNotice, { props: { message: '⟦x⟧', recovery: { ...outcome(), fallback: { saved: false, storage: null } } }, global })).element],
   ['SourceDiff in the unified layout with a fold', async () => keep(mount(SourceDiff, { props: { before: sourceLines('beta'), after: sourceLines('gamma'), layout: 'unified' }, global })).element],

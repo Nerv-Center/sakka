@@ -29,7 +29,7 @@ import PostPageHeader from './PostPageHeader.vue'
 
 const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[];
   draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
-const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState]; attachments: [] }>()
+const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined]; attachments: [] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
@@ -71,8 +71,14 @@ function noticeText(value: ActionNotice) {
 const error = computed(() => (owner.value?.failure.value ? failureText(owner.value.failure.value) : '') || (actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : feedback.value ? say(feedback.value.key, feedback.value.detail) : ''))
 const headerState = computed(() => owner.value ? saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
   pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }) : 'none')
-const notice = computed(() => ({ message: error.value || (actions.value?.notice.value ? noticeText(actions.value.notice.value) : '') || (owner.value?.storageState.value ? t(storageKeys[owner.value.storageState.value]) : ''), conflict: !!owner.value?.conflict.value,
-  pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value), recovery: owner.value?.recoveryOutcome.value }))
+/** Restored changes with no save pending can be discarded. A pending save shows Retry in the header instead, because it may have reached the server. */
+const restoredChanges = computed(() => !!owner.value?.recovered.value && !owner.value.pendingSave.value)
+const notice = computed(() => {
+  const message = error.value || (actions.value?.notice.value ? noticeText(actions.value.notice.value) : '')
+  return { message: message || (restoredChanges.value ? t('notice.restored') : '') || (owner.value?.storageState.value ? t(storageKeys[owner.value.storageState.value]) : ''),
+    conflict: !!owner.value?.conflict.value, pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value),
+    discard: !message && restoredChanges.value, discardDisabled: blocked.value, recovery: owner.value?.recoveryOutcome.value }
+})
 const binding = computed(() => document.value?.tableSources.find(value => value.id === selectedBinding.value))
 const bindingLabel = computed(() => connections.value.find(value => value.id === selectedBinding.value || value.id === binding.value?.connectionId)?.label)
 const languageServer = computed<LspConfig>(() => ({ enabled: false, projectRootUri: '', ...props.lsp, space: props.space, documentPath: postDocumentPath(props.space, category.value, owner.value?.saved.value?.location.slug ?? '') }))
@@ -93,7 +99,7 @@ const automaticReady = computed(() => {
   const current = owner.value
   if (!current || !actions.value) return false
   const located = !!current.saved.value || (!!current.snapshot.value.document.metadata.title.trim() && !!category.value)
-  return located && (current.dirty.value || !!current.pendingSave.value) && !current.busy.value && !current.conflict.value
+  return located && (current.dirty.value || !!current.pendingSave.value) && !current.recoveredUntouched.value && !current.busy.value && !current.conflict.value
     && current.failure.value?.code !== 'signed_out' && !operationBusy.value && !actions.value.busy.value
 })
 watch(automaticReady, ready => { if (ready) automatic.value?.resume() })
@@ -188,6 +194,27 @@ async function restore(revision: string) {
   } catch (reason) { feedback.value = failed(reason) }
   finally { operationBusy.value = false }
 }
+/** Drops the restored changes and opens the last saved draft, or a new draft for a post that was never saved. */
+async function discardRestored() {
+  await settled()
+  const current = owner.value
+  if (!active || !current || blocked.value || current.pendingSave.value) return
+  operationBusy.value = true
+  try {
+    if (current.dirty.value) {
+      // Store the newest text first, so the conditional removal matches it.
+      await current.flushRecovery()
+      if (!active || owner.value !== current) return
+      // Refused when typing arrived meanwhile or storage failed; the notice stays, with any storage error.
+      if (!await current.discardRecovery(current.session.snapshot().revision)) return
+    }
+    const saved = current.saved.value
+    const latest = saved ? await getPostDocument(saved.postId) : undefined
+    if (!active || owner.value !== current) return
+    emit('restored', latest)
+  } catch (reason) { feedback.value = failed(reason) }
+  finally { operationBusy.value = false }
+}
 async function resolveConflict() {
   const current = owner.value
   if (!current?.saved.value || !window.confirm(t('confirm.keep'))) return
@@ -257,7 +284,7 @@ defineExpose({ canLeave, owner })
       </PostPageHeader>
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
-          <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
+          <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
         </template>
         <template #head>
           <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="modal = 'settings'" @history="$event ? writing?.redo() : writing?.undo()" />
@@ -265,11 +292,11 @@ defineExpose({ canLeave, owner })
       </WritingEditor>
       <template v-else>
         <ManagedWritingToolbar mode="visual" :disabled="true" />
-        <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />
+        <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
         <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">{{ t('status.loading') }}</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
         <p v-else-if="loadError" class="loading-document" role="alert">{{ say(loadError.key, loadError.detail) }}</p>
       </template>
-      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><span v-if="owner?.recovered.value">{{ t('status.recovered') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
+      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="slug" :category="category" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
     <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value" :post-id="owner.saved.value.postId" :space="space" :busy="blocked" @close="closeModal" @restore="restore" />

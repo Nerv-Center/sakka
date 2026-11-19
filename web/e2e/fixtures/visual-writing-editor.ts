@@ -1,4 +1,4 @@
-import { createApp, h, ref } from 'vue'
+import { createApp, h, ref, shallowRef } from 'vue'
 import '../../src/base.css'
 import '../../src/styles/admin-tokens.css'
 import 'virtual:uno.css'
@@ -9,7 +9,7 @@ import i18n from '../../src/i18n'
 import { useAdminTheme } from '../../src/composables/useAdminTheme'
 import type { SourceSnapshot } from '../../src/editor/visual/document-types'
 import type { PostDocumentState } from '../../src/editor/visual/save-flight'
-export type ManagedFixture = { snapshot(): SourceSnapshot | undefined; saved(): PostDocumentState | undefined; backEvents(): number }
+export type ManagedFixture = { snapshot(): SourceSnapshot | undefined; saved(): PostDocumentState | undefined; backEvents(): number; close(): Promise<void> }
 const editor = ref<InstanceType<typeof ManagedPostEditor>>(), params = new URLSearchParams(location.search)
 let initial = params.has('existing') ? postFixture(documentFixture('Hello world\r\n\r\n== A heading\n\nA paragraph with *bold* text.\n\n#custom[keep this exactly]')) : undefined
 if (params.has('stored')) initial = await getPostDocument(ids.post)
@@ -27,5 +27,10 @@ if (params.has('synced') && initial) {
 }
 let backEvents = 0
 useAdminTheme()
-createApp({ setup() { return () => h(ManagedPostEditor, { ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, initial, onBack: () => { backEvents++ } }) } }).use(i18n).mount('#app')
-;(window as Window & { managedFixture: ManagedFixture }).managedFixture = { snapshot: () => editor.value?.owner?.snapshot.value, saved: () => editor.value?.owner?.saved.value, backEvents: () => backEvents }
+// Discarding restored changes opens the given saved draft, or a new draft, in a new editor, as the page does.
+const opened = shallowRef(initial), draftSessionId = ref(ids.draft), editorKey = ref(0)
+function restored(state: PostDocumentState | undefined) { opened.value = state; if (!state) draftSessionId.value = crypto.randomUUID(); editorKey.value++ }
+const app = createApp({ setup() { return () => h(ManagedPostEditor, { key: editorKey.value, ref: editor, userId: '7', author: 'Lea Sørensen', space: 'blog', spaceName: 'Copenhagen', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: draftSessionId.value, initial: opened.value, onBack: () => { backEvents++ }, onRestored: restored }) } }).use(i18n)
+app.mount('#app')
+;(window as Window & { managedFixture: ManagedFixture }).managedFixture = { snapshot: () => editor.value?.owner?.snapshot.value, saved: () => editor.value?.owner?.saved.value, backEvents: () => backEvents,
+  async close() { await editor.value?.owner?.dispose(); app.unmount() } }

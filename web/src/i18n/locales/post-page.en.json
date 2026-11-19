@@ -24,7 +24,6 @@
     "loading": "Loading draft…",
     "wordCount": "{n} word | {n} words",
     "format": "Typst document",
-    "recovered": "Recovered from this device",
     "versions": "Versions"
   },
   "save": {
@@ -52,6 +51,8 @@
     "versions": "Versions",
     "keep": "Keep my changes",
     "retry": "Retry",
+    "restored": "Unsaved changes from this browser were restored.",
+    "discard": "Discard them",
     "storageDetails": "Storage details",
     "operation": "Operation: {operation}",
     "storageSaved": "Saved on this device.",
