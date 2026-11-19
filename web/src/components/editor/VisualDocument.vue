@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{ session: SourceSession; projection: Pro
   writerSelection?: () => RawSelection | undefined }>(), { pasteMode: 'formatted', writerSelection: undefined })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
   mediaSelection: [value: MediaSelection | undefined]; notice: [message: string]
+  /** The style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
+  blockStyle: [style: string]
   /** How many dropped, pasted or chosen files are still uploading; leaving the page stops them. */
   pendingUploads: [count: number] }>()
 const { t, locale } = useWritingEditorI18n()
@@ -34,7 +36,7 @@ let uploads: UploadQueue | undefined, slots: readonly UploadSlot[] = [], dropAt:
 let attachedSession: SourceSession | undefined, revision = 0, unsubscribeRevision: (() => void) | undefined, redrawQueued = false
 let dragFrame = 0, dragCoords: { left: number; top: number } | undefined
 const refreshListeners = new Set<() => void>()
-let mediaSelected: MediaSelection | undefined
+let mediaSelected: MediaSelection | undefined, styleShown: string | undefined
 watch(() => props.refreshStates, () => { for (const listener of refreshListeners) listener() })
 
 async function requestSource(locator: SourceLocator) {
@@ -79,6 +81,17 @@ function reportMediaSelection(docChanged: boolean) {
   if (same && !(next && docChanged)) return
   mediaSelected = next
   emit('mediaSelection', next)
+}
+function reportBlockStyle() {
+  const selected = editor.value?.state.selection
+  let style = ''
+  if (selected && !(selected instanceof NodeSelection)) {
+    const block = selected.$from.parent
+    style = block.type.name === 'heading' ? `h${block.attrs.level}` : block.type.name === 'paragraph' ? 'paragraph' : ''
+  }
+  if (style === styleShown) return
+  styleShown = style
+  emit('blockStyle', style)
 }
 /** Redraws the placeholders and the drop line; they are decorations, so the document does not change. */
 function redraw() {
@@ -198,7 +211,7 @@ onMounted(() => {
   // drop the adapter's own DOM handlers. It goes first so a file drag shows the drop line, not the drop cursor.
   editor.value.registerPlugin(uploadPlugin(uploadView, labels, fileDrags),
     (plugin, plugins) => [plugin, ...plugins])
-  editor.value.on('transaction', ({ transaction }) => reportMediaSelection(transaction.docChanged))
+  editor.value.on('transaction', ({ transaction }) => { reportMediaSelection(transaction.docChanged); reportBlockStyle() })
   attach()
 })
 watch(() => props.session, async () => {

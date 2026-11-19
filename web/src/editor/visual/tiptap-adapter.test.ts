@@ -576,6 +576,20 @@ describe('isolated visual document surface', () => {
     expect(settled).toBe(true)
     expect(wrapper.vm.composing).toBe(false)
   })
+  it('reports the style of the block holding the caret as it moves', async () => {
+    const { body, projection } = projectionFixture('heading-and-paragraph')
+    const { session } = fixture(body, projection)
+    const styles: string[] = []
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media: testMedia, onBlockStyle: (style: string) => styles.push(style) }, attachTo: document.body })
+    wrappers.push(wrapper); await nextTick(); await nextTick()
+    const editor = (wrapper.get('[role="textbox"]').element as HTMLElement & { editor: Editor }).editor
+    select(editor, 2)
+    expect(styles.at(-1)).toBe('h1')
+    select(editor, editor.state.doc.content.size - 1)
+    expect(styles.at(-1)).toBe('paragraph')
+    select(editor, 3)
+    expect(styles.at(-1)).toBe('h1')
+  })
   it('waits for composition before attaching a replacement source session', async () => {
     vi.useFakeTimers()
     const first = fixture('first'), second = fixture('second')

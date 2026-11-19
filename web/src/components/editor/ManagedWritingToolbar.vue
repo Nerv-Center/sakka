@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
-defineProps<{ mode: 'visual' | 'source'; disabled?: boolean }>()
+/** `blockStyle` is the style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
+const props = withDefaults(defineProps<{ mode: 'visual' | 'source'; disabled?: boolean; blockStyle?: string }>(), { disabled: false, blockStyle: 'paragraph' })
 const emit = defineEmits<{ command: [id: string]; mode: []; preview: []; remember: [] }>()
 const { t } = useWritingEditorI18n()
 const insertOpen = ref(false)
 function insert(id: string) { insertOpen.value = false; emit('command', id) }
+// The control shows the caret's block, never the last choice: a change it makes arrives through `blockStyle`.
+function chooseStyle(event: Event) {
+  const select = event.target as HTMLSelectElement
+  emit('command', select.value)
+  select.value = props.blockStyle
+}
 </script>
 <template>
   <div class="writing-toolbar" :aria-label="t('toolbar.label')" @pointerdown="emit('remember')" @keydown.esc="insertOpen = false">
     <div class="format-controls" role="toolbar" :aria-label="t('toolbar.formatting')">
-      <select :aria-label="t('toolbar.paragraphStyle')" :disabled="disabled" @change="emit('command', ($event.target as HTMLSelectElement).value)"><option value="paragraph">{{ t('toolbar.paragraph') }}</option><option value="h1">{{ t('toolbar.heading1') }}</option><option value="h2">{{ t('toolbar.heading2') }}</option><option value="h3">{{ t('toolbar.heading3') }}</option></select>
+      <select :value="blockStyle" :aria-label="t('toolbar.paragraphStyle')" :disabled="disabled" @change="chooseStyle"><option value="paragraph">{{ t('toolbar.paragraph') }}</option><option value="h1">{{ t('toolbar.heading1') }}</option><option value="h2">{{ t('toolbar.heading2') }}</option><option value="h3">{{ t('toolbar.heading3') }}</option></select>
       <span class="toolbar-rule" aria-hidden="true"></span>
       <button :aria-label="t('toolbar.bold')" :title="t('toolbar.bold')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'bold')"><strong aria-hidden="true">B</strong></button>
       <button :aria-label="t('toolbar.italic')" :title="t('toolbar.italic')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'italic')"><em aria-hidden="true">I</em></button>

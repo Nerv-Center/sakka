@@ -32,6 +32,8 @@ const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableE
 const parser = createDocumentProjection(props.session)
 let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 let pendingVisualSelection: RawSelection | undefined
+// The style of the block holding the caret in each view, for the paragraph style control.
+const visualStyle = ref('paragraph'), sourceStyle = ref('paragraph')
 const stopSession = props.session.subscribe(change => { remembered = change.selectionAfter })
 /** The caret of the editor that is shown, if it has one. */
 function shownSelection() { return mode.value === 'source' ? source.value?.selection() : visual.value?.selection() }
@@ -77,6 +79,15 @@ async function command(id: string) {
   const result = runSourceCommand(id === 'linebreak' ? { kind: 'linebreak' } : { kind: 'snippet', id }, remembered, session)
   if (result.kind === 'rejected') editRejected(result)
   else { remembered = result.selectionAfter; if (mode.value === 'source') source.value?.focus() }
+}
+function sourceSelection(selected: RawSelection) {
+  remembered = selected
+  const body = props.session.snapshot().document.body, at = createCoordinates(body).rawByteToUtf16(selected.head)
+  if (typeof at !== 'number') return
+  let lineStart = at
+  while (lineStart > 0 && !['\n', '\r'].includes(body[lineStart - 1]!)) lineStart--
+  const prefix = body.slice(lineStart).match(/^(={1,3}) /)?.[1]
+  sourceStyle.value = prefix ? `h${prefix.length}` : 'paragraph'
 }
 function sourceParagraph() {
   const session = props.session, snapshot = session.snapshot(), coordinates = createCoordinates(snapshot.document.body), selected = coordinates.rawByteToUtf16(remembered.head)
@@ -223,7 +234,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
 
 <template>
   <div class="writing-editor">
-    <ManagedWritingToolbar :mode="mode" :disabled="disabled" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
+    <ManagedWritingToolbar :mode="mode" :disabled="disabled" :block-style="mode === 'visual' ? visualStyle : sourceStyle" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
     <slot name="notices"></slot>
     <div v-if="notice" class="editor-notice" role="status"><span>{{ notice }}</span></div>
     <div ref="scroller" class="editor-scroll">
@@ -231,9 +242,9 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" />
       </article>
-      <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="remembered = $event" @rejected="editRejected" @save="emit('save')" />
+      <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="sourceSelection" @rejected="editRejected" @save="emit('save')" />
     </div>
     <TableImportDialog v-if="modal === 'table'" :insertion-error="tableError" @close="closeModal" @insert="importTable" />
     <InsertImageDialog v-if="modal === 'image'" :media="media" :used-names="imageNames" :title="t('imageDialog.title')" :confirm-label="t('imageDialog.insert')" @close="closeModal" @insert="insertImage" />
