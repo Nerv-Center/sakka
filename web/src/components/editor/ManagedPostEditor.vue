@@ -186,6 +186,8 @@ async function restore(revision: string) {
     await settled()
     if (!active || owner.value !== current) return
     if (current.snapshot.value.revision !== localRevision || composing()) {
+      // The local text stays, so its browser copy and automatic save come back.
+      current.keepDiscarded()
       await current.flushRecovery()
       feedback.value = { key: 'save.restoredKeptLocal' }
       return

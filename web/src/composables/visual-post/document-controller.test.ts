@@ -333,3 +333,22 @@ describe('a post opened from a file and never saved as a record', () => {
     await owner.dispose()
   })
 })
+it('removes an older browser copy when the text returns to the saved draft after a failed write', async () => {
+  const storage = memoryStorage(), write = storage.write.bind(storage)
+  let failing = false
+  storage.write = async (key, value, update) => { if (failing) throw new Error('Quota exceeded'); return write(key, value, update) }
+  const owner = await openPost(storage)
+  owner.editMetadata({ summary: 'One' }); await owner.flushRecovery()
+  expect(await storage.read(postKey)).toBeDefined()
+  failing = true
+  owner.editMetadata({ summary: 'Two' }); await owner.flushRecovery()
+  failing = false
+  owner.editMetadata({ summary: '' })
+  expect(owner.dirty.value).toBe(false)
+  await owner.flushRecovery()
+  expect(await storage.read(postKey)).toBeUndefined()
+  await owner.dispose()
+  const reopened = await openPost(storage)
+  expect(reopened.recovered.value).toBe(false)
+  await reopened.dispose()
+})

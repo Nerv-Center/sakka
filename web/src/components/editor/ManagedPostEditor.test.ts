@@ -12,6 +12,8 @@ import { getPostDocument, movePostDocument } from '../../api/post-documents'
 import { HttpError, SignedOutError } from '../../api/http-error'
 
 const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState>, storage: undefined as undefined | (() => RecoveryStorage) }))
+/** Whether the stub writing editor reports an open input-method composition. */
+let composingNow = false
 const auth = vi.hoisted(() => ({ loadUser: (() => {}) as () => Promise<void>, currentUserId: (() => {}) as () => Promise<string | null> }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => auth }))
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
@@ -23,6 +25,7 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
 vi.mock('../../api/post-documents', async importOriginal => ({
   ...await importOriginal<typeof import('../../api/post-documents')>(),
   getPostDocument: vi.fn(async () => postFixture(documentFixture('Saved on the server'), '2')),
+  restorePostDocument: vi.fn(async () => postFixture(documentFixture('Restored version'), '3')),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   deletePostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   movePostDocument: vi.fn(async (postId: string, revision: string, category: string, slug: string) => {
@@ -40,13 +43,13 @@ vi.mock('../../composables/visual-post/refresh', () => ({
 
 // The writing editor is replaced by a stub that renders the host's slots and exposes the calls the page makes on it.
 const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, setup(_, { expose, slots }) {
-  expose({ settled: async () => {}, composing: () => false, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), undo() {}, redo() {}, focus() {} })
+  expose({ settled: async () => {}, composing: () => composingNow, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), undo() {}, redo() {}, focus() {} })
   return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
 const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false }
 const wrappers: VueWrapper[] = []
-afterEach(() => { hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(movePostDocument).mockClear(); vi.mocked(getPostDocument).mockClear() })
+afterEach(() => { composingNow = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(movePostDocument).mockClear(); vi.mocked(getPostDocument).mockClear() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
@@ -453,4 +456,24 @@ it('Discard them removes the copy when the text was already changed back to the 
   await flushPromises()
   expect(wrapper.emitted('restored')).toHaveLength(1)
   expect(await storage.read(postKey)).toBeUndefined()
+})
+
+it('a version restore that keeps local text during a composition keeps its browser copy and automatic save', async () => {
+  const flights: SaveFlight[] = [], storage = memoryStorage()
+  hoisted.transport = async flight => { flights.push(flight); return postFixture(flight.requested.document, '4') }
+  hoisted.storage = () => storage
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Typed here' }); await owner.flushRecovery()
+  await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
+  composingNow = true
+  wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', '2')
+  await flushPromises()
+  composingNow = false
+  expect(notice(wrapper)).toBe('Version restored. Later local changes were kept; reopen the article to review them.')
+  expect((await storage.read(postKey) as { snapshot: { document: { metadata: { summary: string } } } } | undefined)?.snapshot.document.metadata.summary).toBe('Typed here')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(flights.map(flight => flight.requested.document.metadata.summary)).toEqual(['Typed here'])
 })

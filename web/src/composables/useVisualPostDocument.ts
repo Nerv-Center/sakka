@@ -79,12 +79,21 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   async function removeStored(target: RecoveryKey): Promise<RecoveryOutcome> {
     if (!wroteCopy) return recoveryOutcome.value
     const copy = await recovery.readRecovery(target).catch(() => undefined)
-    if (!copy?.outcome.saved) return recoveryOutcome.value
-    if (!copy.record) { wroteCopy = false; return recoveryOutcome.value }
-    if (copy.record.pendingSave || copy.record.snapshot.revision > session.snapshot().revision) return recoveryOutcome.value
-    const outcome = await recovery.removeRecovery(target, copy.record.snapshot.revision)
+    if (!copy) return recoveryOutcome.value
+    let revision = copy.record?.snapshot.revision
+    if (!copy.outcome.saved) {
+      // The last write failed, so storage may still hold an older copy at another revision. Write the clean
+      // text over it; the removal below then matches that write.
+      const current = session.snapshot()
+      const written = await recovery.saveRecovery(target, { version: 1, baseRevision: handler.state().baseRevision, snapshot: current }).catch(() => undefined)
+      if (!written?.saved) return recoveryOutcome.value
+      revision = current.revision
+    } else if (!copy.record) { wroteCopy = false; return recoveryOutcome.value }
+    if (revision === undefined || copy.record?.pendingSave || revision > session.snapshot().revision) return recoveryOutcome.value
+    const outcome = await recovery.removeRecovery(target, revision)
       .catch((error: unknown): RecoveryOutcome => ({ operation: 'clear', saved: false, error, fallback: { saved: false, storage: null } }))
-    // Not removed: a newer write of this owner replaced the copy meanwhile, and the next clean flush removes that one.
+    // Not removed: a newer write of this owner replaced the copy meanwhile, and the next clean flush removes
+    // that one; or another tab's copy holds a different revision, and it stays.
     if (outcome.saved && outcome.removed) wroteCopy = false
     if (outcome.saved && !disposed) recoveryOutcome.value = outcome
     return outcome
@@ -160,6 +169,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     return true
   }
+  /** Takes back a discard when the author's text is kept after all: it is copied and saved automatically again. */
+  function keepDiscarded() { discarded.value = false }
   async function dispose() {
     if (disposed) return
     await flushRecovery()
@@ -168,6 +179,6 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, clearFailure, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, clearFailure, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }
