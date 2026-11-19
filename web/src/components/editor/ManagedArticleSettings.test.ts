@@ -152,6 +152,12 @@ it('shows Unpublish only for published posts', async () => {
   expect(button(unsaved, 'Delete article')).toBeUndefined()
 })
 
+it('shows no Unpublish for a published post opened from its file before its first save', async () => {
+  const wrapper = await mountSettings({ saved: false, status: published })
+  expect(button(wrapper, 'Unpublish')).toBeUndefined()
+  expect(wrapper.find('.post-actions').exists()).toBe(false)
+})
+
 it('the address field keeps its prefix and its address-in-use error', async () => {
   const wrapper = await mountSettings({ addressInUse: true })
   expect(wrapper.get('.address-prefix').text()).toBe('/journal/')

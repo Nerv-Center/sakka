@@ -1,10 +1,13 @@
-/** ManagedPostEditor: the post's address changes only when the author edits it, and a published post asks before it moves. */
+/**
+ * ManagedPostEditor and Article settings: the post's address changes only when the author edits it, a published post
+ * asks before it moves, and the settings show the host's version counts and open its Unpublish confirmation.
+ */
 import { expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import type { PostDocumentState, SaveFlight } from '../../editor/visual/save-flight'
 import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
-import { movePostDocument } from '../../api/post-documents'
+import { getPostVersions, movePostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
 import { clickSave, hoisted, mountEditor, notice } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
@@ -15,6 +18,8 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => (awai
 vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
 vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
+// Article settings lists the space's posts for its parent picker.
+vi.mock('../../api/client', async importOriginal => ({ ...await importOriginal<typeof import('../../api/client')>(), listPostsLight: vi.fn(async () => []) }))
 vi.mock('../../composables/visual-post/media-operations', () => ({ createPostMediaOperations: (options: { namePrefix: () => string }) => { media.namePrefix = options.namePrefix; return {} } }))
 
 const real = ['ManagedArticleSettings']
@@ -329,4 +334,30 @@ it('after taking a version moved to another category, editing only the slug move
   await addressField(wrapper).setValue('y')
   await done(wrapper)
   expect(movePostDocument).toHaveBeenCalledExactlyOnceWith(ids.post, '1', 'notes', 'y')
+})
+
+it("Article settings shows the post's published total and draft count", async () => {
+  vi.mocked(getPostVersions).mockResolvedValue({ published: [], drafts: [1, 2].map(slot => ({ slot, revision: String(slot), savedAt: 100, savedBy: null, current: slot === 2, kept: false })), publishedTotal: 7 })
+  const { wrapper } = await mountEditor(markRaw(postFixture()), undefined, real)
+  await openSettings(wrapper)
+  expect(getPostVersions).toHaveBeenCalledExactlyOnceWith(ids.post)
+  expect(settings(wrapper).props('versionCounts')).toEqual({ published: 7, drafts: 2 })
+})
+
+it('Article settings keeps Open without counts when the versions cannot be loaded', async () => {
+  vi.mocked(getPostVersions).mockRejectedValue(new Error('offline'))
+  const { wrapper } = await mountEditor(markRaw(postFixture()), undefined, real)
+  await openSettings(wrapper)
+  expect(settings(wrapper).props('versionCounts')).toBeNull()
+  const row = settings(wrapper).findAll('[role="group"]').find(group => group.text().startsWith('Versions'))!
+  expect(row.find('.row-value').text()).toBe('')
+  expect(row.get('button').text()).toBe('Open')
+})
+
+it('Unpublish in Article settings opens the Unpublish confirmation', async () => {
+  const { wrapper } = await mountEditor(markRaw(publishedState()), undefined, real)
+  await openSettings(wrapper)
+  await settings(wrapper).findAll('button').find(button => button.text() === 'Unpublish')!.trigger('click'); await flushPromises()
+  expect(settings(wrapper).exists()).toBe(false)
+  expect(wrapper.findComponent({ name: 'ConfirmModal' }).exists()).toBe(true)
 })

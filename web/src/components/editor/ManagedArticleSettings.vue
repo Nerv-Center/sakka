@@ -134,9 +134,9 @@ function apply() {
         </div>
       </div>
 
-      <div v-if="saved || status?.state === 'published'" class="post-actions">
+      <div v-if="saved" class="post-actions">
         <button v-if="status?.state === 'published'" type="button" class="warn" :disabled="busy" @click="emit('unpublish')"><span class="i-carbon-view-off" aria-hidden="true"></span>{{ t('settings.unpublish') }}</button>
-        <button v-if="saved" type="button" class="danger" :disabled="busy" @click="emit('delete')"><span class="i-carbon-trash-can" aria-hidden="true"></span>{{ t('settings.delete') }}</button>
+        <button type="button" class="danger" :disabled="busy" @click="emit('delete')"><span class="i-carbon-trash-can" aria-hidden="true"></span>{{ t('settings.delete') }}</button>
       </div>
       <div class="modal-actions"><button type="button" @click="emit('close')">{{ t('settings.cancel') }}</button><button class="primary" type="submit" :disabled="busy">{{ t('settings.done') }}</button></div>
     </form>
