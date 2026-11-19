@@ -5,7 +5,7 @@ import { markRaw } from 'vue'
 import { signedOut as endSession } from '../../api/http-request'
 import { SignedOutError } from '../../api/http-error'
 import type { EditorMediaOperations } from '../../editor/visual/editor-host'
-import { answers, api, auth, mountEditor, signInAs, waitForAutomaticSave, wrappers } from './ManagedPostEditor.test-support'
+import { answers, api, auth, mountEditor, notice, signInAs, waitForAutomaticSave, wrappers } from './ManagedPostEditor.test-support'
 import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
@@ -18,12 +18,13 @@ const sent = vi.hoisted(() => ({
   snapshot: vi.fn(async () => { throw new Error('No snapshot in this test') }),
   context: vi.fn(async () => ({ dependencyFingerprint: 'context' })),
   preview: vi.fn(async () => { throw new Error('No preview in this test') }),
+  publication: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
 }))
 vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { get value() { return { meta: routing.meta } } } } }))
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.visualDocument(await importOriginal()))
 vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api,
-  getDocumentPreviewContext: sent.context, previewPostDocument: sent.preview }))
+  getDocumentPreviewContext: sent.context, previewPostDocument: sent.preview, getPostPublication: sent.publication }))
 vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 vi.mock('../../api/media', async importOriginal => ({ ...await importOriginal<typeof import('../../api/media')>(), listSpaceMedia: sent.list }))
 vi.mock('../../api/media-upload', async importOriginal => ({ ...await importOriginal<typeof import('../../api/media-upload')>(), uploadMediaFile: sent.upload }))
@@ -153,4 +154,23 @@ it('sends no publish and no preview while another user is signed in, and sends t
   expect(api.publishPostDocument).toHaveBeenCalledTimes(1)
   expect(sent.context).toHaveBeenCalledTimes(1)
   expect(sent.preview).toHaveBeenCalledTimes(1)
+})
+
+it('waits without a notice while signed out during a publication, then checks its status once the author is back', async () => {
+  answers()
+  api.publishPostDocument.mockResolvedValue({ id: 'operation', status: 'queued', revision: 2, details: null })
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  vi.useFakeTimers()
+  await wrapper.findAll('button').find(button => button.text().startsWith('Publish now'))!.trigger('click'); await flushPromises()
+  wrapper.findComponent({ name: 'PublishDialog' }).vm.$emit('publish', ''); await flushPromises()
+  expect(notice(wrapper)).toBe('Publication queued')
+  sent.publication.mockClear()
+  signInAs('8'); await flushPromises()
+  await vi.advanceTimersByTimeAsync(6_000); await flushPromises()
+  expect(sent.publication).not.toHaveBeenCalled()
+  expect(notice(wrapper)).not.toContain('Checking again')
+  signInAs('7'); await flushPromises()
+  await vi.advanceTimersByTimeAsync(2_000); await flushPromises()
+  expect(sent.publication).toHaveBeenCalledTimes(1)
+  expect(notice(wrapper)).toBe('Article published')
 })

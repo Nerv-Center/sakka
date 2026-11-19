@@ -4,7 +4,7 @@ import { cancelPostSchedule, deletePostDocument, getPostPublication, publishPost
 import type { VisualPostDocument } from '../useVisualPostDocument'
 import type { SaveCreationContext } from '../../editor/visual/save-flight'
 import { toErrorMessage } from '../../utils/error'
-import { HttpError } from '../../api/http-error'
+import { HttpError, SignedOutError } from '../../api/http-error'
 import type { Gate } from './session-gate'
 /** What a publish, unpublish, delete or schedule request has reached; the page turns it into text. */
 export type ActionNotice = { action: 'publish' | 'unpublish' | 'delete'; state: 'queued' | 'building' | 'succeeded' | 'failed' | 'interrupted' | 'status_unavailable' | 'status_retrying' }
@@ -31,7 +31,9 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
   const busy = ref(false), failure = shallowRef<ActionFailure | null>(null), notice = shallowRef<ActionNotice | null>(null), operation = shallowRef<PublicationOperation>(), pending = shallowRef<PendingAction>()
   const removing = ref(false), removed = ref(false)
   let disposed = false, statusEpoch = 0, statusTimer: ReturnType<typeof setTimeout> | undefined
-  function stopStatus() { statusEpoch++; if (statusTimer !== undefined) clearTimeout(statusTimer); statusTimer = undefined }
+  /** The status check that stopped because the author is signed out; `resumeStatus` runs it again. */
+  let pausedStatus: (() => Promise<void>) | undefined
+  function stopStatus() { statusEpoch++; pausedStatus = undefined; if (statusTimer !== undefined) clearTimeout(statusTimer); statusTimer = undefined }
   function publicationResult(flight: Publication, result: PublicationOperation) {
     operation.value = result
     const deletion = flight.kind === 'delete', waiting = result.status === 'queued' || result.status === 'building'
@@ -64,6 +66,8 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
         if (!publicationResult(flight, latest)) return
       } catch (reason) {
         if (disposed || statusEpoch !== epoch) return
+        // Signed out: nothing was sent and the status is not unknown, so the check waits for `resumeStatus`.
+        if (reason instanceof SignedOutError) { pausedStatus = poll; return }
         const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : undefined
         if (status === 403 || status === 404) { notice.value = { action: flight.kind, state: 'status_unavailable' }; return }
         notice.value = { action: flight.kind, state: 'status_retrying' }
@@ -151,6 +155,12 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     } catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
     finally { busy.value = false }
   }
-  return { busy, failure, notice, operation, pending, removing, removed, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string) => begin('schedule', dueAt), retry, cancelSchedule,
+  /** Checks the status of a publication again once the author is signed in again; does nothing when no check is waiting. */
+  function resumeStatus() {
+    const paused = pausedStatus
+    pausedStatus = undefined
+    if (paused && !disposed) void paused()
+  }
+  return { busy, failure, notice, operation, pending, removing, removed, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string) => begin('schedule', dueAt), retry, cancelSchedule, resumeStatus,
     dispose() { disposed = true; stopStatus() } }
 }

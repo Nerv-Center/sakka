@@ -192,6 +192,7 @@ async function signedIn() {
   gate.signIn()
   if (current.failure.value?.code === 'signed_out') current.clearFailure()
   preview.value?.invalidate()
+  actions.value?.resumeStatus()
   if (current.pendingSave.value) await save(true)
   else if (current.dirty.value) await automatic.value?.flush()
 }
