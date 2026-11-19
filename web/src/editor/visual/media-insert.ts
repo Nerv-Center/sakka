@@ -23,8 +23,10 @@ const label = /^<[^\s<>]+>$/
  *   the block's start otherwise, or at the end of the body.
  * Labels that follow the chosen point belong to the element before it, so the call goes after them;
  * text after the last label on its line refuses the insert.
- * Missing paragraph breaks around the block are added. When no earlier `sakka.typ` import binds the
- * call, its import list is extended, or a new import is written at the start of the body.
+ * Missing paragraph breaks around the block are added. When the `sakka.typ` import comes before the
+ * point, its import list is extended when it lacks the call. When it comes after the point, on a line
+ * of its own and after no media block, it moves to the start of the body with the call added; with no
+ * import, a new one is written there.
  * Insertion after a point where `media` or `youtube` is rebound is refused.
  */
 export function planMediaInsert(projection: Projection, insert: MediaInsert, point: InsertPoint, snapshot: SourceSnapshot): DocumentTransaction | EditRejected {
@@ -41,17 +43,42 @@ export function planMediaInsert(projection: Projection, insert: MediaInsert, poi
   const padding = tableInsertionPadding(body, at)
   if (!padding) return reject('invalid_boundary')
   const block = padding.prefix + call + padding.suffix
-  const imported = projection.sakkaImport && projection.sakkaImport.range.to <= at ? projection.sakkaImport : undefined
-  const item: { at: number; text: string } | undefined = !imported
-    ? { at: 0, text: `#import "sakka.typ": ${insert.call}` + padding.eol + padding.eol }
-    : imported.wildcard || imported.names.includes(insert.call) ? undefined : { at: imported.itemsEnd, text: `, ${insert.call}` }
-  const edit = (offset: number, text: string): RawEdit => ({ range: { from: offset, to: offset }, expected: '', insert: text })
-  const edits = !item ? [edit(at, block)] : item.at === at ? [edit(at, item.text + block)] : [edit(item.at, item.text), edit(at, block)]
+  const existing = projection.sakkaImport, imported = existing && existing.range.to <= at ? existing : undefined
+  // An import after the point that no media call comes before moves to the top, so the post keeps one import.
+  const moved = !imported && existing ? movableImport(projection, existing, raw) : undefined
+  const listed = (names: readonly string[], wildcard: boolean) => wildcard || names.includes(insert.call)
+  const item: { at: number; text: string } | undefined = moved && existing
+    ? { at: 0, text: decoder.decode(raw.subarray(existing.range.from, existing.itemsEnd)) + (listed(existing.names, existing.wildcard) ? '' : `, ${insert.call}`)
+      + decoder.decode(raw.subarray(existing.itemsEnd, existing.range.to)) + padding.eol + padding.eol }
+    : !imported ? { at: 0, text: `#import "sakka.typ": ${insert.call}` + padding.eol + padding.eol }
+      : listed(imported.names, imported.wildcard) ? undefined : { at: imported.itemsEnd, text: `, ${insert.call}` }
+  const edit = (offset: number, text: string, to = offset): RawEdit => ({ range: { from: offset, to }, expected: decoder.decode(raw.subarray(offset, to)), insert: text })
+  // The moved import's old line goes with the blank space after it; a removal that starts at the point joins the block's edit.
+  const placed = moved && moved.from === at ? edit(at, block, moved.to) : edit(at, block)
+  const removal = moved && moved.from !== at ? [edit(moved.from, '', moved.to)] : []
+  const edits = [...(!item ? [placed] : item.at === at ? [{ ...placed, insert: item.text + block }] : [edit(item.at, item.text), placed]), ...removal]
   const end = at + (item ? byteSize(item.text) : 0) + byteSize(padding.prefix + call)
   return { baseRevision: snapshot.revision, origin: 'toolbar', edits,
     selection: point.kind === 'caret' ? { ...point.selection } : { anchor: at, head: at, affinity: 'after' },
     selectionAfter: { anchor: end, head: end, affinity: 'after' },
     historyGroup: `media:insert:${snapshot.revision}` }
+}
+
+/**
+ * The bytes to remove when the `sakka.typ` import moves to the top of the body: its line and the blank
+ * space after it, or before it when it ends the body. Undefined when a media block comes before it,
+ * which the import might not bind once moved, or when anything else shares its line.
+ */
+function movableImport(projection: Projection, imported: NonNullable<Projection['sakkaImport']>, raw: Uint8Array): { from: number; to: number } | undefined {
+  if (projection.nodes.some(node => node.kind === 'editable' && node.media && node.range.from < imported.range.from)) return undefined
+  let from = imported.range.from, to = imported.range.to
+  while (from > 0 && (raw[from - 1] === 32 || raw[from - 1] === 9)) from--
+  if (from > 0 && raw[from - 1] !== 10 && raw[from - 1] !== 13) return undefined
+  while (to < raw.length && (raw[to] === 32 || raw[to] === 9)) to++
+  if (to < raw.length && raw[to] !== 10 && raw[to] !== 13) return undefined
+  while (to < raw.length && isBlankByte(raw[to])) to++
+  if (to === raw.length) while (from > 0 && isBlankByte(raw[from - 1])) from--
+  return { from, to }
 }
 
 function callText(insert: MediaInsert): string | undefined {

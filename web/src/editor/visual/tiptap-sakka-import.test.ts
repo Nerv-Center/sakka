@@ -168,6 +168,27 @@ describe('the sakka.typ import in the writing view', () => {
     expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
     expect(body()).toBe(start)
   })
+  it('a picture inserted above an import that follows text moves that import to the top', () => {
+    const { editor, bridge, reparse, body, rejected } = open(`Hi\n\n${IMPORT}\n\nText`)
+    select(editor, 3)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\nHi\n\n#media("cat.png")\n\nText`)
+    reparse()
+    expect(drawn(editor)).toEqual(['paragraph', 'sourceMedia', 'paragraph'])
+  })
+  it('a picture inserted right above an import that ends the body moves it without leaving blank lines', () => {
+    const { editor, bridge, body } = open(`Hi\n\n${IMPORT}`)
+    select(editor, 3)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(body()).toBe(`${IMPORT}\n\nHi\n\n#media("cat.png")`)
+  })
+  it('a picture inserted above an import that follows text keeps the other names the import lists', () => {
+    const { editor, bridge, body } = open(`Hi\n\n#import "sakka.typ": accordion\n\nText\n\n#accordion("Q", [A])`)
+    select(editor, 3)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(body()).toBe(`#import "sakka.typ": accordion, media\n\nHi\n\n#media("cat.png")\n\nText\n\n#accordion("Q", [A])`)
+  })
   it('a toolbar command goes through the import guard', () => {
     const start = `${IMPORT}\n\nText`, { bridge, body, rejected } = open(start)
     const end = bytes(IMPORT)

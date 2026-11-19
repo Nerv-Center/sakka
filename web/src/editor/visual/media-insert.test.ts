@@ -96,9 +96,9 @@ describe('planMediaInsert', () => {
     expect(bound.body).toBe('#import "sakka.typ": youtube\n\nText\n\n' + LONG_LINK + '\n\n')
     expect(bound.planned.edits).toHaveLength(1)
   })
-  it('adds a new import when the sakka import comes after the insertion point', () => {
+  it('moves the sakka import to the top when it comes after the insertion point', () => {
     const { body } = insert('media-insert-import-after', CAT, caret(4))
-    expect(body).toBe(IMPORT + 'Text\n\n#media("cat.png")\n\n#import "sakka.typ": media\n\n#media("a.jpg")')
+    expect(body).toBe(IMPORT + 'Text\n\n#media("cat.png")\n\n#media("a.jpg")')
   })
   it('inserts after a heading holding the caret', () => {
     const { body, planned } = insert('media-insert-heading', CAT, caret(3))

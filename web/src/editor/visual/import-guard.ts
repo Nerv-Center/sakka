@@ -31,6 +31,8 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
   }
   const source = rawBytes(body)
   if (removed) {
+    // A move to the top, as a picture inserted above the import makes it, writes it again first with every name it had.
+    if (sorted.some(edit => edit.range.from === 0 && reimports(edit.insert, imported))) return false
     const kept = (node: ProjectionNode) => !sorted.some(edit => edit.range.from <= node.range.from && node.range.to <= edit.range.to)
     if (imported.wildcard && projection.nodes.some(node => node.range.from >= to && kept(node) && holdsTypst(node, source))) return true
     const text = new TextDecoder().decode(applied(source, sorted))
@@ -51,6 +53,14 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
 function holdsTypst(node: ProjectionNode, source: Uint8Array): boolean {
   if (node.kind === 'opaque') return !source.subarray(node.range.from, node.range.to).every(isBlankByte)
   return !!node.media || !!node.children?.some(child => child.kind === 'opaque')
+}
+
+/** Whether `text` starts with a `sakka.typ` import of every name `imported` lists, and `*` when it has it. */
+function reimports(text: string, imported: NonNullable<Projection['sakkaImport']>): boolean {
+  const items = /^#import "sakka\.typ": ([^\r\n]*)/.exec(text)?.[1]
+  if (items === undefined) return false
+  const names = items.split(',').map(name => name.trim())
+  return (!imported.wildcard || names.includes('*')) && imported.names.every(name => names.includes(name))
 }
 
 /** `source` with sorted, non-overlapping `edits` applied. */

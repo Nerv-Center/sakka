@@ -435,12 +435,12 @@ describe('upload inserts', () => {
     expect(fixed.bridge.insertMediaBefore({ ...cat, name: 'dog.png' }, 0)).toBe('inserted')
     expect(fixed.session.snapshot().document.body).toBe(`${IMPORT}#media("dog.png")\n\nFirst\n\n${CAT}Second`)
   })
-  it('puts a picture dropped above text that comes before the import above that text, with its own import', () => {
+  it('puts a picture dropped above text that comes before the import above that text, moving the import above it', () => {
     const { body, projection } = projectionFixture('media-insert-import-after')
     const fixed = fixture(body, projection)
     expect(fixed.bridge.insertMediaBefore({ ...cat, name: 'dog.png' }, 0)).toBe('inserted')
     const saved = fixed.session.snapshot().document.body
-    expect(saved).toBe(`${IMPORT}#media("dog.png")\n\n${body}`)
+    expect(saved).toBe(`${IMPORT}#media("dog.png")\n\n${body.replace(IMPORT, '')}`)
     expect(saved.indexOf('#import')).toBeLessThan(saved.indexOf('#media'))
   })
   it('maps a point at the own insert of the queue before the new picture', () => {
