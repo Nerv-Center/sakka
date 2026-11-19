@@ -19,6 +19,7 @@ import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { overPasteLimit, parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
 import { gluesMarker } from './marker-guard'
+import { breaksSakkaImport } from './import-guard'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
 import { rawBytes } from './raw-text'
 import type { MediaItem, PasteMode } from './editor-host'
@@ -99,11 +100,11 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   /**
    * Every transaction planned from the view goes to the session here, with the projection it was
    * planned against. One that would leave a kept bold or emphasis marker between two word
-   * characters is refused, whichever planner made it.
+   * characters, or break the hidden `sakka.typ` import, is refused, whichever planner made it.
    */
   function transact(transaction: DocumentTransaction, projection: Projection): AppliedTransaction | EditRejected {
     const snapshot = session.snapshot()
-    if (gluesMarker(projection, snapshot.document.body, transaction.edits)) return { kind: 'rejected', revision: snapshot.revision, code: 'unsupported_edit' }
+    if (gluesMarker(projection, snapshot.document.body, transaction.edits) || breaksSakkaImport(projection, snapshot.document.body, transaction.edits)) return { kind: 'rejected', revision: snapshot.revision, code: 'unsupported_edit' }
     return session.transact(transaction)
   }
   function remember(body: string, projection: Projection) {

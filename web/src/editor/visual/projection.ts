@@ -1,4 +1,5 @@
 import { paragraphEdit } from './paragraph-edit'
+import { tableInsertionPadding } from './table-authoring'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { editMapper, flattenTables, isTable } from './table-projection'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
@@ -102,6 +103,11 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     // forced the escape (a trailing space) joins when the edit makes the escape
     // unnecessary; other existing escapes are never rewritten.
     let start = displayFrom, end = displayTo, value = intent.text, typed = 0, escapeAll = false
+    // Text typed into an empty block where no paragraph starts, such as the end of a body holding
+    // only an import, opens its paragraph with the breaks that are missing before it.
+    const opening = node.range.from === node.range.to && intent.text ? tableInsertionPadding(session.document.body, node.range.from)?.prefix : ''
+    if (opening === undefined) return reject('invalid_boundary')
+    const context = (from: number, to: number): LiteralContext => opening ? { before: '', after: '', lineStart: true } : literalContext(raw, from, to, node)
     if (!code) {
       const previous = scalarBefore(run.text, start), following = scalarAfter(run.text, end)
       const forcedLeft = forcedSpaceEscape(run, raw, node, previous, start), forcedRight = forcedSpaceEscape(run, raw, node, end, following)
@@ -109,7 +115,7 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       const prefix = run.text.slice(left, start), suffix = run.text.slice(end, right), middle = prefix.length + value.length
       const outerFrom = displayToRaw(run, left), outerTo = displayToRaw(run, right)
       if (outerFrom === undefined || outerTo === undefined) return reject('invalid_boundary')
-      const whole = encodeLiteral(prefix + value + suffix, literalContext(raw, outerFrom, outerTo, node), false)
+      const whole = encodeLiteral(prefix + value + suffix, context(outerFrom, outerTo), false)
       const respelled = (from: number, to: number) => from < to && !!whole?.maps.some(map => map.kind !== 'identity' && map.display.from < to && map.display.to > from)
       // A deletion joins retained scalars into new syntax (`--`, `-5`, `(-`, `...`): punctuation
       // on either side of the joint is escaped so the retained text keeps its display.
@@ -123,13 +129,13 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     }
     const rawFrom = displayToRaw(run, start), rawTo = displayToRaw(run, end)
     if (rawFrom === undefined || rawTo === undefined) return reject('invalid_boundary')
-    const encoded = encodeLiteral(value, literalContext(raw, rawFrom, rawTo, node), code, escapeAll)
+    const encoded = encodeLiteral(value, context(rawFrom, rawTo), code, escapeAll)
     if (!encoded) return reject('unsupported_edit')
     const typedEnd = typed + intent.text.length
     const offset = typedEnd ? displayToRaw({ kind: 'text', text: value, range: point(0), maps: encoded.maps, marks: [] }, typedEnd) : 0
     if (offset === undefined) return reject('invalid_boundary')
-    let caretAt = rawFrom + offset
-    const planned = [edit({ from: rawFrom, to: rawTo }, encoded.raw)]
+    let caretAt = rawFrom + size(opening) + offset
+    const planned = [edit({ from: rawFrom, to: rawTo }, opening + encoded.raw)]
     // Raw code text has no escapes; its backtick keeps it off a line start.
     const guarded = code ? { edits: planned, period: undefined } : guardEnumMarker(raw, planned, node)
     if (guarded.period !== undefined && guarded.period < caretAt) caretAt++

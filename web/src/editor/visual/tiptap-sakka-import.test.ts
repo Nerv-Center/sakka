@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { AllSelection, NodeSelection } from '@tiptap/pm/state'
+import type { Editor } from '@tiptap/core'
+import { bytes, destroyFixtures, fixture, key, range, select, type } from './tiptap-adapter-test-support'
+import { projectionFixture } from './test-projections'
+import type { EditableNode, Projection, ProjectionNode } from './types'
+
+afterEach(destroyFixtures)
+
+const IMPORT = '#import "sakka.typ": media'
+const opaque = (from: number, to: number): ProjectionNode => ({ kind: 'opaque', range: range(from, to), reason: 'unsupported_syntax' })
+const paragraph = (from: number, to: number, text: string): EditableNode => ({ kind: 'editable', range: range(from, to), text })
+const picture = (from: number, name: string): ProjectionNode => {
+  const to = from + bytes(`#media("${name}")`)
+  return { kind: 'editable', range: range(from, to), text: '', role: 'media', contentRange: range(to, to), capabilities: [],
+    media: { call: 'media', kind: 'image', source: { value: name, valueRange: range(from + 7, to - 1) }, arguments: [], appendAt: to - 1 } }
+}
+/**
+ * The parser's projection of a body of blank-line-separated blocks: the import block takes the blank
+ * line after it, other separators are their own nodes, `#media("…")` is a picture and the rest prose.
+ */
+function parsed(body: string, revision: number): Projection {
+  const nodes: ProjectionNode[] = []
+  let from = 0, sakkaImport: Projection['sakkaImport']
+  const parts = body.split('\n\n')
+  for (const [index, part] of parts.entries()) {
+    const last = index === parts.length - 1, to = from + bytes(part)
+    if (part === IMPORT && !sakkaImport) {
+      sakkaImport = { range: range(from, to), itemsEnd: to, names: ['media'], wildcard: false }
+      nodes.push(opaque(from, last ? to : to + 2)); from = to + 2; continue
+    }
+    if (part.startsWith('#media(')) nodes.push(picture(from, /"([^"]*)"/.exec(part)![1]!))
+    else if (part || last) nodes.push(paragraph(from, to, part))
+    if (!last) nodes.push(opaque(to, to + 2))
+    from = to + 2
+  }
+  return { revision, mode: 'visual', byteLength: bytes(body), nodes, diagnostics: [], ...(sakkaImport ? { sakkaImport } : {}) }
+}
+function open(body: string) {
+  const fixed = fixture(body, parsed(body, 0))
+  const reparse = () => { const snapshot = fixed.session.snapshot(); fixed.parse(parsed(snapshot.document.body, snapshot.revision)) }
+  return { ...fixed, reparse, body: () => fixed.session.snapshot().document.body }
+}
+const drawn = (editor: Editor) => { const names: string[] = []; editor.state.doc.forEach(node => names.push(node.type.name)); return names }
+
+describe('the sakka.typ import in the writing view', () => {
+  it('is not drawn and gives no block to the caret', () => {
+    const { editor } = open(`${IMPORT}\n\nFirst\n\n#media("cat.png")`)
+    expect(drawn(editor)).toEqual(['paragraph', 'sourceMedia'])
+    expect(editor.view.dom.querySelector('[data-source-opaque]')).toBeNull()
+    editor.view.dispatch(editor.state.tr.setSelection(AllSelection.atStart(editor.state.doc)))
+    expect(editor.state.selection.$head.parent.textContent).toBe('First')
+  })
+  it('is hidden where it stands after text, and other Typst stays drawn', () => {
+    const { body, projection } = projectionFixture('offsets-paragraph-before-import')
+    const { editor } = fixture(body, projection)
+    expect(drawn(editor)).toEqual(['paragraph', 'sourceMedia', 'sourceOpaque'])
+  })
+  it('Backspace at the start of the first block leaves the source as it is', () => {
+    const start = `${IMPORT}\n\nFirst\n\n#media("cat.png")`, { editor, rejected, body } = open(start)
+    select(editor, 1); key(editor, 'Backspace')
+    expect(body()).toBe(start)
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('typing at the very start writes after the import', () => {
+    const { editor, body } = open(`${IMPORT}\n\nFirst\n\n#media("cat.png")`)
+    select(editor, 1); type(editor, 'X')
+    expect(body()).toBe(`${IMPORT}\n\nXFirst\n\n#media("cat.png")`)
+  })
+  it('Select all and delete keeps the import and removes the rest', () => {
+    const { editor, body } = open(`${IMPORT}\n\nFirst\n\n#media("cat.png")\n\nLast`)
+    editor.view.dispatch(editor.state.tr.setSelection(new AllSelection(editor.state.doc))); key(editor, 'Backspace')
+    expect(body()).toMatch(/^#import "sakka\.typ": media\s*$/)
+  })
+  it('undo after the first picture removes the import with the picture', () => {
+    const { editor, bridge, session, reparse, body } = open('Text')
+    select(editor, 5)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    reparse()
+    expect(body()).toBe(`${IMPORT}\n\nText\n\n#media("cat.png")\n\n`)
+    expect(drawn(editor)).toEqual(['paragraph', 'sourceMedia', 'paragraph'])
+    expect(session.undo()?.document.body).toBe('Text')
+    reparse()
+    expect(drawn(editor)).toEqual(['paragraph'])
+  })
+  it('deleting the only picture leaves the import, and text typed then starts a new paragraph after it', () => {
+    const { editor, bridge, reparse, body, rejected } = open(`${IMPORT}\n\n#media("cat.png")`)
+    expect(bridge.removeMedia(1)).toBe(true)
+    expect(body()).toBe(IMPORT)
+    reparse()
+    expect(drawn(editor)).toEqual(['paragraph'])
+    select(editor, 1); type(editor, 'Hello')
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\nHello`)
+  })
+  it('a post whose only content is the import takes a picture after it', () => {
+    const { editor, bridge, body } = open(IMPORT)
+    expect(drawn(editor)).toEqual(['paragraph'])
+    select(editor, 1)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(body()).toBe(`${IMPORT}\n\n#media("cat.png")\n\n`)
+  })
+  it('a post whose only content is the import refuses a heading that would join the import line', () => {
+    const { editor, bridge, body, rejected } = open(IMPORT)
+    select(editor, 1)
+    bridge.run({ kind: 'heading', level: 1 })
+    expect(body()).toBe(IMPORT)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
+  it('a picture moved by deleting it and inserting it elsewhere keeps the one import', () => {
+    const { editor, bridge, reparse, body } = open(`${IMPORT}\n\nFirst\n\n#media("cat.png")\n\nLast`)
+    expect(bridge.removeMedia(3)).toBe(true)
+    reparse()
+    select(editor, 1)
+    expect(bridge.insertMedia({ call: 'media', name: 'cat.png' })).toBe(true)
+    expect(body()).toBe(`${IMPORT}\n\n#media("cat.png")\n\nFirst\n\nLast`)
+  })
+  it('refuses a join that would delete the import while a picture still needs it', () => {
+    const start = `Hi\n\n${IMPORT}\n\nText\n\n#media("cat.png")`, { editor, rejected, body } = open(start)
+    const text = editor.state.doc.child(0).nodeSize
+    select(editor, text + 1); key(editor, 'Backspace')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+    expect(body()).toBe(start)
+  })
+  it('a selected picture deleted keeps the import', () => {
+    const { editor, body } = open(`${IMPORT}\n\nFirst\n\n#media("cat.png")`)
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, editor.state.doc.child(0).nodeSize)))
+    key(editor, 'Delete')
+    expect(body()).toBe(`${IMPORT}\n\nFirst`)
+  })
+})

@@ -40,7 +40,7 @@ function rename(value: string) {
 it('shows an image at its width and alignment with its caption', async () => {
   const media = operations({ 'a.jpg': '/media/a.jpg', 'cat.jpg': '/media/cat.jpg' })
   const { editor, block } = show('media-image', media)
-  expect(editor.state.doc.child(1).type.name).toBe('sourceMedia')
+  expect(editor.state.doc.child(0).type.name).toBe('sourceMedia')
   const figure = block(), frame = figure.querySelector<HTMLElement>('.visual-media-frame')!
   expect(figure.tagName).toBe('FIGURE')
   expect(figure.contentEditable).toBe('false')
@@ -196,7 +196,7 @@ it('fills in the media defaults and clamps the width', () => {
 
 it('compares media blocks by what they show, not by their index', () => {
   const { editor } = show('media-image', operations())
-  const node = editor.state.doc.child(1), type = editor.schema.nodes.sourceMedia!
+  const node = editor.state.doc.child(0), type = editor.schema.nodes.sourceMedia!
   expect(samePresentation(node, type.create({ ...node.attrs, block: 7 }))).toBe(true)
   expect(samePresentation(node, type.create({ ...node.attrs, source: 'b.jpg' }))).toBe(false)
   expect(samePresentation(node, type.create({ ...node.attrs, widthPercent: 80 }))).toBe(false)
@@ -231,7 +231,7 @@ it('aborts its pending resolve when the view is destroyed, and resolves again wh
   const { body, projection } = projectionFixture('media-image')
   const shown = showProjection(body, projection, operations({}, { resolve }))
   await settle()
-  const next = shown.editor.state.tr.setNodeMarkup(1, undefined, { ...shown.editor.state.doc.child(1).attrs, source: 'b.jpg' })
+  const next = shown.editor.state.tr.setNodeMarkup(0, undefined, { ...shown.editor.state.doc.child(0).attrs, source: 'b.jpg' })
   shown.editor.view.updateState(shown.editor.state.apply(next))
   await settle()
   expect(resolve.mock.calls.map(call => call[0])).toEqual(['a.jpg', 'b.jpg'])

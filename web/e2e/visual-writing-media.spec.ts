@@ -77,8 +77,8 @@ test('shows an image, a video, a YouTube frame and Typst boxes', async ({ page }
   const youtubeBox = (await youtube.boundingBox())!
   expect(Math.abs(youtubeBox.height - youtubeBox.width * 9 / 16)).toBeLessThan(2)
 
-  // The import, `#image` and `#spoiler` stay Typst boxes; the paragraph between the last two keeps them apart.
-  await expect(editor.locator('.visual-opaque-block')).toHaveCount(3)
+  // `#image` and `#spoiler` stay Typst boxes; the paragraph between them keeps them apart. The import is not drawn.
+  await expect(editor.locator('.visual-opaque-block')).toHaveCount(2)
   await expect(editor.locator('p')).toHaveText(['The east wing.', 'The night shift.'])
   await expect(editor.locator('img')).toHaveCount(1)
   await expect(editor.locator('figure.visual-media')).toHaveCount(3)
@@ -275,6 +275,47 @@ test('Replace swaps only the file name', async ({ page }) => {
   await reloadStored(page, baseURL)
   await expect(editor.locator('figure.visual-media img')).toHaveAttribute('src', /cat\.png$/)
   await expect(editor.locator('figure.visual-media figcaption')).toHaveText('The east wing at dusk')
+})
+
+test('the sakka.typ import stays out of the writing view through edits around it', async ({ page }) => {
+  type FixtureWindow = Window & { managedFixture: { snapshot(): { document: { body: string } } | undefined } }
+  const current = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+  const imported = '#import "sakka.typ": media'
+  store.record(postFixture(documentFixture('First\n\nSecond')))
+  store.media = [{ filename: 'blog/cat.png', url: '/media/blog/cat.png', size: 2048, content_type: 'image/png', is_private: false }]
+  await page.route('**/media/blog/cat.png', route => route.fulfill({ body: png(320, 200), contentType: 'image/png' }))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' }), boxes = editor.locator('[data-source-opaque]')
+  await editor.locator('p', { hasText: 'Second' }).click(); await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Image', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Insert image' })
+  await dialog.locator('.image-card', { hasText: 'cat.png' }).click()
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
+  await expect(editor.locator('figure.visual-media img')).toBeVisible()
+  await expect(boxes).toHaveCount(0)
+  const withPicture = `${imported}\n\nFirst\n\nSecond\n\n#media("blog/cat.png")\n\n`
+  await expect.poll(current).toBe(withPicture)
+  // Undo takes the picture and its import out together; Redo brings both back.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(current).toBe('First\n\nSecond')
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect.poll(current).toBe(withPicture)
+  await expect(boxes).toHaveCount(0)
+  // Typing at the very start writes after the import; Backspace there changes nothing.
+  const typed = `${imported}\n\nA First\n\nSecond\n\n#media("blog/cat.png")\n\n`
+  await editor.locator('p', { hasText: 'First' }).click(); await page.keyboard.press('Control+Home'); await page.keyboard.type('A ')
+  await expect.poll(current).toBe(typed)
+  await page.keyboard.press('Control+Home'); await page.keyboard.press('Backspace')
+  await expect.poll(current).toBe(typed)
+  // Select all and Delete removes the content and keeps the import; text typed then goes after it.
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Delete')
+  await expect.poll(current).toMatch(/^#import "sakka\.typ": media\s*$/)
+  await expect(editor.locator('figure.visual-media')).toHaveCount(0)
+  await expect(boxes).toHaveCount(0)
+  await page.keyboard.type('New')
+  await expect.poll(current).toBe(`${imported}\n\nNew`)
+  await page.getByRole('button', { name: 'Show Typst', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Typst source', exact: true })).toContainText(imported)
 })
 
 test('Remove deletes the image block', async ({ page }) => {

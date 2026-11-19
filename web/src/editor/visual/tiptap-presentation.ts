@@ -77,10 +77,13 @@ export function present(projection: Projection, schema: Schema, body: string, bi
   projection = { ...projection, nodes: projection.mode === 'source'
     ? [{ kind: 'opaque', range: { from: 0, to: raw.length }, reason: 'source_only' }]
     : projection.nodes.map(linkBoundaryCarets) }
-  let position = 0, enumeration = 0
+  let position = 0, enumeration = 0, importHidden = false
   for (const [blockIndex, node] of projection.nodes.entries()) {
     const whitespace = decoder.decode(raw.subarray(node.range.from, node.range.to)).trim() === ''
     if (projection.mode === 'visual' && whitespace && node.range.from !== node.range.to && (node.kind === 'opaque' || projection.nodes.length > 1)) continue
+    // The `sakka.typ` import the media calls use is source plumbing, not content: it stays in the
+    // source and the Typst view, and the writing view neither draws it nor gives it the caret.
+    if (projection.mode === 'visual' && isSakkaImport(projection, node, raw)) { importHidden = true; continue }
     if (node.kind === 'opaque') {
       const block = schema.nodes.sourceOpaque!.create({ block: blockIndex })
       record(blockIndex, block); blocks.push(block); position += block.nodeSize; enumeration = 0; continue
@@ -129,17 +132,26 @@ export function present(projection: Projection, schema: Schema, body: string, bi
   }
   if (!blocks.length) {
     blocks.push(schema.nodes.paragraph!.create())
-    if (!body && projection.mode === 'visual') {
-      const block: EditableNode = { kind: 'editable', range: { from: 0, to: 0 }, text: '' }
+    // An empty body, or one holding only the hidden import, shows one empty paragraph at the body's end.
+    if ((!body || importHidden) && projection.mode === 'visual') {
+      const block: EditableNode = { kind: 'editable', range: { from: raw.length, to: raw.length }, text: '' }
       const run = inlineNodes(block)[0] as LiteralRun
       runs.push({ from: 1, to: 1, block, run })
-      projection = { ...projection, nodes: [block] }
-      record(0, blocks[0]!)
+      projection = { ...projection, nodes: body ? [...projection.nodes, block] : [block] }
+      record(projection.nodes.length - 1, blocks[0]!)
     }
   }
   return { projection, doc: schema.topNodeType.create(null, blocks), runs, blocks: spans }
 }
 
+/** Whether `node` is the opaque block holding the projection's `sakka.typ` import and only blank space around it. */
+export function isSakkaImport(projection: Projection, node: Projection['nodes'][number], raw: Uint8Array): boolean {
+  const imported = projection.sakkaImport?.range
+  if (!imported || node.kind !== 'opaque' || node.range.from > imported.from || node.range.to < imported.to) return false
+  for (let at = node.range.from; at < imported.from; at++) if (!isBlankByte(raw[at])) return false
+  for (let at = imported.to; at < node.range.to; at++) if (!isBlankByte(raw[at])) return false
+  return true
+}
 
 function presentInline(node: EditableNode, schema: Schema, inside: number, blockIndex: number, runs: VisualRun[], table?: VisualRun['table']): PMNode[] {
   const content: PMNode[] = []
