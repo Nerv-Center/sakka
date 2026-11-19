@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { downloadDocumentRevision, getDraftSlotSource, getPostVersions, getPublishedVersionSource, getRevisionDocument, type VersionSource } from '../../api/post-documents'
 import type { DraftSlotEntry, PostSchedule, PublishedVersion } from '../../api/generated'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { createDocumentPreview } from '../../composables/visual-post/preview'
-import { openGate, sessionGateKey } from '../../composables/visual-post/session-gate'
+import { useSessionGate } from '../../composables/visual-post/session-gate'
 import { toErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/time-format'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
@@ -17,7 +17,7 @@ const props = defineProps<{ postId: string; space: string; schedule: PostSchedul
 const emit = defineEmits<{ close: []; restore: [source: { publishedVersion: number } | { draftSlot: number }] }>()
 const { t, dateLocale } = usePostPageI18n()
 /** The post page's gate, so no version loads while the page is signed out. */
-const gate = inject(sessionGateKey, openGate)
+const gate = useSessionGate()
 type Entry = { kind: 'published'; item: PublishedVersion } | { kind: 'draft'; item: DraftSlotEntry }
 const keyOf = (entry: Entry) => entry.kind === 'published' ? `published-${entry.item.version}` : `draft-${entry.item.slot}`
 const published = ref<PublishedVersion[]>([]), drafts = ref<DraftSlotEntry[]>([]), publishedTotal = ref(0)

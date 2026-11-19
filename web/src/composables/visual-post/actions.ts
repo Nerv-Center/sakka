@@ -5,7 +5,7 @@ import type { VisualPostDocument } from '../useVisualPostDocument'
 import type { SaveCreationContext } from '../../editor/visual/save-flight'
 import { toErrorMessage } from '../../utils/error'
 import { HttpError } from '../../api/http-error'
-import { openGate, type Gate } from './session-gate'
+import type { Gate } from './session-gate'
 /** What a publish, unpublish, delete or schedule request has reached; the page turns it into text. */
 export type ActionNotice = { action: 'publish' | 'unpublish' | 'delete'; state: 'queued' | 'building' | 'succeeded' | 'failed' | 'interrupted' | 'status_unavailable' | 'status_retrying' }
   | { action: 'schedule'; state: 'scheduled'; dueAt: string } | { action: 'schedule'; state: 'cancelled' }
@@ -25,9 +25,9 @@ type Publication = Exclude<PendingAction, { kind: 'schedule' }>
 export type ActionHooks = { onSucceeded?(postId: string): Promise<void> }
 /** Every request passes `transport.gate`. */
 export function createDocumentActions(owner: VisualPostDocument, location: () => SaveCreationContext,
-  transport: { publish?: typeof publishPostDocument; unpublish?: typeof unpublishPostDocument; schedule?: typeof schedulePostDocument; cancel?: typeof cancelPostSchedule; status?: typeof getPostPublication; remove?: typeof deletePostDocument; gate?: Gate } = {},
+  transport: { publish?: typeof publishPostDocument; unpublish?: typeof unpublishPostDocument; schedule?: typeof schedulePostDocument; cancel?: typeof cancelPostSchedule; status?: typeof getPostPublication; remove?: typeof deletePostDocument; gate: Gate },
   hooks: ActionHooks = {}) {
-  const gate = transport.gate ?? openGate
+  const gate = transport.gate
   const busy = ref(false), failure = shallowRef<ActionFailure | null>(null), notice = shallowRef<ActionNotice | null>(null), operation = shallowRef<PublicationOperation>(), pending = shallowRef<PendingAction>()
   const removing = ref(false), removed = ref(false)
   let disposed = false, statusEpoch = 0, statusTimer: ReturnType<typeof setTimeout> | undefined

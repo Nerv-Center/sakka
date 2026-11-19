@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { openGate } from './session-gate'
 import { listSpaceMedia } from '../../api/media'
 import { NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError } from '../../api/http-error'
@@ -17,7 +18,7 @@ beforeEach(() => {
   list.mockReset(); list.mockResolvedValue(entries)
   upload.mockReset(); upload.mockImplementation(async ({ name }) => ({ name: `blog/${name}`, size: 3, url: `/media/blog/${name}` }))
 })
-const operations = (namePrefix = 'my-trip') => createPostMediaOperations({ space: 'blog', namePrefix: () => namePrefix })
+const operations = (namePrefix = 'my-trip') => createPostMediaOperations({ gate: openGate, space: 'blog', namePrefix: () => namePrefix })
 const picture = (name = 'image.png', type = 'image/png', size = 3) => { const file = new File([new Uint8Array(3)], name, { type }); if (size !== 3) Object.defineProperty(file, 'size', { value: size }); return file }
 const failure = async (promise: Promise<unknown>) => { const error = await promise.catch((cause: unknown) => cause); expect(error).toBeInstanceOf(MediaUploadError); return error as MediaUploadError }
 

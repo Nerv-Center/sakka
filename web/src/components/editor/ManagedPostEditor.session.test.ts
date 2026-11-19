@@ -16,12 +16,14 @@ const sent = vi.hoisted(() => ({
   list: vi.fn(async (_space: string) => [] as unknown[]),
   upload: vi.fn(async (request: { name: string }) => ({ name: `blog/${request.name}`, url: `/media/blog/${request.name}`, size: 1 })),
   snapshot: vi.fn(async () => { throw new Error('No snapshot in this test') }),
+  context: vi.fn(async () => ({ dependencyFingerprint: 'context' })),
+  preview: vi.fn(async () => { throw new Error('No preview in this test') }),
 }))
 vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { get value() { return { meta: routing.meta } } } } }))
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.visualDocument(await importOriginal()))
-vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
-vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
+vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api,
+  getDocumentPreviewContext: sent.context, previewPostDocument: sent.preview }))
 vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 vi.mock('../../api/media', async importOriginal => ({ ...await importOriginal<typeof import('../../api/media')>(), listSpaceMedia: sent.list }))
 vi.mock('../../api/media-upload', async importOriginal => ({ ...await importOriginal<typeof import('../../api/media-upload')>(), uploadMediaFile: sent.upload }))
@@ -126,4 +128,29 @@ it('takes only the newest answer to who is signed in', async () => {
   owner.editMetadata({ summary: 'Typed while someone else is signed in' })
   await waitForAutomaticSave()
   expect(flights).toHaveLength(0)
+})
+
+it('sends no publish and no preview while another user is signed in, and sends them once the author is back', async () => {
+  answers()
+  api.publishPostDocument.mockResolvedValue({ id: 'operation', status: 'succeeded', revision: 2, details: null })
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  const preview = writing(wrapper).vm.$attrs.preview as { compile(): Promise<void> }
+  const openPublish = async () => { await wrapper.findAll('button').find(button => button.text().startsWith('Publish now'))!.trigger('click'); await flushPromises() }
+  const confirmPublish = async () => { wrapper.findComponent({ name: 'PublishDialog' }).vm.$emit('publish', ''); await flushPromises() }
+  // The publish dialog is open when someone else signs in.
+  await openPublish()
+  signInAs('8'); await flushPromises()
+  expect(status(wrapper)).toBe(signedOutStatus)
+  await confirmPublish()
+  await preview.compile()
+  expect(api.publishPostDocument).not.toHaveBeenCalled()
+  expect(sent.context).not.toHaveBeenCalled()
+  expect(sent.preview).not.toHaveBeenCalled()
+  signInAs('7'); await flushPromises()
+  // The refused publish stays waiting; Retry in the notice sends it.
+  wrapper.findComponent({ name: 'ManagedEditorNotice' }).vm.$emit('retry'); await flushPromises()
+  await preview.compile()
+  expect(api.publishPostDocument).toHaveBeenCalledTimes(1)
+  expect(sent.context).toHaveBeenCalledTimes(1)
+  expect(sent.preview).toHaveBeenCalledTimes(1)
 })

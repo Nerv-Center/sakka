@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { openGate, sessionGateKey } from '../../composables/visual-post/session-gate'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -36,7 +37,7 @@ afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); docu
 
 async function mountDialog(props: { schedule?: PostSchedule | null; busy?: boolean } = {}) {
   const wrapper = mount(ManagedVersionsDialog, { props: { postId: 'post', space: 'blog', schedule: props.schedule ?? null, busy: props.busy },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }, attachTo: document.body })
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], provide: { [sessionGateKey]: openGate } }, attachTo: document.body })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
@@ -321,4 +322,10 @@ it('leaves arrow keys with a modifier to the browser', async () => {
       expect(changes.attributes('aria-selected'), `${modifier} ${key}`).toBe('true')
     }
   }
+})
+
+it('refuses to open without the post page gate', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  expect(() => mount(ManagedVersionsDialog, { props: { postId: 'post', space: 'blog', schedule: null },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })).toThrow()
 })

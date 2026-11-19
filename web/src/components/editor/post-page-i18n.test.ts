@@ -22,6 +22,7 @@ import PostStatusPill from '../content/PostStatusPill.vue'
 import type { PostStatus } from '../../api/generated'
 import type { SaveState } from '../../composables/visual-post/header-state'
 import { visibleStrings } from './visible-strings'
+import { openGate, sessionGateKey } from '../../composables/visual-post/session-gate'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
 // The build compiles locale JSON to message ASTs: static text, or items that mix text and named parameters.
@@ -70,7 +71,8 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
   return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
 const toolbar = defineComponent({ name: 'ManagedWritingToolbar', setup: () => () => h('div') })
-const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { WritingEditor: writing, ManagedWritingToolbar: toolbar } }
+// The Versions dialog takes the gate the post page provides.
+const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { WritingEditor: writing, ManagedWritingToolbar: toolbar }, provide: { [sessionGateKey]: openGate } }
 const wrappers: VueWrapper[] = []
 afterEach(() => { hoisted.storage = undefined; wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.clearAllMocks() })
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }

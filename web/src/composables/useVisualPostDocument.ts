@@ -9,11 +9,11 @@ import { createRecoveryStore, same, type RecoveryKey, type RecoveryOutcome, type
 import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
-import { openGate, type Gate } from './visual-post/session-gate'
+import type { Gate } from './visual-post/session-gate'
 
 /** `editSession` names one edit session; every save of this owner carries it. Every save passes `gate`. */
 export type VisualPostOptions = { userId: string; editSession: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
-  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate?: Gate }
+  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
 /** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
 export type OwnerFailure = { code: 'unconfirmed' | 'transport' | 'conflict' | 'address_in_use' | 'signed_out' | 'unresolved' | 'recovery' | 'field' | 'server'; detail?: string }
@@ -59,7 +59,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     baseRevision: reported?.baseRevision ?? options.initial?.draftRevision ?? null,
     transport: async flight => {
       const send = options.transport ?? (flight => saveDocumentFlight(options.space, flight))
-      const state = await (options.gate ?? openGate)(() => send(flight)); acknowledged = state; return state
+      const state = await options.gate(() => send(flight)); acknowledged = state; return state
     } })
   function syncRequest() { if (!disposed && !stopped) { const state = handler.state(); target.value = state.key.target; pendingSave.value = state.pending ?? pendingSave.value } }
   async function flushRecovery(): Promise<RecoveryOutcome> {

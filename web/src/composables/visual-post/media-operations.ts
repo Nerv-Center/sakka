@@ -4,7 +4,7 @@ import { HttpError, SignedOutError } from '../../api/http-error'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaKind, type MediaUpload } from '../../editor/visual/editor-host'
 import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS, VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 import { byteSize } from '../../editor/visual/raw-text'
-import { openGate, type Gate } from './session-gate'
+import type { Gate } from './session-gate'
 
 function kindOf(name: string, contentType: string): MediaKind | undefined {
   if (contentType.startsWith('video/') || VIDEO_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension))) return 'video'
@@ -105,8 +105,8 @@ function uploadError(error: unknown): MediaUploadError {
  * Library names are the stored file names, which `#media` resolves against the site's media base.
  * `namePrefix` is the post's slug; uploads without a name are named after it. Every request passes `gate`.
  */
-export function createPostMediaOperations(options: { space: string; namePrefix: () => string; gate?: Gate }): EditorMediaOperations {
-  const gate = options.gate ?? openGate
+export function createPostMediaOperations(options: { space: string; namePrefix: () => string; gate: Gate }): EditorMediaOperations {
+  const gate = options.gate
   let loading: Promise<Library> | undefined
   function library(): Promise<Library> {
     loading ??= gate(() => listSpaceMedia(options.space)).then(
