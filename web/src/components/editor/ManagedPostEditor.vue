@@ -19,6 +19,7 @@ import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../ed
 import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
 import { toErrorMessage } from '../../utils/error'
+import { HttpError } from '../../api/http-error'
 import WritingEditor from './WritingEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
@@ -51,9 +52,13 @@ const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends a slug only when
 // the author typed one; otherwise the server derives it from the title and follows the title.
 const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
-/** Signed out counts too, so an open dialog cannot publish, save or discard until the author signs in again. */
-const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value
+/**
+ * A request other than a save runs, or the author is signed out, so an open dialog cannot publish, save or discard
+ * until it ends. The status actions wait for a save instead, so only this disables them.
+ */
+const operationBlocked = computed(() => !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value
   || owner.value?.failure.value?.code === 'signed_out')
+const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value)
 /** Failures the header shows itself, with Retry or Sign in, stay out of the notice. */
 type HeaderFailure = 'unconfirmed' | 'transport' | 'signed_out'
 const ownerKeys = { conflict: 'save.conflict', address_in_use: 'save.addressInUse', unresolved: 'save.unresolved', recovery: 'save.recovery', field: 'save.field',
@@ -248,12 +253,18 @@ const postStatus = computed(() => owner.value?.saved.value?.status ?? (owner.val
 const published = computed(() => postStatus.value?.state === 'published')
 /** A published post with nothing new in its draft has nothing to publish. */
 const nothingToPublish = computed(() => published.value && !postStatus.value?.draftDiffers && !owner.value?.dirty.value)
+/** Resolves once no save of this document is running. */
+function saveSettled(current: VisualPostDocument) {
+  if (!current.busy.value) return Promise.resolve()
+  return new Promise<void>(resolve => { const stop = watch(() => current.busy.value, busy => { if (!busy) { stop(); resolve() } }) })
+}
+const isConflict = (reason: unknown) => reason instanceof HttpError && reason.status === 409
 /** Sends the waiting change first, without adding a version, so "Your draft" is the text on screen. A failed save still opens what the server has. */
 async function viewChanges() {
   const current = owner.value
-  if (!active || !current?.saved.value || blocked.value) return
-  await settled()
-  if (!active || owner.value !== current) return
+  if (!active || !current?.saved.value || operationBlocked.value) return
+  await settled(); await saveSettled(current)
+  if (!active || owner.value !== current || operationBlocked.value) return
   if (current.pendingSave.value) await save(true)
   else if (automaticReady.value && !composing()) await automatic.value?.flush()
   const saved = current.saved.value
@@ -264,10 +275,10 @@ async function viewChanges() {
 /** Saves unsaved text first, so the discard applies to the draft on screen, then opens the live text. */
 async function discardChanges() {
   const current = owner.value
-  if (!active || !current || blocked.value) return
+  if (!active || !current || operationBlocked.value) return
   operationBusy.value = true
   try {
-    await settled()
+    await settled(); await saveSettled(current)
     if (!active || owner.value !== current) return
     if (current.dirty.value || current.pendingSave.value) {
       await save(!!current.pendingSave.value)
@@ -275,18 +286,22 @@ async function discardChanges() {
     }
     const saved = current.saved.value
     if (!saved) return
-    const revision = current.session.snapshot().revision
     const result = await discardPostDraft(saved.postId, saved.draftRevision)
     if (!active || owner.value !== current) return
     await settled()
-    const untouched = current.session.snapshot().revision === revision && !composing()
-    if (untouched) await current.discardRecovery(revision)
+    // The author asked for the live text, so text typed while the discard ran goes too: its browser copy is
+    // written at the current revision and removed, and the page reopens on the live text.
+    await current.flushRecovery()
+    await current.discardRecovery(current.session.snapshot().revision)
     if (!active || owner.value !== current) return
     closeModal()
-    // Typing that arrived meanwhile stays: it is rebased on the live text and saved from there.
-    if (!untouched || current.session.snapshot().revision !== revision) { await current.resolveConflict(result); return }
     emit('restored', result)
-  } catch (reason) { feedback.value = failed(reason) }
+  } catch (reason) {
+    if (!active) return
+    // The comparison would hide the reason.
+    closeModal()
+    feedback.value = isConflict(reason) ? { key: 'notice.failure.conflict' } : failed(reason)
+  }
   finally { operationBusy.value = false }
 }
 /** A question asked before the page goes; one at a time, and a check made while it is open shares its answer. */
@@ -399,7 +414,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, owner })
     </aside>
     <section class="managed-shell">
       <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || blocked || nothingToPublish" :blocked="!owner || blocked"
-        :status="postStatus" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="modal = 'publish'" @view-changes="viewChanges" @discard-changes="discardChanges" />
+        :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="modal = 'publish'" @view-changes="viewChanges" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />

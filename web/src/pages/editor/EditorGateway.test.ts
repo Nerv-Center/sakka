@@ -2,13 +2,14 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, isReactive, ref, shallowRef } from 'vue'
 import { resolvePostDocument } from '../../api/post-documents'
-import { getSpace } from '../../api/client'
+import { getSettings, getSpace } from '../../api/client'
+import { useLocale } from '../../composables/useLocale'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { fileDraftSession } from '../../editor/visual/recovery'
 import { documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
 import EditorGateway from './EditorGateway.vue'
-vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
+vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: vi.fn(async () => ({ config: {} })) }))
 /** The sign-out checks the page registered. */
 const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
 /** What the page runs once every sign-out check has agreed. */
@@ -251,4 +252,15 @@ it('a logout that goes ahead stops the editor, and only then', async () => {
   expect(stop).toHaveBeenCalledOnce()
   wrapper.unmount()
   expect(logoutHooks.size).toBe(0)
+})
+
+it("applies the site's locale and date format from the settings it loads", async () => {
+  vi.mocked(getSettings).mockResolvedValueOnce({ config: { locale: 'de-DE', date_format: 'long' } } as never)
+  const Stub = defineComponent({ setup: () => () => h('div', 'Editor') })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } })
+  await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
+  expect([useLocale().locale.value, useLocale().dateFormat.value]).toEqual(['de-DE', 'long'])
+  wrapper.unmount(); useLocale().setSiteConfig({ locale: null, date_format: null })
 })

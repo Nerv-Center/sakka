@@ -10,6 +10,12 @@ it('formats Unix seconds and date strings with day, short month, year, hour and 
   expect(formatDateTime(noon.toISOString(), 'en-GB')).toBe('12 Nov 2026, 14:02')
 })
 
+it('writes the hour without a leading zero in 12-hour locales', () => {
+  const morning = new Date(2026, 10, 17, 4, 55).getTime() / 1000
+  expect(formatDateTime(morning, 'en-US')).toBe('Nov 17, 2026, 4:55 AM')
+  expect(formatTime(morning, 'en-US')).toBe('4:55 AM')
+})
+
 it('formats the date and the time on their own', () => {
   expect(formatDate(seconds, 'en-GB')).toBe('12 Nov 2026')
   expect(formatTime(seconds, 'en-GB')).toBe('14:02')

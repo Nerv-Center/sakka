@@ -89,3 +89,19 @@ it('formats dates in the site locale when one is set, and in the page language o
   const scheduledFor = '2026-11-14T09:00:00Z'
   expect(mountPill(status({ state: 'scheduled', live: null, scheduledFor })).text()).toBe('Scheduled: ' + formatDateTime(scheduledFor, 'de-DE'))
 })
+
+it('is not a popover trigger when there is nothing to show, as for a published file post', () => {
+  // A published post not yet saved as a record: the engine knows no live version, save time or difference.
+  const wrapper = mountPill(status({ live: null, draftSavedAt: null, draftDiffers: false }), true)
+  expect(wrapper.find('button').exists()).toBe(false)
+  expect(wrapper.get('.status-pill').text()).toBe('Published')
+})
+
+it('disables the popover actions while busy', async () => {
+  const wrapper = mountPill(status({ draftDiffers: true }), true)
+  await wrapper.setProps({ busy: true })
+  const popover = await openPopover(wrapper)
+  expect([...popover.querySelectorAll('button')].map(button => button.disabled)).toEqual([true, true, true])
+  // The trigger itself still opens, so the author can read what is live.
+  expect(rows(popover)).toHaveLength(2)
+})

@@ -3,9 +3,10 @@ import { expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
-import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
+import { deferred, documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { discardPostDraft, getLiveComparison } from '../../api/post-documents'
-import { answers, clickSave, hoisted, located, mountEditor, signedOut } from './ManagedPostEditor.test-support'
+import { HttpError } from '../../api/http-error'
+import { answers, clickSave, hoisted, located, mountEditor, notice, postKey, signedOut, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -136,4 +137,89 @@ it('an open publish dialog cannot publish while signed out', async () => {
   expect(publish.attributes('disabled')).toBeDefined()
   await publish.trigger('click'); await flushPromises()
   expect(flights).toHaveLength(2)
+})
+
+const comparison = { liveSource: 'Live', draftSource: 'Draft', liveVersion: 3, liveChanged: false, baseSource: null, baseVersion: null }
+
+it('text typed while the discard runs is dropped too: the page reopens on the live text with no browser copy', async () => {
+  hoisted.transport = vi.fn()
+  const storage = memoryStorage(); hoisted.storage = () => storage
+  const live = publishedState(false, 'Live text', '2'), held = deferred<PostDocumentState>()
+  vi.mocked(discardPostDraft).mockReturnValue(held.promise)
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState(true)))
+  statusPill(wrapper).vm.$emit('discard')
+  await flushPromises()
+  expect(discardPostDraft).toHaveBeenCalledOnce()
+  owner.editMetadata({ summary: 'Typed during the discard' }); await owner.flushRecovery()
+  expect(await storage.read(postKey)).toBeDefined()
+  held.resolve(live); await flushPromises()
+  expect(wrapper.emitted('restored')).toEqual([[live]])
+  expect(await storage.read(postKey)).toBeUndefined()
+  expect(hoisted.transport).not.toHaveBeenCalled()
+})
+
+/** Starts an automatic save of a summary edit and holds its answer. */
+async function saveInFlight() {
+  const order: string[] = [], answer = deferred<PostDocumentState>()
+  hoisted.transport = async flight => { order.push('save'); const state = await answer.promise; return { ...state, document: flight.requested.document } }
+  const mounted = await mountEditor(markRaw(publishedState(true)))
+  vi.useFakeTimers()
+  mounted.owner.editMetadata({ summary: 'Saving now' })
+  await waitForAutomaticSave()
+  expect(order).toEqual(['save'])
+  expect(mounted.owner.busy.value).toBe(true)
+  return { ...mounted, order, answer }
+}
+
+it('Discard changes waits for an automatic save in flight, then discards', async () => {
+  const { wrapper, order, answer } = await saveInFlight()
+  const live = publishedState(false, 'Live text', '3')
+  vi.mocked(discardPostDraft).mockImplementation(async () => { order.push('discard'); return live })
+  expect(statusPill(wrapper).props('busy')).toBe(false)
+  statusPill(wrapper).vm.$emit('discard')
+  await flushPromises()
+  expect(order).toEqual(['save'])
+  answer.resolve(publishedState(true, '', '2')); await vi.advanceTimersByTimeAsync(0); await flushPromises()
+  expect(order).toEqual(['save', 'discard'])
+  expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '2')
+  expect(wrapper.emitted('restored')).toEqual([[live]])
+})
+
+it('View changes waits for an automatic save in flight, then compares', async () => {
+  const { wrapper, order, answer } = await saveInFlight()
+  vi.mocked(getLiveComparison).mockImplementation(async () => { order.push('compare'); return comparison })
+  statusPill(wrapper).vm.$emit('view')
+  await flushPromises()
+  expect(order).toEqual(['save'])
+  answer.resolve(publishedState(true, '', '2')); await vi.advanceTimersByTimeAsync(0); await flushPromises()
+  expect(order).toEqual(['save', 'compare'])
+  expect(wrapper.findComponent({ name: 'LiveComparisonDialog' }).exists()).toBe(true)
+})
+
+it('the status actions are disabled while another operation runs or the author is signed out', async () => {
+  hoisted.transport = vi.fn()
+  const held = deferred<PostDocumentState>()
+  vi.mocked(discardPostDraft).mockReturnValue(held.promise)
+  const { wrapper } = await mountEditor(markRaw(publishedState(true)))
+  expect(statusPill(wrapper).props('busy')).toBe(false)
+  statusPill(wrapper).vm.$emit('discard'); await flushPromises()
+  expect(statusPill(wrapper).props('busy')).toBe(true)
+  held.resolve(publishedState(false, 'Live text', '2')); await flushPromises()
+  const signed = await signedOut(answers('lost', 'signed_out'), async () => { await vi.advanceTimersByTimeAsync(10_000); await flushPromises() })
+  expect(signed.wrapper.findComponent({ name: 'PostPageHeader' }).props('statusBusy')).toBe(true)
+})
+
+it.each([
+  ['a conflict', new HttpError('Conflict', 409, 'conflict'), 'Review the newer saved version first.'],
+  ['another failure', new Error('offline'), 'offline'],
+])('a discard refused with %s closes the comparison and shows why', async (_, reason, text) => {
+  hoisted.transport = vi.fn()
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  vi.mocked(discardPostDraft).mockRejectedValue(reason)
+  const { wrapper } = await mountEditor(markRaw(publishedState(true)))
+  statusPill(wrapper).vm.$emit('view'); await flushPromises()
+  wrapper.findComponent({ name: 'LiveComparisonDialog' }).vm.$emit('discard'); await flushPromises()
+  expect(wrapper.findComponent({ name: 'LiveComparisonDialog' }).exists()).toBe(false)
+  expect(notice(wrapper)).toContain(text)
+  expect(wrapper.emitted('restored')).toBeUndefined()
 })

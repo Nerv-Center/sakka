@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type Rout
 import { getMySpacePermission, getSettings, getSpace, listCategories, listSpaces } from '../../api/client'
 import { resolvePostDocument, type PostDocumentState } from '../../api/post-documents'
 import { useAuth } from '../../composables/useAuth'
+import { useLocale } from '../../composables/useLocale'
 import { fileDraftSession, validUuid } from '../../editor/visual/recovery'
 import { toErrorMessage } from '../../utils/error'
 import type { CategoryInfo, SpaceInfo } from '../../api/types'
@@ -33,6 +34,8 @@ async function load() {
     if (epoch !== generation) return
     if (!permission.can_write) throw new Error('You do not have permission to edit articles in this space.')
     categories.value = items; category.value = String(route.params.category ?? '') || items[0]?.slug || ''
+    // The post page formats its dates with the site's locale.
+    useLocale().setSiteConfig(settings.config)
     lsp.value = { enabled: settings.config.editor?.tinymist_lsp ?? false, projectRootUri: settings.project_root_uri ?? '' }
     const slug = String(route.params.slug ?? '')
     if (slug) {
