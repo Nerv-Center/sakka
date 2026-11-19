@@ -68,12 +68,25 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
   return res
 }
 
+/** Pages now shown that offer sign-in themselves after a 401 and must not be navigated away from. */
+let pagesKeptOpen = 0
+
+/**
+ * Keeps the current page open after a 401 until the returned release is called: the page shows its own
+ * signed-out state and Sign in. Call the release when the page goes away; calling it again does nothing.
+ */
+export function keepPageOpenWhenSignedOut(): () => void {
+  pagesKeptOpen++
+  let released = false
+  return () => { if (!released) { released = true; pagesKeptOpen-- } }
+}
+
 /**
  * Ends the stale session after a 401: clears the stored token, opens sign-in and returns the error to throw.
- * A route whose meta sets `keepPageWhenSignedOut` stays open and offers sign-in itself.
+ * While a page keeps itself open (`keepPageOpenWhenSignedOut`), sign-in is left to that page.
  */
 export function signedOut(): SignedOutError {
   removeToken() // clean up stale localStorage entries
-  import('../router').then(m => m.router.currentRoute.value.meta.keepPageWhenSignedOut === true ? undefined : m.router.push('/login')).catch(() => {})
+  if (pagesKeptOpen === 0) import('../router').then(m => m.router.push('/login')).catch(() => {})
   return new SignedOutError()
 }

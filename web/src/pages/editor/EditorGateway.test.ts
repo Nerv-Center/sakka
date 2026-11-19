@@ -12,6 +12,19 @@ import { HttpError, SignedOutError } from '../../api/http-error'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import EditorGateway from './EditorGateway.vue'
+import { signedOut as endSession } from '../../api/http-request'
+/** The meta of the route the app shows; `sessionEnds` sets it from the app's own route table. */
+const routing = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }))
+vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { get value() { return { meta: routing.meta } } } } }))
+/** Ends the session as a 401 does on `path`, and returns where the app was sent. */
+async function sessionEnds(path = '/write/blog/journal/a-story') {
+  routing.meta = (await vi.importActual<typeof import('../../router')>('../../router')).router.resolve(path).meta
+  const { router } = await import('../../router')
+  vi.mocked(router.push).mockClear()
+  endSession()
+  await vi.dynamicImportSettled(); await flushPromises()
+  return vi.mocked(router.push).mock.calls
+}
 vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: vi.fn(async () => ({ config: {} })) }))
 /** The sign-out checks the page registered. */
 const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
@@ -398,6 +411,8 @@ it.each([['the space', 'space'], ['the post', 'post']])('a session that ended be
   await vi.waitFor(() => expect(wrapper.text()).not.toContain('Loading article…'))
   expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
   expect(wrapper.text()).not.toContain('Your session has ended')
+  // The signed-out page stands in for the post page, so a later 401 keeps it open too.
+  expect(await sessionEnds()).toEqual([])
   expect(wrapper.findAll('button').map(button => button.text())).not.toContain('Retry')
   await wrapper.findAll('button').find(button => button.text() === 'Sign in')!.trigger('click')
   expect(window.open).toHaveBeenCalledExactlyOnceWith(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener')
@@ -411,4 +426,24 @@ it.each([['the space', 'space'], ['the post', 'post']])('a session that ended be
   window.dispatchEvent(new Event('focus')); await flushPromises()
   await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
   wrapper.unmount(); vi.unstubAllGlobals()
+})
+
+it.each([['a note', 'notes', '/write/notes/ideas/first'], ['a wiki page', 'wiki', '/write/wiki/pages/first']])('a 401 while %s is open in the Typst editor sends the author to sign in', async (_, type, path) => {
+  vi.mocked(getSpace).mockResolvedValue({ slug: type, name: type, space_type: type } as never)
+  const router = gatewayRouter()
+  await router.push(path); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  expect(await sessionEnds(path)).toEqual([['/login']])
+  wrapper.unmount()
+})
+
+it('a 401 while a post the visual editor cannot read is open sends the author to sign in', async () => {
+  vi.mocked(resolvePostDocument).mockRejectedValue(new HttpError('Body over 4 MiB', 422, 'unsupported_source'))
+  const router = gatewayRouter()
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  expect(await sessionEnds()).toEqual([['/login']])
+  wrapper.unmount()
 })

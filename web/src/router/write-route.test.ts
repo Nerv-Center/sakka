@@ -3,7 +3,7 @@ vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user: { value: null 
 import { expect, it, vi } from 'vitest'
 import { router } from './index'
 
-it.each(['/write', '/write/blog/journal', '/write/blog/journal/a-story'])('%s stays open when a request finds the session ended', path => {
-  // Without it a 401 sends the author to sign-in, and the post page never shows its own signed-out state.
-  expect(router.resolve(path).meta.keepPageWhenSignedOut).toBe(true)
+it.each(['/write', '/write/blog/journal', '/write/blog/journal/a-story', '/write/notes/ideas/first'])('%s leaves keeping the page open after a 401 to the page shown', path => {
+  // The post page keeps itself open while it is shown; the Typst editor on the same route sends the author to sign in.
+  expect(router.resolve(path).meta).not.toHaveProperty('keepPageWhenSignedOut')
 })

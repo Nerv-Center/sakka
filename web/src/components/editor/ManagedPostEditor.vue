@@ -24,6 +24,7 @@ import { toErrorMessage } from '../../utils/error'
 import { formatDate, formatDateTime, formatTime } from '../../utils/time-format'
 import { visibilityKey } from './visibility-name'
 import { HttpError } from '../../api/http-error'
+import { keepPageOpenWhenSignedOut } from '../../api/http-request'
 import WritingEditor from './WritingEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
@@ -57,6 +58,8 @@ const comparisonMode = ref<'draft' | 'outside'>('draft')
 /** The version note of the refused publish that opened the comparison, sent again by Publish my draft; empty otherwise. */
 let comparisonNote = ''
 const theme = useAdminTheme()
+// After a 401 this page shows its own signed-out header and Sign in, so the app does not send it to sign-in.
+onBeforeUnmount(keepPageOpenWhenSignedOut())
 const auth = useAuth()
 const { pasteMode, load: loadEditorPrefs } = useEditorPrefs()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value })

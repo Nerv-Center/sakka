@@ -7,6 +7,7 @@ import { useAuth } from '../../composables/useAuth'
 import { useLocale } from '../../composables/useLocale'
 import { fileDraftSession, validUuid } from '../../editor/visual/recovery'
 import { HttpError, SignedOutError } from '../../api/http-error'
+import { keepPageOpenWhenSignedOut } from '../../api/http-request'
 import { toErrorMessage } from '../../utils/error'
 import { resolveLicense } from '../../editor/resolveLicense'
 import type { CategoryInfo, SpaceInfo } from '../../api/types'
@@ -32,6 +33,8 @@ const scopeKey = computed(() => routeScope(route))
 let generation = 0, internalScope: string | undefined
 async function load() {
   const epoch = ++generation; loading.value = true; error.value = ''; signedOut.value = false; legacy.value = false; current.value = undefined; initial.value = undefined; file.value = undefined
+  // A 401 while loading shows the signed-out page in place of the post page, not the sign-in page.
+  const release = keepPageOpenWhenSignedOut()
   try {
     const name = String(route.params.space ?? ''), space = name ? await getSpace(name) : (await listSpaces())[0]
     if (epoch !== generation) return
@@ -84,7 +87,7 @@ async function load() {
     if (reason instanceof SignedOutError) signedOut.value = true
     else error.value = toErrorMessage(reason)
   }
-  finally { if (epoch === generation) loading.value = false }
+  finally { release(); if (epoch === generation) loading.value = false }
 }
 /** Back from signing in, possibly in another tab: the same user loads the post again, anyone else leaves the page signed out. */
 async function signedInAgain() {
