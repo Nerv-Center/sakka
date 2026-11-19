@@ -113,6 +113,14 @@ async function showPreview() {
     await preview.value.compile()
   } catch { if (!disposed && current === epoch) previewFailed.value = true }
 }
+const changesTab = ref<HTMLButtonElement>(), previewTab = ref<HTMLButtonElement>()
+/** Left and Right move between the two tabs and show the one they reach. */
+function switchTab() {
+  if (tab.value === 'changes') {
+    if (!selected.value) return
+    previewTab.value?.focus(); void showPreview()
+  } else { changesTab.value?.focus(); showChanges() }
+}
 function showChanges() { tab.value = 'changes'; downloadError.value = ''; preview.value?.setEnabled(false) }
 
 async function download(format: 'source' | 'bundle') {
@@ -160,9 +168,11 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
         </template>
       </nav>
       <section class="version-content">
-        <div class="version-tabs" role="tablist">
-          <button :id="`${tabId}-changes`" type="button" role="tab" :aria-selected="tab === 'changes'" :aria-controls="`${tabId}-panel`" @click="showChanges">{{ t('versions.changes') }}</button>
-          <button :id="`${tabId}-preview`" type="button" role="tab" :aria-selected="tab === 'preview'" :aria-controls="`${tabId}-panel`" :disabled="!selected" @click="showPreview">{{ t('versions.preview') }}</button>
+        <div class="version-bar">
+          <div class="version-tabs" role="tablist" @keydown.left.prevent="switchTab" @keydown.right.prevent="switchTab">
+            <button :id="`${tabId}-changes`" ref="changesTab" type="button" role="tab" :aria-selected="tab === 'changes'" :tabindex="tab === 'changes' ? 0 : -1" :aria-controls="`${tabId}-panel`" @click="showChanges">{{ t('versions.changes') }}</button>
+            <button :id="`${tabId}-preview`" ref="previewTab" type="button" role="tab" :aria-selected="tab === 'preview'" :tabindex="tab === 'preview' ? 0 : -1" :aria-controls="`${tabId}-panel`" :disabled="!selected" @click="showPreview">{{ t('versions.preview') }}</button>
+          </div>
           <span v-if="tab === 'changes' && compared" class="version-compared">{{ compared }}</span>
         </div>
         <div :id="`${tabId}-panel`" role="tabpanel" class="version-panel" :aria-labelledby="`${tabId}-${tab}`">
@@ -210,7 +220,8 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
 .version-mark.accent { border-color: color-mix(in srgb, var(--admin-accent) 40%, transparent); color: var(--admin-accent); }
 .version-mark > span { width: 11px; height: 11px; }
 .version-content { min-width: 0; }
-.version-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--admin-border); }
+.version-bar { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--admin-border); }
+.version-tabs { display: flex; gap: 2px; }
 .managed-dialog .version-tabs button { min-height: 36px; margin-bottom: -1px; padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--admin-muted); font-weight: 500; }
 .managed-dialog .version-tabs button[aria-selected='true'] { border-bottom-color: var(--admin-accent); color: var(--admin-fg); }
 .version-compared { align-self: center; margin-left: auto; color: var(--admin-muted); font-size: 12px; }
