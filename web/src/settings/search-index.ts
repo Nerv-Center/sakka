@@ -273,7 +273,7 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'admin-font-display', sectionId: 'appearance', label: t('settings.fields.admin-font-display.label'), keywords: ['serif', 'sans', 'typography', 'font', 'title'], covers: ['admin-font-display'] },
     { id: 'admin-rail-style', sectionId: 'appearance', label: t('settings.fields.admin-rail-style.label'), keywords: ['sidebar', 'rail', 'dark'], covers: ['admin-rail-style'] },
     { id: 'editor-theme-override', sectionId: 'appearance', label: t('settings.fields.editor-theme-override.label'), keywords: ['codemirror', 'cm6', 'match app', 'always light', 'always dark'], covers: ['editor-theme-override'] },
-    // Lives on ProfilePage.vue today, not EditorSettingsDialog — the old
+    // Lives on ProfileSection.vue today, not EditorSettingsDialog — the old
     // dialog's settingsIndex predates this manifest key and never covered
     // it. Grouped under Appearance (matches the manifest's own `section`)
     // since it's a display/UI preference like its neighbors. Carries

@@ -14,7 +14,7 @@ vi.mock('@/api/client', () => ({
   patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
-import EditorSettingsPage from './EditorSettingsPage.vue'
+import UserSettingsPage from './UserSettingsPage.vue'
 import { getUserPreferences } from '@/api/client'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
@@ -50,7 +50,7 @@ async function mountPage(opts: { attachTo?: Element } = {}) {
   const router = makeRouter()
   router.push('/settings/editor')
   await router.isReady()
-  const wrapper = mount(EditorSettingsPage, {
+  const wrapper = mount(UserSettingsPage, {
     global: { plugins: [router] },
     ...(opts.attachTo ? { attachTo: opts.attachTo } : {}),
   })
@@ -67,7 +67,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('EditorSettingsPage — shell rail', () => {
+describe('UserSettingsPage — shell rail', () => {
   it('renders a rail item for every section with the editor scope', async () => {
     const { wrapper } = await mountPage()
 
@@ -98,7 +98,7 @@ describe('EditorSettingsPage — shell rail', () => {
 
 })
 
-describe('EditorSettingsPage — section switching', () => {
+describe('UserSettingsPage — section switching', () => {
   it('clicking each rail item mounts that section', async () => {
     const { wrapper } = await mountPage()
 
@@ -117,7 +117,7 @@ describe('EditorSettingsPage — section switching', () => {
   })
 })
 
-describe('EditorSettingsPage — search drives the provided settingsSearchContext', () => {
+describe('UserSettingsPage — search drives the provided settingsSearchContext', () => {
   it('a query matching only an appearance entry auto-switches to Appearance and hides non-matching rows', async () => {
     const { wrapper } = await mountPage()
 
@@ -147,7 +147,7 @@ describe('EditorSettingsPage — search drives the provided settingsSearchContex
   })
 })
 
-describe('EditorSettingsPage — jump', () => {
+describe('UserSettingsPage — jump', () => {
   let scrollIntoViewSpy: ReturnType<typeof vi.fn<Element['scrollIntoView']>>
 
   beforeEach(() => {
@@ -210,7 +210,7 @@ describe('EditorSettingsPage — jump', () => {
   })
 })
 
-describe('EditorSettingsPage — mount-time load', () => {
+describe('UserSettingsPage — mount-time load', () => {
   it('calls getUserPreferences on mount (useEditorPrefs load())', async () => {
     await mountPage()
     expect(vi.mocked(getUserPreferences)).toHaveBeenCalled()

@@ -2,7 +2,7 @@
 /**
  * Editor UI preferences (layout, code-editor behavior) — extracted verbatim
  * from EditorSettingsDialog.vue's own persistence logic so the dialog, the
- * full editor-settings page (EditorSettingsPage.vue), and the future quick
+ * full editor-settings page (UserSettingsPage.vue), and the future quick
  * popover all read/write the exact same state.
  *
  * Module-level singleton (same pattern as useAdminTheme / useEditorTheme):

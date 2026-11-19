@@ -69,7 +69,7 @@ const generalRoutes: RouteRecordRaw[] = [
   {
     path: '/profile',
     name: 'profile',
-    component: () => import('../pages/ProfilePage.vue'),
+    component: () => import('../components/editor-settings/ProfileSection.vue'),
   },
   {
     path: '/setup-mfa',
@@ -88,7 +88,7 @@ const generalRoutes: RouteRecordRaw[] = [
   {
     path: '/settings/editor',
     name: 'editor-settings',
-    component: () => import('../pages/EditorSettingsPage.vue'),
+    component: () => import('../pages/UserSettingsPage.vue'),
     meta: { ownScroll: true },
   },
   // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).

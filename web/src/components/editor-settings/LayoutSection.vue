@@ -23,7 +23,7 @@ const {
   setOutlineSide, setOutlinePlacement, setSplitLocked, previewSplitRatio: previewSplitRatioPreference, setSplitRatio, setPreviewLayout,
 } = useEditorPrefs()
 
-// Search context provided by EditorSettingsPage (same shape/key
+// Search context provided by UserSettingsPage (same shape/key
 // EditorSettingsDialog.vue provides and AppearanceSettings.vue injects) so
 // this section's rows filter as-you-type too, not just Appearance's.
 interface SettingsSearchContext {

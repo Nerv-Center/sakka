@@ -6,7 +6,7 @@ import { toErrorMessage } from '@/utils/error'
 import type { PasskeyInfo } from '@/api/types'
 
 /**
- * The passkey registration flow shared by ProfilePage (adds the new key to
+ * The passkey registration flow shared by ProfileSection (adds the new key to
  * the user's own list) and MfaSetupPage (first-run enrollment, which
  * navigates away on success) — both drove the identical start/finish
  * WebAuthn ceremony independently before this extraction. `onEnrolled` is

@@ -5,7 +5,7 @@ import en from '@/i18n/locales/en.json'
 // Vite's `?raw` suffix (env.d.ts references vite/client, which declares it)
 // — the SFC's own source text, for the source-scan test below. Avoids
 // node:fs/node:url, which tsconfig.app.json (no @types/node) can't resolve.
-import profileSource from './ProfilePage.vue?raw'
+import profileSource from './ProfileSection.vue?raw'
 
 const listPasskeys = vi.fn()
 const deletePasskey = vi.fn()
@@ -21,7 +21,7 @@ const finishPasskeyRegistration = vi.fn()
 const startTotpSetup = vi.fn()
 const confirmTotpSetup = vi.fn()
 
-// ProfilePage now delegates enrollment to usePasskeyEnrollment/useTotpEnrollment,
+// ProfileSection now delegates enrollment to usePasskeyEnrollment/useTotpEnrollment,
 // which import these client fns directly — mocking at this boundary exercises
 // the real composables (and so the real wiring) rather than stubbing them out.
 vi.mock('@/api/client', () => ({
@@ -45,7 +45,7 @@ vi.mock('@simplewebauthn/browser', () => ({
   startRegistration: (...a: unknown[]) => startRegistration(...a),
 }))
 
-import ProfilePage from './ProfilePage.vue'
+import ProfileSection from './ProfileSection.vue'
 import { useAuth } from '@/composables/useAuth'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
@@ -56,7 +56,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 // same pattern). No existing test below mounts the modal, so this is a
 // no-op for all of them — ConfirmModal only renders once askRemoveTotp() runs.
 function mountProfile() {
-  return mount(ProfilePage, {
+  return mount(ProfileSection, {
     global: {
       stubs: {
         RouterLink: { template: '<a :to="to"><slot/></a>', props: ['to'] },
@@ -92,7 +92,7 @@ beforeEach(() => {
   }
 })
 
-describe('ProfilePage — structure', () => {
+describe('ProfileSection — structure', () => {
   it('renders the serif pagehead and the editor settings link', async () => {
     const w = mountProfile()
     await flushPromises()
@@ -126,7 +126,7 @@ describe('ProfilePage — structure', () => {
   })
 })
 
-describe('ProfilePage — zero hardcoded English in the template', () => {
+describe('ProfileSection — zero hardcoded English in the template', () => {
   it('the previously-hardcoded literals no longer appear as raw template text', () => {
     const templateMatch = profileSource.match(/<template>([\s\S]*)<\/template>/)
     expect(templateMatch).not.toBeNull()
@@ -152,7 +152,7 @@ describe('ProfilePage — zero hardcoded English in the template', () => {
   })
 })
 
-describe('ProfilePage — passkeys', () => {
+describe('ProfileSection — passkeys', () => {
   it('shows the empty state when there are no passkeys', async () => {
     const w = mountProfile()
     await flushPromises()
@@ -206,7 +206,7 @@ describe('ProfilePage — passkeys', () => {
   })
 })
 
-describe('ProfilePage — display name', () => {
+describe('ProfileSection — display name', () => {
   it('seeds the row input from the current user', async () => {
     const w = mountProfile()
     await flushPromises()
@@ -276,7 +276,7 @@ describe('ProfilePage — display name', () => {
   })
 })
 
-describe('ProfilePage — public contributions (behavior unchanged)', () => {
+describe('ProfileSection — public contributions (behavior unchanged)', () => {
   it('the optimistic row toggle calls the API', async () => {
     const w = mountProfile()
     await flushPromises()
@@ -288,7 +288,7 @@ describe('ProfilePage — public contributions (behavior unchanged)', () => {
   })
 })
 
-describe('ProfilePage — two-factor', () => {
+describe('ProfileSection — two-factor', () => {
   it('shows the "Not enabled" status badge and the setup button when TOTP is off', async () => {
     const w = mountProfile()
     await flushPromises()
@@ -362,7 +362,7 @@ describe('ProfilePage — two-factor', () => {
   })
 })
 
-describe('ProfilePage — preferences', () => {
+describe('ProfileSection — preferences', () => {
   it('renders the FAB toggle with an aria-label', async () => {
     const w = mountProfile()
     await flushPromises()

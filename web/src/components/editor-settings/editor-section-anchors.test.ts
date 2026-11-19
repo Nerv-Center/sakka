@@ -34,7 +34,7 @@ const t = i18n.global.t
 
 /** Every data-setting-id the mounted section must expose, per the editor
  *  search index — excludes cross-route entries (editor-fab-visible lives on
- *  ProfilePage.vue, not in any of these sections' own DOM). Derived from
+ *  ProfileSection.vue, not in any of these sections' own DOM). Derived from
  *  search-index.ts rather than hand-typed, so a future entry added there
  *  without a matching data-setting-id fails here automatically — same
  *  contract as pages/settings/section-anchors.test.ts for the admin hub. */

@@ -164,7 +164,7 @@ describe('buildEditorIndex', () => {
 
   // The parity gate this index exists for: EditorSettingsDialog's old
   // hand-rolled settingsIndex (23 entries) predates `editor_fab_visible`
-  // (a ProfilePage.vue preference added to the manifest afterwards) and
+  // (a ProfileSection.vue preference added to the manifest afterwards) and
   // never covered it. Any user-scope manifest key without an entry fails
   // this test — including future ones nobody remembers to add by hand.
   it('covers every user-scope manifest key', () => {
@@ -214,7 +214,7 @@ describe('cross-route jump entries', () => {
   // live on its Automated tab ('/admin/firewall/automated') — both verified
   // against router/index.ts's static /admin/firewall route entries and
   // atoms.ts's 'firewall' nav entry, category 'configure'); editor_fab_visible
-  // lives on ProfilePage.vue at '/profile' (router/index.ts). `route` tells
+  // lives on ProfileSection.vue at '/profile' (router/index.ts). `route` tells
   // the jump handler to navigate to the page instead of scrolling.
   const EXPECTED_ROUTES: Record<string, string> = {
     'ip-reputation-enabled': '/admin/firewall',

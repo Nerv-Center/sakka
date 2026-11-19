@@ -39,7 +39,7 @@ defineExpose({
 })
 
 // Live query text, for callers that need to drive their own content-pane
-// filtering in step with what's typed (e.g. EditorSettingsPage.vue mirrors
+// filtering in step with what's typed (e.g. UserSettingsPage.vue mirrors
 // this into a provided 'settingsSearchContext' so AppearanceSettings.vue's
 // rows filter as-you-type, same as when it filtered against
 // EditorSettingsDialog's in-dialog search box). Purely additive — existing
