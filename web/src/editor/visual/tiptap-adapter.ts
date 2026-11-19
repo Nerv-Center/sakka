@@ -23,6 +23,7 @@ import { gluesMarker } from './marker-guard'
 import { breaksSakkaImport } from './import-guard'
 import { closeTransaction, emptyBlockAt, openBlock, selectionIntoOpened } from './paragraph-opening'
 import { planSourceCommand, type SourceCommand } from './source-commands'
+import { planListBlock } from './list-block'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
 import { rawBytes } from './raw-text'
 import type { MediaItem, PasteMode } from './editor-host'
@@ -633,6 +634,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (destroyed || composition) return false
     const snapshot = session.snapshot(), projection = frame.projection
     if (projection.revision !== snapshot.revision) { report('stale_revision'); return false }
+    // Divider, Quote and Typst block in a list item end the list there rather than write the call into the item.
+    const listed = planListBlock(projection, command, selected, snapshot)
+    if (listed) return transactOutside(listed)
     const block = selected.anchor === selected.head ? emptyBlockAt(projection, selected.head) : undefined
     const opened = block && openBlock(projection, snapshot, block)
     if (!opened) return transactOutside(planSourceCommand(command, selected, snapshot))

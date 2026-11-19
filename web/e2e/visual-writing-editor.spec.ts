@@ -343,3 +343,16 @@ for (const example of [
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)).toBe(example.expected)
   expect(errors).toEqual([])
 })
+
+test('Divider in the middle item of a list ends the list there and draws a divider', async ({ page }) => {
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('- one\n- two\n- three')}`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  await expect(body).toBeEditable()
+  await body.locator('li', { hasText: 'two' }).click(); await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Divider', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)).toBe('- one\n- two\n\n#line(length: 100%)\n\n- three')
+  await expect(body.locator('hr')).toHaveCount(1)
+  await expect(body.locator('[data-source-opaque]')).toHaveCount(0)
+  await expect.poll(() => body.evaluate(element => [...element.children].map(child => child.tagName))).toEqual(['UL', 'UL', 'HR', 'UL'])
+  await expect(body).toBeEditable()
+})

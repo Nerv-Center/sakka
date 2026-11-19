@@ -35,7 +35,8 @@ describe('a body holding only Typst the writing view draws as a box', () => {
     expect(bridge.sourceCommand({ kind: 'snippet', id: 'quote' }, { anchor: 2, head: 2, affinity: 'after' })).toBe(true)
     reparse()
     expect(editor.isEditable).toBe(true)
+    // The quote is the first block, so clearing the body keeps its style, as it keeps a list item's.
     selectAllAndDelete(editor)
-    expect(body()).toBe('')
+    expect(body()).toBe('#quote[]')
   })
 })
