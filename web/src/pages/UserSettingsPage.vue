@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** The signed-in user's own settings: profile and editor preferences in the shared settings shell. */
 import { ref, computed, watch, nextTick, provide, readonly, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import SettingsShell, { type ShellSection } from '@/components/settings/SettingsShell.vue'
 import type { SettingsSearchEntry } from '@/settings/search-entry'
@@ -14,6 +15,8 @@ import { buildEditorIndex } from '@/settings/search-index'
 import { USER_SETTINGS_SECTIONS, type UserSettingsSectionId } from '@/settings/user-sections'
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 
 // /profile and /settings/editor both render this page and differ only in
 // the section they open on.
@@ -40,7 +43,17 @@ const activeSection = computed(() => sections.value.find(s => s.id === activeId.
 // the disclosure before scrolling to either of them.
 const appearanceRef = ref<{ expandAdvanced: () => void } | null>(null)
 
-function onNavigate(id: string) { activeId.value = id as UserSettingsSectionId }
+// Shows a section and records it in the URL's `section` query, so a reload
+// keeps it and a link to the route's own path (the account menu's Profile
+// on /profile) is a real navigation that resets it.
+function showSection(id: UserSettingsSectionId) {
+  activeId.value = id
+  if (route.query.section !== id) {
+    router.replace({ path: route.path, query: { ...route.query, section: id }, hash: route.hash })
+  }
+}
+
+function onNavigate(id: string) { showSection(id as UserSettingsSectionId) }
 
 const searchIndex = computed(() => buildEditorIndex(t))
 
@@ -85,7 +98,7 @@ provide('settingsSearchContext', {
 watch([isFiltering, matchingSectionIds], () => {
   if (isFiltering.value && !matchingSectionIds.value.has(activeId.value)) {
     const first = sections.value.find(s => matchingSectionIds.value.has(s.id))
-    if (first) activeId.value = first.id as UserSettingsSectionId
+    if (first) showSection(first.id as UserSettingsSectionId)
   }
 })
 
@@ -95,7 +108,7 @@ function onQueryChange(q: string) { searchQuery.value = q }
  *  jump switches to the owning section and then scrolls to and highlights
  *  the matching data-setting-id. */
 async function onJump(entry: SettingsSearchEntry) {
-  activeId.value = entry.sectionId as UserSettingsSectionId
+  showSection(entry.sectionId as UserSettingsSectionId)
   await nextTick()
   requestAnimationFrame(async () => {
     let el = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(entry.id)}"]`)

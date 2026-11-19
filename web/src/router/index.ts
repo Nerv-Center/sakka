@@ -1,6 +1,6 @@
 import { useOperator } from '@/composables/useOperator'
 import { requiresOperator } from './operator-routes'
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router'
 import { getSettings } from '@/api/client'
 import { settingsSections } from '@/pages/settings/sections'
 import { instanceFieldDestination, spaceFieldDestination } from '@/settings/field-destination'
@@ -8,6 +8,7 @@ import { useAuth } from '@/composables/useAuth'
 import { atoms } from '@/atoms'
 import { bundles, bundleLandingPath, landingForUser } from '@/bundles'
 import { buildBundleRoutes } from './build-bundle-routes'
+import { isUserSettingsSectionId, type UserSettingsSectionId } from '@/settings/user-sections'
 
 // Binary 2-tier check: 'admin' requires admin role; anything else ('user') is
 // satisfied by any authenticated user. Legacy 5-tier role names are treated as
@@ -60,6 +61,14 @@ function landingForCurrentUser(): string {
   return landingForUser(user.value)
 }
 
+// The user settings page opens on the section named in the `section` query
+// (written there by the page when a section is shown), else on the route's
+// own section.
+function userSettingsProps(route: RouteLocationNormalized, fallback: UserSettingsSectionId) {
+  const section = route.query.section
+  return { initialSection: isUserSettingsSectionId(section) ? section : fallback }
+}
+
 // Bundle-agnostic authenticated routes — accessible from any bundle
 const generalRoutes: RouteRecordRaw[] = [
   {
@@ -72,7 +81,7 @@ const generalRoutes: RouteRecordRaw[] = [
     path: '/profile',
     name: 'profile',
     component: () => import('../pages/UserSettingsPage.vue'),
-    props: { initialSection: 'profile' },
+    props: route => userSettingsProps(route, 'profile'),
     meta: { ownScroll: true },
   },
   {
@@ -92,7 +101,7 @@ const generalRoutes: RouteRecordRaw[] = [
     path: '/settings/editor',
     name: 'editor-settings',
     component: () => import('../pages/UserSettingsPage.vue'),
-    props: { initialSection: 'layout' },
+    props: route => userSettingsProps(route, 'layout'),
     meta: { ownScroll: true },
   },
   // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).

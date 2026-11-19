@@ -8,3 +8,7 @@ export const USER_SETTINGS_SECTIONS = [
 ] as const
 
 export type UserSettingsSectionId = typeof USER_SETTINGS_SECTIONS[number]['id']
+
+export function isUserSettingsSectionId(value: unknown): value is UserSettingsSectionId {
+  return USER_SETTINGS_SECTIONS.some(section => section.id === value)
+}

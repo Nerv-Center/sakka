@@ -28,7 +28,7 @@ test.describe('Editor Settings', () => {
     await nav.getByRole('button', { name: 'Editor' }).click()
     await expect(page.getByRole('heading', { level: 2, name: 'Editor', exact: true })).toBeVisible()
     await expect(page.locator('[data-setting-id="word-wrap"]')).toBeVisible()
-    await expect(page).toHaveURL(/\/_kanri\/profile$/)
+    await expect(page).toHaveURL(/\/_kanri\/profile\?section=editor$/)
 
     await nav.getByRole('button', { name: 'Profile' }).click()
     await expect(page.locator('[data-setting-id="display_name"]').getByRole('textbox')).toBeVisible()

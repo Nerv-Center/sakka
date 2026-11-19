@@ -156,6 +156,44 @@ describe('UserSettingsPage — routes', () => {
   })
 })
 
+describe('UserSettingsPage — section in the URL', () => {
+  it('a rail click puts the section in the URL', async () => {
+    const { router, wrapper } = await mountAt('/profile')
+    await wrapper.find('[data-testid="shell-rail-item-editor"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/profile')
+    expect(router.currentRoute.value.query.section).toBe('editor')
+    expect(wrapper.find('h2.content-h2').text()).toBe('Editor')
+    const url = router.currentRoute.value.fullPath
+    wrapper.unmount()
+
+    // A reload of that URL opens the same section.
+    const reloaded = await mountAt(url)
+    expect(reloaded.wrapper.find('h2.content-h2').text()).toBe('Editor')
+    reloaded.wrapper.unmount()
+  })
+
+  it("the account menu's Profile shows Profile after a rail switch", async () => {
+    const { router, wrapper } = await mountAt('/profile')
+    await wrapper.find('[data-testid="shell-rail-item-editor"]').trigger('click')
+    await flushPromises()
+    await router.push('/profile')
+    await flushPromises()
+    expect(wrapper.find('h2.content-h2').text()).toBe('Profile')
+    wrapper.unmount()
+  })
+
+  it("an unknown section in the URL opens the route's own section", async () => {
+    const profile = await mountAt('/profile?section=nonsense')
+    expect(profile.wrapper.find('h2.content-h2').text()).toBe('Profile')
+    profile.wrapper.unmount()
+
+    const editor = await mountAt('/settings/editor?section=nonsense')
+    expect(editor.wrapper.find('h2.content-h2').text()).toBe('Layout')
+    editor.wrapper.unmount()
+  })
+})
+
 describe('UserSettingsPage — section switching', () => {
   it('clicking each rail item mounts that section', async () => {
     const { wrapper } = await mountPage()
