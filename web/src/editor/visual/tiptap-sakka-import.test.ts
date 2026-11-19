@@ -17,7 +17,8 @@ const picture = (from: number, name: string): ProjectionNode => {
 }
 /**
  * The parser's projection of a body of blank-line-separated blocks: the import block takes the blank
- * line after it, other separators are their own nodes, `#media("…")` is a picture and the rest prose.
+ * line after it, other separators are their own nodes, `#media("…")` is a picture, other calls are
+ * Typst boxes and the rest prose.
  */
 function parsed(body: string, revision: number): Projection {
   const nodes: ProjectionNode[] = []
@@ -25,11 +26,14 @@ function parsed(body: string, revision: number): Projection {
   const parts = body.split('\n\n')
   for (const [index, part] of parts.entries()) {
     const last = index === parts.length - 1, to = from + bytes(part)
-    if (part === IMPORT && !sakkaImport) {
-      sakkaImport = { range: range(from, to), itemsEnd: to, names: ['media'], wildcard: false }
+    const items = /^#import "sakka\.typ": (.+)$/.exec(part)?.[1]
+    if (items && !sakkaImport) {
+      const names = items.split(',').map(name => name.trim())
+      sakkaImport = { range: range(from, to), itemsEnd: to, names: names.filter(name => name !== '*'), wildcard: names.includes('*') }
       nodes.push(opaque(from, last ? to : to + 2)); from = to + 2; continue
     }
     if (part.startsWith('#media(')) nodes.push(picture(from, /"([^"]*)"/.exec(part)![1]!))
+    else if (part.startsWith('#')) nodes.push(opaque(from, to))
     else if (part || last) nodes.push(paragraph(from, to, part))
     if (!last) nodes.push(opaque(to, to + 2))
     from = to + 2
@@ -153,6 +157,16 @@ describe('the sakka.typ import in the writing view', () => {
     select(editor, 1); paste(editor, text)
     expect(rejected).not.toHaveBeenCalled()
     expect(body()).toBe(expected)
+  })
+  it.each([
+    ['a name it imports', 'accordion', '#accordion("Q", [A])'],
+    ['a wildcard import', '*', '#spoiler[Both guards]'],
+  ])('refuses a join that would delete the import while a call still needs %s', (_, items, call) => {
+    const start = `Intro\n\n#import "sakka.typ": ${items}\n\nMore\n\n${call}`, { editor, rejected, body } = open(start)
+    expect(drawn(editor)).toEqual(['paragraph', 'paragraph', 'sourceOpaque'])
+    select(editor, editor.state.doc.child(0).nodeSize + 1); key(editor, 'Backspace')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+    expect(body()).toBe(start)
   })
   it('a toolbar command goes through the import guard', () => {
     const start = `${IMPORT}\n\nText`, { bridge, body, rejected } = open(start)

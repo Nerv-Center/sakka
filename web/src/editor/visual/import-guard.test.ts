@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { breaksSakkaImport } from './import-guard'
 import { projectionFixture } from './test-projections'
-import type { RawEdit } from './types'
+import type { Projection, RawEdit } from './types'
 
 // '#import "sakka.typ": media\n\nFirst\n\n#media("cat.png")\n\nSecond': the import is bytes 0 to 26, the picture 35 to 52.
 const { body, projection } = projectionFixture('media-upload-one')
@@ -29,5 +29,38 @@ describe('the sakka.typ import guard', () => {
   it('removes the whole import only once no picture needs it', () => {
     expect(breaksSakkaImport(projection, body, [edit(0, 28, '')])).toBe(true)
     expect(breaksSakkaImport(projection, body, [edit(0, 28, ''), edit(33, 52, '')])).toBe(false)
+  })
+})
+
+describe('removing an import of other names', () => {
+  /** `Intro`, the import of `items`, `More` and `call`, each a block of its own; the import takes the blank line after it. */
+  function post(items: string, call: string) {
+    const parts = ['Intro', `#import "sakka.typ": ${items}`, 'More', call], text = parts.join('\n\n')
+    const at = (index: number) => parts.slice(0, index).reduce((sum, part) => sum + part.length + 2, 0)
+    const names = items.split(',').map(name => name.trim())
+    const shown: Projection = { revision: 0, mode: 'visual', byteLength: text.length, diagnostics: [], nodes: [
+      { kind: 'editable', range: { from: 0, to: 5 }, text: 'Intro' }, { kind: 'opaque', range: { from: 5, to: 7 }, reason: 'paragraph_separator' },
+      { kind: 'opaque', range: { from: at(1), to: at(2) }, reason: 'unsupported_syntax' },
+      { kind: 'editable', range: { from: at(2), to: at(2) + 4 }, text: 'More' }, { kind: 'opaque', range: { from: at(2) + 4, to: at(3) }, reason: 'paragraph_separator' },
+      call.startsWith('#') ? { kind: 'opaque', range: { from: at(3), to: text.length }, reason: 'unsupported_syntax' } : { kind: 'editable', range: { from: at(3), to: text.length }, text: call }],
+      sakkaImport: { range: { from: at(1), to: at(2) - 2 }, itemsEnd: at(2) - 2, names: names.filter(name => name !== '*'), wildcard: names.includes('*') } }
+    // Backspace at the start of More joins it to Intro across the import; the second edit also deletes the last block.
+    const join: RawEdit = { range: { from: 5, to: at(2) }, expected: text.slice(5, at(2)), insert: '' }
+    const last: RawEdit = { range: { from: at(2) + 4, to: text.length }, expected: text.slice(at(2) + 4), insert: '' }
+    return { text, shown, join, last }
+  }
+  it.each([
+    ['accordion', '#accordion("Q", [A])'],
+    ['web-img, spoiler', '#web-img("https://example.com/a.png")'],
+    ['*', '#spoiler[Both guards]'],
+  ])('refuses it while a call it imports is left (%s)', (items, call) => {
+    const { text, shown, join, last } = post(items, call)
+    expect(breaksSakkaImport(shown, text, [join])).toBe(true)
+    expect(breaksSakkaImport(shown, text, [join, last])).toBe(false)
+  })
+  it('allows it when only prose is left, and a name that only starts like an imported one does not count', () => {
+    expect(breaksSakkaImport(post('*', 'Plain').shown, post('*', 'Plain').text, [post('*', 'Plain').join])).toBe(false)
+    const { text, shown, join } = post('web', '#web-img("a.png")')
+    expect(breaksSakkaImport(shown, text, [join])).toBe(false)
   })
 })

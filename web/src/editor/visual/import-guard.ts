@@ -1,15 +1,17 @@
 /**
  * Refuses raw edits that would break the `sakka.typ` import the writing view hides, or remove it
- * while a media call still uses it. The writing view's adapter runs it on every edit it applies:
- * typing and its planners' range, paste, table and media edits, and the toolbar's list, quote, rule
- * and snippet commands. Edits made in the Typst view do not pass it.
+ * while anything left in the body can still need it. The writing view's adapter runs it on every
+ * edit it applies: typing and its planners' range, paste, table and media edits, and the toolbar's
+ * list, quote, rule and snippet commands. Edits made in the Typst view do not pass it.
  * The import stays intact when no edit overlaps its text and the text keeps its own line: only
  * blank space before it on its line, and a line break, the body's end or the item list the media
- * planner extends right after it. Removing the whole import is allowed once no call needs it.
+ * planner extends right after it. Removing the whole import is allowed only once nothing needs it:
+ * no `#name` call of a name it imports is left in the body, and for a `*` import no Typst block,
+ * Typst inside a paragraph or media block is left after it.
  */
 import { mapRawOffset } from './media-uploads'
-import { rawBytes } from './raw-text'
-import type { Projection, RawEdit } from './types'
+import { isBlankByte, rawBytes } from './raw-text'
+import type { Projection, ProjectionNode, RawEdit } from './types'
 
 /** Whether applying `edits` to `body`, which `projection` describes, breaks or wrongly removes its `sakka.typ` import. */
 export function breaksSakkaImport(projection: Projection, body: string, edits: readonly RawEdit[]): boolean {
@@ -27,15 +29,15 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
     if (start < to && end > from || start > from && start < to) return true
     if (end === from || start === to) touched = true
   }
-  if (removed) return projection.nodes.some(node => node.kind === 'editable' && node.media && (imported.wildcard || imported.names.includes(node.media.call))
-    && !sorted.some(edit => edit.range.from <= node.range.from && node.range.to <= edit.range.to))
+  const source = rawBytes(body)
+  if (removed) {
+    const kept = (node: ProjectionNode) => !sorted.some(edit => edit.range.from <= node.range.from && node.range.to <= edit.range.to)
+    if (imported.wildcard && projection.nodes.some(node => node.range.from >= to && kept(node) && holdsTypst(node, source))) return true
+    const text = new TextDecoder().decode(applied(source, sorted))
+    return imported.names.some(name => new RegExp(`#${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'u').test(text))
+  }
   if (!touched) return false
-  const source = rawBytes(body), parts: Uint8Array[] = []
-  let at = 0
-  for (const edit of sorted) { parts.push(source.subarray(at, edit.range.from), rawBytes(edit.insert)); at = edit.range.to }
-  parts.push(source.subarray(at))
-  const raw = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
-  parts.reduce((offset, part) => { raw.set(part, offset); return offset + part.length }, 0)
+  const raw = applied(source, sorted)
   const start = mapRawOffset(from, sorted, 'after'), end = mapRawOffset(to, sorted.filter(edit => !extendsList(edit)), 'before')
   let before = start
   while (before > 0 && (raw[before - 1] === 32 || raw[before - 1] === 9)) before--
@@ -45,3 +47,19 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
   return after < raw.length && raw[after] !== 10 && raw[after] !== 13
 }
 
+/** Whether a node is or holds Typst a wildcard import can bind: a Typst block that is not blank, a media block, or Typst inside a paragraph. */
+function holdsTypst(node: ProjectionNode, source: Uint8Array): boolean {
+  if (node.kind === 'opaque') return !source.subarray(node.range.from, node.range.to).every(isBlankByte)
+  return !!node.media || !!node.children?.some(child => child.kind === 'opaque')
+}
+
+/** `source` with sorted, non-overlapping `edits` applied. */
+function applied(source: Uint8Array, edits: readonly RawEdit[]): Uint8Array {
+  const parts: Uint8Array[] = []
+  let at = 0
+  for (const edit of edits) { parts.push(source.subarray(at, edit.range.from), rawBytes(edit.insert)); at = edit.range.to }
+  parts.push(source.subarray(at))
+  const raw = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
+  parts.reduce((offset, part) => { raw.set(part, offset); return offset + part.length }, 0)
+  return raw
+}
