@@ -1032,6 +1032,19 @@
   },
   {
     "flags": [],
+    "key": "paste-mode",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "allowed": [
+        "formatted",
+        "plain"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
     "key": "tab-moves-focus",
     "scope": "user",
     "section": "accessibility",
