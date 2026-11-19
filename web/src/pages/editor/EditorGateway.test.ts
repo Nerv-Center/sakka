@@ -13,12 +13,10 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import EditorGateway from './EditorGateway.vue'
 import { signedOut as endSession } from '../../api/http-request'
-/** The meta of the route the app shows; `sessionEnds` sets it from the app's own route table. */
-const routing = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }))
-vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { get value() { return { meta: routing.meta } } } } }))
-/** Ends the session as a 401 does on `path`, and returns where the app was sent. */
-async function sessionEnds(path = '/write/blog/journal/a-story') {
-  routing.meta = (await vi.importActual<typeof import('../../router')>('../../router')).router.resolve(path).meta
+// Sign-in is opened through the router; the mock records where the app was sent.
+vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}) } }))
+/** Ends the session as a 401 does, and returns where the app was sent. */
+async function sessionEnds() {
   const { router } = await import('../../router')
   vi.mocked(router.push).mockClear()
   endSession()
@@ -434,7 +432,7 @@ it.each([['a note', 'notes', '/write/notes/ideas/first'], ['a wiki page', 'wiki'
   await router.push(path); await router.isReady()
   const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
   await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
-  expect(await sessionEnds(path)).toEqual([['/login']])
+  expect(await sessionEnds()).toEqual([['/login']])
   wrapper.unmount()
 })
 

@@ -9,8 +9,6 @@ import { answers, api, auth, mountEditor, notice, signInAs, waitForAutomaticSave
 import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
-/** The meta of the route the app shows; `sessionEnds` sets it from the app's own route table. */
-const routing = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }))
 /** The media and table source requests the page's operations send. */
 const sent = vi.hoisted(() => ({
   list: vi.fn(async (_space: string) => [] as unknown[]),
@@ -20,7 +18,8 @@ const sent = vi.hoisted(() => ({
   preview: vi.fn(async () => { throw new Error('No preview in this test') }),
   publication: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
 }))
-vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { get value() { return { meta: routing.meta } } } } }))
+// Sign-in is opened through the router; the mock records where the app was sent.
+vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}) } }))
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.visualDocument(await importOriginal()))
 vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api,
@@ -30,9 +29,8 @@ vi.mock('../../api/media', async importOriginal => ({ ...await importOriginal<ty
 vi.mock('../../api/media-upload', async importOriginal => ({ ...await importOriginal<typeof import('../../api/media-upload')>(), uploadMediaFile: sent.upload }))
 vi.mock('../../api/table-sources', async importOriginal => ({ ...await importOriginal<typeof import('../../api/table-sources')>(), fetchTableSnapshot: sent.snapshot }))
 
-/** Ends the session as a 401 does on `path`, and returns where the app was sent. */
-async function sessionEnds(path = '/write/blog/journal/a-story') {
-  routing.meta = (await vi.importActual<typeof import('../../router')>('../../router')).router.resolve(path).meta
+/** Ends the session as a 401 does, and returns where the app was sent. */
+async function sessionEnds() {
   const { router } = await import('../../router')
   vi.mocked(router.push).mockClear()
   endSession()
