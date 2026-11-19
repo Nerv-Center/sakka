@@ -832,16 +832,16 @@ mod version_read_tests;
 mod version_tests;
 
 mod location_tests;
-mod media_use_tests;
 #[cfg(feature = "postgres")]
 mod lock_order_tests;
+mod media_use_tests;
 
 mod retained_tests;
 
 mod write_answers_tests;
 
-mod write_paths;
 mod upgrade_tests;
+mod write_paths;
 
 #[tokio::test]
 async fn non_blog_space_answers_invalid_from_document_store() {

@@ -246,7 +246,6 @@ async fn delete_bypasses_space_write_permission() {
     );
 }
 
-
 /// Insert a space row into the DB so that `require_space_read` can resolve it.
 /// Tests that call `get_one` on a space MUST call this first (or `create_private_space_in_db`).
 pub(crate) async fn create_public_space_in_db(pool: &sakka_db::Pool, slug: &str) {
@@ -277,7 +276,6 @@ pub(crate) async fn create_public_space_in_db(pool: &sakka_db::Pool, slug: &str)
     )
     .await;
 }
-
 
 // -----------------------------------------------------------------------
 // Backlinks endpoint integration tests

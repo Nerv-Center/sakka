@@ -21,11 +21,13 @@ async fn a_concurrent_first_save_during_a_build_still_publishes() {
         .await
         .unwrap();
     // An author may only first-save a file post they own.
-    sqlx::query(sakka_db::sq("UPDATE posts SET author_id=$1 WHERE slug='legacy'"))
-        .bind(actor.user_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(sakka_db::sq(
+        "UPDATE posts SET author_id=$1 WHERE slug='legacy'",
+    ))
+    .bind(actor.user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let op = enqueue_post(
         &pool,
         actor.grant(),
