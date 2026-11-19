@@ -335,7 +335,7 @@ onMounted(() => { if (props.tree) expandAll() })
                 </td>
                 <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><div class="post-location"><span class="post-category" :title="postLocation(post)">{{ postLocation(post) }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></div></td>
                 <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time>{{ modifiedDate(post) }}</time></td>
-                <td v-if="isVisible('date')" class="date-cell"><time>{{ post.draft ? '—' : formatDate(post.date) }}</time></td>
+                <td v-if="isVisible('date')" class="date-cell"><time>{{ postStatus(post, publicationNow) === 'draft' ? '—' : formatDate(post.date) }}</time></td>
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
                     <PostStatusPill v-if="post.status && postStatus(post, publicationNow) === 'published'" :status="post.status" />

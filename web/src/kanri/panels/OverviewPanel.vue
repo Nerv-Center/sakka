@@ -43,7 +43,7 @@ const statusLabels = computed<Record<PostState, string>>(() => ({
 const statusOf = (post: PostEntry) => postStatus(post, publicationNow.value)
 
 const postCount = computed(() => posts.value.length)
-const draftCount = computed(() => posts.value.filter(p => p.draft).length)
+const draftCount = computed(() => posts.value.filter(p => statusOf(p) === 'draft').length)
 const recent = computed(() => posts.value.slice(0, 6))
 
 const showNewPost = ref(false)

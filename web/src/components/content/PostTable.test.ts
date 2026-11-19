@@ -6,6 +6,7 @@ import PostTable from './PostTable.vue'
 import postTableSource from './PostTable.vue?raw'
 import Badge from '@/components/ui/Badge.vue'
 import type { PostEntry } from '@/api/types'
+import { DEFAULT_POST_COLUMNS } from './post-columns'
 
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
 enableAutoUnmount(afterEach)
@@ -125,6 +126,13 @@ describe('PostTable interactions', () => {
     expect(status.find('button').exists()).toBe(false)
     // The pill clips its own text when squeezed, so the column holds both segments on one line.
     expect(postTableSource).toMatch(/\n\.status-cell\s*\{[^}]*width:\s*250px/)
+  })
+  it('shows the date of a live post whose saved draft is not published', () => {
+    const live: PostEntry = { ...first, draft: true, date: '2026-03-04', status: {
+      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+    } }
+    const w = render(undefined, { posts: [live], columns: [...DEFAULT_POST_COLUMNS, 'date'] })
+    expect(w.get('tbody td.date-cell').text()).toBe('2026-03-04')
   })
   it('keeps the Draft badge for a draft row', () => {
     const draft: PostEntry = { ...first, draft: true, status: {

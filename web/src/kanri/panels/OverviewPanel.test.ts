@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import Badge from '@/components/ui/Badge.vue'
+import StatCard from '@/components/ui/StatCard.vue'
 import OverviewPanel from './OverviewPanel.vue'
 
 const api = vi.hoisted(() => ({ listSpacePosts: vi.fn() }))
@@ -63,5 +64,16 @@ describe('space overview recent posts', () => {
       ['published', 'Published'],
       ['published', 'Published'],
     ])
+  })
+})
+
+describe('space overview counts', () => {
+  it('does not count a live post with a saved draft as a draft', async () => {
+    const wrapper = await render([
+      post('live', { draft: true, status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 1, live: null } }),
+      post('draft', { draft: true }),
+    ])
+    const drafts = wrapper.findAllComponents(StatCard).find(card => card.props('label') === 'Drafts')!
+    expect(drafts.props('value')).toBe(1)
   })
 })
