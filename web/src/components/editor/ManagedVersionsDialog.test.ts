@@ -199,6 +199,7 @@ it('the Preview tab shows the themed page of the selected entry', async () => {
   expect(previews[0]!.setEnabled).toHaveBeenLastCalledWith(true)
   expect(wrapper.findComponent(PreviewFrame).props('preview')).toBeDefined()
   expect(wrapper.get('iframe').attributes('srcdoc')).toBe('A')
+  expect(wrapper.get('iframe').attributes('title')).toBe('Saved article preview')
   await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Changes')!.trigger('click'); await flushPromises()
   expect(previews[0]!.setEnabled).toHaveBeenLastCalledWith(false)
   await row(wrapper, 'Jon Ekberg').trigger('click'); await flushPromises()

@@ -176,7 +176,7 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
             <p v-if="previewFailed" class="field-error" role="alert">{{ t('versions.previewFailed') }} <button type="button" @click="showPreview">{{ t('versions.retry') }}</button></p>
             <p v-else-if="!preview || (preview.state.value.status === 'loading' && !preview.html.value && !preview.frame.value)" role="status">{{ t('versions.compiling') }}</p>
             <p v-else-if="preview.state.value.status === 'error'" class="field-error" role="alert">{{ t('versions.previewFailed') }} <button type="button" @click="preview.compile">{{ t('versions.retry') }}</button></p>
-            <PreviewFrame v-if="preview" :preview="preview" />
+            <PreviewFrame v-if="preview" :preview="preview" :title="t('versions.previewTitle')" />
           </template>
         </div>
       </section>

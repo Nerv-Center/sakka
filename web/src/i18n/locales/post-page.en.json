@@ -226,6 +226,7 @@
     "loading": "Loading version…",
     "compiling": "Compiling preview…",
     "previewFailed": "Preview failed.",
+    "previewTitle": "Saved article preview",
     "retry": "Retry",
     "more": "More",
     "downloadTypst": "Download Typst",
