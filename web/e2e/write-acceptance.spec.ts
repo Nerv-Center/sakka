@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, workerServer } from './fixtures'
 import { apiFetch, png, purgePost } from './_helpers'
 import { rebuild } from './_build'
@@ -53,16 +53,19 @@ async function spacePosts(): Promise<{ slug: string; category: string; body: str
 }
 
 /**
- * Runs `move`, which must move the caret, and waits until the browser has delivered the selectionchange event
- * it queued. The editor takes its caret from that event, which arrives after the click.
+ * Clicks a top-level block of the writing view and waits until the editor has read the caret in it. The browser
+ * reports a click's caret in a selectionchange event a few milliseconds later, and a toolbar command acts on the
+ * caret the editor last read; an event still queued from the previous key press can arrive first, so waiting for
+ * any selectionchange is not enough. Tiptap puts the editor on its root element for tests.
  */
-async function moveCaret(page: Page, move: () => Promise<void>) {
-  await page.evaluate(() => {
-    const target = window as unknown as { caretMoved?: Promise<void> }
-    target.caretMoved = new Promise<void>(resolve => document.addEventListener('selectionchange', () => resolve(), { once: true }))
-  })
-  await move()
-  await page.evaluate(() => (window as unknown as { caretMoved?: Promise<void> }).caretMoved)
+async function placeCaret(block: Locator) {
+  await block.click()
+  await expect.poll(() => block.evaluate(element => {
+    type Selection = { $head: { depth: number; before(): number } }
+    const root = element.closest<HTMLElement & { editor: { state: { selection: Selection }; view: { nodeDOM(at: number): Node | null } } }>('.ProseMirror')!
+    const { $head } = root.editor.state.selection
+    return $head.depth > 0 && root.editor.view.nodeDOM($head.before()) === element
+  })).toBe(true)
 }
 
 async function readPostDocument(page: Page, postId: string): Promise<PostDocumentState> {
@@ -87,16 +90,15 @@ test('write, save, publish and reload a post with every common element', async (
     await page.getByRole('textbox', { name: 'Article title' }).fill('Acceptance trip')
 
     // A line, a paragraph and an empty paragraph; then the line becomes a heading through the block format
-    // control. The editor takes its caret from the selectionchange event, which arrives after the click, and
-    // it refuses a block change until the parse of the current text has arrived, so the change is repeated
-    // until the heading shows.
+    // control. The editor refuses a block change until the parse of the current text has arrived, so the
+    // change is repeated until the heading shows.
     await body.click()
     await page.keyboard.type('Morning')
     await page.keyboard.press('Enter')
     await page.keyboard.type('We left the harbour before sunrise.')
     await page.keyboard.press('Enter')
     await expect(body.locator('p')).toHaveText(['Morning', 'We left the harbour before sunrise.', ''])
-    await moveCaret(page, () => body.locator('p', { hasText: 'Morning' }).click())
+    await placeCaret(body.locator('p', { hasText: 'Morning' }))
     const style = page.getByRole('combobox', { name: 'Paragraph style' })
     await expect(async () => {
       await style.selectOption('h2')
@@ -106,7 +108,7 @@ test('write, save, publish and reload a post with every common element', async (
     await expect(body.locator('p')).toHaveText(['We left the harbour before sunrise.', ''])
 
     // A two-item bulleted list through the toolbar, in the empty paragraph.
-    await moveCaret(page, () => body.locator('p').last().click())
+    await placeCaret(body.locator('p').last())
     await page.getByRole('button', { name: 'Bulleted list' }).click()
     await expect(body.locator('h2 + p + ul li')).toHaveCount(1)
     await page.keyboard.type('Rope')
