@@ -12,15 +12,14 @@ import AccessibilitySection from '@/components/editor-settings/AccessibilitySect
 import AppearanceSettings from '@/components/editor/AppearanceSettings.vue'
 import { useEditorPrefs } from '@/composables/useEditorPrefs'
 import { buildEditorIndex } from '@/settings/search-index'
+import { USER_SETTINGS_SECTIONS, type UserSettingsSectionId } from '@/settings/user-sections'
 
 const { t } = useI18n()
 const router = useRouter()
 
-type SectionId = 'profile' | 'layout' | 'editor' | 'appearance' | 'accessibility'
-
 // /profile and /settings/editor both render this page and differ only in
 // the section they open on.
-const props = withDefaults(defineProps<{ initialSection?: SectionId }>(), { initialSection: 'layout' })
+const props = withDefaults(defineProps<{ initialSection?: UserSettingsSectionId }>(), { initialSection: 'layout' })
 
 // Mount-time load: localStorage first, then API-authoritative override —
 // same call every settings surface that consumes useEditorPrefs makes from
@@ -28,14 +27,10 @@ const props = withDefaults(defineProps<{ initialSection?: SectionId }>(), { init
 const { load } = useEditorPrefs()
 onMounted(() => { load() })
 
-const sections = computed<ShellSection[]>(() => [
-  { id: 'profile',       label: t('editor.editorSettingsDialog.catProfile'),       icon: 'i-carbon-user' },
-  { id: 'layout',        label: t('editor.editorSettingsDialog.catLayout'),        icon: 'i-carbon-template' },
-  { id: 'editor',        label: t('editor.editorSettingsDialog.catEditor'),        icon: 'i-carbon-text-font' },
-  { id: 'appearance',    label: t('editor.editorSettingsDialog.catAppearance'),    icon: 'i-carbon-color-palette' },
-  { id: 'accessibility', label: t('editor.editorSettingsDialog.catAccessibility'), icon: 'i-carbon-accessibility' },
-])
-const activeId = ref<SectionId>(props.initialSection)
+const sections = computed<ShellSection[]>(() =>
+  USER_SETTINGS_SECTIONS.map(({ id, labelKey, icon }) => ({ id, label: t(labelKey), icon })),
+)
+const activeId = ref<UserSettingsSectionId>(props.initialSection)
 // A link from /profile to /settings/editor (or back) keeps this instance and
 // changes only the prop, so follow it.
 watch(() => props.initialSection, (id) => { activeId.value = id })
@@ -47,7 +42,7 @@ const activeSection = computed(() => sections.value.find(s => s.id === activeId.
 // the disclosure before scrolling to either of them.
 const appearanceRef = ref<{ expandAdvanced: () => void } | null>(null)
 
-function onNavigate(id: string) { activeId.value = id as SectionId }
+function onNavigate(id: string) { activeId.value = id as UserSettingsSectionId }
 
 const searchIndex = computed(() => buildEditorIndex(t))
 
@@ -92,7 +87,7 @@ provide('settingsSearchContext', {
 watch([isFiltering, matchingSectionIds], () => {
   if (isFiltering.value && !matchingSectionIds.value.has(activeId.value)) {
     const first = sections.value.find(s => matchingSectionIds.value.has(s.id))
-    if (first) activeId.value = first.id as SectionId
+    if (first) activeId.value = first.id as UserSettingsSectionId
   }
 })
 
@@ -108,7 +103,7 @@ async function onJump(entry: SettingsSearchEntry) {
     router.push(entry.route)
     return
   }
-  activeId.value = entry.sectionId as SectionId
+  activeId.value = entry.sectionId as UserSettingsSectionId
   await nextTick()
   requestAnimationFrame(async () => {
     let el = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(entry.id)}"]`)

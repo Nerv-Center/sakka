@@ -5,19 +5,18 @@ import { SETTINGS_MANIFEST } from '@/api/generated/settings-manifest'
 import { settingsSections } from '@/pages/settings/sections'
 import { buildInstanceIndex, buildEditorIndex, typeChipFor } from './search-index'
 import { entryMatches } from './search-entry'
+import { USER_SETTINGS_SECTIONS } from './user-sections'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
 
-// The section-id set a settings hub / editor settings shell is allowed to
-// navigate to (SettingsShell rail items). Derived from sections.ts itself,
-// not hand-typed, so renaming or removing a section there breaks this test
-// instead of silently drifting — this now includes "branding" since
-// BrandingSettings.vue absorbed HomeSectionsPage's header/footer cards and
-// registered there. Editor ids stay hand-typed below: EditorSettingsDialog.vue
-// has no sections.ts-equivalent registry to derive them from.
+// The section ids each settings shell can navigate to (SettingsShell rail
+// items), taken from the lists the shells render: sections.ts for the
+// instance settings hub, user-sections.ts for the user's own settings page.
+// Renaming or removing a section there breaks these tests instead of
+// drifting silently.
 const HUB_SECTION_IDS = new Set(settingsSections.map(s => s.id))
-const EDITOR_SECTION_IDS = new Set(['profile', 'layout', 'editor', 'appearance', 'accessibility'])
+const EDITOR_SECTION_IDS = new Set<string>(USER_SETTINGS_SECTIONS.map(s => s.id))
 
 describe('typeChipFor', () => {
   it('renders bool as "on / off"', () => {
@@ -149,6 +148,18 @@ describe('buildEditorIndex', () => {
       expect(entry.sectionLabel, `entry "${entry.id}" is missing sectionLabel`).toBeTruthy()
       expect(entry.sectionLabel, `entry "${entry.id}" sectionLabel looks like a raw key`).not.toMatch(/^editor\./)
     }
+  })
+
+  it('labels every entry with the name of its section in the user settings list', () => {
+    for (const entry of index) {
+      const section = USER_SETTINGS_SECTIONS.find(s => s.id === entry.sectionId)
+      expect(section, `entry "${entry.id}" has unknown sectionId "${entry.sectionId}"`).toBeDefined()
+      expect(entry.sectionLabel, `entry "${entry.id}" sectionLabel`).toBe(t(section!.labelKey))
+    }
+  })
+
+  it('labels the floating button setting Profile', () => {
+    expect(index.find(e => e.id === 'editor_fab_visible')?.sectionLabel).toBe('Profile')
   })
 
   it('has unique entry ids', () => {

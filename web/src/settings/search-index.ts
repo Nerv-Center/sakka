@@ -18,6 +18,7 @@
 import type { SettingsSearchEntry } from '@/settings/search-entry'
 import { SETTINGS_MANIFEST, type SettingsManifestType, type SettingsManifestEntry } from '@/api/generated/settings-manifest'
 import { settingsSections } from '@/pages/settings/sections'
+import { USER_SETTINGS_SECTIONS } from '@/settings/user-sections'
 
 // vue-i18n's ComposerTranslation is a family of overloads (plurals, named
 // interpolation, TranslateOptions<Locales>) generic over the exact message
@@ -286,12 +287,9 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
 
 /** Builds the user-scope search index for the editor settings surface. */
 export function buildEditorIndex(t: Translate): SettingsIndexEntry[] {
-  const sectionLabels: Record<string, string> = {
-    layout: t('editor.editorSettingsDialog.catLayout'),
-    editor: t('editor.editorSettingsDialog.catEditor'),
-    appearance: t('editor.editorSettingsDialog.catAppearance'),
-    accessibility: t('editor.editorSettingsDialog.catAccessibility'),
-  }
+  const sectionLabels: Record<string, string> = Object.fromEntries(
+    USER_SETTINGS_SECTIONS.map(section => [section.id, t(section.labelKey)]),
+  )
   return editorEntries(t).map(entry => ({
     ...entry,
     sectionLabel: sectionLabels[entry.sectionId] ?? entry.sectionId,
