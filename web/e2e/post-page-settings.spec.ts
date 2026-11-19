@@ -20,7 +20,7 @@ test('cover, licence and pinned survive save and reload', async ({ page }) => {
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   const cover = settings.getByRole('group', { name: 'Cover image' })
   await expect(cover).toContainText('No cover image')
-  await expect(settings.getByRole('group', { name: 'Versions' })).toContainText('0 published, 0 drafts')
+  await expect(settings.getByRole('group', { name: 'Versions' }).locator('.row-value')).toHaveText('1 published, 1 draft')
   await cover.getByRole('button', { name: 'Choose image' }).click()
   const picker = page.getByRole('dialog', { name: 'Cover image' })
   await picker.getByRole('button', { name: /cat\.png/ }).click()

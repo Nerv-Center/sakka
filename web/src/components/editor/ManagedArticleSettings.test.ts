@@ -247,3 +247,18 @@ it('moves focus to Change after choosing a cover, and to Choose image after Remo
   await button(wrapper, 'Remove', '.cover')!.trigger('click'); await flushPromises()
   expect(document.activeElement).toBe(button(wrapper, 'Choose image', '.cover')!.element)
 })
+
+it('counts a single draft in the singular', async () => {
+  const wrapper = await mountSettings({ versionCounts: { published: 1, drafts: 1 } })
+  expect(group(wrapper, 'Versions').find('.row-value').text()).toBe('1 published, 1 draft')
+})
+
+it('says when a schedule is blocked or already queued', async () => {
+  const blocked = await mountSettings({ schedule: { ...waiting, state: 'blocked' } })
+  const row = group(blocked, 'Schedule')
+  expect(row.find('.row-value').text()).toBe(`Schedule blocked: ${formatDateTime(waiting.dueAt, 'en')}`)
+  expect(row.findAll('button').map(item => item.text())).toEqual(['Change', 'Cancel'])
+  const queued = await mountSettings({ schedule: { ...waiting, state: 'admitted' } })
+  expect(group(queued, 'Schedule').find('.row-value').text()).toBe(`Publication queued: ${formatDateTime(waiting.dueAt, 'en')}`)
+  expect(group(queued, 'Schedule').findAll('button').map(item => item.text())).toEqual(['Change'])
+})
