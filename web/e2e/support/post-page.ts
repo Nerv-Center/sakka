@@ -33,9 +33,12 @@ const liveDocument = documentFixture('The live text.'), publishedDraft = documen
 const source = (document: PostDocumentState['document']) => `${document.frontmatter.raw}${document.frontmatter.bodySeparator}${document.body}`
 const postId = '22222222-2222-4222-8222-222222222222', publishedBy = { id: 7, name: 'Lea Sørensen' }
 
-/** What the post holds once a publication succeeds: the draft live at the next version, or no live copy. */
-function afterPublication(store: DocumentStore, publication: RecordedPublication): PostDocumentState {
-  const latest = store.latest(), draftRevision = latest?.draftRevision ?? '1', version = (latest?.liveVersion ?? 1) + 1, now = Math.floor(Date.now() / 1000)
+/**
+ * What the post holds once a publication succeeds: the draft live at the next version, or no live copy. `opened` is the
+ * live version the page opened with, used until the store holds a state of its own.
+ */
+function afterPublication(store: DocumentStore, publication: RecordedPublication, opened = 1): PostDocumentState {
+  const latest = store.latest(), draftRevision = latest?.draftRevision ?? '1', version = (latest?.liveVersion ?? opened) + 1, now = Math.floor(Date.now() / 1000)
   const base = { postId, location: latest?.location ?? { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision, document: latest?.document ?? publishedDraft, schedule: null, addressFollowsTitle: false }
   return publication.kind === 'publish'
     ? { ...base, publishedRevision: draftRevision, liveVersion: version,
@@ -47,6 +50,14 @@ function afterPublication(store: DocumentStore, publication: RecordedPublication
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
   const requests: RecordedRequest[] = [], publications: RecordedPublication[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>(), taken = new Set<string>()
   const versions: PostVersions = { published: [], drafts: [], publishedSources: {}, draftSources: {}, documents: {} }
+  // The live post: the `?published&liveChanged` page opens on version 2, changed outside the editor, every other page on
+  // version 1. A successful publish makes the draft the next version and clears the change.
+  let live = { version: 1, changed: false }
+  page.on('framenavigated', frame => {
+    if (frame !== page.mainFrame()) return
+    const params = new URL(frame.url()).searchParams
+    if (params.has('published')) live = params.has('liveChanged') ? { version: 2, changed: true } : { version: 1, changed: false }
+  })
   // Opening the `?published` page lists its post's live version 1 and its saved draft at revision 1, unless the spec set its own lists.
   page.on('framenavigated', frame => {
     if (frame !== page.mainFrame() || !new URL(frame.url()).searchParams.has('published') || versions.published.length || versions.drafts.length) return
@@ -85,7 +96,7 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
     }
     if (url.pathname.endsWith('/live') && method === 'GET') {
       const draft = store.latest()?.document ?? publishedDraft
-      await route.fulfill({ json: { liveSource: source(liveDocument), draftSource: source(draft), liveVersion: 1, liveChanged: false, baseSource: null, baseVersion: null } }); return
+      await route.fulfill({ json: { liveSource: source(liveDocument), draftSource: source(draft), liveVersion: live.version, liveChanged: live.changed, baseSource: null, baseVersion: null } }); return
     }
     if (url.pathname.endsWith('/discard') && method === 'POST') {
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' },
@@ -103,7 +114,12 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
     const status = /\/post-documents\/[^/]+\/publications\/([^/]+)$/.exec(url.pathname)
     const publication = status && method === 'GET' ? publications.find(item => item.id === decodeURIComponent(status[1]!)) : undefined
     if (publication) {
-      if (publication.status === 'queued') { publication.status = 'succeeded'; store.record(afterPublication(store, publication)) }
+      if (publication.status === 'queued') {
+        publication.status = 'succeeded'
+        const state = afterPublication(store, publication, live.version)
+        if (state.liveVersion !== null) live = { version: state.liveVersion, changed: false }
+        store.record(state)
+      }
       await route.fulfill({ json: { id: publication.id, status: 'succeeded', revision: 1, details: null } }); return
     }
     if (/\/post-documents\/[^/]+\/versions$/.test(url.pathname) && method === 'GET') {

@@ -20,6 +20,7 @@ import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../ed
 import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
 import { toErrorMessage } from '../../utils/error'
+import { formatDate, formatTime } from '../../utils/time-format'
 import { HttpError } from '../../api/http-error'
 import WritingEditor from './WritingEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
@@ -41,7 +42,7 @@ const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
 const writing = ref<InstanceType<typeof WritingEditor>>()
-const { t } = usePostPageI18n()
+const { t, dateLocale } = usePostPageI18n()
 type PageKey = Parameters<typeof t>[0]
 /** A sentence the page itself produced: a locale key, plus the server's own words when it has them. */
 type PageMessage = { key: PageKey; detail?: string }
@@ -51,8 +52,6 @@ const typedSlug = ref<string | null>(null), category = ref(props.initial?.locati
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false), comparison = shallowRef<LiveComparison>()
 /** `draft` for View changes; `outside` when the live post changed outside the editor. */
 const comparisonMode = ref<'draft' | 'outside'>('draft')
-/** The version note of the last publish that did not go through, sent again by Publish my draft. */
-let lastNote = ''
 const theme = useAdminTheme()
 const auth = useAuth()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value })
@@ -209,14 +208,13 @@ function seenLiveVersion(): number | null {
  */
 async function publish(note: string, expectedLiveVersion: () => number | null) {
   if (!await readyToPublish() || !actions.value) return
-  modal.value = null; lastNote = note
+  modal.value = null
   const expected = expectedLiveVersion()
   const options: PublishOptions = { ...(note.trim() ? { note } : {}), ...(expected !== null ? { expectedLiveVersion: expected } : {}) }
   await actions.value.publish(options)
   reportPublished()
   if (!active) return
   if (actions.value.failure.value?.code === 'live_changed') await liveChanged()
-  else if (!actions.value.failure.value) lastNote = ''
 }
 /** A refusal because the live post changed: reload its status, so the next request names the new live version, then show the change. */
 async function liveChanged() {
@@ -237,11 +235,11 @@ function startPublish() {
   if (postStatus.value?.liveChanged) void compare('outside')
   else modal.value = 'publish'
 }
-/** Publish in the comparison: the publish dialog for the draft's changes, or the draft over the outside change. */
+/** Publish in the comparison: the publish dialog for the draft's changes, or the draft over the outside change, with no version note. */
 function publishFromComparison() {
   if (comparisonMode.value === 'draft') { modal.value = 'publish'; return }
   const shown = comparison.value?.liveVersion ?? null
-  void publish(lastNote, () => shown)
+  void publish('', () => shown)
 }
 /** Opens the Unpublish confirmation for a published post; refused while another request runs or the author is signed out. */
 function confirmUnpublish() { if (published.value && owner.value?.saved.value && !blocked.value) modal.value = 'unpublish' }
@@ -389,6 +387,15 @@ const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !
 /** What the header shows: nothing for a new post, the file's state until its first save, then the saved state. */
 const postStatus = computed(() => owner.value?.saved.value?.status ?? (owner.value ? props.file?.status : undefined))
 const published = computed(() => postStatus.value?.state === 'published')
+/** The live version whose outside change the author dismissed; held for this page only, so a reload shows the notice again. */
+const dismissedLiveVersion = ref<number | null>(null)
+/** Says when the live post was changed outside the editor, until the author dismisses that live version. */
+const outsideChange = computed(() => {
+  const status = postStatus.value, live = status?.live
+  if (!status?.liveChanged || !live || live.version === dismissedLiveVersion.value) return ''
+  return t('notice.outside', { date: formatDate(live.publishedAt, dateLocale.value), time: formatTime(live.publishedAt, dateLocale.value) })
+})
+function dismissOutsideChange() { dismissedLiveVersion.value = postStatus.value?.live?.version ?? null }
 /** Readers can reach the post at its address: published, or scheduled with an earlier version still live. */
 const liveCopy = computed(() => published.value || (postStatus.value?.state === 'scheduled'
   && (owner.value?.saved.value ? owner.value.saved.value.liveVersion : props.file?.status?.live?.version) != null))
@@ -564,6 +571,9 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
+          <div v-if="outsideChange" class="editor-notice" role="status">
+            <span>{{ outsideChange }}</span><button :disabled="operationBlocked" @click="compare('outside')">{{ t('notice.showChanges') }}</button><button @click="dismissOutsideChange">{{ t('notice.dismiss') }}</button>
+          </div>
         </template>
         <template #head>
           <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="openSettings" @history="$event ? writing?.redo() : writing?.undo()" />

@@ -70,6 +70,9 @@
     "storageSaved": "Saved on this device.",
     "storageTabOnly": "Available only in this tab.",
     "storageNone": "Not saved.",
+    "outside": "The published post was changed outside the editor on {date} at {time}.",
+    "showChanges": "Show changes",
+    "dismiss": "Dismiss",
     "publish": {
       "queued": "Publication queued",
       "building": "Publishing article…",

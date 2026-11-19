@@ -69,7 +69,7 @@ it('a live_changed refusal opens the published-copy comparison', async () => {
   expect(publishDialog(wrapper).exists()).toBe(false)
   expect(notice(wrapper)).toBe('')
   comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
-  expect(vi.mocked(publishPostDocument).mock.calls[1]).toEqual([ids.post, '1', expect.any(String), { note: 'Fixed the night shift times', expectedLiveVersion: 4 }])
+  expect(vi.mocked(publishPostDocument).mock.calls[1]).toEqual([ids.post, '1', expect.any(String), { expectedLiveVersion: 4 }])
   expect(comparisonDialog(wrapper).exists()).toBe(false)
 })
 
@@ -168,7 +168,7 @@ it('Publish my draft sends no live version when the comparison has no live copy'
   await openPublish(wrapper)
   await publishWith(wrapper, 'Back online')
   comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
-  expect(vi.mocked(publishPostDocument).mock.calls.map(call => call[3])).toEqual([{ note: 'Back online', expectedLiveVersion: 3 }, { note: 'Back online' }])
+  expect(vi.mocked(publishPostDocument).mock.calls.map(call => call[3])).toEqual([{ note: 'Back online', expectedLiveVersion: 3 }, {}])
 })
 
 it.each([

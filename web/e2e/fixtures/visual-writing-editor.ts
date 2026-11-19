@@ -18,6 +18,10 @@ if (params.has('published')) {
   initial = { ...postFixture(documentFixture('The draft text, not yet published.')), publishedRevision: '1', liveVersion: 1,
     status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
       live: { version: 1, publishedAt: Math.floor(Date.now() / 1000) - 86_400, publishedBy: { id: 7, name: 'Lea Sørensen' } } } }
+  // The live post was changed outside the editor, to version 2.
+  if (params.has('liveChanged')) {
+    initial = { ...initial, liveVersion: 2, status: { ...initial.status, liveChanged: true, live: { version: 2, publishedAt: 1_794_492_240, publishedBy: null } } }
+  }
 }
 if (params.has('body') && initial) initial.document.body = params.get('body')!
 if (params.has('large') && initial) {
