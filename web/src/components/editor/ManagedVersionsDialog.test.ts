@@ -6,7 +6,7 @@ import en from '@/i18n/locales/en.json'
 import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 import SourceDiff from './SourceDiff.vue'
 import PreviewFrame from './PreviewFrame.vue'
-import { documentFixture } from '../../composables/visual-post/test-fixtures'
+import { deferred, documentFixture } from '../../composables/visual-post/test-fixtures'
 import { downloadDocumentRevision, getDraftSlotSource, getPostVersions, getPublishedVersionSource, getRevisionDocument } from '../../api/post-documents'
 import { createDocumentPreview } from '../../composables/visual-post/preview'
 import { formatDateTime } from '../../utils/time-format'
@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.mocked(getPublishedVersionSource).mockImplementation(async (_id, version) => ({ source: `Published ${version}\nshared`, previousSource: version === 1 ? null : `Published ${version - 1}\nshared` }))
   vi.mocked(getRevisionDocument).mockImplementation(async (_id, revision) => documentFixture(`Saved ${revision}`))
 })
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.clearAllMocks(); vi.restoreAllMocks() })
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 async function mountDialog(props: { schedule?: PostSchedule | null; busy?: boolean } = {}) {
   const wrapper = mount(ManagedVersionsDialog, { props: { postId: 'post', space: 'blog', schedule: props.schedule ?? null, busy: props.busy },
@@ -41,6 +41,17 @@ async function mountDialog(props: { schedule?: PostSchedule | null; busy?: boole
   await flushPromises()
   return wrapper
 }
+/** Previews that report a compiled body `A`, recorded with their options. */
+function fakePreviews() {
+  const previews: { options: Parameters<typeof createDocumentPreview>[0]; setEnabled: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[] = []
+  vi.mocked(createDocumentPreview).mockImplementation(options => {
+    const setEnabled = vi.fn(), dispose = vi.fn()
+    previews.push({ options, setEnabled, dispose })
+    return { state: ref({ status: 'current', revision: 0, dependencyKey: 'k', lastGood: { revision: 0, dependencyKey: 'k', html: 'A' } }), html: ref('A'), frame: ref(''), compile: vi.fn(), invalidate: vi.fn(), setEnabled, dispose } as unknown as ReturnType<typeof createDocumentPreview>
+  })
+  return previews
+}
+const tab = (wrapper: VueWrapper, name: string) => wrapper.findAll('[role="tab"]').find(item => item.text() === name)!
 const date = (seconds: number | string) => formatDateTime(seconds, 'en')
 const rows = (wrapper: VueWrapper) => wrapper.findAll('nav .version-row')
 const row = (wrapper: VueWrapper, text: string) => rows(wrapper).find(item => item.text().includes(text))!
@@ -126,7 +137,6 @@ it('offers both downloads under More', async () => {
   expect(vi.mocked(downloadDocumentRevision).mock.calls).toEqual([['post', '98', 'source'], ['post', '98', 'bundle']])
   expect(created).toHaveBeenCalledWith(blob)
   expect(names).toEqual(['article-98.typ', 'article-98.json'])
-  vi.unstubAllGlobals()
 })
 
 it('loads older published versions at the end of the list', async () => {
@@ -147,12 +157,7 @@ it('loads older published versions at the end of the list', async () => {
 })
 
 it('the Preview tab shows the themed page of the selected entry', async () => {
-  const previews: { options: Parameters<typeof createDocumentPreview>[0]; setEnabled: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[] = []
-  vi.mocked(createDocumentPreview).mockImplementation(options => {
-    const setEnabled = vi.fn(), dispose = vi.fn()
-    previews.push({ options, setEnabled, dispose })
-    return { state: ref({ status: 'current', revision: 0, dependencyKey: 'k', lastGood: { revision: 0, dependencyKey: 'k', html: 'A' } }), html: ref('A'), frame: ref(''), compile: vi.fn(), invalidate: vi.fn(), setEnabled, dispose } as unknown as ReturnType<typeof createDocumentPreview>
-  })
+  const previews = fakePreviews()
   const wrapper = await mountDialog()
   await rows(wrapper)[4]!.trigger('click'); await flushPromises()
   expect(createDocumentPreview).not.toHaveBeenCalled()
@@ -175,4 +180,82 @@ it('the Preview tab shows the themed page of the selected entry', async () => {
   expect(getRevisionDocument).toHaveBeenLastCalledWith('post', '20')
   wrapper.unmount(); wrappers.splice(0)
   expect(previews[1]!.dispose).toHaveBeenCalledOnce()
+})
+
+it('a failed version source retries that version, not the list', async () => {
+  const wrapper = await mountDialog()
+  vi.mocked(getDraftSlotSource).mockRejectedValueOnce(new Error('Failed to fetch'))
+  await rows(wrapper)[4]!.trigger('click'); await flushPromises()
+  const alert = wrapper.get('[role="tabpanel"] [role="alert"]')
+  expect(alert.text()).toContain('Versions could not be loaded.')
+  expect(alert.text()).not.toContain('Failed to fetch')
+  await alert.get('button').trigger('click'); await flushPromises()
+  expect(getPostVersions).toHaveBeenCalledOnce()
+  expect(vi.mocked(getDraftSlotSource).mock.calls).toEqual([['post', 1], ['post', 2], ['post', 2]])
+  expect(rows(wrapper)[4]!.attributes('aria-current')).toBe('true')
+  expect(wrapper.getComponent(SourceDiff).props('after')).toBe('Draft 2\nshared')
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+})
+
+it('a failed preview document shows Preview failed with Retry', async () => {
+  const previews = fakePreviews()
+  const wrapper = await mountDialog()
+  vi.mocked(getRevisionDocument).mockRejectedValueOnce(new Error('Failed to fetch'))
+  await tab(wrapper, 'Preview').trigger('click'); await flushPromises()
+  const panel = wrapper.get('[role="tabpanel"]')
+  expect(panel.get('[role="alert"]').text()).toContain('Preview failed.')
+  expect(panel.text()).not.toContain('Compiling preview')
+  expect(wrapper.find('nav [role="alert"]').exists()).toBe(false)
+  await panel.get('[role="alert"] button').trigger('click'); await flushPromises()
+  expect(getRevisionDocument).toHaveBeenCalledTimes(2)
+  expect(previews).toHaveLength(1)
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.get('iframe').attributes('srcdoc')).toBe('A')
+})
+
+it('a failed download keeps the selection', async () => {
+  vi.mocked(downloadDocumentRevision).mockRejectedValue(new Error('Export refused'))
+  const wrapper = await mountDialog()
+  await rows(wrapper)[4]!.trigger('click'); await flushPromises()
+  await button(wrapper, 'More').trigger('click'); await flushPromises()
+  await button(wrapper, 'Download Typst').trigger('click'); await flushPromises()
+  expect(rows(wrapper)[4]!.attributes('aria-current')).toBe('true')
+  expect(getPostVersions).toHaveBeenCalledOnce()
+  expect(wrapper.get('[role="tabpanel"] [role="alert"]').text()).toBe('Export refused')
+  expect(wrapper.getComponent(SourceDiff).props('after')).toBe('Draft 2\nshared')
+  await rows(wrapper)[3]!.trigger('click'); await flushPromises()
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+})
+
+it('a failed list says Versions could not be loaded', async () => {
+  vi.mocked(getPostVersions).mockRejectedValueOnce(new Error('Failed to fetch'))
+  const wrapper = await mountDialog()
+  const nav = wrapper.get('nav')
+  expect(nav.get('[role="alert"]').text()).toContain('Versions could not be loaded.')
+  expect(wrapper.text()).not.toContain('No saved versions.')
+  expect(wrapper.text()).not.toContain('Failed to fetch')
+  await nav.get('[role="alert"] button').trigger('click'); await flushPromises()
+  expect(getPostVersions).toHaveBeenCalledTimes(2)
+  expect(rows(wrapper)).toHaveLength(6)
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+})
+
+it('a source request that fails after the selection changed starts no preview', async () => {
+  fakePreviews()
+  const wrapper = await mountDialog()
+  await tab(wrapper, 'Preview').trigger('click'); await flushPromises()
+  const late = deferred<never>(), next = deferred<{ source: string; previousSource: string | null }>()
+  vi.mocked(getDraftSlotSource).mockImplementationOnce(() => late.promise).mockImplementationOnce(() => next.promise)
+  await rows(wrapper)[4]!.trigger('click')
+  await rows(wrapper)[5]!.trigger('click')
+  late.reject(new Error('Failed to fetch')); await flushPromises()
+  next.resolve({ source: 'Draft 3', previousSource: null }); await flushPromises()
+  expect(vi.mocked(getRevisionDocument).mock.calls).toEqual([['post', '99'], ['post', '97']])
+  // A request that fails after the dialog closed asks for nothing either.
+  const closing = deferred<never>()
+  vi.mocked(getDraftSlotSource).mockImplementationOnce(() => closing.promise)
+  await rows(wrapper)[4]!.trigger('click')
+  wrapper.unmount(); wrappers.splice(0)
+  closing.reject(new Error('Failed to fetch')); await flushPromises()
+  expect(getRevisionDocument).toHaveBeenCalledTimes(2)
 })

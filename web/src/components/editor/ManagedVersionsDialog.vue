@@ -18,13 +18,17 @@ const { t, dateLocale } = usePostPageI18n()
 type Entry = { kind: 'published'; item: PublishedVersion } | { kind: 'draft'; item: DraftSlotEntry }
 const keyOf = (entry: Entry) => entry.kind === 'published' ? `published-${entry.item.version}` : `draft-${entry.item.slot}`
 const published = ref<PublishedVersion[]>([]), drafts = ref<DraftSlotEntry[]>([]), publishedTotal = ref(0)
-const loading = ref(true), loadingOlder = ref(false), error = ref<{ detail?: string } | null>(null)
+const loading = ref(true), loadingOlder = ref(false)
+/**
+ * Each failure stays with the part that failed: the list, the next page of published versions, the selected
+ * version's comparison or its preview. A failed download shows the request's own words until the next action.
+ */
+const listFailed = ref(false), olderFailed = ref(false), sourceFailed = ref(false), previewFailed = ref(false), downloadError = ref('')
 const selected = shallowRef<Entry>(), source = shallowRef<VersionSource>(), sourceLoading = ref(false), tab = ref<'changes' | 'preview'>('changes')
 const preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const tabId = useId()
 let listEpoch = 0, epoch = 0, disposed = false
 const date = (value: number | string) => formatDateTime(value, dateLocale.value)
-const fail = (reason: unknown) => ({ detail: toErrorMessage(reason) })
 const isSelected = (entry: Entry) => !!selected.value && keyOf(selected.value) === keyOf(entry)
 /** The draft a waiting schedule publishes. */
 const scheduledRevision = computed(() => props.schedule?.state === 'waiting' ? props.schedule.savedRevision : null)
@@ -44,28 +48,28 @@ const compared = computed(() => {
 
 async function load() {
   const current = ++listEpoch
-  loading.value = true; error.value = null; loadingOlder.value = false
+  loading.value = true; listFailed.value = false; olderFailed.value = false; loadingOlder.value = false
   try {
     const list = await getPostVersions(props.postId)
     if (disposed || current !== listEpoch) return
     published.value = list.published; drafts.value = list.drafts; publishedTotal.value = list.publishedTotal
     const first: Entry | undefined = list.drafts[0] ? { kind: 'draft', item: list.drafts[0] } : list.published[0] ? { kind: 'published', item: list.published[0] } : undefined
     if (first) await select(first)
-  } catch (reason) { if (!disposed && current === listEpoch) error.value = fail(reason) }
+  } catch { if (!disposed && current === listEpoch) listFailed.value = true }
   finally { if (!disposed && current === listEpoch) loading.value = false }
 }
 /** The next page of published versions; drafts come only with the first page. */
 async function loadOlder() {
   const before = published.value.at(-1)?.version, current = listEpoch
   if (disposed || loadingOlder.value || !moreOlder.value || before === undefined) return
-  loadingOlder.value = true
+  loadingOlder.value = true; olderFailed.value = false
   try {
     const list = await getPostVersions(props.postId, before)
     if (disposed || current !== listEpoch) return
     const older = list.published.filter(item => item.version < before)
     published.value = [...published.value, ...older]
     publishedTotal.value = older.length ? list.publishedTotal : published.value.length
-  } catch (reason) { if (!disposed && current === listEpoch) error.value = fail(reason) }
+  } catch { if (!disposed && current === listEpoch) olderFailed.value = true }
   finally { if (!disposed && current === listEpoch) loadingOlder.value = false }
 }
 function scrolled(event: Event) {
@@ -76,7 +80,7 @@ function scrolled(event: Event) {
 function disposePreview() { preview.value?.dispose(); preview.value = undefined }
 async function select(entry: Entry) {
   const current = ++epoch
-  selected.value = entry; source.value = undefined; error.value = null; sourceLoading.value = true
+  selected.value = entry; source.value = undefined; sourceFailed.value = false; previewFailed.value = false; downloadError.value = ''; sourceLoading.value = true
   disposePreview()
   // The oldest loaded version is compared with one not loaded yet; load it so the comparison has its date.
   const last = entry.kind === 'published' && published.value.at(-1)?.version === entry.item.version && moreOlder.value
@@ -84,34 +88,37 @@ async function select(entry: Entry) {
     const [next] = await Promise.all([entry.kind === 'draft' ? getDraftSlotSource(props.postId, entry.item.slot) : getPublishedVersionSource(props.postId, entry.item.version), last ? loadOlder() : undefined])
     if (disposed || current !== epoch) return
     source.value = next
-  } catch (reason) { if (!disposed && current === epoch) error.value = fail(reason) }
+  } catch { if (!disposed && current === epoch) sourceFailed.value = true }
   finally { if (!disposed && current === epoch) sourceLoading.value = false }
+  if (disposed || current !== epoch) return
   if (tab.value === 'preview') await showPreview()
 }
 async function showPreview() {
-  tab.value = 'preview'
+  tab.value = 'preview'; downloadError.value = ''
   const entry = selected.value, current = epoch
-  if (!entry) return
+  if (!entry || disposed) return
   if (preview.value) { preview.value.setEnabled(true); return }
+  previewFailed.value = false
   try {
     const document = await getRevisionDocument(props.postId, entry.item.revision)
     if (disposed || current !== epoch || tab.value !== 'preview' || preview.value) return
     preview.value = createDocumentPreview({ session: createSourceSession(document), space: props.space, target: () => ({ kind: 'post', postId: props.postId }), page: true })
     preview.value.setEnabled(true)
     await preview.value.compile()
-  } catch (reason) { if (!disposed && current === epoch) error.value = fail(reason) }
+  } catch { if (!disposed && current === epoch) previewFailed.value = true }
 }
-function showChanges() { tab.value = 'changes'; preview.value?.setEnabled(false) }
+function showChanges() { tab.value = 'changes'; downloadError.value = ''; preview.value?.setEnabled(false) }
 
 async function download(format: 'source' | 'bundle') {
   const revision = selected.value?.item.revision
   if (!revision) return
+  downloadError.value = ''
   try {
     const blob = await downloadDocumentRevision(props.postId, revision, format)
     if (disposed) return
     const url = URL.createObjectURL(blob), anchor = document.createElement('a')
     anchor.href = url; anchor.download = `article-${revision}.${format === 'source' ? 'typ' : 'json'}`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch (reason) { if (!disposed) error.value = fail(reason) }
+  } catch (reason) { if (!disposed) downloadError.value = toErrorMessage(reason) }
 }
 const restorable = computed(() => !!selected.value && !(selected.value.kind === 'draft' && selected.value.item.current))
 function restore() {
@@ -124,10 +131,10 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview() })
 </script>
 <template>
   <ManagedEditorDialog :title="t('versions.title')" :close-label="t('dialog.close', { title: t('versions.title').toLowerCase() })" wide @close="emit('close')">
-    <p v-if="error" class="field-error" role="alert">{{ error.detail ?? t('versions.loadFailed') }} <button type="button" @click="load">{{ t('versions.retry') }}</button></p>
     <div class="version-layout" :aria-busy="loading">
       <nav :aria-label="t('versions.list')" :aria-busy="loadingOlder" @scroll="scrolled">
-        <p v-if="!published.length && !drafts.length">{{ loading ? t('versions.loadingList') : t('versions.none') }}</p>
+        <p v-if="listFailed" class="field-error" role="alert">{{ t('versions.loadFailed') }} <button type="button" @click="load">{{ t('versions.retry') }}</button></p>
+        <p v-else-if="!published.length && !drafts.length">{{ loading ? t('versions.loadingList') : t('versions.none') }}</p>
         <template v-if="published.length">
           <div class="version-group">{{ t('versions.published') }}</div>
           <button v-for="item in published" :key="`published-${item.version}`" type="button" class="version-row" :aria-current="isSelected({ kind: 'published', item }) ? 'true' : undefined" @click="select({ kind: 'published', item })">
@@ -135,6 +142,7 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview() })
             <span v-if="item.publishedBy" class="version-person">{{ item.publishedBy.name }}</span>
             <span v-if="item.note !== null" class="version-note">{{ item.note }}</span>
           </button>
+          <p v-if="olderFailed" class="field-error" role="alert">{{ t('versions.loadFailed') }} <button type="button" @click="loadOlder">{{ t('versions.retry') }}</button></p>
         </template>
         <template v-if="drafts.length">
           <div class="version-group">{{ t('versions.drafts') }}</div>
@@ -152,12 +160,15 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview() })
           <span v-if="tab === 'changes' && compared" class="version-compared">{{ compared }}</span>
         </div>
         <div :id="`${tabId}-panel`" role="tabpanel" class="version-panel" :aria-labelledby="`${tabId}-${tab}`">
+          <p v-if="downloadError" class="field-error" role="alert">{{ downloadError }}</p>
           <template v-if="tab === 'changes'">
             <p v-if="sourceLoading" role="status">{{ t('versions.loading') }}</p>
+            <p v-else-if="sourceFailed" class="field-error" role="alert">{{ t('versions.loadFailed') }} <button type="button" @click="selected && select(selected)">{{ t('versions.retry') }}</button></p>
             <SourceDiff v-else-if="source" :before="source.previousSource ?? ''" :after="source.source" layout="unified" />
           </template>
           <template v-else>
-            <p v-if="!preview || (preview.state.value.status === 'loading' && !preview.html.value && !preview.frame.value)" role="status">{{ t('versions.compiling') }}</p>
+            <p v-if="previewFailed" class="field-error" role="alert">{{ t('versions.previewFailed') }} <button type="button" @click="showPreview">{{ t('versions.retry') }}</button></p>
+            <p v-else-if="!preview || (preview.state.value.status === 'loading' && !preview.html.value && !preview.frame.value)" role="status">{{ t('versions.compiling') }}</p>
             <p v-else-if="preview.state.value.status === 'error'" class="field-error" role="alert">{{ t('versions.previewFailed') }} <button type="button" @click="preview.compile">{{ t('versions.retry') }}</button></p>
             <PreviewFrame v-if="preview" :preview="preview" />
           </template>
