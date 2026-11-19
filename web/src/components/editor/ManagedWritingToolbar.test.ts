@@ -24,3 +24,19 @@ it('a chosen style is sent and the control keeps showing the caret block until t
   await wrapper.setProps({ blockStyle: 'h3' })
   expect(style.element.value).toBe('h3')
 })
+
+it('Escape closes the Insert menu wherever the focus is and returns the focus to its button', async () => {
+  const wrapper = mount(ManagedWritingToolbar, { props: { mode: 'visual' }, attachTo: document.body })
+  const button = wrapper.get<HTMLButtonElement>('button[aria-expanded]')
+  await button.trigger('click')
+  expect(wrapper.find('.insert-menu').exists()).toBe(true)
+  // The button keeps the focus off itself on press, so the focus is still in the text.
+  const outside = document.body.appendChild(document.createElement('textarea'))
+  outside.focus()
+  outside.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('.insert-menu').exists()).toBe(false)
+  expect(button.attributes('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(button.element)
+  outside.remove(); wrapper.unmount()
+})

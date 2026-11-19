@@ -1,12 +1,25 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 /** `blockStyle` is the style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
 const props = withDefaults(defineProps<{ mode: 'visual' | 'source'; disabled?: boolean; blockStyle?: string }>(), { disabled: false, blockStyle: 'paragraph' })
 const emit = defineEmits<{ command: [id: string]; mode: []; preview: []; remember: [] }>()
 const { t } = useWritingEditorI18n()
-const insertOpen = ref(false)
+const insertOpen = ref(false), insertButton = ref<HTMLButtonElement>()
 function insert(id: string) { insertOpen.value = false; emit('command', id) }
+// Pressing the Insert button leaves the focus in the text, so Escape is heard on the whole page while
+// the menu is open. It closes the menu only, and the focus goes to the button that opened it.
+function closeOnEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.preventDefault(); event.stopPropagation()
+  insertOpen.value = false
+  insertButton.value?.focus()
+}
+watch(insertOpen, open => {
+  if (open) document.addEventListener('keydown', closeOnEscape, true)
+  else document.removeEventListener('keydown', closeOnEscape, true)
+})
+onBeforeUnmount(() => document.removeEventListener('keydown', closeOnEscape, true))
 // The control shows the caret's block, never the last choice: a change it makes arrives through `blockStyle`.
 function chooseStyle(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -15,7 +28,7 @@ function chooseStyle(event: Event) {
 }
 </script>
 <template>
-  <div class="writing-toolbar" :aria-label="t('toolbar.label')" @pointerdown="emit('remember')" @keydown.esc="insertOpen = false">
+  <div class="writing-toolbar" :aria-label="t('toolbar.label')" @pointerdown="emit('remember')">
     <div class="format-controls" role="toolbar" :aria-label="t('toolbar.formatting')">
       <select :value="blockStyle" :aria-label="t('toolbar.paragraphStyle')" :disabled="disabled" @change="chooseStyle"><option value="paragraph">{{ t('toolbar.paragraph') }}</option><option value="h1">{{ t('toolbar.heading1') }}</option><option value="h2">{{ t('toolbar.heading2') }}</option><option value="h3">{{ t('toolbar.heading3') }}</option></select>
       <span class="toolbar-rule" aria-hidden="true"></span>
@@ -26,7 +39,7 @@ function chooseStyle(event: Event) {
       <button :aria-label="t('toolbar.bulletedList')" :title="t('toolbar.bulletedList')" :disabled="disabled" @mousedown.prevent @click="emit('command', 'ul')"><span class="i-carbon-list" aria-hidden="true"></span></button>
       <span class="toolbar-rule" aria-hidden="true"></span>
       <div class="menu-anchor">
-        <button class="text-button" :aria-expanded="insertOpen" :disabled="disabled" @mousedown.prevent @click="insertOpen = !insertOpen"><span class="i-carbon-add" aria-hidden="true"></span>{{ t('toolbar.insert') }}<span class="i-carbon-chevron-down" aria-hidden="true"></span></button>
+        <button ref="insertButton" class="text-button" :aria-expanded="insertOpen" :disabled="disabled" @mousedown.prevent @click="insertOpen = !insertOpen"><span class="i-carbon-add" aria-hidden="true"></span>{{ t('toolbar.insert') }}<span class="i-carbon-chevron-down" aria-hidden="true"></span></button>
         <div v-if="insertOpen" class="insert-menu">
           <button @mousedown.prevent @click="insert('table')"><span class="i-carbon-table" aria-hidden="true"></span>{{ t('toolbar.table') }}</button>
           <button @mousedown.prevent @click="insert('quote')"><span class="i-carbon-quotes" aria-hidden="true"></span>{{ t('toolbar.quote') }}</button>
