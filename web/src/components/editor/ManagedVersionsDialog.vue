@@ -206,8 +206,9 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
   </ManagedEditorDialog>
 </template>
 <style scoped>
-.version-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; min-height: 380px; }
-.version-layout nav { display: flex; flex-direction: column; gap: 6px; max-height: 500px; overflow: auto; padding: 2px; }
+/* The list and the content share one height; the preview fills the content panel. */
+.version-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; height: min(70dvh, 760px); }
+.version-layout nav { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; padding: 2px; }
 .version-layout nav p { margin: 0; color: var(--admin-muted); }
 .version-group { margin: 4px 0 2px; color: var(--admin-muted); font-size: 11px; font-weight: 600; line-height: 1.4; letter-spacing: .08em; text-transform: uppercase; }
 .version-group:not(:first-child) { margin-top: 14px; }
@@ -219,19 +220,22 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
 .version-mark { display: inline-flex; align-items: center; justify-self: start; gap: 4px; padding: 1px 6px; border: 1px solid var(--admin-border); border-radius: 3px; color: var(--admin-muted); font-size: 10px; white-space: nowrap; }
 .version-mark.accent { border-color: color-mix(in srgb, var(--admin-accent) 40%, transparent); color: var(--admin-accent); }
 .version-mark > span { width: 11px; height: 11px; }
-.version-content { min-width: 0; }
+.version-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .version-bar { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--admin-border); }
 .version-tabs { display: flex; gap: 2px; }
 .managed-dialog .version-tabs button { min-height: 36px; margin-bottom: -1px; padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--admin-muted); font-weight: 500; }
 .managed-dialog .version-tabs button[aria-selected='true'] { border-bottom-color: var(--admin-accent); color: var(--admin-fg); }
 .version-compared { align-self: center; margin-left: auto; color: var(--admin-muted); font-size: 12px; }
-.version-panel { max-height: 460px; overflow: auto; }
+.version-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+.version-panel > * { flex: none; }
+.version-panel :deep(.article-preview) { flex: 1; height: auto; min-height: 0; }
 .version-panel > p { margin: 0 0 12px; }
 .version-more :deep(.anchored-trigger) { gap: 8px; min-height: 38px; padding: 7px 15px; border-color: var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); font-size: 13px; }
 .version-more :deep(.anchored-trigger) > span { width: 15px; height: 15px; }
 .version-more :deep(.panel-option) > span { flex: none; width: 15px; height: 15px; }
 @media (max-width: 700px) {
-  .version-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .version-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .version-panel { flex: none; height: min(70dvh, 760px); }
   .version-layout nav { max-height: 240px; }
   .managed-dialog .version-row, .managed-dialog .version-tabs button, .version-more :deep(.anchored-trigger), .version-more :deep(.panel-option) { min-height: 44px; }
   .version-compared { flex-basis: 100%; margin: 4px 0 8px; }
