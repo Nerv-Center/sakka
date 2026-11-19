@@ -50,6 +50,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   let disposed = false, writeTimer: ReturnType<typeof setTimeout> | undefined, acknowledged: PostDocumentState | undefined
   /** Whether a copy this owner restored or wrote may still be stored; a clean state removes it. */
   let wroteCopy = !!restored.record && !(stale && left?.saved)
+  /** Revision of the last copy this owner's own write got into storage, removed when a later write failed. */
+  let lastStored = wroteCopy ? restored.record?.snapshot.revision : undefined
   const handler = createSaveFlightHandler({ session, recovery, key, requireCreationContext: true,
     baseRevision: reported?.baseRevision ?? options.initial?.draftRevision ?? null,
     transport: async flight => { const state = await (options.transport ?? (flight => saveDocumentFlight(options.space, flight)))(flight); acknowledged = state; return state } })
@@ -62,7 +64,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!dirty.value && !state.pending && !pendingSave.value) return removeStored(state.key)
     try {
       const outcome = await recovery.saveRecovery(state.key, { version: 1, baseRevision: state.baseRevision, snapshot: captured })
-      if (outcome.saved) wroteCopy = true
+      if (outcome.saved) { wroteCopy = true; lastStored = captured.revision }
       if (!disposed) { recoveryOutcome.value = outcome; recoveryCurrent.value = outcome.saved && session.snapshot().revision === captured.revision }
       return outcome
     } catch (reason) {
@@ -72,29 +74,33 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     }
   }
   /**
-   * Nothing differs from the server: drop the copy this owner left, if any. The copy is removed at its own
-   * revision, which a save can have written after this owner's last write. A newer copy than this session's
-   * text belongs to another tab and stays. A failed removal leaves the copy and reports nothing.
+   * Nothing differs from the server: drop the copy this owner left, if any. Storage removes a copy only at the
+   * given revision, so a copy another tab stored at a different revision stays, and nothing is written here.
+   * A failed removal leaves the copy and reports nothing.
    */
   async function removeStored(target: RecoveryKey): Promise<RecoveryOutcome> {
     if (!wroteCopy) return recoveryOutcome.value
     const copy = await recovery.readRecovery(target).catch(() => undefined)
-    if (!copy) return recoveryOutcome.value
-    let revision = copy.record?.snapshot.revision
-    if (!copy.outcome.saved) {
-      // The last write failed, so storage may still hold an older copy at another revision. Write the clean
-      // text over it; the removal below then matches that write.
-      const current = session.snapshot()
-      const written = await recovery.saveRecovery(target, { version: 1, baseRevision: handler.state().baseRevision, snapshot: current }).catch(() => undefined)
-      if (!written?.saved) return recoveryOutcome.value
-      revision = current.revision
-    } else if (!copy.record) { wroteCopy = false; return recoveryOutcome.value }
-    if (revision === undefined || copy.record?.pendingSave || revision > session.snapshot().revision) return recoveryOutcome.value
+    // An edit during the read: its own flush stores the new text.
+    if (!copy || dirty.value || pendingSave.value || copy.record?.pendingSave) return recoveryOutcome.value
+    let revision: number | undefined
+    if (copy.outcome.saved) {
+      if (!copy.record) { wroteCopy = false; lastStored = undefined; return recoveryOutcome.value }
+      // The copy's own revision, which a save can have written after this owner's last write. A copy newer
+      // than this session's text belongs to another tab and stays.
+      if (copy.record.snapshot.revision > session.snapshot().revision) return recoveryOutcome.value
+      revision = copy.record.snapshot.revision
+    } else {
+      // The last write failed: the store's memory holds text that never reached storage. Storage still holds
+      // the last copy this owner got into it.
+      revision = lastStored
+      if (revision === undefined) return recoveryOutcome.value
+    }
     const outcome = await recovery.removeRecovery(target, revision)
       .catch((error: unknown): RecoveryOutcome => ({ operation: 'clear', saved: false, error, fallback: { saved: false, storage: null } }))
     // Not removed: a newer write of this owner replaced the copy meanwhile, and the next clean flush removes
     // that one; or another tab's copy holds a different revision, and it stays.
-    if (outcome.saved && outcome.removed) wroteCopy = false
+    if (outcome.saved && (outcome.removed || !copy.outcome.saved)) { wroteCopy = false; lastStored = undefined }
     if (outcome.saved && !disposed) recoveryOutcome.value = outcome
     return outcome
   }
@@ -165,7 +171,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       return false
     }
     if (!result.saved) return false
-    discarded.value = true; wroteCopy = false
+    discarded.value = true; wroteCopy = false; lastStored = undefined
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     return true
   }

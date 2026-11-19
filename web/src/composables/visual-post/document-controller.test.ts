@@ -352,3 +352,64 @@ it('removes an older browser copy when the text returns to the saved draft after
   expect(reopened.recovered.value).toBe(false)
   await reopened.dispose()
 })
+
+/** Memory storage whose writes can be made to fail, with hooks that run once inside the next read or write. */
+function failingStorage() {
+  const storage = memoryStorage(), read = storage.read.bind(storage), write = storage.write.bind(storage)
+  const control = { failing: false, onRead: undefined as undefined | (() => void), onWrite: undefined as undefined | (() => void) }
+  storage.read = async key => { const hook = control.onRead; control.onRead = undefined; hook?.(); return read(key) }
+  storage.write = async (key, value, update) => {
+    if (control.failing) throw new Error('Quota exceeded')
+    const hook = control.onWrite; control.onWrite = undefined; hook?.()
+    return write(key, value, update)
+  }
+  return { storage, control, write }
+}
+const summaryIn = async (storage: ReturnType<typeof memoryStorage>) => ((await storage.read(postKey)) as { snapshot: { document: { metadata: { summary: string } } } } | undefined)?.snapshot.document.metadata.summary ?? null
+it('an edit made while a clean flush reads storage after a failed write keeps its browser copy', async () => {
+  const { storage, control } = failingStorage()
+  const owner = await openPost(storage)
+  owner.editMetadata({ summary: 'One' }); await owner.flushRecovery()
+  control.failing = true
+  owner.editMetadata({ summary: 'Two' }); await owner.flushRecovery()
+  control.failing = false
+  owner.editMetadata({ summary: '' })
+  let timerFlush: Promise<unknown> | undefined
+  control.onRead = () => { owner.editMetadata({ summary: 'Three' }) }
+  // The edit's own flush, which the 200 ms timer would start, lands at the first write after the edit.
+  control.onWrite = () => { timerFlush = owner.flushRecovery() }
+  await owner.flushRecovery()
+  await (timerFlush ?? owner.flushRecovery())
+  await timerFlush
+  expect(owner.dirty.value).toBe(true)
+  expect(owner.storageState.value).toBe('saved_here')
+  expect(await summaryIn(storage)).toBe('Three')
+  await owner.dispose()
+})
+it('with every later write failing, an edit back to the saved text still removes the older copy', async () => {
+  const { storage, control } = failingStorage()
+  const owner = await openPost(storage)
+  owner.editMetadata({ summary: 'One' }); await owner.flushRecovery()
+  control.failing = true
+  owner.editMetadata({ summary: 'Two' }); await owner.flushRecovery()
+  owner.editMetadata({ summary: '' }); await owner.flushRecovery()
+  expect(await storage.read(postKey)).toBeUndefined()
+  await owner.dispose()
+  const reopened = await openPost(storage)
+  expect(reopened.recovered.value).toBe(false)
+  await reopened.dispose()
+})
+it('after a failed write, a copy another tab stored at another revision is neither overwritten nor removed', async () => {
+  const { storage, control, write } = failingStorage()
+  const owner = await openPost(storage)
+  owner.editMetadata({ summary: 'One' }); await owner.flushRecovery()
+  control.failing = true
+  owner.editMetadata({ summary: 'Two' }); await owner.flushRecovery()
+  control.failing = false
+  const other = { version: 1 as const, baseRevision: '1', snapshot: { revision: 2, document: { ...postFixture().document, metadata: { ...postFixture().document.metadata, summary: 'Other tab' } } } }
+  await storage.removeIfRevision(postKey, (await storage.read(postKey) as { snapshot: { revision: number } }).snapshot.revision)
+  await write(postKey, other)
+  owner.editMetadata({ summary: '' }); await owner.flushRecovery()
+  expect(await storage.read(postKey)).toEqual(other)
+  await owner.dispose()
+})
