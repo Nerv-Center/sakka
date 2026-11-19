@@ -4,6 +4,7 @@ import { useVisualPostDocument } from '../useVisualPostDocument'
 import { createRecoveryStore } from '../../editor/visual/recovery'
 import { documentFixture, postFixture, memoryStorage, deferred, ids } from './test-fixtures'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
+import { HttpError } from '../../api/http-error'
 afterEach(() => vi.useRealTimers())
 it('publishes captured A while later edits B remain private', async () => {
   const response = deferred<PostDocumentState>(), sent = deferred<SaveFlight>(), publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
@@ -115,5 +116,61 @@ it('reports a pending save as a failure code', async () => {
   await owner.save({ category: 'journal', slug: 'a-story' })
   await actions.publish()
   expect(actions.failure.value).toEqual({ code: 'pending_save' })
+  actions.dispose(); await owner.dispose()
+})
+/** A published post whose live copy is at version 3. */
+function publishedFixture(): PostDocumentState {
+  return { ...postFixture(), publishedRevision: '1', liveVersion: 3,
+    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
+}
+it('publish sends the note and the live version it was based on', async () => {
+  const publish = vi.fn().mockRejectedValueOnce(new TypeError('Lost response')).mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: publishedFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish })
+  await actions.publish({ note: 'Fixed the night shift times', expectedLiveVersion: 3 })
+  expect(publish.mock.calls[0]).toEqual([ids.post, '1', expect.any(String), { note: 'Fixed the night shift times', expectedLiveVersion: 3 }])
+  await actions.retry()
+  expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0])
+  actions.dispose(); await owner.dispose()
+})
+it('unpublish sends the live version', async () => {
+  const unpublish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: publishedFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { unpublish })
+  await actions.unpublish(3)
+  expect(unpublish).toHaveBeenCalledExactlyOnceWith(ids.post, expect.any(String), 3)
+  expect(actions.notice.value).toEqual({ action: 'unpublish', state: 'queued' })
+  actions.dispose(); await owner.dispose()
+})
+it('refreshes the status after a publication succeeds', async () => {
+  vi.useFakeTimers()
+  const publish = vi.fn().mockResolvedValue({ id: 'operation', status: 'queued', revision: 1, details: null })
+  const status = vi.fn().mockResolvedValue({ id: 'operation', status: 'succeeded', revision: 1, details: null })
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: publishedFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const refreshed = { ...publishedFixture(), document: documentFixture('Server text'), draftRevision: '9', liveVersion: 4,
+    status: { ...publishedFixture().status, draftDiffers: false, live: { version: 4, publishedAt: 200, publishedBy: null } } }
+  const onSucceeded = vi.fn(async () => owner.updateStatus(refreshed))
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish, status }, { onSucceeded })
+  await actions.publish({ expectedLiveVersion: 3 })
+  expect(onSucceeded).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(onSucceeded).toHaveBeenCalledExactlyOnceWith(ids.post)
+  expect(owner.saved.value?.status).toEqual(refreshed.status)
+  expect(owner.saved.value?.liveVersion).toBe(4)
+  expect(owner.saved.value?.draftRevision).toBe('1')
+  expect(owner.saved.value?.document.body).toBe('Hello')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(onSucceeded).toHaveBeenCalledOnce()
+  actions.dispose(); await owner.dispose()
+})
+it('reports a live_changed refusal as its own failure code', async () => {
+  const conflict = new HttpError('Live copy changed', 409, 'live_changed')
+  const publish = vi.fn().mockRejectedValue(conflict), unpublish = vi.fn().mockRejectedValue(conflict)
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: publishedFixture(), recovery: createRecoveryStore(memoryStorage()), transport: vi.fn() })
+  const actions = createDocumentActions(owner, () => ({ category: 'journal', slug: 'a-story' }), { publish, unpublish })
+  await actions.publish({ expectedLiveVersion: 3 })
+  expect(actions.failure.value).toEqual({ code: 'live_changed' }); expect(actions.pending.value).toBeUndefined()
+  await actions.unpublish(3)
+  expect(actions.failure.value).toEqual({ code: 'live_changed' }); expect(actions.pending.value).toBeUndefined()
   actions.dispose(); await owner.dispose()
 })

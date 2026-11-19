@@ -79,6 +79,15 @@
       "statusUnavailable": "Publication status is unavailable. Reopen the article to check it.",
       "statusRetrying": "Publication status is unavailable. Checking again…"
     },
+    "unpublish": {
+      "queued": "Unpublishing post…",
+      "building": "Unpublishing post…",
+      "succeeded": "Post unpublished",
+      "failed": "Unpublishing failed. Try again.",
+      "interrupted": "Unpublishing failed. Try again.",
+      "statusUnavailable": "Publication status is unavailable. Reopen the article to check it.",
+      "statusRetrying": "Publication status is unavailable. Checking again…"
+    },
     "delete": {
       "queued": "Deletion queued",
       "building": "Deleting article…",
@@ -161,20 +170,18 @@
   },
   "publish": {
     "publishTitle": "Publish article",
+    "changesTitle": "Publish changes",
+    "note": "Version note (optional)",
+    "publish": "Publish",
     "scheduleTitle": "Schedule article",
     "untitled": "Untitled article",
     "space": "Space",
     "visibility": "Visibility",
     "when": "Publish",
-    "now": "Now",
     "scheduledTime": "Scheduled time",
     "time": "Publication time",
-    "publicNote": "Your article will be visible to everyone.",
-    "unlistedNote": "Anyone with the address can read this article.",
-    "privateNote": "Only people with access can read this article.",
     "cancel": "Cancel",
     "schedule": "Schedule",
-    "publishNow": "Publish now",
     "tableSourceTitle": "Table source",
     "source": "Source",
     "unavailableSource": "Unavailable source",
@@ -183,6 +190,11 @@
     "unresolved": "Unresolved",
     "updatedAt": "Updated at",
     "done": "Done"
+  },
+  "unpublish": {
+    "title": "Unpublish this post?",
+    "message": "Readers will no longer see it.",
+    "confirm": "Unpublish"
   },
   "versions": {
     "title": "Versions",

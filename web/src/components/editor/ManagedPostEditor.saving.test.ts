@@ -82,7 +82,7 @@ it('publishes a first draft titled in Japanese and names a missing category', as
   const { wrapper, owner } = await mountEditor()
   const publishNow = async () => {
     await wrapper.find('.document-actions button.primary').trigger('click')
-    await wrapper.findAll('.modal-actions button.primary').find(button => button.text() === 'Publish now')!.trigger('click')
+    await wrapper.findAll('.modal-actions button.primary').find(button => button.text() === 'Publish')!.trigger('click')
     await flushPromises()
   }
   await publishNow()

@@ -195,9 +195,18 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     await flushRecovery()
     disposed = true; unsubscribe(); handler.dispose(); recovery.setScope(null); await recovery.close()
   }
+  /**
+   * Takes the publication fields of a fresh read of this post, such as after a publish. The draft and its
+   * revision stay, so a save in flight or text typed since keeps its base.
+   */
+  function updateStatus(state: PostDocumentState) {
+    const current = saved.value
+    if (disposed || !current || state.postId !== current.postId) return
+    saved.value = { ...current, status: state.status, liveVersion: state.liveVersion, publishedRevision: state.publishedRevision, schedule: state.schedule, addressFollowsTitle: state.addressFollowsTitle }
+  }
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

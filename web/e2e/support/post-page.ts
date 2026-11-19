@@ -5,12 +5,15 @@ import { routeEditorApi, type DocumentStore } from './visual-writing'
 import { documentFixture } from '../../src/composables/visual-post/test-fixtures'
 
 export type RecordedRequest = { method: string; path: string; body: unknown }
+/** A publish or unpublish the mocked server accepted; it succeeds when the page first asks for its status. */
+export type RecordedPublication = { id: string; kind: 'publish' | 'unpublish'; status: 'queued' | 'succeeded'; body: unknown }
 
 /** The address the server gives a post whose address follows its title. */
 export const followedSlug = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
 export type PostPageApi = {
   requests: RecordedRequest[]
+  publications: RecordedPublication[]
   /** Drops the next post-documents request with this method without an answer, as a lost connection does. */
   abortNext(method: string): void
   /** Drops every post-documents request with this method without an answer. */
@@ -20,9 +23,21 @@ export type PostPageApi = {
 /** The live post behind the fixture's `?published` page, and the draft that page opens with. */
 const liveDocument = documentFixture('The live text.'), publishedDraft = documentFixture('The draft text, not yet published.')
 const source = (document: PostDocumentState['document']) => `${document.frontmatter.raw}${document.frontmatter.bodySeparator}${document.body}`
+const postId = '22222222-2222-4222-8222-222222222222', publishedBy = { id: 7, name: 'Lea Sørensen' }
+
+/** What the post holds once a publication succeeds: the draft live at the next version, or no live copy. */
+function afterPublication(store: DocumentStore, publication: RecordedPublication): PostDocumentState {
+  const latest = store.latest(), draftRevision = latest?.draftRevision ?? '1', version = (latest?.liveVersion ?? 1) + 1, now = Math.floor(Date.now() / 1000)
+  const base = { postId, location: latest?.location ?? { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision, document: latest?.document ?? publishedDraft, schedule: null, addressFollowsTitle: false }
+  return publication.kind === 'publish'
+    ? { ...base, publishedRevision: draftRevision, liveVersion: version,
+      status: { state: 'published', scheduledFor: null, draftDiffers: false, liveChanged: false, live: { version, publishedAt: now, publishedBy }, draftSavedAt: latest?.status.draftSavedAt ?? now } }
+    : { ...base, publishedRevision: null, liveVersion: null,
+      status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: latest?.status.draftSavedAt ?? now } }
+}
 
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
-  const requests: RecordedRequest[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>()
+  const requests: RecordedRequest[] = [], publications: RecordedPublication[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>()
   await routeEditorApi(page, store)
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method()
@@ -49,7 +64,19 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
         liveVersion: 1, addressFollowsTitle: false }
       store.record(state); await route.fulfill({ json: state }); return
     }
+    const action = /\/post-documents\/[^/]+\/(publish|unpublish)$/.exec(url.pathname)
+    if (action && method === 'POST') {
+      const publication: RecordedPublication = { id: `operation-${publications.length + 1}`, kind: action[1] as RecordedPublication['kind'], status: 'queued', body }
+      publications.push(publication)
+      await route.fulfill({ json: { id: publication.id, status: 'queued', revision: 1, details: null } }); return
+    }
+    const status = /\/post-documents\/[^/]+\/publications\/([^/]+)$/.exec(url.pathname)
+    const publication = status && method === 'GET' ? publications.find(item => item.id === decodeURIComponent(status[1]!)) : undefined
+    if (publication) {
+      if (publication.status === 'queued') { publication.status = 'succeeded'; store.record(afterPublication(store, publication)) }
+      await route.fulfill({ json: { id: publication.id, status: 'succeeded', revision: 1, details: null } }); return
+    }
     await route.fallback()
   })
-  return { requests, abortNext: method => { aborts.add(method) }, abortAll: method => { alwaysAborted.add(method) } }
+  return { requests, publications, abortNext: method => { aborts.add(method) }, abortAll: method => { alwaysAborted.add(method) } }
 }

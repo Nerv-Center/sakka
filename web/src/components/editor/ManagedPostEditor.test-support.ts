@@ -23,6 +23,7 @@ export const api = {
   getPostDocument: vi.fn(async () => postFixture(documentFixture('Saved on the server'), '2')),
   restorePostDocument: vi.fn(async () => postFixture(documentFixture('Restored version'), '3')),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
+  unpublishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   discardPostDraft: vi.fn(), getLiveComparison: vi.fn(),
   deletePostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   movePostDocument: vi.fn(async (postId: string, revision: string, category: string, slug: string) => {
@@ -48,9 +49,9 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
 const dialog = defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, emits: ['close'], setup(props, { slots, emit }) {
   return () => h('div', { class: 'stub-dialog' }, [h('h2', props.title), h('button', { class: 'close-button', 'aria-label': props.closeLabel, onClick: () => emit('close') }), slots.default?.()])
 } })
-const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false }
+const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false, PublishDialog: false }
 export const wrappers: VueWrapper[] = []
-afterEach(() => { editorStub.composing = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); api.movePostDocument.mockClear(); api.getPostDocument.mockClear(); api.discardPostDraft.mockReset(); api.getLiveComparison.mockReset() })
+afterEach(() => { editorStub.composing = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); api.movePostDocument.mockClear(); api.getPostDocument.mockClear(); api.publishPostDocument.mockReset(); api.unpublishPostDocument.mockReset(); api.discardPostDraft.mockReset(); api.getLiveComparison.mockReset() })
 export async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   // Not imported at the top: the mock factories load this module, and what it imports from there skips the mocks.
   // Each test file imports the component itself first, so this returns that mocked copy.

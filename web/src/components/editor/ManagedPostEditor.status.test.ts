@@ -133,7 +133,7 @@ it('an open publish dialog cannot publish while signed out', async () => {
     await wrapper.get('.document-actions button.primary').trigger('click')
     await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
   })
-  const publish = wrapper.findAll('.stub-dialog .modal-actions button').find(button => button.text() === 'Publish now')!
+  const publish = wrapper.findAll('.stub-dialog .modal-actions button').find(button => button.text() === 'Publish')!
   expect(publish.attributes('disabled')).toBeDefined()
   await publish.trigger('click'); await flushPromises()
   expect(flights).toHaveLength(2)

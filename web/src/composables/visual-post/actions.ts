@@ -1,36 +1,56 @@
-/** Publish and schedule the exact saved head selected by the action; later typing stays private. */
+/** Publish, unpublish and schedule the exact saved head selected by the action; later typing stays private. */
 import { ref, shallowRef } from 'vue'
-import { cancelPostSchedule, deletePostDocument, getPostPublication, publishPostDocument, schedulePostDocument, type PublicationOperation } from '../../api/post-documents'
+import { cancelPostSchedule, deletePostDocument, getPostPublication, publishPostDocument, schedulePostDocument, unpublishPostDocument, type PublicationOperation } from '../../api/post-documents'
 import type { VisualPostDocument } from '../useVisualPostDocument'
 import type { SaveCreationContext } from '../../editor/visual/save-flight'
 import { toErrorMessage } from '../../utils/error'
-/** What a publish, delete or schedule request has reached; the page turns it into text. */
-export type ActionNotice = { action: 'publish' | 'delete'; state: 'queued' | 'building' | 'succeeded' | 'failed' | 'interrupted' | 'status_unavailable' | 'status_retrying' }
+import { HttpError } from '../../api/http-error'
+/** What a publish, unpublish, delete or schedule request has reached; the page turns it into text. */
+export type ActionNotice = { action: 'publish' | 'unpublish' | 'delete'; state: 'queued' | 'building' | 'succeeded' | 'failed' | 'interrupted' | 'status_unavailable' | 'status_retrying' }
   | { action: 'schedule'; state: 'scheduled'; dueAt: string } | { action: 'schedule'; state: 'cancelled' }
-/** Why a request did not go out or was not confirmed. `detail` carries the server's own message. */
-export type ActionFailure = { code: 'pending_save' | 'conflict' | 'not_saved' | 'request_pending' | 'choose_time' | 'delete_blocked' | 'delete_unconfirmed' | 'saved_server' | 'server'; detail?: string }
-type PendingAction = { kind: 'publish' | 'delete'; postId: string; revision: string; requestId: string }
+/**
+ * Why a request did not go out or was not confirmed. `detail` carries the server's own message.
+ * `live_changed`: the published post changed since the live version the request named, so nothing changed.
+ */
+export type ActionFailure = { code: 'pending_save' | 'conflict' | 'not_saved' | 'request_pending' | 'choose_time' | 'delete_blocked' | 'delete_unconfirmed' | 'saved_server' | 'live_changed' | 'server'; detail?: string }
+/** A version note, and the live version the author saw, which the server checks is still live. */
+export type PublishOptions = { note?: string; expectedLiveVersion?: number }
+type PendingAction = { kind: 'publish'; postId: string; revision: string; requestId: string; options: PublishOptions }
+  | { kind: 'delete'; postId: string; revision: string; requestId: string }
+  | { kind: 'unpublish'; postId: string; requestId: string; expectedLiveVersion: number }
   | { kind: 'schedule'; postId: string; revision: string; requestId: string; dueAt: string; scheduleVersion: string | null }
+type Publication = Exclude<PendingAction, { kind: 'schedule' }>
+/** `onSucceeded` runs once a publication or an unpublish succeeds, so the host can reload the post's status. */
+export type ActionHooks = { onSucceeded?(postId: string): Promise<void> }
 export function createDocumentActions(owner: VisualPostDocument, location: () => SaveCreationContext,
-  transport: { publish?: typeof publishPostDocument; schedule?: typeof schedulePostDocument; cancel?: typeof cancelPostSchedule; status?: typeof getPostPublication; remove?: typeof deletePostDocument } = {}) {
+  transport: { publish?: typeof publishPostDocument; unpublish?: typeof unpublishPostDocument; schedule?: typeof schedulePostDocument; cancel?: typeof cancelPostSchedule; status?: typeof getPostPublication; remove?: typeof deletePostDocument } = {},
+  hooks: ActionHooks = {}) {
   const busy = ref(false), failure = shallowRef<ActionFailure | null>(null), notice = shallowRef<ActionNotice | null>(null), operation = shallowRef<PublicationOperation>(), pending = shallowRef<PendingAction>()
   const removing = ref(false), removed = ref(false)
   let disposed = false, statusEpoch = 0, statusTimer: ReturnType<typeof setTimeout> | undefined
   function stopStatus() { statusEpoch++; if (statusTimer !== undefined) clearTimeout(statusTimer); statusTimer = undefined }
-  function publicationResult(flight: Extract<PendingAction, { kind: 'publish' | 'delete' }>, result: PublicationOperation) {
+  function publicationResult(flight: Publication, result: PublicationOperation) {
     operation.value = result
     const deletion = flight.kind === 'delete', waiting = result.status === 'queued' || result.status === 'building'
     if (deletion) removing.value = waiting
     if (result.status === 'succeeded') {
       notice.value = { action: flight.kind, state: 'succeeded' }
       if (deletion) removed.value = true
-      else if (owner.saved.value?.postId === flight.postId) owner.saved.value = { ...owner.saved.value, publishedRevision: flight.revision }
+      else {
+        if (flight.kind === 'publish' && owner.saved.value?.postId === flight.postId) owner.saved.value = { ...owner.saved.value, publishedRevision: flight.revision }
+        void refreshStatus(flight.postId)
+      }
     } else if (result.status === 'failed' || result.status === 'interrupted') {
       notice.value = { action: flight.kind, state: result.status }
     } else notice.value = { action: flight.kind, state: result.status === 'building' ? 'building' : 'queued' }
     return waiting
   }
-  function trackPublication(flight: Extract<PendingAction, { kind: 'publish' | 'delete' }>, result: PublicationOperation) {
+  /** A failed reload leaves the old status on screen, so the author is told why. */
+  async function refreshStatus(postId: string) {
+    try { await hooks.onSucceeded?.(postId) }
+    catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
+  }
+  function trackPublication(flight: Publication, result: PublicationOperation) {
     stopStatus()
     const epoch = statusEpoch
     if (!publicationResult(flight, result)) return
@@ -64,8 +84,9 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     if (!flight || disposed) return
     try {
       if (flight.kind !== 'schedule') {
-        const request = flight.kind === 'delete' ? transport.remove ?? deletePostDocument : transport.publish ?? publishPostDocument
-        const result = await request(flight.postId, flight.revision, flight.requestId)
+        const result = flight.kind === 'delete' ? await (transport.remove ?? deletePostDocument)(flight.postId, flight.revision, flight.requestId)
+          : flight.kind === 'unpublish' ? await (transport.unpublish ?? unpublishPostDocument)(flight.postId, flight.requestId, flight.expectedLiveVersion)
+          : await (transport.publish ?? publishPostDocument)(flight.postId, flight.revision, flight.requestId, flight.options)
         if (disposed) return
         trackPublication(flight, result)
       } else {
@@ -79,10 +100,11 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       if (disposed) return
       const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : undefined
       if (typeof status === 'number' && [400, 403, 404, 409, 413, 422].includes(status)) { pending.value = undefined; if (flight.kind === 'delete') removing.value = false }
-      failure.value = { code: flight.kind === 'delete' ? 'delete_unconfirmed' : 'saved_server', detail: toErrorMessage(reason) }
+      failure.value = reason instanceof HttpError && reason.status === 409 && reason.code === 'live_changed' ? { code: 'live_changed' }
+        : { code: flight.kind === 'delete' ? 'delete_unconfirmed' : 'saved_server', detail: toErrorMessage(reason) }
     }
   }
-  async function begin(kind: 'publish' | 'schedule', dueAt?: string) {
+  async function begin(kind: 'publish' | 'schedule', dueAt?: string, options: PublishOptions = {}) {
     if (busy.value || disposed || removing.value || removed.value) return
     if (pending.value) { failure.value = { code: 'request_pending' }; return }
     busy.value = true; failure.value = null; notice.value = null
@@ -93,7 +115,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       if (kind === 'schedule') {
         if (!dueAt || !Number.isFinite(Date.parse(dueAt))) { failure.value = { code: 'choose_time' }; return }
         pending.value = { ...captured, requestId, kind, dueAt: new Date(dueAt).toISOString(), scheduleVersion: owner.saved.value?.schedule?.version ?? null }
-      } else pending.value = { ...captured, requestId, kind }
+      } else pending.value = { ...captured, requestId, kind, options }
       await send()
     } finally { busy.value = false }
   }
@@ -106,6 +128,15 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     pending.value = { kind: 'delete', postId: saved.postId, revision: saved.draftRevision, requestId: crypto.randomUUID() }
     try { await send() } finally { busy.value = false }
   }
+  /** Takes the live post down; the draft stays. `expectedLiveVersion` is the live version the author saw. */
+  async function unpublish(expectedLiveVersion: number) {
+    const saved = owner.saved.value
+    if (!saved || disposed || busy.value || removing.value || removed.value) return
+    if (pending.value) { failure.value = { code: 'request_pending' }; return }
+    busy.value = true; failure.value = null; notice.value = null
+    pending.value = { kind: 'unpublish', postId: saved.postId, requestId: crypto.randomUUID(), expectedLiveVersion }
+    try { await send() } finally { busy.value = false }
+  }
   async function cancelSchedule() {
     const saved = owner.saved.value
     if (!saved?.schedule || busy.value || disposed || removing.value || removed.value) return
@@ -116,6 +147,6 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     } catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
     finally { busy.value = false }
   }
-  return { busy, failure, notice, operation, pending, removing, removed, remove, publish: () => begin('publish'), schedule: (dueAt: string) => begin('schedule', dueAt), retry, cancelSchedule,
+  return { busy, failure, notice, operation, pending, removing, removed, remove, unpublish, publish: (options: PublishOptions = {}) => begin('publish', undefined, options), schedule: (dueAt: string) => begin('schedule', dueAt), retry, cancelSchedule,
     dispose() { disposed = true; stopStatus() } }
 }

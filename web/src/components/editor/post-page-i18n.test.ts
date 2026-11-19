@@ -49,6 +49,8 @@ vi.mock('../../api/post-documents', async importOriginal => ({
   getDocumentHistory: vi.fn(), getDocumentRevision: vi.fn(),
   getRevisionDocument: async () => (await import('../../composables/visual-post/test-fixtures')).documentFixture('Saved'),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'queued', revision: 2, details: null })),
+  unpublishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
+  getPostDocument: vi.fn(async () => (await import('../../composables/visual-post/test-fixtures')).postFixture()),
 }))
 vi.mock('../../api/table-sources', () => ({ listTableSources: vi.fn() }))
 vi.mock('../../composables/visual-post/preview', () => ({
@@ -163,6 +165,12 @@ const components: [string, () => Promise<Element>][] = [
     expect(wrapper.find('.publish-article-title').exists()).toBe(true)
     return wrapper.element
   }],
+  ['ManagedPostEditor publish dialog for a published post', async () => {
+    const wrapper = await mountEditor({ initial: { ...postFixture(), liveVersion: 3, status: postStatus() } })
+    await wrapper.get('.document-actions button.primary').trigger('click')
+    expect(wrapper.find('textarea[maxlength="500"]').exists()).toBe(true)
+    return wrapper.element
+  }],
   ['ManagedPostEditor schedule dialog', async () => {
     const wrapper = await mountEditor({ initial: postFixture() })
     await settingsButton(wrapper).trigger('click')
@@ -238,4 +246,13 @@ it('takes the restore confirmation from the locale', async () => {
   await button(wrapper, 'Versions').trigger('click')
   wrapper.findComponent(ManagedVersionsDialog).vm.$emit('restore', '7'); await flushPromises()
   expect(confirm).toHaveBeenCalledExactlyOnceWith('⟦Restore this saved version as the current draft? Unsaved changes will be replaced.⟧')
+})
+
+it('takes the Unpublish confirmation and its notice from the locale', async () => {
+  const wrapper = await mountEditor({ initial: { ...postFixture(), liveVersion: 3, status: postStatus() } })
+  ;(wrapper.vm as unknown as { confirmUnpublish(): void }).confirmUnpublish(); await flushPromises()
+  const confirm = wrapper.findComponent({ name: 'ConfirmModal' })
+  expect(confirm.props()).toMatchObject({ title: '⟦Unpublish this post?⟧', message: '⟦Readers will no longer see it.⟧', confirmLabel: '⟦Unpublish⟧' })
+  confirm.vm.$emit('confirm'); await flushPromises()
+  expect(wrapper.get('.editor-notice').text()).toContain('⟦Post unpublished⟧')
 })
