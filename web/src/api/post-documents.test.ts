@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { saveDocumentFlight, resolvePostDocument, publishPostDocument, unpublishPostDocument, discardPostDraft, previewPostDocument, deletePostDocument, downloadLegacyPostSource, getDocumentHistory } from './post-documents'
+import { saveDocumentFlight, resolvePostDocument, publishPostDocument, unpublishPostDocument, discardPostDraft, previewPostDocument, deletePostDocument, downloadLegacyPostSource } from './post-documents'
 import { documentFixture, postFixture, ids } from '../composables/visual-post/test-fixtures'
 import { getPostVersions, getPublishedVersionSource, getDraftSlotSource, getLiveComparison, restorePostVersion } from './post-documents'
 
@@ -108,11 +108,6 @@ it('downloads invalid legacy source unchanged through the authenticated location
   expect(fetch.mock.calls[0]![0]).toBe('/api/spaces/a%2Fb/post-documents/resolve/journal/broken%20file/source')
   expect(fetch.mock.calls[0]![1].credentials).toBe('include')
   expect(fetch.mock.calls[0]![1].method ?? 'GET').toBe('GET')
-})
-it('requests a bounded older history page without narrowing the revision number', async () => {
-  const fetch = vi.fn().mockResolvedValue(new Response('[]')); vi.stubGlobal('fetch', fetch)
-  await getDocumentHistory(ids.post, '9007199254740993')
-  expect(fetch.mock.calls[0]![0]).toBe(`/api/post-documents/${ids.post}/history?limit=50&before=9007199254740993`)
 })
 it('publish sends expectedLiveVersion and note only when given', async () => {
   const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ id: ids.request, status: 'queued', revision: 4, details: null }), { status: 202 })))

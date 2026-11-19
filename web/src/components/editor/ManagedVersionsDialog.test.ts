@@ -260,7 +260,8 @@ it('a failed list says Versions could not be loaded', async () => {
   vi.mocked(getPostVersions).mockRejectedValueOnce(new Error('Failed to fetch'))
   const wrapper = await mountDialog()
   const nav = wrapper.get('nav')
-  expect(nav.get('[role="alert"]').text()).toContain('Versions could not be loaded.')
+  // The Retry button follows the message; the message itself does not say Retry again.
+  expect(nav.get('[role="alert"]').text()).toBe('Versions could not be loaded. Retry')
   expect(wrapper.text()).not.toContain('No saved versions.')
   expect(wrapper.text()).not.toContain('Failed to fetch')
   await nav.get('[role="alert"] button').trigger('click'); await flushPromises()
@@ -306,4 +307,18 @@ it('arrow keys move between Changes and Preview', async () => {
   expect(document.activeElement).toBe(changes.element)
   await changes.trigger('keydown', { key: 'ArrowLeft' }); await flushPromises()
   expect(previewTab.attributes('aria-selected')).toBe('true')
+})
+
+it('leaves arrow keys with a modifier to the browser', async () => {
+  fakePreviews()
+  const wrapper = await mountDialog()
+  const changes = tab(wrapper, 'Changes')
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+    for (const key of ['ArrowLeft', 'ArrowRight']) {
+      const event = new KeyboardEvent('keydown', { key, [modifier]: true, bubbles: true, cancelable: true })
+      changes.element.dispatchEvent(event); await flushPromises()
+      expect(event.defaultPrevented, `${modifier} ${key}`).toBe(false)
+      expect(changes.attributes('aria-selected'), `${modifier} ${key}`).toBe('true')
+    }
+  }
 })

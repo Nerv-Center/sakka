@@ -4,6 +4,7 @@ import { editMapper, flattenTables, isTable } from './table-projection'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, NeedsParse, Projection, ProjectionCapability, RawEdit, VisualIntent } from './types'
 import { createCoordinates } from './source-coordinates'
+import { MAX_BODY_BYTES } from './source-session'
 
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true })
 const defaultCapabilities: ProjectionCapability[] = ['replace', 'paragraph', 'break', 'heading', 'inlineMark', 'link']
@@ -87,7 +88,7 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
   const expected = decoder.decode(raw.subarray(from, to))
   const selection: RawSelection = { anchor, head, affinity: intent.selection.affinity }
   const transaction = (edits: RawEdit[], selectionAfter?: RawSelection): DocumentTransaction | EditRejected => {
-    if (raw.length + edits.reduce((sum, edit) => sum + size(edit.insert) - edit.range.to + edit.range.from, 0) > 4 * 1024 * 1024) return reject('limit')
+    if (raw.length + edits.reduce((sum, edit) => sum + size(edit.insert) - edit.range.to + edit.range.from, 0) > MAX_BODY_BYTES) return reject('limit')
     return { baseRevision: session.revision, origin: 'visual', edits, selection, ...(selectionAfter ? { selectionAfter } : {}),
       historyGroup: intent.historyGroup ?? `visual:${intent.kind}:${node.range.from}` }
   }

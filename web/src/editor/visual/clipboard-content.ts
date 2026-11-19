@@ -40,7 +40,8 @@ const BLOCKS = new Set([
 ])
 const HTML_SPACE = /[ \t\n\r\f ]+/g
 
-function overLimit(value: string): boolean {
+/** Whether clipboard text or HTML is over the paste limit, and so must not be parsed. */
+export function overPasteLimit(value: string): boolean {
   // Every UTF-16 code unit costs at least one UTF-8 byte.
   return value.length > PASTE_LIMITS.maxInputBytes || encoder.encode(value).length > PASTE_LIMITS.maxInputBytes
 }
@@ -277,7 +278,7 @@ function readHtml(html: string): PastedBlock[] {
 export function parseClipboardContent(input: { text: string; html: string }, mode: PasteMode): PastedBlock[] | PasteContentError {
   const useText = mode === 'plain' || !input.html.trim()
   const source = useText ? input.text : input.html
-  if (overLimit(source)) return { kind: 'error', code: 'limit' }
+  if (overPasteLimit(source)) return { kind: 'error', code: 'limit' }
   try {
     const blocks = useText ? readText(source) : readHtml(source)
     return blocks.length ? blocks : { kind: 'error', code: 'empty' }

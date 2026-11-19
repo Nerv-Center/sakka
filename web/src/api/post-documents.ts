@@ -1,13 +1,13 @@
 /** Authenticated managed-document transport. Every save receives a frozen source flight. */
 import { Type } from '@sinclair/typebox'
 import { request, requestResponse } from './http-request'
-import { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentDraft,
+import { PostDocumentState, PostDocumentSummary, DocumentDraft,
   DocumentPreview, DocumentPreviewContext, PostSchedule, PublicationOperation, ResolvedPost,
   VersionList, VersionSource, LiveComparison } from './generated'
 import { validateSaveFlight, type SourceTarget } from '../editor/visual/recovery'
 import type { SaveFlight, SaveMode } from '../editor/visual/save-flight'
 
-export type { PostDocumentState, PostDocumentSummary, RevisionSummary, RevisionRecord, DocumentPreview, PublicationOperation, ResolvedPost, VersionList, VersionSource, LiveComparison }
+export type { PostDocumentState, PostDocumentSummary, DocumentPreview, PublicationOperation, ResolvedPost, VersionList, VersionSource, LiveComparison }
 const segment = encodeURIComponent
 const postPath = (id: string) => `/post-documents/${segment(id)}`
 const spacePath = (space: string) => `/spaces/${segment(space)}/post-documents`
@@ -31,8 +31,6 @@ export async function saveDocumentFlight(space: string, flight: SaveFlight): Pro
   return savePostDocument(flight.target.postId, flight.expectedRevision, flight.requested.document, flight.requestId, flight.mode)
 }
 export const savePostDocument = (id: string, expectedRevision: string, document: DocumentDraft, requestId: string, mode?: SaveMode) => request(postPath(id), json('PUT', { expectedRevision, document, requestId, ...mode }), PostDocumentState)
-export const getDocumentHistory = (id: string, before?: string) => request(`${postPath(id)}/history?limit=50${before ? `&before=${segment(before)}` : ''}`, undefined, Type.Array(RevisionSummary))
-export const getDocumentRevision = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}`, undefined, RevisionRecord)
 export const getRevisionDocument = (id: string, revision: string) => request(`${postPath(id)}/history/${segment(revision)}/document`, undefined, DocumentDraft)
 export const restorePostDocument = (id: string, expectedRevision: string, revision: string) => request(`${postPath(id)}/restore`, json('POST', { expectedRevision, revision }), PostDocumentState)
 export const getPostVersions = (id: string, before?: number): Promise<VersionList> => request(`${postPath(id)}/versions?limit=50${before !== undefined ? `&before=${before}` : ''}`, undefined, VersionList)

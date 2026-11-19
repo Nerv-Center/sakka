@@ -4,6 +4,7 @@ import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { PostEntry } from '@/api/types'
+import { SignedOutError } from '@/api/http-error'
 import PostsPanel from './PostsPanel.vue'
 
 const api = vi.hoisted(() => ({
@@ -93,5 +94,22 @@ describe('PostsPanel bulk actions', () => {
     expect(wrapper.findComponent(MoveModalStub).exists()).toBe(false)
     expect(wrapper.text()).toContain('1 post could not be moved.')
     expect(wrapper.findAll('li').map(li => li.text())).toEqual(['B title: Locked'])
+  })
+
+  it('stops at the first signed-out answer and lists every post it did not delete', async () => {
+    api.deletePost.mockImplementation(async (_space: string, _category: string, slug: string) => {
+      if (slug === 'b') throw new SignedOutError()
+      return { deleted: slug }
+    })
+    const wrapper = await render()
+    await wrapper.findAll('.post-selection button').find(b => b.text() === 'Trash')!.trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(api.deletePost.mock.calls.map(call => call[2])).toEqual(['a', 'b'])
+    expect(rowTitles(wrapper)).toEqual(['B title', 'C title'])
+    expect(wrapper.text()).toContain('2 posts could not be deleted.')
+    const reason = new SignedOutError().message
+    expect(wrapper.findAll('li').map(li => li.text())).toEqual([`B title: ${reason}`, `C title: ${reason}`])
   })
 })

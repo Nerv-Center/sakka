@@ -72,3 +72,16 @@ describe('DashboardBody post counts', () => {
     ])
   })
 })
+
+describe('DashboardBody with a post state it does not know', () => {
+  const unknown = () => post('archived', { status: { state: 'archived' } as unknown as PostEntry['status'] })
+  it('counts the post in the total only', () => {
+    const w = render([unknown(), post('live'), post('draft', { draft: true })])
+    const cards = Object.fromEntries(w.findAllComponents(StatCard).map(card => [card.props('label'), card.props('value')]))
+    expect(cards).toEqual({ 'Total posts': 3, Published: 1, Scheduled: 0, Drafts: 1, Spaces: 0 })
+  })
+  it('shows no state badge for it in the recent list', () => {
+    const w = render([unknown(), post('live')])
+    expect(w.findAllComponents(Badge).map(badge => [badge.props('variant'), badge.text()])).toEqual([['published', 'Published']])
+  })
+})

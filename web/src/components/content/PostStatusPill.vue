@@ -44,7 +44,8 @@ const opens = computed(() => props.interactive && (!!props.status.live || props.
     <PostStatusSegments v-else :changes="status.draftDiffers" :wrap="wrap" />
   </template>
   <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>
-  <Badge v-else variant="draft" dot>{{ t('postStatus.draft') }}</Badge>
+  <!-- A state this page does not know shows no pill rather than a wrong one. -->
+  <Badge v-else-if="status.state === 'draft' || status.state === 'scheduled'" variant="draft" dot>{{ t('postStatus.draft') }}</Badge>
 </template>
 
 <style scoped>

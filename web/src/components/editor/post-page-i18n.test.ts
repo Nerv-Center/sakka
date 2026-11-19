@@ -76,9 +76,8 @@ afterEach(() => { hoisted.storage = undefined; wrappers.splice(0).forEach(wrappe
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
 
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
-const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString(),
-  ...[100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en'))]
-const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
+const dates = [100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en'))
+const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
   'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png', 'The first winter', 'journal / first-winter']
 
 const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft }

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
+import { visibilityKey } from './visibility-name'
 
 /**
  * Publishes the saved draft with an optional version note; the host sends it. `audience` is given for a post
@@ -11,9 +12,8 @@ defineProps<{ title: string; postTitle: string; busy: boolean; audience?: { spac
 const emit = defineEmits<{ publish: [note: string]; close: [] }>()
 const { t } = usePostPageI18n()
 const note = ref('')
-const visibilityKeys: Record<string, 'settings.public' | 'settings.unlisted' | 'settings.private'> = { public: 'settings.public', unlisted: 'settings.unlisted', private: 'settings.private' }
 /** The visibility's name; a value the page does not know shows as stored. */
-function visibilityName(value: string) { const key = visibilityKeys[value]; return key ? t(key) : value }
+function visibilityName(value: string) { const key = visibilityKey(value); return key ? t(key) : value }
 </script>
 
 <template>

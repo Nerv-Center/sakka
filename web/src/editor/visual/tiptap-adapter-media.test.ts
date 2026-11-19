@@ -8,6 +8,7 @@ import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { projectionFixture } from './test-projections'
 import { bytes, destroyFixtures, fixture, key, prose, range, select, type } from './tiptap-adapter-test-support'
 import { createUploadQueue } from './media-uploads'
+import { PASTE_LIMITS } from './clipboard-content'
 import { createSourceSession } from './source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import type { EditorMediaOperations, MediaItem, MediaUpload } from './editor-host'
@@ -501,6 +502,17 @@ describe('paste with files', () => {
     expect(onPasteFiles).toHaveBeenCalledWith(files, 13, html)
     pasteFiles(editor, files, 'caption', html)
     expect(onPasteFiles).toHaveBeenCalledTimes(2)
+    expect(session.snapshot().document.body).toBe('First\n\nSecond')
+  })
+  it('refuses copied HTML over the paste limit with text, without reading it for a picture', () => {
+    const { editor, session, onPasteFiles } = withHandler()
+    select(editor, 10)
+    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    try {
+      pasteFiles(editor, [picture()], 'caption', `<img src="https://x.org/a.png"><!--${'x'.repeat(PASTE_LIMITS.maxInputBytes)}-->`)
+      expect(parse).not.toHaveBeenCalled()
+    } finally { parse.mockRestore() }
+    expect(onPasteFiles).not.toHaveBeenCalled()
     expect(session.snapshot().document.body).toBe('First\n\nSecond')
   })
   it('pastes a table from a spreadsheet as text, without its picture', () => {

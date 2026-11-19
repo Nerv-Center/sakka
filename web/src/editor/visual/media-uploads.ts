@@ -5,6 +5,7 @@
 import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS } from '../../utils/media-extensions'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem } from './editor-host'
 import { byteSize, isBlankByte } from './raw-text'
+import { overPasteLimit } from './clipboard-content'
 import type { SourceSession } from './document-types'
 import type { Projection, ProjectionNode, RawEdit } from './types'
 
@@ -86,7 +87,7 @@ export function uploadNames(files: readonly File[], clipboardHtml: string | unde
 
 /** The last path segment of the first `<img src>` in `html`, with `fileName`'s extension when it has none. */
 function addressName(html: string | undefined, fileName: string): string | undefined {
-  if (!html) return undefined
+  if (!html || overPasteLimit(html)) return undefined
   const src = new DOMParser().parseFromString(html, 'text/html').querySelector('img')?.getAttribute('src')
   if (!src) return undefined
   let url: URL

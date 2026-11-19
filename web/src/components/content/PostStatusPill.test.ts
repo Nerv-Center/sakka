@@ -114,3 +114,9 @@ it('lets the pill wrap only when the list asks for it', () => {
   wrappers.push(list)
   expect(list.get('.status-pill').classes()).toContain('wrap')
 })
+
+it('shows no pill for a state it does not know', () => {
+  const wrapper = mountPill(status({ state: 'archived' as PostStatus['state'], live: null }))
+  expect(wrapper.text()).toBe('')
+  expect(wrapper.find('.badge, .status-pill').exists()).toBe(false)
+})

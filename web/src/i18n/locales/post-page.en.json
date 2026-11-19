@@ -249,7 +249,7 @@
     "downloadTypst": "Download Typst",
     "downloadBundle": "Download bundle",
     "restore": "Restore as draft",
-    "loadFailed": "Versions could not be loaded. Retry."
+    "loadFailed": "Versions could not be loaded."
   },
   "diff": {
     "unchangedLines": "{n} unchanged lines"

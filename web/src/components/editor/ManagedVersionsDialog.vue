@@ -169,7 +169,7 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
       </nav>
       <section class="version-content">
         <div class="version-bar">
-          <div class="version-tabs" role="tablist" @keydown.left.prevent="switchTab" @keydown.right.prevent="switchTab">
+          <div class="version-tabs" role="tablist" @keydown.left.exact.prevent="switchTab" @keydown.right.exact.prevent="switchTab">
             <button :id="`${tabId}-changes`" ref="changesTab" type="button" role="tab" :aria-selected="tab === 'changes'" :tabindex="tab === 'changes' ? 0 : -1" :aria-controls="`${tabId}-panel`" @click="showChanges">{{ t('versions.changes') }}</button>
             <button :id="`${tabId}-preview`" ref="previewTab" type="button" role="tab" :aria-selected="tab === 'preview'" :tabindex="tab === 'preview' ? 0 : -1" :aria-controls="`${tabId}-panel`" :disabled="!selected" @click="showPreview">{{ t('versions.preview') }}</button>
           </div>

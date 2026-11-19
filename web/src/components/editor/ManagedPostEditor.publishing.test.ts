@@ -6,6 +6,8 @@ import type { PostDocumentState } from '../../editor/visual/save-flight'
 import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
 import { discardPostDraft, getLiveComparison, getPostDocument, publishPostDocument, unpublishPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
+import { useLocale } from '../../composables/useLocale'
+import { formatDateTime } from '../../utils/time-format'
 import { answers, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
@@ -252,4 +254,28 @@ it('keeps Publish and Schedule off while a file uploads, and warns before the ta
   expect(publish().attributes('disabled')).toBeUndefined()
   expect(schedule().attributes('disabled')).toBeUndefined()
   expect(closing()).toBe(false)
+})
+
+it('shows the scheduled time and a table source update time in the site locale', async () => {
+  const dueAt = '2030-01-01T09:00:00Z', fetchedAt = '2026-11-01T12:00:00Z'
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/schedule')
+    ? { version: '1', savedRevision: '1', state: 'waiting', dueAt, operationId: null } : []), { status: 200 })))
+  useLocale().setLocale('de-DE')
+  try {
+    const state = postFixture()
+    state.document = { ...state.document, tableSources: [{ version: 1, id: ids.binding, connectionId: ids.connection, connectionRevision: '1', resolution: 'linked',
+      snapshot: { id: ids.snapshot, csvUtf8: 'A', sha256: 'a'.repeat(64), fetchedAt } }] }
+    const { wrapper } = await mountEditor(markRaw(state))
+    wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('requestTableSource', ids.binding)
+    await flushPromises()
+    expect(wrapper.get('.stub-dialog dl').text()).toContain(formatDateTime(fetchedAt, 'de-DE'))
+    await wrapper.get('.stub-dialog .close-button').trigger('click')
+    await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule')
+    await flushPromises()
+    await wrapper.get('input[type="datetime-local"]').setValue('2030-01-01T10:00')
+    await wrapper.findAll('.modal-actions button').find(button => button.text() === 'Schedule')!.trigger('click')
+    await flushPromises()
+    expect(notice(wrapper)).toContain(formatDateTime(dueAt, 'de-DE'))
+  } finally { useLocale().setLocale(null) }
 })

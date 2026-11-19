@@ -2,6 +2,7 @@ import { capabilities, displayText, guardEnumMarker, inWord, inlineNodes, joinCo
 import { moveProjectionOffsets } from './projection-offsets'
 import { escapeAt, isMark, isTextNode, joinRuns, shiftNode, sliceRun, type RangePlan } from './range-edit'
 import { editMapper, flattenTables } from './table-projection'
+import { MAX_BODY_BYTES } from './source-session'
 import type { EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralRun, Projection, ProjectionNode, RawEdit } from './types'
 
@@ -9,7 +10,6 @@ const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: t
 const size = (text: string) => encoder.encode(text).length
 const point = (at: number): ByteRange => ({ from: at, to: at })
 const blank = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13
-const maxBodyBytes = 4 * 1024 * 1024
 const delimiters = { strong: '*', emphasis: '_' } as const
 
 /**
@@ -184,7 +184,7 @@ export function planMarkEdit(projection: Projection, edit: MarkEdit, snapshot: S
     }
   }
   const grown = edits.reduce((sum, item) => sum + size(item.insert) - item.range.to + item.range.from, 0)
-  if (raw.length + grown > maxBodyBytes) return reject('limit')
+  if (raw.length + grown > MAX_BODY_BYTES) return reject('limit')
 
   // The local result: rebuilt blocks in the delimiter edits' coordinates, then each escape applied.
   const rebuilt = new Map(blocks.map(block => [block.node, rebuild(block, map, projection.revision)]))

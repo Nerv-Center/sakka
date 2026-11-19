@@ -16,7 +16,7 @@ import { advanceCommandProjection } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
 import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
-import { parseClipboardContent } from './clipboard-content'
+import { overPasteLimit, parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
 import { gluesMarker } from './marker-guard'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
@@ -363,7 +363,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /** Whether clipboard HTML is an image and nothing else: it holds an `<img>` and its body has no text. */
   function copiedImage(html: string): boolean {
-    if (!html) return false
+    if (!html || overPasteLimit(html)) return false
     const parsed = new DOMParser().parseFromString(html, 'text/html')
     return !!parsed.querySelector('img') && !parsed.body.textContent?.trim()
   }

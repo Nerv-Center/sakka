@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createUploadQueue, mapRawOffset, uploadableFiles, uploadNames, type UploadSlot } from './media-uploads'
 import { createSourceSession } from './source-session'
+import { PASTE_LIMITS } from './clipboard-content'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaUpload } from './editor-host'
 import type { RawEdit } from './types'
@@ -205,6 +206,14 @@ describe('uploadNames', () => {
     expect(uploadNames([file('image.png')], html('https://x.org/'), 'paste')).toEqual([undefined])
     expect(uploadNames([file('image.png')], html('https://x.org/a/b%2Fc.png'), 'paste')).toEqual([undefined])
     expect(uploadNames([file('image.png')], html('relative/cat.png'), 'paste')).toEqual([undefined])
+  })
+  it('does not read copied HTML over the paste limit for a name', () => {
+    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    try {
+      const large = html('https://x.org/a/cat.png') + `<!--${'x'.repeat(PASTE_LIMITS.maxInputBytes)}-->`
+      expect(uploadNames([file('image.png')], large, 'paste')).toEqual([undefined])
+      expect(parse).not.toHaveBeenCalled()
+    } finally { parse.mockRestore() }
   })
   it('leaves names the server refuses for the host to choose', () => {
     const name = (src: string) => uploadNames([file('image.png')], html(src), 'paste')[0]

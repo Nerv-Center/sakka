@@ -34,6 +34,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import MoveModal from '@/components/ui/MoveModal.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
 import { toErrorMessage } from '@/utils/error'
+import { SignedOutError } from '@/api/http-error'
 
 const props = withDefaults(defineProps<{ scope?: SpaceInfo | null; canWrite?: boolean }>(), {
   scope: null,
@@ -209,7 +210,8 @@ function toggleIncludeTag(tag: string) {
 
 // --- delete / move / quick-edit ---
 const postKey = (p: PostEntry) => `${p.space}/${p.category}/${p.slug}`
-// A bulk action tries every post in order; the ones that fail are listed here.
+// A bulk action tries every post in order; the ones that fail are listed here. Once the session has ended
+// it stops, and every post not yet done is listed with that reason.
 const bulkFailures = ref<{ post: PostEntry; reason: string }[]>([])
 const bulkFailureAction = ref<'delete' | 'move'>('delete')
 
@@ -219,11 +221,17 @@ async function runEach(items: PostEntry[], kind: 'delete' | 'move', action: (p: 
   bulkFailureAction.value = kind
   const done = new Set<string>()
   const failures: { post: PostEntry; reason: string }[] = []
-  for (const p of items) {
+  for (const [index, p] of items.entries()) {
     try {
       await action(p)
       done.add(postKey(p))
-    } catch (e) { failures.push({ post: p, reason: toErrorMessage(e) }) }
+    } catch (e) {
+      if (e instanceof SignedOutError) {
+        failures.push(...items.slice(index).map(post => ({ post, reason: e.message })))
+        break
+      }
+      failures.push({ post: p, reason: toErrorMessage(e) })
+    }
   }
   bulkFailures.value = failures
   return done
