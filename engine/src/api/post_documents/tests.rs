@@ -196,6 +196,7 @@ async fn post_document_http_transient_preview_is_scoped_and_creates_no_article()
 }
 
 mod identity;
+mod preview_page;
 mod slots;
 
 mod retained;

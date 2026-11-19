@@ -254,6 +254,7 @@ pub(crate) async fn restore(
     Ok(PrivateJson(document))
 }
 mod preview;
+mod preview_page;
 pub(crate) use preview::{preview, preview_new};
 #[cfg(test)]
 mod inflight_tests;

@@ -1,12 +1,35 @@
 //! Transient whole-document previews use validated captured bytes and the confined compiler.
-use super::*;
-use crate::compiler_process::{
-    CompileError,
-    supervisor::{CancelOnDrop, CancelSignal},
+use crate::{
+    api::{
+        auth::AuthUser,
+        post_documents::{
+            DocumentPreview, PrivateJson,
+            contracts::{DraftPreviewRequest, PreviewDiagnostic, PreviewRequest},
+            errors::AuthoringError,
+            preview_context, preview_page, reader, writer,
+        },
+    },
+    compiler_process::{
+        CompileError,
+        supervisor::{CancelOnDrop, CancelSignal},
+    },
+    serve::AppState,
 };
-use axum::http::StatusCode;
-use sakka_content::content::source_envelope::{SourceEnvelope, compile_inputs};
-use sakka_db::table_sources::candidates::{self, SourceTarget};
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+};
+use sakka_content::content::{
+    published_inputs::PostLocation,
+    source_envelope::{SourceEnvelope, compile_inputs},
+};
+use sakka_db::{
+    grant_authority::GrantActor,
+    post_documents as store,
+    table_sources::candidates::{self, SourceTarget},
+};
+use std::sync::Arc;
 
 pub(crate) async fn preview_new(
     State(state): State<Arc<AppState>>,
@@ -16,11 +39,33 @@ pub(crate) async fn preview_new(
     Json(body): Json<DraftPreviewRequest>,
 ) -> Result<PrivateJson<DocumentPreview>, AuthoringError> {
     let credential = writer(&state, &user, &headers)?;
+    if body.page {
+        let category = body
+            .category
+            .as_deref()
+            .ok_or_else(|| AuthoringError::invalid("Choose a category for the preview"))?;
+        let categories = sakka_db::categories::list(&state.pool, &space)
+            .await
+            .map_err(crate::api::ApiError::from)?;
+        if !categories.iter().any(|row| row.slug == category) {
+            return Err(AuthoringError::invalid("Choose a category of this space"));
+        }
+    }
+    let location = PostLocation {
+        space,
+        category: body.category.unwrap_or_default(),
+        slug: format!(
+            "preview-{}",
+            body.draft_session_id.chars().take(8).collect::<String>()
+        ),
+    };
     render(
         state,
         user,
         credential.actor(),
-        space,
+        location,
+        uuid::Uuid::new_v4().to_string(),
+        body.page,
         SourceTarget::Draft {
             draft_session_id: body.draft_session_id,
         },
@@ -43,7 +88,9 @@ pub(crate) async fn preview(
         state,
         user,
         credential.actor(),
-        saved.location.space,
+        saved.location,
+        saved.post_id,
+        body.page,
         SourceTarget::Post { post_id: post },
         body.document,
         body.local_revision,
@@ -55,7 +102,9 @@ async fn render(
     state: Arc<AppState>,
     user: AuthUser,
     actor: GrantActor<'_>,
-    space: String,
+    location: PostLocation,
+    post_id: String,
+    page: bool,
     target: SourceTarget,
     document: sakka_content::content::source_envelope::DocumentDraft,
     local_revision: u64,
@@ -69,12 +118,12 @@ async fn render(
     let sources = Arc::new(
         crate::mutation_store::recovery::read(&state.project_dir, &state.pool)
             .await
-            .map_err(super::preview_context::source_error)?,
+            .map_err(preview_context::source_error)?,
     );
     candidates::validate_preview(
         &state.pool,
         actor,
-        &space,
+        &location.space,
         &target,
         &document.table_sources,
         chrono::Utc::now().timestamp(),
@@ -88,8 +137,19 @@ async fn render(
             "Preview rate limit exceeded. Try again.",
         ));
     }
-    let input = tokio::task::spawn_blocking(move || {
-        SourceEnvelope::from_draft(&document).and_then(|source| compile_inputs(&source))
+    let (input, envelope) = tokio::task::spawn_blocking(move || {
+        let source = SourceEnvelope::from_draft(&document)?;
+        let input = compile_inputs(&source)?;
+        let envelope = if page {
+            let mut draft = document.clone();
+            if draft.metadata.visibility == "private" {
+                draft.metadata.visibility = "unlisted".into();
+            }
+            Some(SourceEnvelope::from_draft(&draft)?.without_root_keys(&["draft", "publish_at"])?)
+        } else {
+            None
+        };
+        Ok::<_, sakka_content::source_error::SourceError>((input, envelope))
     })
     .await
     .map_err(|_| {
@@ -100,7 +160,7 @@ async fn render(
         )
     })?
     .map_err(store::DocumentError::from)?;
-    let context = super::preview_context::inputs(&state, input.body.len(), sources).await?;
+    let context = preview_context::inputs(&state, input.body.len(), sources.clone()).await?;
     let dependency_fingerprint = context.fingerprint.clone();
     let permit = state.compiler.try_reserve().map_err(compiler_error)?;
     let cancel = CancelSignal::default();
@@ -126,11 +186,27 @@ async fn render(
         Err(CompileError::Source(message)) => (None, vec![PreviewDiagnostic { message }]),
         Err(error) => return Err(compiler_error(error)),
     };
+    let page_url = match (envelope, html.as_ref()) {
+        (Some(envelope), Some(compiled)) => Some(
+            preview_page::render_page(
+                &state,
+                &user,
+                sources,
+                location,
+                post_id,
+                envelope,
+                compiled.clone(),
+            )
+            .await?,
+        ),
+        _ => None,
+    };
     Ok(PrivateJson(DocumentPreview {
         local_revision,
         dependency_key,
         dependency_fingerprint,
         html,
+        page_url,
         diagnostics,
     }))
 }

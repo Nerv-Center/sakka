@@ -25,6 +25,12 @@
       "type": "integer",
       "format": "uint64",
       "minimum": 0
+    },
+    "pageUrl": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
@@ -32,6 +38,7 @@
     "localRevision",
     "dependencyKey",
     "html",
+    "pageUrl",
     "diagnostics"
   ],
   "$defs": {

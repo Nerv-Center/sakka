@@ -63,6 +63,8 @@ pub(crate) struct PreviewRequest {
     pub document: DocumentDraft,
     pub local_revision: u64,
     pub dependency_key: String,
+    #[serde(default)]
+    pub page: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -71,6 +73,10 @@ pub(crate) struct DraftPreviewRequest {
     pub document: DocumentDraft,
     pub local_revision: u64,
     pub dependency_key: String,
+    #[serde(default)]
+    pub page: bool,
+    #[serde(default)]
+    pub category: Option<String>,
 }
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -84,6 +90,7 @@ pub(crate) struct DocumentPreview {
     pub local_revision: u64,
     pub dependency_key: String,
     pub html: Option<String>,
+    pub page_url: Option<String>,
     pub diagnostics: Vec<PreviewDiagnostic>,
 }
 

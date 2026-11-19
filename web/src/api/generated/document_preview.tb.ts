@@ -25,6 +25,7 @@ export const DocumentPreview = /* @__PURE__ */ (() => (Type.Object(
     diagnostics: Type.Array(Type.Object({ message: Type.String() })),
     html: Type.Union([Type.String(), Type.Null()]),
     localRevision: Type.Number({ format: "uint64", minimum: 0 }),
+    pageUrl: Type.Union([Type.String(), Type.Null()]),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
