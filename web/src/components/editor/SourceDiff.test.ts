@@ -70,3 +70,46 @@ it.each(['unified', 'columns'] as const)('limits the line comparison to 250 ms (
   mount(SourceDiff, { props: { ...props, layout }, global }).unmount()
   expect(lineDiff.diffLines).toHaveBeenCalledWith(props.before, props.after, { timeoutMs: 250 })
 })
+
+/** IntersectionObserver stand-in; `scrollToEnd()` reports the newest observed element in view. */
+function stubObserver() {
+  const observers: { callback: IntersectionObserverCallback; targets: Element[] }[] = []
+  vi.stubGlobal('IntersectionObserver', class {
+    targets: Element[] = []
+    constructor(callback: IntersectionObserverCallback) { observers.push({ callback, targets: this.targets }) }
+    observe(target: Element) { this.targets.push(target) }
+    unobserve() {} disconnect() {}
+  })
+  return async () => {
+    const observer = observers.at(-1)!
+    observer.callback([{ isIntersecting: true, target: observer.targets[0]! } as unknown as IntersectionObserverEntry], {} as IntersectionObserver)
+    await flushPromises()
+  }
+}
+const numbered = (word: string, count = 1000) => Array.from({ length: count }, (_, index) => `${word} ${index + 1}`)
+
+it("an expanded fold's lines join the drawn rows", async () => {
+  const scrollToEnd = stubObserver()
+  const same = numbered('same'), changed = ['changed', ...same.slice(1)]
+  const wrapper = mount(SourceDiff, { props: { before: same.join('\n'), after: changed.join('\n'), layout: 'unified' }, global, attachTo: document.body })
+  await flushPromises()
+  expect(wrapper.findAll('.diff-line')).toHaveLength(4)
+  await wrapper.get('.diff-fold').trigger('click'); await flushPromises()
+  expect(wrapper.findAll('.diff-line')).toHaveLength(400)
+  expect(wrapper.find('.diff-fold').exists()).toBe(false)
+  await scrollToEnd()
+  expect(wrapper.findAll('.diff-line')).toHaveLength(800)
+  wrapper.unmount()
+})
+
+it('the drawn rows reset when the texts change', async () => {
+  const scrollToEnd = stubObserver()
+  const wrapper = mount(SourceDiff, { props: { before: numbered('old').join('\n'), after: numbered('new').join('\n'), layout: 'unified' }, global, attachTo: document.body })
+  await flushPromises()
+  await scrollToEnd()
+  expect(wrapper.findAll('.diff-line')).toHaveLength(800)
+  await wrapper.setProps({ before: numbered('earlier').join('\n'), after: numbered('later').join('\n') }); await flushPromises()
+  expect(wrapper.findAll('.diff-line')).toHaveLength(400)
+  expect(wrapper.get('.diff-line').text()).toContain('earlier 1')
+  wrapper.unmount()
+})
