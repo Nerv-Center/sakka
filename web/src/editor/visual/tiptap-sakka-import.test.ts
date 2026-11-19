@@ -131,16 +131,17 @@ describe('the sakka.typ import in the writing view', () => {
     expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
     expect(body()).toBe(start)
   })
-  it('focus at the start puts a caret before a leading picture, which Backspace and typing keep', () => {
-    const start = `${IMPORT}\n\n#media("cat.png")\n\nText`, { editor, bridge, body } = open(start)
+  it('focus at the start of a post that opens with a picture puts the caret at the first text, where typing writes', () => {
+    const start = `${IMPORT}\n\n#media("cat.png")\n\nText`, { editor, bridge, body, rejected } = open(start)
     select(editor, editor.state.doc.child(0).nodeSize + 3)
     bridge.focus('start')
     expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
-    expect(editor.state.selection.from).toBe(0)
-    key(editor, 'Backspace')
-    expect(body()).toBe(start)
+    expect(editor.state.selection.$head.parent.type.name).toBe('paragraph')
+    expect(editor.state.selection.$head.parent.textContent).toBe('Text')
+    expect(editor.state.selection.$head.parentOffset).toBe(0)
     type(editor, 'X')
-    expect(body()).toContain('#media("cat.png")')
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\n#media("cat.png")\n\nXText`)
   })
   it('focus at the start of a post holding only a picture selects nothing Backspace would remove', () => {
     const start = `${IMPORT}\n\n#media("cat.png")`, { editor, bridge, body } = open(start)

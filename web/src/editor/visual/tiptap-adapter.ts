@@ -175,13 +175,14 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     return true
   }
   /**
-   * The start of the body as a caret, never a block selected whole: the first text position when the
-   * first block holds text, otherwise a gap caret before the leading picture, Typst block, table or rule,
-   * where an arrow key would put it. Undefined when the first block holds no text position either.
+   * The start of the body as a caret, never a block selected whole: the first text position in the
+   * document, past any leading picture, Typst block or rule. A document with no text position gets a
+   * gap caret before its first atom; otherwise undefined.
    */
   function startOf(doc: PMNode): Selection | undefined {
-    if (doc.firstChild?.isAtom) return new GapCursor(doc.resolve(0))
-    return Selection.findFrom(doc.resolve(0), 1, true) ?? undefined
+    const text = Selection.findFrom(doc.resolve(0), 1, true)
+    if (text) return text
+    return doc.firstChild?.isAtom ? new GapCursor(doc.resolve(0)) : undefined
   }
   /**
    * Places a raw caret that maps to no run:
