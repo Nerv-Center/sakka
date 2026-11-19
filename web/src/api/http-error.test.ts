@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { requestResponse } from './http-request'
 
-vi.mock('../router', () => ({ router: { push: vi.fn(async () => {}) } }))
+vi.mock('../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { value: { meta: {} } } } }))
 
 afterEach(() => vi.unstubAllGlobals())
 it('preserves a definitive authoring rejection code and status', async () => {

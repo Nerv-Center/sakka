@@ -5,7 +5,7 @@ import { UPLOAD_EXTENSIONS } from '@/utils/media-extensions'
 import { contractMode } from './validate'
 import { removeToken } from '@/utils/auth'
 
-vi.mock('../router', () => ({ router: { push: vi.fn(async () => {}) } }))
+vi.mock('../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { value: { meta: {} } } } }))
 vi.mock('@/utils/auth', () => ({ removeToken: vi.fn() }))
 
 type Listener = ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null

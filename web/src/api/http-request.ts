@@ -68,9 +68,12 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
   return res
 }
 
-/** Ends the stale session after a 401: clears the stored token, opens sign-in and returns the error to throw. */
+/**
+ * Ends the stale session after a 401: clears the stored token, opens sign-in and returns the error to throw.
+ * A route whose meta sets `keepPageWhenSignedOut` stays open and offers sign-in itself.
+ */
 export function signedOut(): SignedOutError {
   removeToken() // clean up stale localStorage entries
-  import('../router').then(m => m.router.push('/login')).catch(() => {})
+  import('../router').then(m => m.router.currentRoute.value.meta.keepPageWhenSignedOut === true ? undefined : m.router.push('/login')).catch(() => {})
   return new SignedOutError()
 }
