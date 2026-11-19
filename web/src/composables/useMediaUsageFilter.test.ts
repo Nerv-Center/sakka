@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { listReadablePosts, listSpacePosts } from '@/api/client'
+import { listEveryReadablePost as listReadablePosts, listEverySpacePost as listSpacePosts } from '@/api/post-lists'
 import { listAdminMedia } from '@/api/media'
 import type { AdminMediaEntry } from '@/api/types'
 import { useMediaUsageFilter } from './useMediaUsageFilter'
 
-vi.mock('@/api/client', () => ({ listReadablePosts: vi.fn(), listSpacePosts: vi.fn() }))
+vi.mock('@/api/post-lists', () => ({ listEveryReadablePost: vi.fn(), listEverySpacePost: vi.fn() }))
 vi.mock('@/api/media', () => ({ listAdminMedia: vi.fn() }))
 
 function entry(filename: string, count: number): AdminMediaEntry {
@@ -60,5 +60,34 @@ describe('useMediaUsageFilter', () => {
     const files = [entry('a.png', 1), entry('b.png', 0)]
     expect(filter.apply(files)).toEqual(files)
     expect(error.value).toBe('Post not found')
+    expect(filter.post.value).toBe('')
+  })
+
+  it('ignores a post list failure for a tab that is no longer shown', async () => {
+    let fail!: (e: Error) => void
+    vi.mocked(listReadablePosts).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    const { activeSpace, error, filter } = setup()
+    const loading = filter.loadPostOptions()
+    activeSpace.value = 'news'
+    await nextTick()
+    fail(new Error('Server error'))
+    await loading
+    await flushPromises()
+    expect(error.value).toBe('')
+  })
+
+  it('ignores the files of a post chosen before the current one', async () => {
+    let resolveA!: (files: AdminMediaEntry[]) => void
+    vi.mocked(listAdminMedia)
+      .mockReturnValueOnce(new Promise(resolve => { resolveA = resolve }))
+      .mockResolvedValueOnce([entry('b.png', 1)])
+    const { filter } = setup()
+    filter.post.value = 'news/general/a'
+    await nextTick()
+    filter.post.value = 'news/general/b'
+    await flushPromises()
+    resolveA([entry('a.png', 1)])
+    await flushPromises()
+    expect(filter.apply([entry('a.png', 1), entry('b.png', 1)]).map(f => f.filename)).toEqual(['b.png'])
   })
 })

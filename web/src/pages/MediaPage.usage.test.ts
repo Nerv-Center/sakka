@@ -3,15 +3,16 @@ import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import en from '@/i18n/locales/en.json'
-import { listReadablePosts } from '@/api/client'
+import { listEveryReadablePost } from '@/api/post-lists'
 import { getMediaUsage, listAdminMedia } from '@/api/media'
 import type { AdminMediaEntry, MediaUsage } from '@/api/types'
 import MediaPage from './MediaPage.vue'
 
 vi.mock('@/api/client', () => ({
-  listSpaces: vi.fn().mockResolvedValue([]), listReadablePosts: vi.fn(), listSpacePosts: vi.fn().mockResolvedValue([]),
+  listSpaces: vi.fn().mockResolvedValue([]),
   getEncodingCatalog: vi.fn(), createEncodingPreset: vi.fn(), submitEncodingJobs: vi.fn(),
 }))
+vi.mock('@/api/post-lists', () => ({ listEveryReadablePost: vi.fn(), listEverySpacePost: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/media', () => ({
   listAdminMedia: vi.fn(), getMediaConfig: vi.fn().mockResolvedValue({ backends: [{ name: 'local', type: 'local', path_style: false }], default_backend: 'local', s3_available: false }),
   getMediaUsage: vi.fn().mockResolvedValue([]), uploadMedia: vi.fn(), deleteMedia: vi.fn(), bulkDeleteMedia: vi.fn(), downloadMediaZip: vi.fn(), bulkMoveMedia: vi.fn(), setMediaVisibility: vi.fn(),
@@ -51,7 +52,7 @@ describe('MediaPage usage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(listAdminMedia).mockResolvedValue([two, many, none, doc])
-    vi.mocked(listReadablePosts).mockResolvedValue([
+    vi.mocked(listEveryReadablePost).mockResolvedValue([
       { space: 'news', category: 'general', slug: 'first', title: 'First post' },
       { space: 'news', category: 'general', slug: 'second', title: 'Second post' },
     ] as never)

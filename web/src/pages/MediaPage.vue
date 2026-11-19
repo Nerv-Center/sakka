@@ -79,6 +79,7 @@ const usage = ref<MediaUsage[]>([])
 const usageLoading = ref(false)
 const showUsageModal = ref(false)
 const { post: usagePost, notUsed, postOptions, loadPostOptions, apply: applyUsageFilter } = useMediaUsageFilter(activeSpace, error)
+const postSelectOptions = computed(() => [{ value: '', label: t('media.usage.allPosts') }, ...postOptions.value])
 
 // Preview modal
 const showPreview = ref(false)
@@ -697,7 +698,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <div class="media-usage-tools flex items-center gap-3">
         <span id="media-post-label" class="text-[10px] font-medium text-admin-muted uppercase tracking-wide">{{ t('media.usage.post') }}</span>
         <div class="w-[150px]" data-testid="media-post-filter" @focusin="loadPostOptions" @pointerdown="loadPostOptions">
-          <SearchSelect v-model="usagePost" :options="[{ value: '', label: t('media.usage.allPosts') }, ...postOptions]" label-key="label" value-key="value" size="sm" full-width :clearable="false" :placeholder="t('media.usage.allPosts')" aria-labelledby="media-post-label" />
+          <SearchSelect v-model="usagePost" :options="postSelectOptions" label-key="label" value-key="value" size="sm" full-width :clearable="false" :placeholder="t('media.usage.allPosts')" aria-labelledby="media-post-label" />
         </div>
         <button
           class="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-all cursor-pointer"

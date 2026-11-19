@@ -1,6 +1,6 @@
 // The media library's usage filters: files one post uses, and files no post uses.
 import { ref, watch, type Ref } from 'vue'
-import { listReadablePosts, listSpacePosts } from '@/api/client'
+import { listEveryReadablePost, listEverySpacePost } from '@/api/post-lists'
 import { listAdminMedia } from '@/api/media'
 import type { AdminMediaEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -10,7 +10,8 @@ export interface PostOption { value: string; label: string }
 /**
  * `activeSpace` is the page's space tab (`'all'`, `'shared'` or a space slug). Post options load
  * on the first `loadPostOptions()` and again on every tab change after that; a tab change also
- * resets the post to all posts. A failed request is written to `error` and leaves the grid unfiltered.
+ * resets the post to all posts. A failed request is written to `error`; a failed post request also
+ * resets the post to all posts, so the grid is unfiltered.
  */
 export function useMediaUsageFilter(activeSpace: Ref<string>, error: Ref<string>) {
   const post = ref('')
@@ -24,12 +25,12 @@ export function useMediaUsageFilter(activeSpace: Ref<string>, error: Ref<string>
     if (loadedFor === space) return
     loadedFor = space
     try {
-      const posts = space === 'all' || space === 'shared' ? await listReadablePosts() : await listSpacePosts(space)
+      const posts = space === 'all' || space === 'shared' ? await listEveryReadablePost() : await listEverySpacePost(space)
       if (activeSpace.value !== space) return
       postOptions.value = posts.map(p => ({ value: `${p.space}/${p.category}/${p.slug}`, label: p.title }))
     } catch (e: unknown) {
       if (loadedFor === space) loadedFor = null
-      error.value = toErrorMessage(e)
+      if (activeSpace.value === space) error.value = toErrorMessage(e)
     }
   }
 
@@ -48,7 +49,9 @@ export function useMediaUsageFilter(activeSpace: Ref<string>, error: Ref<string>
       const files = await listAdminMedia(undefined, undefined, { post: value })
       if (post.value === value) postFiles.value = new Set(files.map(f => f.filename))
     } catch (e: unknown) {
-      if (post.value === value) error.value = toErrorMessage(e)
+      if (post.value !== value) return
+      error.value = toErrorMessage(e)
+      post.value = ''
     }
   })
 

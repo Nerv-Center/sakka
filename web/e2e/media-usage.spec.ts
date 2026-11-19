@@ -13,6 +13,10 @@ test.afterAll(async () => {
 
 test('cards show where each file is used, and the toolbar filters by post and by unused', async ({ page }) => {
   await page.goto('/_kanri/media')
+  const notUsed = page.getByRole('button', { name: /^Not used/ })
+  await expect(page.getByText('Loading media...')).toHaveCount(0)
+  // Other specs' files may share this server, so counts are checked against the count before the uploads.
+  const before = Number((await notUsed.textContent())!.replace(/\D/g, ''))
   await page.getByRole('button', { name: 'Upload' }).click()
   const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
   await page.locator('input[type="file"]').setInputFiles([USED, UNUSED].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
@@ -33,11 +37,10 @@ test('cards show where each file is used, and the toolbar filters by post and by
       if (pass === 'opened') await page.reload()
     }
 
-    const notUsed = page.getByRole('button', { name: /^Not used/ })
-    await expect(notUsed).toHaveText('Not used 1')
+    await expect(notUsed).toHaveText(`Not used ${before + 1}`)
     await notUsed.click()
-    await expect(page.locator('.media-card')).toHaveCount(1)
     await expect(unused).toBeVisible()
+    await expect(used).toHaveCount(0)
     await notUsed.click()
 
     const filter = page.getByTestId('media-post-filter')
@@ -45,7 +48,7 @@ test('cards show where each file is used, and the toolbar filters by post and by
     const narrowed = page.waitForResponse(r => r.url().includes('/api/admin/media?') && r.url().includes('post='))
     await filter.getByRole('option', { name: title }).click()
     expect((await narrowed).ok()).toBe(true)
-    await expect(page.locator('.media-card')).toHaveCount(1)
     await expect(used).toBeVisible()
+    await expect(unused).toHaveCount(0)
   } finally { await deleteRecordPost(page, post) }
 })
