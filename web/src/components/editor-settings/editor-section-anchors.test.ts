@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { buildEditorIndex } from '@/settings/search-index'
@@ -7,14 +7,19 @@ import LayoutSection from './LayoutSection.vue'
 import EditorSection from './EditorSection.vue'
 import AccessibilitySection from './AccessibilitySection.vue'
 import AppearanceSettings from '@/components/editor/AppearanceSettings.vue'
+import ProfileSection from './ProfileSection.vue'
+import { useAuth } from '@/composables/useAuth'
 
 // Both useEditorPrefs and useAdminTheme/useEditorTheme (pulled in by
 // AccessibilitySection/AppearanceSettings) read this at module load and on
 // every setter call — mocked so mounting never hits the network, matching
-// useAdminTheme.test.ts / useEditorTheme.test.ts's own setup.
+// useAdminTheme.test.ts / useEditorTheme.test.ts's own setup. ProfileSection
+// also loads passkeys and the two-factor status on mount.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
   patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
+  listPasskeys: vi.fn().mockResolvedValue([]),
+  getTotpStatus: vi.fn().mockResolvedValue({ enabled: false, enrolled_at: null }),
 }))
 
 function makeLocalStorageMock(): Storage {
@@ -33,14 +38,13 @@ const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', mes
 const t = i18n.global.t
 
 /** Every data-setting-id the mounted section must expose, per the editor
- *  search index — excludes cross-route entries (editor-fab-visible lives on
- *  ProfileSection.vue, not in any of these sections' own DOM). Derived from
- *  search-index.ts rather than hand-typed, so a future entry added there
- *  without a matching data-setting-id fails here automatically — same
- *  contract as pages/settings/section-anchors.test.ts for the admin hub. */
+ *  search index. Derived from search-index.ts rather than hand-typed, so a
+ *  future entry added there without a matching data-setting-id fails here
+ *  automatically — same contract as pages/settings/section-anchors.test.ts
+ *  for the admin hub. */
 function anchorsFor(sectionId: string): string[] {
   return buildEditorIndex(t)
-    .filter(e => e.sectionId === sectionId && !e.route)
+    .filter(e => e.sectionId === sectionId)
     .map(e => e.id)
 }
 
@@ -57,6 +61,13 @@ beforeEach(() => {
 })
 
 describe('editor settings section anchors (pins every buildEditorIndex entry to a real DOM element)', () => {
+  it('ProfileSection covers every "profile" entry', async () => {
+    useAuth().user.value = { id: 1, username: 'flynn', role: 'admin', display_name: 'Flynn', public_contributions: false }
+    const wrapper = mount(ProfileSection, { global: { plugins: [i18n], stubs: { Teleport: true } } })
+    await flushPromises()
+    expectAnchors(wrapper, 'profile', 'ProfileSection')
+  })
+
   it('LayoutSection covers every "layout" entry', () => {
     const wrapper = mount(LayoutSection, { global: { plugins: [i18n] } })
     expectAnchors(wrapper, 'layout', 'LayoutSection')
