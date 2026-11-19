@@ -1,7 +1,7 @@
 import type { SourceSnapshot, SavedRevision } from './document-types'
 import type { PostLocation, SaveFlight } from './save-flight'
 import { createSourceSession } from './source-session'
-import { RECOVERY_DATABASE, RECOVERY_STORE } from './recovery-purge'
+import { FILE_DRAFT_SALT_PREFIX, RECOVERY_DATABASE, RECOVERY_STORE } from './recovery-purge'
 
 export type SourceTarget = { kind: 'post'; postId: string } | { kind: 'draft'; draftSessionId: string }
 export type RecoveryKey = { userId: string; space: string; target: SourceTarget }
@@ -201,7 +201,7 @@ export async function fileDraftSession(userId: string, location: PostLocation, s
   try {
     const browserStorage = storage ?? globalThis.localStorage
     if (!browserStorage) return crypto.randomUUID()
-    const key = `sakka:file-draft-salt:${userId}`
+    const key = `${FILE_DRAFT_SALT_PREFIX}${userId}`
     const stored = browserStorage.getItem(key)
     if (validUuid(stored)) salt = stored
     else {

@@ -4,8 +4,8 @@
  */
 export const RECOVERY_DATABASE = 'sakka-document-recovery'
 export const RECOVERY_STORE = 'documents'
-/** Prefix of the localStorage keys holding each user's file draft salt (`fileDraftSession`). */
-const FILE_DRAFT_SALT_PREFIX = 'sakka:file-draft-salt:'
+/** Prefix of the localStorage keys holding each user's file draft salt (`fileDraftSession`); the user id follows it. */
+export const FILE_DRAFT_SALT_PREFIX = 'sakka:file-draft-salt:'
 
 /**
  * Clears the recovery store and the file draft salts of every user. Resolves when the browser has no
