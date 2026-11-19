@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceLiteralProjection, planVisualEdit } from './projection'
+import { advanceLiteralProjection, inlineNodes, planVisualEdit } from './projection'
 import { runSourceCommand } from './source-commands'
 import { planImportTable } from './table-commands'
 import { tableSession } from './table-test-fixtures'
@@ -399,5 +399,60 @@ describe('retained text keeps its display at deletion and mark joints', () => {
     const change = apply(owner, projection, { ...target(projection.nodes[0] as EditableNode, undefined, 2, 3), kind: 'replace', text: '' })
     expect(change.document.body).toBe('x \\_b y')
     expect(display(projection, change)).toBe('x _b y')
+  })
+})
+
+describe('typed spaces', () => {
+  const next = '\n\nNext.', space = String.raw`\u{20}`
+  /** A paragraph followed by another, as the parser projects it: each escaped space is an escape map. */
+  function parsed(text: string, revision: number): Projection {
+    const maps: LiteralRun['maps'] = []
+    let raw = 0, shown = ''
+    for (const [index, part] of text.split(space).entries()) {
+      if (index) { maps.push({ kind: 'escape', range: range(raw, raw + space.length), display: range(shown.length, shown.length + 1) }); raw += space.length; shown += ' ' }
+      if (part) { maps.push({ kind: 'identity', range: range(raw, raw + bytes(part)), display: range(shown.length, shown.length + part.length) }); raw += bytes(part); shown += part }
+    }
+    const run: LiteralRun = { kind: 'text', range: range(0, raw), text: shown, maps, marks: [] }
+    const body = text + next
+    const first: EditableNode = { kind: 'editable', range: range(0, raw), text: shown, children: [run] }
+    const second: EditableNode = { kind: 'editable', range: range(raw + 2, bytes(body)), text: 'Next.' }
+    return { revision, mode: 'visual', byteLength: bytes(body), nodes: [first, second], diagnostics: [] }
+  }
+  /** Each key lands after the parse of the previous one arrived. */
+  function typeSlowly(start: string, typed: string): string {
+    const owner = session(start + next)
+    for (const value of typed) {
+      const body = owner.snapshot().document.body
+      const projection = parsed(body.slice(0, body.length - next.length), owner.snapshot().revision)
+      const node = projection.nodes[0] as EditableNode, run = node.children![0] as LiteralRun
+      apply(owner, projection, { ...target(node, run, run.text.length), kind: 'replace', text: value })
+    }
+    return owner.snapshot().document.body
+  }
+  /** Each key lands on the locally advanced projection, before any parse. */
+  function typeFast(start: string, typed: string): string {
+    const owner = session(start + next)
+    let projection = parsed(start, 0)
+    for (const value of typed) {
+      const node = projection.nodes[0] as EditableNode, run = inlineNodes(node)[0] as LiteralRun
+      const change = apply(owner, projection, { ...target(node, run, run.text.length), kind: 'replace', text: value, historyGroup: 'typing' })
+      const local = advanceLiteralProjection(projection, change)
+      expect(local).not.toHaveProperty('kind', 'needsParse')
+      projection = local as Projection
+    }
+    return owner.snapshot().document.body
+  }
+  it('keeps a typed space plain once text follows it, whether or not the parse arrived between keys', () => {
+    expect(typeSlowly('The boats leave early.', ' Tides vary.')).toBe('The boats leave early. Tides vary.' + next)
+    expect(typeFast('The boats leave early.', ' Tides vary.')).toBe('The boats leave early. Tides vary.' + next)
+  })
+  it('keeps a space escaped while it still ends the paragraph or follows another space', () => {
+    expect(typeSlowly('The boats leave early.', ' ')).toBe(`The boats leave early.${space}` + next)
+    expect(typeSlowly('Two', '  x')).toBe(`Two ${space}x` + next)
+    expect(typeSlowly(`a${space}`, ' ')).toBe(`a ${space}` + next)
+  })
+  it('leaves an escaped space alone when the edit does not make its escape unnecessary', () => {
+    expect(typeSlowly(`a${space}b`, '!')).toBe(`a${space}b!` + next)
+    expect(typeSlowly(`a${space}${space}`, 'b')).toBe(`a${space} b` + next)
   })
 })

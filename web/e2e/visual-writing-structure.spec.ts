@@ -77,3 +77,13 @@ test('a hidden comment blocks the join', async ({ page }) => {
   await expect(editor.locator('p')).toHaveCount(2)
   await expect(editor.locator('p').last()).toHaveText('Second!')
 })
+test('typing slowly at the end of a paragraph keeps plain spaces in the source', async ({ page }) => {
+  const editor = await open(page, 'The boats leave early.\n\nNext.')
+  await editor.locator('p').first().click(); await page.keyboard.press('End')
+  // A person's pace: the parse of each key arrives before the next one.
+  await page.keyboard.type(' Tides vary.', { delay: 400 })
+  await expect.poll(() => current(page)).toBe('The boats leave early. Tides vary.\n\nNext.')
+  await page.getByRole('button', { name: 'Show Typst', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Typst source', exact: true })).toContainText('The boats leave early. Tides vary.')
+  await save(page, 'The boats leave early. Tides vary.\n\nNext.')
+})

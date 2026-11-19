@@ -98,11 +98,14 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     const code = run.marks.some(mark => mark.kind === 'code')
     // An edit can expose a retained neighbour to a new context (a star leaving a word,
     // a marker reaching line start). One identity-spelled scalar on each side joins the
-    // edit when its new context needs an escape; existing escapes are never rewritten.
+    // edit when its new context needs an escape. An escaped space whose old context
+    // forced the escape (a trailing space) joins when the edit makes the escape
+    // unnecessary; other existing escapes are never rewritten.
     let start = displayFrom, end = displayTo, value = intent.text, typed = 0, escapeAll = false
     if (!code) {
       const previous = scalarBefore(run.text, start), following = scalarAfter(run.text, end)
-      const left = identitySpan(run, previous, start) ? previous : start, right = identitySpan(run, end, following) ? following : end
+      const forcedLeft = forcedSpaceEscape(run, raw, node, previous, start), forcedRight = forcedSpaceEscape(run, raw, node, end, following)
+      const left = identitySpan(run, previous, start) || forcedLeft ? previous : start, right = identitySpan(run, end, following) || forcedRight ? following : end
       const prefix = run.text.slice(left, start), suffix = run.text.slice(end, right), middle = prefix.length + value.length
       const outerFrom = displayToRaw(run, left), outerTo = displayToRaw(run, right)
       if (outerFrom === undefined || outerTo === undefined) return reject('invalid_boundary')
@@ -113,8 +116,10 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       const deletion = !value && start < end
       const joinLeft = deletion && jointPunctuation(prefix), joinRight = deletion && jointPunctuation(suffix)
       escapeAll = joinLeft || joinRight
-      if (joinLeft || respelled(0, prefix.length)) { typed = prefix.length; value = prefix + value; start = left }
-      if (joinRight || respelled(middle, middle + suffix.length)) { value += suffix; end = right }
+      const widenLeft = forcedLeft ? !respelled(0, prefix.length) : joinLeft || respelled(0, prefix.length)
+      const widenRight = forcedRight ? !respelled(middle, middle + suffix.length) : joinRight || respelled(middle, middle + suffix.length)
+      if (widenLeft) { typed = prefix.length; value = prefix + value; start = left }
+      if (widenRight) { value += suffix; end = right }
     }
     const rawFrom = displayToRaw(run, start), rawTo = displayToRaw(run, end)
     if (rawFrom === undefined || rawTo === undefined) return reject('invalid_boundary')
@@ -518,6 +523,19 @@ function scalarAfter(text: string, at: number): number {
 /** Whether display range [from, to) lies inside one identity map, so its raw bytes are the text. */
 function identitySpan(run: LiteralRun, from: number, to: number): boolean {
   return from < to && run.maps.some(map => map.kind === 'identity' && map.display.from <= from && to <= map.display.to)
+}
+/**
+ * Whether display range [from, to) is one escaped whitespace scalar that its current raw
+ * neighbours force to be escaped, such as a space ending a paragraph. Such an escape
+ * describes its context, not the author's choice, and is respelled once the context changes.
+ */
+function forcedSpaceEscape(run: LiteralRun, raw: Uint8Array, node: EditableNode, from: number, to: number): boolean {
+  const text = run.text.slice(from, to)
+  if (from >= to || text.trim() !== '') return false
+  const map = run.maps.find(map => map.kind === 'escape' && map.display.from === from && map.display.to === to)
+  if (!map) return false
+  const alone = encodeLiteral(text, literalContext(raw, map.range.from, map.range.to, node), false)
+  return alone?.maps[0]?.kind === 'escape'
 }
 function decodeEncoded(raw: string, code: boolean): string | undefined {
   if (code) return wellFormed(raw) && !raw.includes('`') && !raw.includes('\r') && !raw.includes('\n') ? raw : undefined
