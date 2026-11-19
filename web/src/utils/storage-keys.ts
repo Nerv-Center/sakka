@@ -29,6 +29,7 @@ export const STORAGE_KEYS = {
   EDITOR_VIM_MODE: 'sakka-editor-vim-mode',
   EDITOR_SPELL_CHECK: 'sakka-editor-spell-check',
   EDITOR_AUTOSAVE_INTERVAL: 'sakka-editor-autosave-interval',
+  EDITOR_PASTE_MODE: 'sakka-editor-paste-mode',
   EDITOR_LAYOUT: 'sakka:editor-layout',
 
   // Sidebar

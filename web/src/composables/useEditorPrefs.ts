@@ -23,6 +23,7 @@ import {
   userPreferenceRevision,
 } from '@/settings/userPreferenceWriter'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import type { PasteMode } from '@/editor/visual/editor-host'
 
 export type OutlineSide = 'left' | 'right'
 export type OutlinePlacement = 'inline' | 'floating' | 'pinned'
@@ -43,6 +44,7 @@ const tabMovesFocus = ref(false)
 const vimModeOn = ref(false)
 const spellCheckOn = ref(false)
 const autosaveInterval = ref(2000)
+const pasteMode = ref<PasteMode>('formatted')
 
 // Key mapping: localStorage key → preference key (same names for simplicity).
 // Verbatim from EditorSettingsDialog.vue's old PREF_KEYS map.
@@ -61,6 +63,7 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_VIM_MODE]: 'vim-mode',
   [STORAGE_KEYS.EDITOR_SPELL_CHECK]: 'spell-check',
   [STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL]: 'autosave-interval',
+  [STORAGE_KEYS.EDITOR_PASTE_MODE]: 'paste-mode',
 } as const
 
 interface PreferenceBinding {
@@ -85,6 +88,7 @@ const bindings: PreferenceBinding[] = [
   { storageKey: STORAGE_KEYS.EDITOR_VIM_MODE, prefKey: 'vim-mode', target: vimModeOn as Ref<unknown>, parse: prefs => prefs['vim-mode'] === '1' },
   { storageKey: STORAGE_KEYS.EDITOR_SPELL_CHECK, prefKey: 'spell-check', target: spellCheckOn as Ref<unknown>, parse: prefs => prefs['spell-check'] === '1' },
   { storageKey: STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, prefKey: 'autosave-interval', target: autosaveInterval as Ref<unknown>, parse: prefs => parseInt(prefs['autosave-interval'] ?? '2000', 10) },
+  { storageKey: STORAGE_KEYS.EDITOR_PASTE_MODE, prefKey: 'paste-mode', target: pasteMode as Ref<unknown>, parse: prefs => prefs['paste-mode'] === 'plain' ? 'plain' : 'formatted' },
 ]
 
 interface ConfirmedPreference { value: unknown; stored: string | null }
@@ -233,15 +237,16 @@ function setTabMovesFocus(on: boolean) { return persist(tabMovesFocus, STORAGE_K
 function setVimMode(on: boolean) { return persist(vimModeOn, STORAGE_KEYS.EDITOR_VIM_MODE, on, on ? '1' : '0') }
 function setSpellCheck(on: boolean) { return persist(spellCheckOn, STORAGE_KEYS.EDITOR_SPELL_CHECK, on, on ? '1' : '0') }
 function setAutosaveInterval(ms: number) { return persist(autosaveInterval, STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, ms, String(ms)) }
+function setPasteMode(mode: PasteMode) { return persist(pasteMode, STORAGE_KEYS.EDITOR_PASTE_MODE, mode, mode) }
 
 export function useEditorPrefs() {
   return {
     outlineSide, outlinePlacement, splitLocked, splitRatio, previewLayout,
     wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus,
-    vimModeOn, spellCheckOn, autosaveInterval,
+    vimModeOn, spellCheckOn, autosaveInterval, pasteMode,
     setOutlineSide, setOutlinePlacement, setSplitLocked, previewSplitRatio, setSplitRatio, setPreviewLayout,
     setWordWrap, previewFontSize, setFontSize, setLineNumbersOn, setTabSize, setShowWhitespace,
-    setTabMovesFocus, setVimMode, setSpellCheck, setAutosaveInterval,
+    setTabMovesFocus, setVimMode, setSpellCheck, setAutosaveInterval, setPasteMode,
     load, onChange,
   }
 }

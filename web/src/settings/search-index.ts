@@ -258,6 +258,7 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'split-ratio', sectionId: 'layout', label: t('settings.fields.split-ratio.label'), keywords: ['percentage', 'width', 'editor pane'], typeChip: chipFor('split-ratio', { min: 15, max: 85, unit: '%' }), covers: ['split-ratio'] },
 
     // ── Editor ──────────────────────────────────────────────────────────
+    { id: 'paste-mode', sectionId: 'editor', label: t('settings.fields.paste-mode.label'), keywords: ['paste', 'clipboard', 'plain text', 'formatting', 'links', 'Ctrl+V'], typeChip: chipFor('paste-mode'), covers: ['paste-mode'] },
     { id: 'word-wrap', sectionId: 'editor', label: t('settings.fields.word-wrap.label'), keywords: ['wrap', 'long lines', 'horizontal scroll'], typeChip: chipFor('word-wrap'), covers: ['word-wrap'] },
     { id: 'line-numbers', sectionId: 'editor', label: t('settings.fields.line-numbers.label'), keywords: ['gutter', 'line number'], typeChip: chipFor('line-numbers'), covers: ['line-numbers'] },
     { id: 'tab-size', sectionId: 'editor', label: t('settings.fields.tab-size.label'), keywords: ['indent', '2', '4', '8', 'spaces', 'tab character'], typeChip: chipFor('tab-size'), covers: ['tab-size'] },

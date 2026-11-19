@@ -11,6 +11,7 @@ import { createAutomaticSave } from '../../composables/visual-post/automatic-sav
 import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
 import { saveState } from '../../composables/visual-post/header-state'
 import { useAuth } from '../../composables/useAuth'
+import { useEditorPrefs } from '../../composables/useEditorPrefs'
 import { discardPostDraft, getLiveComparison, getPostDocument, getPostVersions, movePostDocument, restorePostVersion, type LiveComparison } from '../../api/post-documents'
 import type { PostStatus } from '../../api/generated'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
@@ -56,6 +57,7 @@ const comparisonMode = ref<'draft' | 'outside'>('draft')
 let comparisonNote = ''
 const theme = useAdminTheme()
 const auth = useAuth()
+const { pasteMode, load: loadEditorPrefs } = useEditorPrefs()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
@@ -528,6 +530,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 function keyboard(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() } }
 onMounted(async () => {
+  void loadEditorPrefs()
   try {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
@@ -573,7 +576,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <section class="managed-shell">
       <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || blocked || nothingToPublish" :blocked="!owner || blocked"
         :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
-      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
+      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
           <div v-if="outsideChange" class="editor-notice" role="status">

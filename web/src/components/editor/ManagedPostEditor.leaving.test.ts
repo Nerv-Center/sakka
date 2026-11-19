@@ -14,6 +14,7 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => (awai
 vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
 vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
+vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 
 const canLeave = (wrapper: VueWrapper) => (wrapper.vm as unknown as { canLeave(): Promise<boolean> }).canLeave()
 const leaveDialogs = (wrapper: VueWrapper) => wrapper.findAll('.stub-dialog').filter(found => found.find('h2').text() === 'Leave without saving?')

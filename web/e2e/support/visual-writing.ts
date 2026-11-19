@@ -77,3 +77,13 @@ export async function reloadStored(page: Page, baseURL: string): Promise<void> {
 }
 
 export const bodyText = (page: Page): Promise<string> => page.getByRole('textbox', { name: 'Document body' }).innerText()
+
+/** A paste event as the browser fires it, carrying text and, when given, HTML. */
+export async function paste(page: Page, text: string, html = '') {
+  await page.getByRole('textbox', { name: 'Document body' }).evaluate((target, [text, html]) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', text!)
+    if (html) data.setData('text/html', html)
+    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, [text, html])
+}

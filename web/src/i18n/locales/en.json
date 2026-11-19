@@ -283,6 +283,7 @@
       "sectionVision": "Vision",
       "sectionMotion": "Motion",
       "sectionKeyboard": "Keyboard",
+      "writingTitle": "Writing",
       "sectionCodeEditor": "Code editor",
       "autosaveFast": "Fast",
       "autosaveNormal": "Normal",
@@ -2063,6 +2064,14 @@
       },
       "autosave-interval": {
         "label": "Autosave interval"
+      },
+      "paste-mode": {
+        "label": "Ctrl+V pastes",
+        "description": "Ctrl+Shift+V always pastes plain text.",
+        "options": {
+          "formatted": "With formatting",
+          "plain": "As plain text"
+        }
       },
       "tab-moves-focus": {
         "label": "Tab moves focus"

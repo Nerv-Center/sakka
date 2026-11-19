@@ -14,6 +14,7 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => (awai
 vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
 vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
+vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 
 /** A published post at live version 3 whose saved draft differs from it, or whose live copy changed outside the editor. */
 function publishedState(overrides: Partial<PostDocumentState['status']> = {}): PostDocumentState {

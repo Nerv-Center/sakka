@@ -15,6 +15,7 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => (awai
 vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
 vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
+vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
 
 const changedAt = 1_794_492_240
 /** A published post whose live copy, now at `version`, was changed outside the editor. */

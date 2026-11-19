@@ -19,7 +19,7 @@ vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOr
 vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
 vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
 // Article settings lists the space's posts for its parent picker.
-vi.mock('../../api/client', async importOriginal => ({ ...await importOriginal<typeof import('../../api/client')>(), listPostsLight: vi.fn(async () => []) }))
+vi.mock('../../api/client', async importOriginal => ({ ...(await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()), listPostsLight: vi.fn(async () => []) }))
 vi.mock('../../composables/visual-post/media-operations', () => ({ createPostMediaOperations: (options: { namePrefix: () => string }) => { media.namePrefix = options.namePrefix; return {} } }))
 
 const real = ['ManagedArticleSettings']

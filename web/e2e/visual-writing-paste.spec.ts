@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createDocumentStore, reloadStored, routeEditorApi, savedBody, startFixtureServer, type DocumentStore } from './support/visual-writing'
+import { createDocumentStore, paste, reloadStored, routeEditorApi, savedBody, startFixtureServer, type DocumentStore } from './support/visual-writing'
 import type { ManagedFixture } from './fixtures/visual-writing-editor'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
@@ -27,15 +27,6 @@ async function caret(page: Page, back: number) {
   await page.getByRole('textbox', { name: 'Document body' }).locator('p').click()
   await page.keyboard.press('End')
   for (let index = 0; index < back; index++) await page.keyboard.press('ArrowLeft')
-}
-/** A paste event as the browser fires it, carrying text and, when given, HTML. */
-async function paste(page: Page, text: string, html = '') {
-  await page.getByRole('textbox', { name: 'Document body' }).evaluate((target, [text, html]) => {
-    const data = new DataTransfer()
-    data.setData('text/plain', text!)
-    if (html) data.setData('text/html', html)
-    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
-  }, [text, html])
 }
 
 test('pasting lines makes paragraphs', async ({ page }) => {

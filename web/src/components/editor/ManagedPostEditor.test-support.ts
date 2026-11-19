@@ -39,6 +39,8 @@ export const mocks = {
     original.useVisualPostDocument({ ...options, recovery: createRecoveryStore((hoisted.storage ?? memoryStorage)()), transport: flight => hoisted.transport(flight) }) }),
   preview: { createDocumentPreview: () => ({ state: ref({ status: 'idle' }), html: ref(''), compile() {}, invalidate() {}, setEnabled() {}, dispose() {} }) },
   refresh: { createTableRefresh: () => ({ states: ref({}), refresh() {}, dispose() {} }) },
+  /** The page loads the editor preferences on mount; this answers with none, so no request leaves the test. */
+  client: (original: typeof import('../../api/client')) => ({ ...original, getUserPreferences: async () => ({ preferences: {} }) }),
 }
 
 // The writing editor is replaced by a stub that renders the host's slots and exposes the calls the page makes on it.
