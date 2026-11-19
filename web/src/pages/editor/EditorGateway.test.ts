@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { fileDraftSession } from '../../editor/visual/recovery'
 import { documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
+import { HttpError } from '../../api/http-error'
 import EditorGateway from './EditorGateway.vue'
 vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: vi.fn(async () => ({ config: {} })) }))
 /** The sign-out checks the page registered. */
@@ -263,4 +264,45 @@ it("applies the site's locale and date format from the settings it loads", async
   await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
   expect([useLocale().locale.value, useLocale().dateFormat.value]).toEqual(['de-DE', 'long'])
   wrapper.unmount(); useLocale().setSiteConfig({ locale: null, date_format: null })
+})
+
+const LegacyStub = defineComponent({ name: 'EditorDocument', setup: () => () => h('div', 'Typst editor') })
+const gatewayRouter = () => createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+
+it('opens a post the visual editor cannot read in the Typst editor', async () => {
+  vi.mocked(resolvePostDocument).mockRejectedValue(new HttpError('Body over 4 MiB', 422, 'unsupported_source'))
+  const Stub = defineComponent({ name: 'ManagedPostEditor', setup: () => () => h('div', 'Editor') })
+  const router = gatewayRouter()
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub, EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  expect(wrapper.findComponent(Stub).exists()).toBe(false)
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('4 MiB')
+  wrapper.unmount()
+})
+
+it('still shows other resolve errors', async () => {
+  vi.mocked(resolvePostDocument).mockRejectedValue(new HttpError('Server error', 500))
+  const Stub = defineComponent({ name: 'ManagedPostEditor', setup: () => () => h('div', 'Editor') })
+  const router = gatewayRouter()
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub, EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.find('[role="alert"]').text()).toBe('Server error'))
+  expect(wrapper.findComponent(LegacyStub).exists()).toBe(false)
+  expect(wrapper.findComponent(Stub).exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('a later post that opens normally leaves the Typst editor', async () => {
+  vi.mocked(resolvePostDocument).mockRejectedValueOnce(new HttpError('Body over 4 MiB', 422, 'unsupported_source'))
+  const Stub = defineComponent({ name: 'ManagedPostEditor', setup(_, { expose }) { expose({ canLeave: async () => true }); return () => h('div', 'Editor') } })
+  const router = gatewayRouter()
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub, EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  await router.push('/write/blog/journal/another'); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
+  expect(wrapper.findComponent(LegacyStub).exists()).toBe(false)
+  wrapper.unmount()
 })

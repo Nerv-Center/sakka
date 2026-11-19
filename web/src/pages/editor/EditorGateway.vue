@@ -6,6 +6,7 @@ import { resolvePostDocument, type PostDocumentState } from '../../api/post-docu
 import { useAuth } from '../../composables/useAuth'
 import { useLocale } from '../../composables/useLocale'
 import { fileDraftSession, validUuid } from '../../editor/visual/recovery'
+import { HttpError } from '../../api/http-error'
 import { toErrorMessage } from '../../utils/error'
 import { resolveLicense } from '../../editor/resolveLicense'
 import type { CategoryInfo, SpaceInfo } from '../../api/types'
@@ -15,7 +16,7 @@ import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
 const route = useRoute(), router = useRouter(), auth = useAuth()
 const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
 const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string; status: PostDocumentState['status'] }>()
-const loading = ref(true), error = ref(''), draftSessionId = ref(''), category = ref(''), editorKey = ref(0), defaultLicense = ref('')
+const loading = ref(true), error = ref(''), legacy = ref(false), draftSessionId = ref(''), category = ref(''), editorKey = ref(0), defaultLicense = ref('')
 const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
 function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>) {
   return JSON.stringify([auth.user.value?.id, location.params.space, location.params.category, location.params.slug,
@@ -24,7 +25,7 @@ function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>)
 const scopeKey = computed(() => routeScope(route))
 let generation = 0, internalScope: string | undefined
 async function load() {
-  const epoch = ++generation; loading.value = true; error.value = ''; current.value = undefined; initial.value = undefined; file.value = undefined
+  const epoch = ++generation; loading.value = true; error.value = ''; legacy.value = false; current.value = undefined; initial.value = undefined; file.value = undefined
   try {
     const name = String(route.params.space ?? ''), space = name ? await getSpace(name) : (await listSpaces())[0]
     if (epoch !== generation) return
@@ -63,7 +64,13 @@ async function load() {
       }
     }
     editorKey.value++
-  } catch (reason) { if (epoch === generation) error.value = toErrorMessage(reason) }
+  } catch (reason) {
+    if (epoch === generation) {
+      // A post the visual editor cannot read opens in the editor that edits its file directly.
+      if (reason instanceof HttpError && reason.status === 422 && reason.code === 'unsupported_source') legacy.value = true
+      else error.value = toErrorMessage(reason)
+    }
+  }
   finally { if (epoch === generation) loading.value = false }
 }
 function back() { void router.push(current.value ? `/s/${encodeURIComponent(current.value.slug)}/posts` : '/home') }
@@ -144,6 +151,7 @@ onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutH
 </script>
 <template>
   <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
+  <EditorDocument v-else-if="legacy" :key="scopeKey" />
   <EditorDocument v-else-if="current?.space_type === 'notes' || current?.space_type === 'wiki'" />
   <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :default-license="defaultLicense" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" />
 </template>
