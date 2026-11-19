@@ -57,7 +57,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   const handler = createSaveFlightHandler({ session, recovery, key, requireCreationContext: true,
     baseRevision: reported?.baseRevision ?? options.initial?.draftRevision ?? null,
     transport: async flight => { const state = await (options.transport ?? (flight => saveDocumentFlight(options.space, flight)))(flight); acknowledged = state; return state } })
-  function syncRequest() { if (!disposed) { const state = handler.state(); target.value = state.key.target; pendingSave.value = state.pending ?? pendingSave.value } }
+  function syncRequest() { if (!disposed && !stopped) { const state = handler.state(); target.value = state.key.target; pendingSave.value = state.pending ?? pendingSave.value } }
   async function flushRecovery(): Promise<RecoveryOutcome> {
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     writeTimer = undefined
@@ -122,13 +122,13 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (result.kind === 'rejected') failure.value = { code: 'field' }
   }
   async function execute(retry: boolean, creation?: SaveCreationContext, kind: SaveKind = 'explicit'): Promise<SaveResult | undefined> {
-    if (disposed || busy.value) return
+    if (disposed || stopped || busy.value) return
     if (conflict.value && !retry) { failure.value = { code: 'conflict' }; return }
     busy.value = true; failure.value = null; acknowledged = undefined
     try {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
         : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, { kind, editSession: options.editSession })
-      if (disposed) return result
+      if (disposed || stopped) return result
       if (result.recoveryOperations?.some(operation => operation.saved && operation.operation !== 'clear')) wroteCopy = true
       lastResult.value = result
       if (result.recovery) { recoveryOutcome.value = result.recovery; recoveryCurrent.value = result.recovery.saved }
@@ -151,7 +151,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   }
   /** Caller must obtain an explicit choice to keep local changes before invoking this. */
   async function resolveConflict(latest: PostDocumentState): Promise<boolean> {
-    if (disposed || busy.value || pendingSave.value || latest.postId !== saved.value?.postId || latest.location.space !== options.space) return false
+    if (disposed || stopped || busy.value || pendingSave.value || latest.postId !== saved.value?.postId || latest.location.space !== options.space) return false
     if (!await handler.rebaseRevision(latest.draftRevision)) return false
     const current = session.snapshot()
     if (!session.rebaseFrontmatter(current.document.frontmatter.raw, latest.document.frontmatter)) return false
@@ -163,10 +163,10 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     ? recoveryOutcome.value.fallback.saved ? 'tab_only' : 'not_saved'
     : recoveryCurrent.value && dirty.value ? 'saved_here' : null)
   async function discardRecovery(expectedRevision: number): Promise<boolean> {
-    if (disposed || busy.value || pendingSave.value || session.snapshot().revision !== expectedRevision) return false
+    if (disposed || stopped || busy.value || pendingSave.value || session.snapshot().revision !== expectedRevision) return false
     const state = handler.state(), result = await recovery.removeRecovery(state.key, expectedRevision)
     recoveryOutcome.value = result
-    if (disposed) return false
+    if (disposed || stopped) return false
     if (session.snapshot().revision !== expectedRevision || result.saved && result.removed !== true) {
       // A conditional deletion cannot approve losing edits made during its storage wait.
       await flushRecovery()
@@ -177,11 +177,16 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     return true
   }
-  /** For sign-out, which clears every browser copy: no later edit, flush or `dispose` writes one again. */
+  /**
+   * For sign-out, which clears every browser copy: nothing of this owner writes one again. The store refuses
+   * every write not yet started, including those of a save already in flight, and no new save starts.
+   */
   function stopRecovery() {
+    if (stopped || disposed) return
     stopped = true
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     writeTimer = undefined
+    handler.dispose(); recovery.setScope(null)
   }
   /** Takes back a discard when the author's text is kept after all: it is copied and saved automatically again. */
   function keepDiscarded() { discarded.value = false }

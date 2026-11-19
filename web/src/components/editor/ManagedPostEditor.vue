@@ -86,7 +86,7 @@ const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 /** One edit session per mount: every save from this editor names it. */
 const editSession = crypto.randomUUID()
 let active = true
-/** Set once sign-out was allowed: nothing is saved or copied to this browser again, and leaving asks nothing. */
+/** Set once the logout goes ahead: nothing is saved or copied to this browser again, and leaving asks nothing. */
 const signingOut = ref(false)
 function selection() { return writing.value?.selection() ?? noSelection }
 async function settled() { await writing.value?.settled() }
@@ -257,7 +257,7 @@ function ask(kind: Question['kind']): Promise<boolean> {
   pendingAnswer ??= new Promise<boolean>(resolve => { question.value = { kind, resolve } }).finally(() => { pendingAnswer = undefined })
   return pendingAnswer
 }
-/** Leave drops the browser copy; leaving goes ahead even when the copy could not be removed. Sign out stops the copy, which sign-out then clears. */
+/** Leave drops the browser copy; leaving goes ahead even when the copy could not be removed. Sign out only answers: the logout may still be refused. */
 async function answer(go: boolean) {
   const open = question.value, current = owner.value
   if (!open) return
@@ -267,9 +267,9 @@ async function answer(go: boolean) {
     await current.flushRecovery()
     await current.discardRecovery(current.session.snapshot().revision).catch(() => false)
   }
-  if (go && open.kind === 'signOut') stopForSignOut()
   open.resolve(go)
 }
+/** The logout goes ahead and will clear every browser copy: stop writing them, and stop saving. */
 function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true }
 async function canLeave() {
   if (signingOut.value) return true
@@ -283,23 +283,19 @@ async function canLeave() {
 }
 /**
  * Sign-out clears every browser copy, so changes the server does not hold would be lost: they are saved
- * first when they can be, and the author is asked otherwise. Once allowed, no copy is written again.
+ * first when they can be, and the author is asked otherwise. Copies stop only in `stopForSignOut`.
  */
 async function canSignOut() {
   if (signingOut.value) return true
-  let go: boolean
-  if (pendingAnswer) go = await pendingAnswer
-  else {
-    await settled()
-    const current = owner.value
-    if (current && automaticReady.value && !composing()) {
-      if (current.pendingSave.value) await save(true)
-      else if (current.dirty.value) await automatic.value?.flush()
-    }
-    go = pendingAnswer ? await pendingAnswer : current && (current.dirty.value || current.pendingSave.value) ? await ask('signOut') : true
+  if (pendingAnswer) return pendingAnswer
+  await settled()
+  const current = owner.value
+  if (current && automaticReady.value && !composing()) {
+    if (current.pendingSave.value) await save(true)
+    else if (current.dirty.value) await automatic.value?.flush()
   }
-  if (go) stopForSignOut()
-  return go
+  if (pendingAnswer) return pendingAnswer
+  return current && (current.dirty.value || current.pendingSave.value) ? ask('signOut') : true
 }
 function beforeUnload(event: BeforeUnloadEvent) {
   const current = owner.value
@@ -328,8 +324,8 @@ onMounted(async () => {
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
-onBeforeUnmount(() => { active = false; const open = question.value; if (open?.kind === 'signOut') stopForSignOut(); open?.resolve(true); automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
-defineExpose({ canLeave, canSignOut, owner })
+onBeforeUnmount(() => { active = false; question.value?.resolve(true); automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
+defineExpose({ canLeave, canSignOut, stopForSignOut, owner })
 </script>
 
 <template>

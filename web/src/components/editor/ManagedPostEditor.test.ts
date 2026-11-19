@@ -6,7 +6,7 @@ import en from '@/i18n/locales/en.json'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
 import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
 import type { RecoveryStorage } from '../../editor/visual/recovery'
-import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
+import { deferred, documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import ManagedPostEditor from './ManagedPostEditor.vue'
 import { getPostDocument, movePostDocument } from '../../api/post-documents'
 import { HttpError, SignedOutError } from '../../api/http-error'
@@ -657,6 +657,8 @@ it('closing the editor answers an open leave question', async () => {
 const canSignOut = (wrapper: VueWrapper) => (wrapper.vm as unknown as { canSignOut(): Promise<boolean> }).canSignOut()
 const signOutDialogs = (wrapper: VueWrapper) => wrapper.findAll('.stub-dialog').filter(found => found.find('h2').text() === 'Sign out without saving?')
 const signOutButton = (wrapper: VueWrapper, name: string) => signOutDialogs(wrapper)[0]!.findAll('.modal-actions button').find(button => button.text() === name)!
+/** What the page does once every logout check has agreed. */
+const stopForSignOut = (wrapper: VueWrapper) => (wrapper.vm as unknown as { stopForSignOut(): void }).stopForSignOut()
 
 it('signing out stops browser copy writes before the editor closes', async () => {
   hoisted.transport = vi.fn()
@@ -664,6 +666,7 @@ it('signing out stops browser copy writes before the editor closes', async () =>
   const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
   vi.useFakeTimers()
   expect(await canSignOut(wrapper)).toBe(true)
+  stopForSignOut(wrapper)
   owner.editMetadata({ summary: 'Typed while signing out' })
   await vi.advanceTimersByTimeAsync(60_000)
   wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
@@ -732,6 +735,7 @@ it('Sign out allows signing out and writes no copy afterwards', async () => {
   await flushPromises()
   await signOutButton(wrapper, 'Sign out').trigger('click')
   expect(await answer).toBe(true)
+  stopForSignOut(wrapper)
   owner.editMetadata({ summary: 'Typed after signing out' })
   wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
   await flushPromises()
@@ -744,6 +748,7 @@ it('after signing out, a leave check answers at once', async () => {
   await flushPromises()
   await signOutButton(wrapper, 'Sign out').trigger('click')
   expect(await answer).toBe(true)
+  stopForSignOut(wrapper)
   expect(await canLeave(wrapper)).toBe(true)
   await flushPromises()
   expect(leaveDialogs(wrapper)).toHaveLength(0)
@@ -751,14 +756,57 @@ it('after signing out, a leave check answers at once', async () => {
   expect(window.confirm).not.toHaveBeenCalled()
 })
 
-it('closing the editor answers an open sign-out question and writes no copy', async () => {
-  const { wrapper, storage } = await untitledPost()
-  const write = vi.spyOn(storage, 'write')
+it('closing the editor answers an open sign-out question and keeps the copy until the logout goes ahead', async () => {
+  const { wrapper, owner, storage } = await untitledPost()
   const answer = canSignOut(wrapper)
   await flushPromises()
   expect(signOutDialogs(wrapper)).toHaveLength(1)
+  owner.editMetadata({ summary: 'Typed before closing' })
   wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
   await expect(Promise.race([answer, new Promise(resolve => setTimeout(() => resolve('unanswered'), 50))])).resolves.toBe(true)
   await flushPromises()
+  expect((await storage.read(draftKey) as { snapshot: { document: { metadata: { summary: string } } } } | undefined)?.snapshot.document.metadata.summary).toBe('Typed before closing')
+})
+
+it('a sign-out the editor allowed but the logout refused leaves it saving and writing copies', async () => {
+  const flights = answers('saved')
+  const storage = memoryStorage(), write = vi.spyOn(storage, 'write'); hoisted.storage = () => storage
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  vi.useFakeTimers()
+  expect(await canSignOut(wrapper)).toBe(true)
+  owner.editMetadata({ summary: 'Typed after a refused logout' })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(write).toHaveBeenCalled()
+  await waitForAutomaticSave()
+  expect(flights.map(flight => flight.requested.document.metadata.summary)).toEqual(['Typed after a refused logout'])
+})
+
+it.each([['a confirmed save', 'saved'], ['a session that ended', 'signed_out'], ['no answer', 'lost']] as const)('a save in flight at sign-out writes nothing to browser storage after the stop: %s', async (_, reply) => {
+  const response = deferred<PostDocumentState>(), flights: SaveFlight[] = []
+  hoisted.transport = flight => { flights.push(flight); return response.promise }
+  const storage = memoryStorage(), write = vi.spyOn(storage, 'write'); hoisted.storage = () => storage
+  const logged = vi.spyOn(console, 'error')
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Sent while signing out' })
+  await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  expect(owner.busy.value).toBe(true)
+  const answer = canSignOut(wrapper)
+  await flushPromises()
+  await signOutButton(wrapper, 'Sign out').trigger('click')
+  expect(await answer).toBe(true)
+  stopForSignOut(wrapper)
+  // The purge runs here; nothing this page does may write after it.
+  write.mockClear()
+  if (reply === 'saved') response.resolve(located(flights[0]!))
+  else response.reject(reply === 'signed_out' ? new SignedOutError() : new TypeError('Failed to fetch'))
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(60_000)
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  await flushPromises()
   expect(write).not.toHaveBeenCalled()
+  expect(flights).toHaveLength(1)
+  expect(logged).not.toHaveBeenCalled()
+  logged.mockRestore()
 })

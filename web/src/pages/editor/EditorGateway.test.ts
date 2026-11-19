@@ -11,8 +11,11 @@ import EditorGateway from './EditorGateway.vue'
 vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
 /** The sign-out checks the page registered. */
 const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
+/** What the page runs once every sign-out check has agreed. */
+const logoutHooks = vi.hoisted(() => new Set<() => void | Promise<void>>())
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }),
-  onBeforeLogout: (guard: () => Promise<boolean>) => { logoutGuards.add(guard); return () => { logoutGuards.delete(guard) } } }) }))
+  onBeforeLogout: (guard: () => Promise<boolean>) => { logoutGuards.add(guard); return () => { logoutGuards.delete(guard) } },
+  onLogout: (hook: () => void | Promise<void>) => { logoutHooks.add(hook); return () => { logoutHooks.delete(hook) } } }) }))
 vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
 beforeEach(() => { localStorage.clear(); vi.mocked(getSpace).mockClear(); vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
 
@@ -232,4 +235,20 @@ it('signing out asks the editor its sign-out question, and staying keeps a save 
   expect(mounted).toHaveLength(1)
   wrapper.unmount()
   expect(logoutGuards.size).toBe(0)
+})
+
+it('a logout that goes ahead stops the editor, and only then', async () => {
+  const stop = vi.fn(), signOut = vi.fn(async () => true)
+  const Stub = defineComponent({ name: 'ManagedPostEditor', setup(_, { expose }) { expose({ canLeave: async () => true, canSignOut: signOut, stopForSignOut: stop }); return () => h('div', 'Editor') } })
+  const router = leaveRouter()
+  await router.push('/write/blog/journal'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
+  expect(await Promise.all([...logoutGuards].map(guard => guard()))).toEqual([true])
+  expect(stop).not.toHaveBeenCalled()
+  expect(logoutHooks.size).toBe(1)
+  await Promise.all([...logoutHooks].map(hook => hook()))
+  expect(stop).toHaveBeenCalledOnce()
+  wrapper.unmount()
+  expect(logoutHooks.size).toBe(0)
 })

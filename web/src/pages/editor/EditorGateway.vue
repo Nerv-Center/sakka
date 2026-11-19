@@ -132,8 +132,10 @@ onBeforeRouteUpdate(async to => {
   return canLeave(true)
 })
 const stopLogout = auth.onBeforeLogout(() => canLeave(false, open => open.canSignOut()))
+// Only once every check has allowed the logout: a refused logout leaves the editor saving.
+const stopLogoutHook = auth.onLogout(() => { editor.value?.stopForSignOut() })
 watch(scopeKey, key => { if (key === internalScope) { internalScope = undefined; return }; void load() }, { immediate: true })
-onBeforeUnmount(() => { mounted = false; generation++; stopLogout() })
+onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutHook() })
 </script>
 <template>
   <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>

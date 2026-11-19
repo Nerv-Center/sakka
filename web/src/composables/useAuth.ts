@@ -12,6 +12,7 @@ import { removeToken } from '@/utils/auth'
 const user = ref<UserInfo | null>(null)
 let loaded = false
 const logoutGuards = new Set<() => boolean | Promise<boolean>>()
+const logoutHooks = new Set<() => void | Promise<void>>()
 
 export function useAuth() {
   async function loadUser(): Promise<void> {
@@ -76,9 +77,18 @@ export function useAuth() {
     return () => { logoutGuards.delete(guard) }
   }
 
+  /** Runs `hook` once every logout guard has allowed the logout, before the session ends. */
+  function onLogout(hook: () => void | Promise<void>) {
+    logoutHooks.add(hook)
+    return () => { logoutHooks.delete(hook) }
+  }
+
   async function logout(): Promise<void> {
     for (const guard of logoutGuards) {
       try { if (!await guard()) return } catch { return }
+    }
+    for (const hook of logoutHooks) {
+      try { await hook() } catch (error) { console.error('A logout step failed', error) }
     }
     await fetch('/api/auth/logout', {
       method: 'POST',
@@ -105,5 +115,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, loadUser, currentUserId, ensureLoaded, logout, onBeforeLogout }
+  return { user, isAdmin, loadUser, currentUserId, ensureLoaded, logout, onBeforeLogout, onLogout }
 }

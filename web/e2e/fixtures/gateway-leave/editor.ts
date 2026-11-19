@@ -18,6 +18,6 @@ export default defineComponent({ name: 'ManagedPostEditor', props: { draftSessio
     await new Promise(resolve => setTimeout(resolve))
     return answers.shift() ?? true
   }
-  expose({ owner: { saved }, canLeave: check, canSignOut: check })
+  expose({ owner: { saved }, canLeave: check, canSignOut: check, stopForSignOut() {} })
   return () => h('p', { class: 'editor' }, `Editor ${props.draftSessionId ?? ''}`)
 } })

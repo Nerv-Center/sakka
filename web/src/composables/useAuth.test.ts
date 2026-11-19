@@ -170,14 +170,15 @@ describe('useAuth.logout — browser copies of unsaved posts', () => {
     const auth = useAuth()
     await auth.loadUser()
     const release = auth.onBeforeLogout(async () => { steps.push('guard'); return allow })
-    return { auth, steps, done: () => { release(); window.removeEventListener('sakka:logout', onLogout) } }
+    const releaseHook = auth.onLogout(async () => { steps.push('hook') })
+    return { auth, steps, done: () => { release(); releaseHook(); window.removeEventListener('sakka:logout', onLogout) } }
   }
 
   it('clears browser copies after the guards allow logout', async () => {
     const { auth, steps, done } = await signedIn(true)
     await auth.logout()
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'))
-    expect(steps).toEqual(['guard', 'request', 'purge', 'event'])
+    expect(steps).toEqual(['guard', 'hook', 'request', 'purge', 'event'])
     expect(auth.user.value).toBeNull()
     done()
   })
@@ -191,6 +192,27 @@ describe('useAuth.logout — browser copies of unsaved posts', () => {
     done()
   })
 
+  it('a guard that refuses after another allowed runs no logout hook', async () => {
+    const { auth, steps, done } = await signedIn(true)
+    const release = auth.onBeforeLogout(async () => { steps.push('refused'); return false })
+    await auth.logout()
+    expect(steps).toEqual(['guard', 'refused'])
+    expect(purge.run).not.toHaveBeenCalled()
+    release(); done()
+  })
+
+  it('a logout hook that fails does not block logout', async () => {
+    const { auth, steps, done } = await signedIn(true)
+    const failure = new Error('Editor closed')
+    const release = auth.onLogout(() => { throw failure })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await auth.logout()
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'))
+    expect(steps).toEqual(['guard', 'hook', 'request', 'purge', 'event'])
+    expect(logged).toHaveBeenCalledWith(expect.any(String), failure)
+    release(); done()
+  })
+
   it('a failing purge does not block logout', async () => {
     const { auth, steps, done } = await signedIn(true)
     const failure = new Error('Storage is unavailable')
@@ -198,7 +220,7 @@ describe('useAuth.logout — browser copies of unsaved posts', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     await auth.logout()
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'))
-    expect(steps).toEqual(['guard', 'request', 'purge', 'event'])
+    expect(steps).toEqual(['guard', 'hook', 'request', 'purge', 'event'])
     expect(logged).toHaveBeenCalledWith(expect.any(String), failure)
     expect(auth.user.value).toBeNull()
     done()
