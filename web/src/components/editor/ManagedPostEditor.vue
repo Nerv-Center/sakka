@@ -296,6 +296,11 @@ async function move(to: AddressInput): Promise<boolean> {
     return false
   } finally { operationBusy.value = false }
 }
+/** A restore that ends with a notice closes Versions, which would otherwise hide it. */
+function restoreNotice(message: PageMessage) {
+  feedback.value = message
+  if (modal.value === 'versions') closeModal()
+}
 async function restore(source: { publishedVersion: number } | { draftSlot: number }) {
   await settled()
   const current = owner.value, saved = current?.saved.value
@@ -305,23 +310,23 @@ async function restore(source: { publishedVersion: number } | { draftSlot: numbe
   try {
     const result = await restorePostVersion(saved.postId, saved.draftRevision, source)
     if (!active) return
-    if (current.snapshot.value.revision !== localRevision) { feedback.value = { key: 'save.restoredKeptLocal' }; return }
-    if (!await current.resolveConflict(result)) { feedback.value = { key: 'save.restoredReopen' }; return }
+    if (current.snapshot.value.revision !== localRevision) { restoreNotice({ key: 'save.restoredKeptLocal' }); return }
+    if (!await current.resolveConflict(result)) { restoreNotice({ key: 'save.restoredReopen' }); return }
     await settled()
     if (!active || owner.value !== current) return
-    if (current.snapshot.value.revision !== localRevision) { feedback.value = { key: 'save.restoredKeptLocal' }; return }
-    if (!await current.discardRecovery(localRevision)) { feedback.value = { key: 'save.restoredRecoveryKept' }; return }
+    if (current.snapshot.value.revision !== localRevision) { restoreNotice({ key: 'save.restoredKeptLocal' }); return }
+    if (!await current.discardRecovery(localRevision)) { restoreNotice({ key: 'save.restoredRecoveryKept' }); return }
     await settled()
     if (!active || owner.value !== current) return
     if (current.snapshot.value.revision !== localRevision || composing()) {
       // The local text stays, so its browser copy and automatic save come back.
       current.keepDiscarded()
       await current.flushRecovery()
-      feedback.value = { key: 'save.restoredKeptLocal' }
+      restoreNotice({ key: 'save.restoredKeptLocal' })
       return
     }
     emit('restored', result)
-  } catch (reason) { feedback.value = failed(reason) }
+  } catch (reason) { restoreNotice(failed(reason)) }
   finally { operationBusy.value = false }
 }
 /** Drops the restored changes and opens the last saved draft, or a new draft for a post that was never saved. */

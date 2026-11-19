@@ -5,6 +5,7 @@ import { markRaw } from 'vue'
 import type { SaveFlight } from '../../editor/visual/save-flight'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { getPostDocument } from '../../api/post-documents'
+import { HttpError } from '../../api/http-error'
 import { api, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
@@ -129,4 +130,15 @@ it('a version restore sends the selected source, and Versions gets the schedule'
   versions.vm.$emit('restore', { publishedVersion: 4 }); await flushPromises()
   expect(api.restorePostVersion).toHaveBeenLastCalledWith(ids.post, '1', { publishedVersion: 4 })
   expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Restored version'), '3')]])
+})
+
+it('a refused restore closes Versions and shows the notice', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  api.restorePostVersion.mockRejectedValueOnce(new HttpError('Draft changed', 409, 'conflict'))
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
+  wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', { draftSlot: 2 }); await flushPromises()
+  expect(wrapper.findComponent({ name: 'ManagedVersionsDialog' }).exists()).toBe(false)
+  expect(notice(wrapper)).not.toBe('')
+  expect(wrapper.emitted('restored')).toBeUndefined()
 })
