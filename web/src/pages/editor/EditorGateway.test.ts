@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, isReactive, ref, shallowRef } from 'vue'
+import { defineComponent, getCurrentInstance, h, isReactive, nextTick, ref, shallowRef } from 'vue'
 import { resolvePostDocument } from '../../api/post-documents'
 import { getSettings, getSpace } from '../../api/client'
 import { useLocale } from '../../composables/useLocale'
@@ -15,11 +15,25 @@ vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog'
 const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
 /** What the page runs once every sign-out check has agreed. */
 const logoutHooks = vi.hoisted(() => new Set<() => void | Promise<void>>())
-vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }),
+/** The signed-in user every gateway sees; a test sets it to null to sign out. */
+const user = vi.hoisted(() => ({ current: undefined as unknown as import('vue').Ref<{ id: number; username: string } | null> }))
+vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: user.current,
   onBeforeLogout: (guard: () => Promise<boolean>) => { logoutGuards.add(guard); return () => { logoutGuards.delete(guard) } },
   onLogout: (hook: () => void | Promise<void>) => { logoutHooks.add(hook); return () => { logoutHooks.delete(hook) } } }) }))
 vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
-beforeEach(() => { localStorage.clear(); vi.mocked(getSpace).mockClear(); vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
+/** Whether loading the Typst editor's chunk fails, as it does when the connection drops. */
+const typstChunk = vi.hoisted(() => ({ fails: false }))
+vi.mock('./EditorDocument.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  const component = defineComponent({ name: 'EditorDocument', setup: () => () => h('div', 'Typst editor') })
+  return { get default() { if (typstChunk.fails) throw new TypeError('Failed to fetch dynamically imported module'); return component } }
+})
+const blogSpace = { slug: 'blog', name: 'Blog', space_type: 'blog' }
+beforeEach(() => {
+  user.current = ref({ id: 7, username: 'Lea' }); localStorage.clear(); typstChunk.fails = false
+  vi.mocked(getSpace).mockReset(); vi.mocked(getSpace).mockResolvedValue(blogSpace as never)
+  vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() })
+})
 
 it('opens a file post without creating a record or a draft query', async () => {
   const file = { kind: 'file' as const, location: postFixture().location, document: documentFixture(), sourceHash: 'abc', status: postFixture().status }
@@ -303,6 +317,68 @@ it('a later post that opens normally leaves the Typst editor', async () => {
   await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
   await router.push('/write/blog/journal/another'); await flushPromises()
   await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
+  expect(wrapper.findComponent(LegacyStub).exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('moves between notes in one space without reloading the space', async () => {
+  vi.mocked(getSpace).mockResolvedValue({ slug: 'notes', name: 'Notes', space_type: 'notes' } as never)
+  const keys: unknown[] = []
+  const Counting = defineComponent({ name: 'EditorDocument', setup() { keys.push(getCurrentInstance()!.vnode.key); return () => h('div', 'Typst editor') } })
+  const router = gatewayRouter()
+  await router.push('/write/notes/ideas/first'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: Counting } } }); await flushPromises()
+  await vi.waitFor(() => expect(keys).toHaveLength(1))
+  await router.push('/write/notes/ideas/second'); await nextTick()
+  expect(wrapper.text()).not.toContain('Loading article…')
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('Loading article…')
+  await vi.waitFor(() => expect(keys).toHaveLength(2))
+  expect(getSpace).toHaveBeenCalledTimes(1)
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBeTruthy()
+  expect(keys[1]).not.toBe(keys[0])
+  wrapper.unmount()
+})
+
+it('reloads the space when a note route moves to another space', async () => {
+  vi.mocked(getSpace).mockImplementation(async name => ({ slug: name, name, space_type: 'notes' }) as never)
+  const router = gatewayRouter()
+  await router.push('/write/notes/ideas/first'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  await router.push('/write/journal/ideas/first'); await flushPromises()
+  await vi.waitFor(() => expect(getSpace).toHaveBeenLastCalledWith('journal'))
+  expect(getSpace).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
+  wrapper.unmount()
+})
+
+it('shows the error state when the Typst editor fails to load', async () => {
+  vi.mocked(getSpace).mockResolvedValue({ slug: 'notes', name: 'Notes', space_type: 'notes' } as never)
+  typstChunk.fails = true
+  const router = gatewayRouter()
+  await router.push('/write/notes/ideas/first'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router] } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+  expect(wrapper.text()).not.toContain('Typst editor')
+  const retry = wrapper.findAll('button').find(button => button.text() === 'Retry')
+  expect(retry).toBeDefined()
+  typstChunk.fails = false
+  await retry!.trigger('click'); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.text()).toContain('Typst editor'))
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('shows no Typst editor without a user', async () => {
+  vi.mocked(getSpace).mockResolvedValue({ slug: 'notes', name: 'Notes', space_type: 'notes' } as never)
+  user.current.value = null
+  const router = gatewayRouter()
+  await router.push('/write/notes/ideas/first'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.text()).not.toContain('Loading article…'))
+  expect(getSpace).toHaveBeenCalled()
   expect(wrapper.findComponent(LegacyStub).exists()).toBe(false)
   wrapper.unmount()
 })

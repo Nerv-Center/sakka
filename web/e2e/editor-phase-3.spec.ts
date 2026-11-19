@@ -1,8 +1,15 @@
 import { test, expect } from './fixtures'
+import { seedUnreadablePost } from './_helpers'
 
+// Blog posts the visual editor cannot read (here a file edited outside sakka
+// whose settings block is not closed properly) open in the Typst editor's blog
+// chrome: manuscript head, tab strip, Save Draft / Publish and the publish
+// confirmation modal. A save writes the file afresh, so each test seeds its
+// own post.
+//
 // Auth is cookie-based (sakka_session) — the storageState from global-setup
-// injects it automatically into every test context. We don't need to read the
-// auth state manually; all request fixture calls are already authenticated.
+// injects it automatically into every test context, so request fixture calls
+// are already authenticated.
 
 test.describe('Editor Phase 3 — new chrome', () => {
   // Unique slug per test run to avoid cross-run contamination in the test DB.
@@ -16,9 +23,7 @@ test.describe('Editor Phase 3 — new chrome', () => {
   })
 
   test('full workflow: write -> tabs -> settings -> publish via confirmation modal', async ({ page, request }) => {
-    // ── Create the draft via API so the editor opens to an existing post ─────
-    // Using the request fixture which carries the sakka_session cookie from
-    // storageState, so no manual Authorization header is needed.
+    // ── Create the draft, then edit its file outside sakka ──────────────────
     const longBody = [
       '#import "sakka.typ": youtube, media, accordion, sort-table',
       '',
@@ -34,19 +39,10 @@ test.describe('Editor Phase 3 — new chrome', () => {
       'culpa qui officia deserunt mollit anim id est laborum.',
     ].join('\n')
 
-    const createRes = await request.post(`/api/spaces/example/general/posts`, {
-      data: {
-        title: 'Initial title',
-        body: longBody,
-        slug,
-        draft: true,
-        visibility: 'public',
-      },
-    })
-    expect(createRes.status()).toBe(200)
+    await seedUnreadablePost(slug, 'Initial title', longBody)
 
     // ── Open the editor for the draft ────────────────────────────────────────
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
+    await page.goto(`/_kanri/write/example/general/${slug}`)
 
     // Wait for the manuscript head to render — this is the definitive signal
     // that the new chrome has fully loaded (post data fetched + Vue rendered).

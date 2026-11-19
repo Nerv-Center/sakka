@@ -1,18 +1,24 @@
 import { test, expect } from './fixtures'
-import { seedPost, deletePost } from './_helpers'
+import { ensureNotesSpace, seedPost, deletePost } from './_helpers'
 
+// The floating sidebar belongs to the Typst editor, which /write opens for
+// notes, so this spec drives it on a note in a notes space.
+const SPACE = 'float-notes-e2e'
 const SLUG = 'sidebar-float-test'
 
 test.describe.serial('Floating sidebar', () => {
-  test.beforeAll(async () => { await seedPost(SLUG, 'Sidebar Float Test') })
-  test.afterAll(async () => { await deletePost(SLUG) })
+  test.beforeAll(async () => {
+    await ensureNotesSpace(SPACE, 'Float Notes E2E')
+    await seedPost(SLUG, 'Sidebar Float Test', { space: SPACE })
+  })
+  test.afterAll(async () => { await deletePost(SLUG, { space: SPACE }) })
 
   test('floating sidebar does not cover the toolbar', async ({ page }) => {
-    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await page.goto(`/_kanri/write/${SPACE}/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Set sidebar to floating mode via localStorage, then toggle it open.
-    // Reload so the EditorPage picks up the new placement preference at mount.
+    // Reload so the Typst editor reads the new placement preference at mount.
     await page.evaluate(() => localStorage.setItem('sakka-sidebar-mode', 'floating'))
     await page.reload()
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })

@@ -109,7 +109,7 @@ const generalRoutes: RouteRecordRaw[] = [
   {
     path: '/write/:space?/:category?/:slug?',
     name: 'write',
-    component: () => import('../pages/EditorPage.vue'),
+    component: () => import('../pages/editor/EditorGateway.vue'),
     meta: { bareLayout: true },
   },
   // The non-admin home renders inside the scope-primary shell (rail + chrome),

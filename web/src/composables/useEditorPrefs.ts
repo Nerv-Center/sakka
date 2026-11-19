@@ -139,7 +139,7 @@ function notifyChange() {
 /**
  * Register a callback fired whenever a preference changes — locally via
  * set() or overridden from the API via load(). Returns an unsubscribe
- * function. Replaces the dialog's old `emit('change')` -> EditorPage's
+ * function. Replaces the dialog's old `emit('change')` -> usePostEditor's
  * syncSettings with a consumer-agnostic pub/sub so the page, the dialog,
  * and the future quick popover can all subscribe without a
  * component-to-component prop/emit chain.

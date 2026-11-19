@@ -128,7 +128,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   test('wiki space loads WikiPageHead and suppresses publish chrome', async ({ page }) => {
     await cleanupWikiPosts()
 
-    // Navigate to a new wiki page URL — slug doesn't exist yet, EditorPage
+    // Navigate to a new wiki page URL — slug doesn't exist yet, the Typst editor
     // drops into new-post mode.
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/intro`)
 

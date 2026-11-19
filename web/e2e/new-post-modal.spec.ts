@@ -45,11 +45,12 @@ test.describe('New Post Modal', () => {
     await createBtn.click()
 
     // Should navigate to the editor with space/category in the URL. The modal
-    // pushes /editor/<space>/<cat>, which 301-redirects to the /write room.
-    await expect(page).toHaveURL(/\/_kanri\/write\/example\/general$/, { timeout: 5000 })
+    // pushes /editor/<space>/<cat>, which 301-redirects to the /write room,
+    // and the visual editor names the new draft in the query.
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/general\?draft=[0-9a-f-]{36}$/, { timeout: 5000 })
 
-    // Verify editor opened with correct space/category context
-    await expect(page.locator('[data-testid="editor"], .cm-editor, textarea')).toBeVisible({ timeout: 5000 })
+    // Verify the visual editor opened
+    await expect(page.getByRole('textbox', { name: 'Document body' })).toBeVisible({ timeout: 5000 })
   })
 
   test('content page: pre-selects filtered space', { tag: '@smoke' }, async ({ page }) => {
@@ -130,8 +131,9 @@ test.describe('New Post Modal', () => {
     await expect(createBtn).toBeEnabled({ timeout: 3000 })
     await createBtn.click()
 
-    // /editor/<space>/<cat> 301-redirects to the /write room.
-    await expect(page).toHaveURL(/\/_kanri\/write\/example\/e2e-modal-cat$/, { timeout: 5000 })
+    // /editor/<space>/<cat> 301-redirects to the /write room, where the visual
+    // editor names the new draft in the query.
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/e2e-modal-cat\?draft=[0-9a-f-]{36}$/, { timeout: 5000 })
 
     // Verify category was persisted to the backend
     const catRes = await page.request.get(`/api/spaces/example/categories`)

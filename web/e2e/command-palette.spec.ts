@@ -22,9 +22,14 @@ async function openPalette(page: Page) {
 /** Land on the editor (palette host) and wait for it to settle. */
 async function gotoEditor(page: Page) {
   await page.goto(EDITOR_ROUTE)
-  // The editor textarea/CodeMirror mounting confirms the bare editor route is
-  // live and the global Ctrl+K handler is attached.
-  await expect(page.locator('[data-testid="editor"], .cm-editor, textarea').first()).toBeVisible({ timeout: 10_000 })
+  // The visual editor's body mounting confirms the bare editor route is live
+  // and the global Ctrl+K handler is attached.
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeVisible({ timeout: 10_000 })
+}
+
+/** A palette result by its accessible name; the editor behind the palette has buttons of its own, such as Posts. */
+function result(page: Page, name: RegExp) {
+  return page.getByRole('button', { name }).and(page.locator('[data-testid^="palette-result-"]'))
 }
 
 test.describe('Command Palette', () => {
@@ -71,9 +76,9 @@ test.describe('Command Palette', () => {
     await openPalette(page)
     // The default (empty-query) view groups nav + create actions under "Commands".
     await expect(page.getByText('Commands')).toBeVisible()
-    await expect(page.getByRole('button', { name: /Dashboard/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^Posts/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Settings/ })).toBeVisible()
+    await expect(result(page, /Dashboard/)).toBeVisible()
+    await expect(result(page, /^Posts/)).toBeVisible()
+    await expect(result(page, /Settings/)).toBeVisible()
   })
 
   // smoke test
@@ -84,8 +89,8 @@ test.describe('Command Palette', () => {
     await page.getByPlaceholder(PLACEHOLDER).fill('sett')
 
     // Only Settings should match among nav items
-    await expect(page.getByRole('button', { name: /Settings/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Dashboard/ })).not.toBeVisible()
+    await expect(result(page, /Settings/)).toBeVisible()
+    await expect(result(page, /Dashboard/)).not.toBeVisible()
   })
 
   // smoke test
@@ -96,7 +101,7 @@ test.describe('Command Palette', () => {
     await page.getByPlaceholder(PLACEHOLDER).fill('Hello')
 
     // Scaffold has "Hello World" post — its button appearing is sufficient proof the Posts group rendered
-    await expect(page.getByRole('button', { name: /Hello World/ }).first()).toBeVisible()
+    await expect(result(page, /Hello World/).first()).toBeVisible()
   })
 
   // smoke test
@@ -106,7 +111,7 @@ test.describe('Command Palette', () => {
     await openPalette(page)
     await page.getByPlaceholder(PLACEHOLDER).fill('Hello World')
 
-    const postButton = page.getByRole('button', { name: /Hello World/ }).first()
+    const postButton = result(page, /Hello World/).first()
     await expect(postButton).toBeVisible()
     await postButton.click()
 
@@ -125,7 +130,7 @@ test.describe('Command Palette', () => {
     // regardless of how many recent posts the concurrent suite has churned into
     // the default view. ArrowDown selects Dashboard; Enter follows it.
     await page.getByPlaceholder(PLACEHOLDER).fill('Dashboard')
-    await expect(page.getByRole('button', { name: /Dashboard/ })).toBeVisible()
+    await expect(result(page, /Dashboard/)).toBeVisible()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
 
@@ -142,7 +147,7 @@ test.describe('Command Palette', () => {
 
     // The Space result (label "Example") is distinct from the post result; it is
     // the last "Example…" button. Clicking it routes into that space.
-    const spaceButton = page.getByRole('button', { name: /^Example/ }).last()
+    const spaceButton = result(page, /^Example/).last()
     await expect(spaceButton).toBeVisible()
     await spaceButton.click()
 
@@ -155,7 +160,7 @@ test.describe('Command Palette', () => {
     await gotoEditor(page)
 
     await openPalette(page)
-    await page.getByRole('button', { name: /^Posts$/ }).click()
+    await result(page, /^Posts$/).click()
 
     await expect(page).toHaveURL(/\/_kanri\/admin\/posts/)
     await expect(page.getByPlaceholder(PLACEHOLDER)).not.toBeVisible()

@@ -509,8 +509,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     })
   }
 
-  /** Replace the editor's document content. Used when switching to a different
-   *  post within the same EditorPage mount (route change without re-mount). */
+  /** Replace the editor's document content without recreating the view.
+   *  usePostEditor uses it to apply a new note's starting body. */
   function setBody(content: string) {
     const view = editorView.value
     if (!view) return

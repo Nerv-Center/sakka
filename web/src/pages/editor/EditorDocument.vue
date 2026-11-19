@@ -160,7 +160,7 @@ const {
 
 
 <template>
-  <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar).
+  <!-- Full-viewport wrapper — the Typst editor owns its own chrome (no bundle sidebar).
        Layout: TopBar (full width) + middle row (rails + main col + right outline) +
        StatusBar (full width). TopBar and StatusBar are root-level siblings so they
        span the full viewport, with the outline side rails confined to the middle row. -->

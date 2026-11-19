@@ -21,13 +21,12 @@
  * browser page's cookies before navigating to the editor — same pattern as
  * rbac.spec.ts and space-invitations.spec.ts.
  *
- * Seeding: posts are created in the scaffold `example` space (always present)
- * using the standard _helpers so we don't have to create a new space. The
- * author user gets an `author` per-space role on `example`; the reader gets a
- * `reader` role.
+ * Seeding: the note is created in a notes space, since notes open in the Typst
+ * editor and blog posts open in the visual editor. The author user gets an
+ * `author` per-space role on it; the reader gets a `reader` role.
  */
 import { test, expect, type Page } from './fixtures'
-import { apiBase, apiFetch, seedPost, deletePost, seedSpaceRole } from './_helpers'
+import { apiBase, apiFetch, ensureNotesSpace, seedPost, deletePost, seedSpaceRole } from './_helpers'
 
 // ── Unique suffix per worker run (avoids slug collisions across parallel runs) ─
 const SUFFIX = `${Date.now()}-${process.pid}`
@@ -39,7 +38,7 @@ const TEST_PASSWORD   = 'lsp-e2e-password-123'
 
 // Post slug (seeded once; both author and reader tests reference it)
 const POST_SLUG = `lsp-e2e-post-${SUFFIX}`
-const SPACE     = 'example'
+const SPACE     = 'lsp-notes-e2e'
 const CATEGORY  = 'general'
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
@@ -108,16 +107,17 @@ test.describe('Per-space LSP scoping', { tag: '@heavy' }, () => {
     authorId = await createUser(AUTHOR_USERNAME)
     readerId = await createUser(READER_USERNAME)
 
-    // 2. Grant per-space roles on the scaffold `example` space.
+    // 2. Grant per-space roles on the notes space.
     //    author → write-capable (editor threshold); reader → read-only.
+    await ensureNotesSpace(SPACE, 'LSP Notes E2E')
     const grantAuthor = await seedSpaceRole(authorId, 'author', SPACE)
     if (!grantAuthor.ok) throw new Error(`Grant author role: ${grantAuthor.status}`)
 
     const grantReader = await seedSpaceRole(readerId, 'reader', SPACE)
     if (!grantReader.ok) throw new Error(`Grant reader role: ${grantReader.status}`)
 
-    // 3. Create the test post as the bootstrap admin (admin is already a
-    //    space-admin on example, so apiFetch carries their session).
+    // 3. Create the test note as the bootstrap admin (creating the space made
+    //    them its space-admin, so apiFetch carries their session).
     await seedPost(POST_SLUG, 'LSP E2E Post', {
       space: SPACE,
       category: CATEGORY,
@@ -217,7 +217,7 @@ test.describe('Per-space LSP scoping', { tag: '@heavy' }, () => {
     // Switch to the reader's session.
     await switchToUser(page, readerSession)
 
-    // Navigate to the same post (the reader role on `example` lets them read it).
+    // Navigate to the same note (the reader role on the space lets them read it).
     const editorUrl = `/_kanri/write/${SPACE}/${CATEGORY}/${POST_SLUG}`
     await page.goto(editorUrl)
 

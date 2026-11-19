@@ -1,5 +1,12 @@
 import { test, expect, type Locator, type Page } from './fixtures'
-import { apiBase, apiFetch, cookie, png, resizeViewport, tokenColour } from './_helpers'
+import { apiBase, apiFetch, cookie, ensureNotesSpace, png, resizeViewport, seedPost, tokenColour } from './_helpers'
+
+/** A note, so the Typst editor's rail and tabs are on screen; blog posts open in the visual editor. */
+const NOTE_EDITOR = '/write/focus-notes-e2e/general/focus-note'
+async function seedNote() {
+  await ensureNotesSpace('focus-notes-e2e', 'Focus Notes E2E')
+  await seedPost('focus-note', 'Focus Note', { space: 'focus-notes-e2e' })
+}
 
 /** Press Tab until `target` has focus, the way a keyboard user reaches it. */
 async function tabTo(page: Page, target: Locator) {
@@ -91,6 +98,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 test('buttons on the dark rails and bars draw a focus ring that shows on them', async ({ page }) => {
   // In light mode the accent is a navy close to the rails' own.
   await page.emulateMedia({ colorScheme: 'light' })
+  await seedNote()
   // A file to select, so the media page shows its selection bar.
   const file = `focus-bar-${process.pid}.png`
   const form = new FormData()
@@ -102,7 +110,7 @@ test('buttons on the dark rails and bars draw a focus ring that shows on them', 
     const checks: [string, string, (page: Page) => Locator, ((page: Page) => Promise<void>)?][] = [
       ['main rail', '/admin/dashboard', p => p.getByTestId('kanri-rail-spaces')],
       ['settings rail', '/settings/editor', p => p.getByTestId('shell-rail-item-appearance')],
-      ['post editor rail', '/write/example', p => p.getByTestId('left-rail-back')],
+      ['Typst editor rail', NOTE_EDITOR, p => p.getByTestId('left-rail-back')],
       ['media selection bar', '/admin/media', p => p.getByRole('button', { name: 'Select all visible', exact: true }), async p => {
         await p.getByRole('button', { name: 'Select', exact: true }).click()
         await p.getByText(file).first().click()
@@ -132,16 +140,16 @@ test('buttons on the dark rails and bars draw a focus ring that shows on them', 
 test('focus rings in segmented controls and tab strips are not cut off', async ({ page }) => {
   // Each control sits in a container that clips what overflows it, the tab
   // strips only where they scroll on a phone.
+  await seedNote()
   const checks: [string, string, number, (page: Page) => Locator][] = [
     ['segmented control', '/admin/firewall/rules', 1280, p => p.getByRole('radio', { name: 'Allow', exact: true }).first()],
     ['number stepper', '/admin/settings/general', 1280, p => p.getByTestId('stepper-inc').first()],
     ['storage switch', '/admin/dashboard', 1280, p => p.getByRole('button', { name: 'Current', exact: true })],
     ['theme mode switch', '/admin/themes/vanilla-base/style', 1280, p => p.getByRole('button', { name: 'Dark', exact: true })],
     ['preview tab', '/admin/layout', 1280, p => p.getByRole('button', { name: 'Homepage', exact: true })],
-    ['post editor tab', '/write/example', 1280, p => p.getByTestId('tab-editor')],
+    ['Typst editor tab', NOTE_EDITOR, 1280, p => p.getByTestId('tab-editor')],
     ['top bar tab', '/admin/dashboard', 390, p => p.getByTestId('kanri-tab-customize')],
     ['settings rail item', '/settings/editor', 390, p => p.getByTestId('shell-rail-item-editor')],
-    ['tag chip', '/write/example', 390, p => p.getByTestId('head-chip-add')],
   ]
   for (const [name, screen, width, control] of checks) {
     await resizeViewport(page, { width, height: width < 800 ? 844 : 900 })

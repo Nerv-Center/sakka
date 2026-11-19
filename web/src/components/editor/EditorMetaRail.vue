@@ -78,7 +78,7 @@ const { links: forwardLinks } = useForwardLinks(bodyRef, knownRef)
 
 // ── Local graph ───────────────────────────────────────────────────────────────
 
-// Title and category come from the singleton editor state (set by EditorPage).
+// Title and category come from the singleton editor state (set by usePostEditor).
 const es = useEditorState()
 const currentTitle    = computed(() => es.title.value)
 const currentCategory = computed(() => es.selectedCategory.value)

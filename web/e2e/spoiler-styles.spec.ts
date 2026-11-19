@@ -1,16 +1,23 @@
 import { test, expect } from './fixtures'
-import { apiFetch, seedPost } from './_helpers'
+import { apiFetch, ensureNotesSpace, seedPost } from './_helpers'
 
-// The post editor moved from /editor/:space/:cat/:slug to /write/... (the old
-// path still 301s there). It carries the bootstrap admin's session cookie via
-// the shared storage state, so seeding through _helpers (apiFetch/seedPost)
-// authenticates correctly — the editor itself reads/writes the same posts.
+// The Typst editor at /write/... edits notes, wiki pages and the posts the
+// visual editor cannot read; blog posts open in the visual editor, so these
+// specs use notes in a notes space. The bootstrap admin's session cookie comes
+// from the shared storage state, so seeding through _helpers (apiFetch/seedPost)
+// authenticates correctly — the editor itself reads/writes the same notes.
 //
 // These specs exercise the editor's live preview (PreviewPane) shadow DOM: the
 // Typst body compiles via POST /api/preview and the rendered spoiler / block
 // markup lands inside the preview's shadow root.
 
-const EDIT = (slug: string) => `/_kanri/write/example/general/${slug}`
+const SPACE = 'spoiler-notes-e2e'
+const EDIT = (slug: string) => `/_kanri/write/${SPACE}/general/${slug}`
+
+async function seedNote(slug: string, title: string, body?: string) {
+  await ensureNotesSpace(SPACE, 'Spoiler Notes E2E')
+  await seedPost(slug, title, { space: SPACE, body })
+}
 
 /** Open the split preview and wait for the compilation response. */
 async function openPreview(page: import('@playwright/test').Page) {
@@ -30,12 +37,12 @@ Text before #spoiler(style: "redacted")[secret text] text after.
 `
 
   test.beforeAll(async () => {
-    await seedPost(SLUG, 'Spoiler Preview Test', { body })
+    await seedNote(SLUG, 'Spoiler Preview Test', body)
   })
 
   test.afterAll(async () => {
-    await apiFetch(`/spaces/example/general/posts/${SLUG}`, { method: 'DELETE' }).catch(() => {})
-    await apiFetch(`/trash/example/general/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/spaces/${SPACE}/general/posts/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/trash/${SPACE}/general/${SLUG}`, { method: 'DELETE' }).catch(() => {})
   })
 
   test('redacted spoiler renders in preview as inline span', async ({ page }) => {
@@ -158,12 +165,12 @@ Paragraph under second.
 `
 
   test.beforeAll(async () => {
-    await seedPost(SLUG, 'Block Drag Test', { body })
+    await seedNote(SLUG, 'Block Drag Test', body)
   })
 
   test.afterAll(async () => {
-    await apiFetch(`/spaces/example/general/posts/${SLUG}`, { method: 'DELETE' }).catch(() => {})
-    await apiFetch(`/trash/example/general/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/spaces/${SPACE}/general/posts/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/trash/${SPACE}/general/${SLUG}`, { method: 'DELETE' }).catch(() => {})
   })
 
   test('preview injects data-src-block attributes on block elements', async ({ page }) => {
@@ -246,8 +253,8 @@ test.describe('Preview mode buttons', { tag: '@heavy' }, () => {
   test('pan and block mode buttons exist and toggle', async ({ page }) => {
     // UI behavior test — mode toggles are session-only, not persisted.
     // Regression: preview modes renamed hand->pan, edit->block.
-    // hello-world is the scaffold's example post (always present).
-    await page.goto(EDIT('hello-world'))
+    await seedNote('preview-modes', 'Preview Modes', '= Preview Modes\n\nSome text.\n')
+    await page.goto(EDIT('preview-modes'))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).not.toBeEmpty({ timeout: 10_000 })
 
