@@ -182,6 +182,9 @@ describe('the sakka.typ import in the writing view', () => {
   it.each([
     ['a name it imports', 'accordion', '#accordion("Q", [A])'],
     ['a wildcard import', '*', '#spoiler[Both guards]'],
+    ['a show rule', 'spoiler', '#show: spoiler'],
+    ['a binding', 'media', '#let pic = media("a.png")'],
+    ['a code block', 'accordion', '#{ accordion("Q", [A]) }'],
   ])('refuses a join that would delete the import while a call still needs %s', (_, items, call) => {
     const start = `Intro\n\n#import "sakka.typ": ${items}\n\nMore\n\n${call}`, { editor, rejected, body } = open(start)
     expect(drawn(editor)).toEqual(['paragraph', 'paragraph', 'sourceOpaque'])

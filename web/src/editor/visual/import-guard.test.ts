@@ -53,14 +53,19 @@ describe('removing an import of other names', () => {
     ['accordion', '#accordion("Q", [A])'],
     ['web-img, spoiler', '#web-img("https://example.com/a.png")'],
     ['*', '#spoiler[Both guards]'],
-  ])('refuses it while a call it imports is left (%s)', (items, call) => {
+    ['spoiler', '#show: spoiler'],
+    ['media', '#let pic = media("a.png")'],
+    ['accordion', '#{ accordion("Q", [A]) }'],
+    ['web', '#web-img("a.png")'],
+  ])('refuses it while Typst it may bind is left (%s)', (items, call) => {
     const { text, shown, join, last } = post(items, call)
     expect(breaksSakkaImport(shown, text, [join])).toBe(true)
     expect(breaksSakkaImport(shown, text, [join, last])).toBe(false)
   })
-  it('allows it when only prose is left, and a name that only starts like an imported one does not count', () => {
-    expect(breaksSakkaImport(post('*', 'Plain').shown, post('*', 'Plain').text, [post('*', 'Plain').join])).toBe(false)
-    const { text, shown, join } = post('web', '#web-img("a.png")')
-    expect(breaksSakkaImport(shown, text, [join])).toBe(false)
+  it('allows it when only prose is left', () => {
+    for (const items of ['*', 'accordion']) {
+      const { text, shown, join } = post(items, 'Plain')
+      expect(breaksSakkaImport(shown, text, [join])).toBe(false)
+    }
   })
 })

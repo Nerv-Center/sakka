@@ -6,8 +6,9 @@
  * The import stays intact when no edit overlaps its text and the text keeps its own line: only
  * blank space before it on its line, and a line break, the body's end or the item list the media
  * planner extends right after it. Removing the whole import is allowed only once nothing needs it:
- * no `#name` call of a name it imports is left in the body, and for a `*` import no Typst block,
- * Typst inside a paragraph or media block is left after it.
+ * no `#name` call of a name it imports is left in the body, and no Typst block, Typst inside a
+ * paragraph or media block is left after it, since code there can use a name without a `#` call
+ * (`#show: spoiler`, `#let pic = media(...)`).
  */
 import { mapRawOffset } from './media-uploads'
 import { isBlankByte, rawBytes } from './raw-text'
@@ -34,7 +35,7 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
     // A move to the top, as a picture inserted above the import makes it, writes it again first with every name it had.
     if (sorted.some(edit => edit.range.from === 0 && reimports(edit.insert, imported))) return false
     const kept = (node: ProjectionNode) => !sorted.some(edit => edit.range.from <= node.range.from && node.range.to <= edit.range.to)
-    if (imported.wildcard && projection.nodes.some(node => node.range.from >= to && kept(node) && holdsTypst(node, source))) return true
+    if (projection.nodes.some(node => node.range.from >= to && kept(node) && holdsTypst(node, source))) return true
     const text = new TextDecoder().decode(applied(source, sorted))
     return imported.names.some(name => new RegExp(`#${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'u').test(text))
   }
@@ -49,7 +50,7 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
   return after < raw.length && raw[after] !== 10 && raw[after] !== 13
 }
 
-/** Whether a node is or holds Typst a wildcard import can bind: a Typst block that is not blank, a media block, or Typst inside a paragraph. */
+/** Whether a node is or holds Typst the import can bind: a Typst block that is not blank, a media block, or Typst inside a paragraph. */
 function holdsTypst(node: ProjectionNode, source: Uint8Array): boolean {
   if (node.kind === 'opaque') return !source.subarray(node.range.from, node.range.to).every(isBlankByte)
   return !!node.media || !!node.children?.some(child => child.kind === 'opaque')
