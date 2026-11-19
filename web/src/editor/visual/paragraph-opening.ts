@@ -63,6 +63,12 @@ export function openBlock(projection: Projection, snapshot: SourceSnapshot, node
     snapshot: { ...snapshot, document: { ...snapshot.document, body: body.slice(0, split) + breaks + body.slice(split) } } }
 }
 
+/** The opened body for an edit collapsed at raw offset `from` === `to` in an empty block that needs breaks. */
+export function openingAt(projection: Projection, snapshot: SourceSnapshot, from: number, to: number): Opened | undefined {
+  const block = from === to ? emptyBlockAt(projection, from) : undefined
+  return block && openBlock(projection, snapshot, block)
+}
+
 /** A raw offset in the real body moved into the opened body: offsets from the block's start on move after the breaks. */
 export function intoOpened(opened: Opened, offset: number): number {
   return offset >= opened.at ? offset + rawBytes(opened.breaks).length : offset

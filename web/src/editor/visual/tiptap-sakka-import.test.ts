@@ -41,6 +41,11 @@ function open(body: string) {
   const reparse = () => { const snapshot = fixed.session.snapshot(); fixed.parse(parsed(snapshot.document.body, snapshot.revision)) }
   return { ...fixed, reparse, body: () => fixed.session.snapshot().document.body }
 }
+function paste(editor: Editor, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/plain' ? text : '', files: [], types: ['text/plain'] } })
+  editor.view.dom.dispatchEvent(event)
+}
 const drawn = (editor: Editor) => { const names: string[] = []; editor.state.doc.forEach(node => names.push(node.type.name)); return names }
 
 describe('the sakka.typ import in the writing view', () => {
@@ -139,6 +144,15 @@ describe('the sakka.typ import in the writing view', () => {
     expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
     key(editor, 'Backspace'); key(editor, 'Delete')
     expect(body()).toBe(start)
+  })
+  it.each([
+    ['one line', 'Hello', `${IMPORT}\n\nHello`],
+    ['two paragraphs', 'One\n\nTwo', `${IMPORT}\n\nOne\n\nTwo`],
+  ])('pasting %s into a post holding only the import writes it on a line of its own', (_, text, expected) => {
+    const { editor, body, rejected } = open(IMPORT)
+    select(editor, 1); paste(editor, text)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(expected)
   })
   it('a toolbar command goes through the import guard', () => {
     const start = `${IMPORT}\n\nText`, { bridge, body, rejected } = open(start)

@@ -1,6 +1,7 @@
 import { compactMaps, displayText, encodeLiteral, guardEnumMarker, inlineNodes, joinContiguous, joinEdits, jointByte, lastScalar, lineStartBytes, literalContext, markerInWord, rawToDisplay, sliceMaps, verifyRun } from './projection'
 import { gluesMarker } from './marker-guard'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
+import { closeTransaction, intoOpened, openingAt, selectionIntoOpened } from './paragraph-opening'
 import { MAX_BODY_BYTES } from './source-session'
 import { encodeInline, type EncodedCell } from './table-content'
 import { editMapper, isTable, mapTableNode, offsetInline } from './table-projection'
@@ -49,6 +50,15 @@ export function planRangeEdit(projection: Projection, edit: RangeEdit, snapshot:
   if (raw.length !== projection.byteLength) return reject('source_mismatch')
   const inBody = (at: number) => Number.isSafeInteger(at) && at >= 0 && at <= raw.length
   if (!inBody(edit.from) || !inBody(edit.to) || edit.from > edit.to) return reject('invalid_boundary')
+  // An empty block where no paragraph starts gets its paragraph breaks first, as typing there does.
+  const opened = openingAt(projection, snapshot, edit.from, edit.to)
+  if (opened) {
+    const at = intoOpened(opened, edit.from)
+    const plan = planRangeEdit(opened.projection, { ...edit, from: at, to: at, selection: selectionIntoOpened(opened, edit.selection) }, opened.snapshot)
+    if ('kind' in plan) return reject(plan.code)
+    const transaction = closeTransaction(opened, plan.transaction)
+    return transaction ? { ...plan, transaction } : reject('unsupported_edit')
+  }
   if (nodes.some(node => isTable(node) && [edit.from, edit.to].some(at => node.range.from < at && at < node.range.to))) return reject('unsupported_edit')
   const start = resolve(raw, nodes, edit.from, 'from'), end = resolve(raw, nodes, edit.to, 'to')
   if (!start || !end || start.at > end.at || start.index > end.index) return reject('invalid_boundary')

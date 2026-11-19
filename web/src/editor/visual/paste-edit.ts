@@ -7,6 +7,7 @@
 import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
 import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
 import { gluesMarker } from './marker-guard'
+import { closeTransaction, intoOpened, openingAt, selectionIntoOpened } from './paragraph-opening'
 import { moveProjectionOffsets } from './projection-offsets'
 import { createCoordinates } from './source-coordinates'
 import { MAX_BODY_BYTES } from './source-session'
@@ -52,6 +53,15 @@ export function planPaste(projection: Projection, range: { from: number; to: num
   if (!inBody(range.from) || !inBody(range.to) || range.from > range.to) return reject('invalid_boundary')
   const pasted = cleanPaste(blocks)
   if (!pasted?.length) return reject('unsupported_edit')
+  // An empty block where no paragraph starts gets its paragraph breaks first, as typing there does.
+  const opened = openingAt(projection, snapshot, range.from, range.to)
+  if (opened) {
+    const at = intoOpened(opened, range.from)
+    const plan = planPaste(opened.projection, { from: at, to: at }, blocks, opened.snapshot, selectionIntoOpened(opened, selection), historyGroup)
+    if ('kind' in plan) return reject(plan.code)
+    const transaction = closeTransaction(opened, plan.transaction)
+    return transaction ? { ...plan, transaction } : reject('unsupported_edit')
+  }
   // Escapes only add bytes, so the display text alone bounds the result from below.
   const shown = pasted.reduce((sum, block) => sum + size(textOf(block.content)), 0)
   if (raw.length - (range.to - range.from) + shown > MAX_BODY_BYTES) return reject('limit')

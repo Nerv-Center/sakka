@@ -1,5 +1,5 @@
 import { paragraphEdit } from './paragraph-edit'
-import { tableInsertionPadding } from './table-authoring'
+import { closeTransaction, intoOpened, openBlock } from './paragraph-opening'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { editMapper, flattenTables, isTable } from './table-projection'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
@@ -78,6 +78,15 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
   if (!node) return reject('unsupported_edit')
   if (intent.kind !== 'replace' && intent.kind !== 'paragraph' && node.structuralRevision !== undefined && node.structuralRevision !== projection.revision) return reject('stale_revision')
   if (!capabilities(node).includes(intent.kind as ProjectionCapability)) return reject('unsupported_edit')
+  // Text typed into an empty block where no paragraph starts, such as the end of a body holding only
+  // an import, opens its paragraph with the breaks that are missing before it.
+  const opened = intent.kind === 'replace' && intent.text ? openBlock(projection, session, node) : undefined
+  if (opened) {
+    const into = (range: ByteRange): ByteRange => ({ from: intoOpened(opened, range.from), to: intoOpened(opened, range.to) })
+    const planned = planVisualEdit(opened.projection, { ...intent, nodeRange: into(intent.nodeRange), selection: { ...intent.selection, runRange: into(intent.selection.runRange) } }, opened.snapshot)
+    if ('kind' in planned) return reject(planned.code)
+    return closeTransaction(opened, planned) ?? reject('unsupported_edit')
+  }
   const run = inlineNodes(node).find((run): run is LiteralRun => run.kind === 'text' && same(run.range, intent.selection.runRange))
   if (!run) return reject('unsupported_edit')
   const raw = encoder.encode(session.document.body)
@@ -103,11 +112,7 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     // forced the escape (a trailing space) joins when the edit makes the escape
     // unnecessary; other existing escapes are never rewritten.
     let start = displayFrom, end = displayTo, value = intent.text, typed = 0, escapeAll = false
-    // Text typed into an empty block where no paragraph starts, such as the end of a body holding
-    // only an import, opens its paragraph with the breaks that are missing before it.
-    const opening = node.range.from === node.range.to && intent.text ? tableInsertionPadding(session.document.body, node.range.from)?.prefix : ''
-    if (opening === undefined) return reject('invalid_boundary')
-    const context = (from: number, to: number): LiteralContext => opening ? { before: '', after: '', lineStart: true } : literalContext(raw, from, to, node)
+    const context = (from: number, to: number): LiteralContext => literalContext(raw, from, to, node)
     if (!code) {
       const previous = scalarBefore(run.text, start), following = scalarAfter(run.text, end)
       const forcedLeft = forcedSpaceEscape(run, raw, node, previous, start), forcedRight = forcedSpaceEscape(run, raw, node, end, following)
@@ -134,8 +139,8 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     const typedEnd = typed + intent.text.length
     const offset = typedEnd ? displayToRaw({ kind: 'text', text: value, range: point(0), maps: encoded.maps, marks: [] }, typedEnd) : 0
     if (offset === undefined) return reject('invalid_boundary')
-    let caretAt = rawFrom + size(opening) + offset
-    const planned = [edit({ from: rawFrom, to: rawTo }, opening + encoded.raw)]
+    let caretAt = rawFrom + offset
+    const planned = [edit({ from: rawFrom, to: rawTo }, encoded.raw)]
     // Raw code text has no escapes; its backtick keeps it off a line start.
     const guarded = code ? { edits: planned, period: undefined } : guardEnumMarker(raw, planned, node)
     if (guarded.period !== undefined && guarded.period < caretAt) caretAt++
