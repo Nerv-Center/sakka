@@ -363,7 +363,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     const metaBefore = (await page.locator('[data-testid="wikihead-meta"]').textContent()) ?? ''
     expect(metaBefore).not.toContain('admin')
 
-    // Opt in via ProfilePage.
+    // Opt in from the Profile section of the user settings.
     await page.goto('/_kanri/profile')
     const preference = page.locator('[data-setting-id="public_contributions"]')
     await expect(preference.getByRole('switch')).not.toBeChecked()
