@@ -305,7 +305,10 @@ test('the sakka.typ import stays out of the writing view through edits around it
   const typed = `${imported}\n\nA First\n\nSecond\n\n#media("blog/cat.png")\n\n`
   await editor.locator('p', { hasText: 'First' }).click(); await page.keyboard.press('Control+Home'); await page.keyboard.type('A ')
   await expect.poll(current).toBe(typed)
-  await page.keyboard.press('Control+Home'); await page.keyboard.press('Backspace')
+  // The key typed after Backspace is handled after it, so its arrival shows Backspace has been handled too.
+  await page.keyboard.press('Control+Home'); await page.keyboard.press('Backspace'); await page.keyboard.type('B')
+  await expect.poll(current).toBe(typed.replace('A First', 'BA First'))
+  await page.keyboard.press('Backspace')
   await expect.poll(current).toBe(typed)
   // Select all and Delete removes the content and keeps the import; text typed then goes after it.
   await page.keyboard.press('Control+a'); await page.keyboard.press('Delete')
