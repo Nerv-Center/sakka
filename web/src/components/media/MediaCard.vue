@@ -109,4 +109,5 @@ const { t } = useI18n()
 .media-used a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; color: var(--admin-accent); text-decoration: none; }
 .media-used a:hover, .media-used-count:hover { text-decoration: underline; }
 .media-used-count { display: block; padding: 0; border: 0; background: none; font: inherit; line-height: 1.6; text-align: left; color: var(--admin-accent); cursor: pointer; }
+@media (max-width: 700px) { .media-used-count { display: flex; align-items: center; min-height: 44px; } }
 </style>
