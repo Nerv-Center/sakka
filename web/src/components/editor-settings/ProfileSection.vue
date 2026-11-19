@@ -243,9 +243,9 @@ onMounted(() => {
       <template #actions>
         <Badge variant="emerald" size="xs">{{ t('profile.account.signedInBadge') }}</Badge>
       </template>
-      <dl class="grid grid-cols-[130px_1fr] gap-x-3.5 gap-y-1.5 text-sm">
+      <dl class="account-details grid grid-cols-[130px_1fr] gap-x-3.5 gap-y-1.5 text-sm">
         <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.usernameLabel') }}</dt>
-        <dd class="font-mono text-admin-fg">{{ user?.username }}</dd>
+        <dd class="font-mono text-admin-fg min-w-0 break-all">{{ user?.username }}</dd>
         <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.roleLabel') }}</dt>
         <dd class="text-admin-fg">{{ user ? roleLabel(user.role) : '' }}</dd>
       </dl>
@@ -559,3 +559,16 @@ onMounted(() => {
     @cancel="totpDeleteAction.cancel"
   />
 </template>
+
+<style scoped>
+/* Phones: each label above its value, so the value gets the card's width. */
+@media (max-width: 699px) {
+  .account-details {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .account-details dd + dt {
+    margin-top: 8px;
+  }
+}
+</style>
