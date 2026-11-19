@@ -6,16 +6,17 @@ import { resolvePostDocument, type PostDocumentState } from '../../api/post-docu
 import { useAuth } from '../../composables/useAuth'
 import { useLocale } from '../../composables/useLocale'
 import { fileDraftSession, validUuid } from '../../editor/visual/recovery'
-import { HttpError } from '../../api/http-error'
+import { HttpError, SignedOutError } from '../../api/http-error'
 import { toErrorMessage } from '../../utils/error'
 import { resolveLicense } from '../../editor/resolveLicense'
 import type { CategoryInfo, SpaceInfo } from '../../api/types'
 import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
+import SignedOutPage from '../../components/editor/SignedOutPage.vue'
 
 const route = useRoute(), router = useRouter(), auth = useAuth()
 const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
 const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string; status: PostDocumentState['status'] }>()
-const loading = ref(true), error = ref(''), legacy = ref(false), draftSessionId = ref(''), category = ref(''), editorKey = ref(0), defaultLicense = ref('')
+const loading = ref(true), error = ref(''), signedOut = ref(false), legacy = ref(false), draftSessionId = ref(''), category = ref(''), editorKey = ref(0), defaultLicense = ref('')
 const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
 /** The Typst editor, loaded only for the notes, wiki pages and posts that open in it. */
 const typstEditor = shallowRef<Component>()
@@ -30,7 +31,7 @@ function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>)
 const scopeKey = computed(() => routeScope(route))
 let generation = 0, internalScope: string | undefined
 async function load() {
-  const epoch = ++generation; loading.value = true; error.value = ''; legacy.value = false; current.value = undefined; initial.value = undefined; file.value = undefined
+  const epoch = ++generation; loading.value = true; error.value = ''; signedOut.value = false; legacy.value = false; current.value = undefined; initial.value = undefined; file.value = undefined
   try {
     const name = String(route.params.space ?? ''), space = name ? await getSpace(name) : (await listSpaces())[0]
     if (epoch !== generation) return
@@ -79,10 +80,19 @@ async function load() {
     }
     editorKey.value++
   } catch (reason) {
-    if (epoch === generation) error.value = toErrorMessage(reason)
+    if (epoch !== generation) return
+    if (reason instanceof SignedOutError) signedOut.value = true
+    else error.value = toErrorMessage(reason)
   }
   finally { if (epoch === generation) loading.value = false }
 }
+/** Back from signing in, possibly in another tab: the same user loads the post again, anyone else leaves the page signed out. */
+async function signedInAgain() {
+  if (!signedOut.value) return
+  const id = await auth.currentUserId()
+  if (signedOut.value && mounted && id !== null && id === String(auth.user.value?.id ?? '')) await load()
+}
+window.addEventListener('focus', signedInAgain)
 function back() { void router.push(current.value ? `/s/${encodeURIComponent(current.value.slug)}/posts` : '/home') }
 /** Leave checks not yet settled, the newest save confirmed meanwhile, and whether the page is still open. */
 let leaveChecks = 0, savedWhileLeaving: PostDocumentState | undefined, mounted = true
@@ -170,10 +180,11 @@ watch(scopeKey, (key, previous) => {
   if (staysInLiveSpace(key, previous)) return
   void load()
 }, { immediate: true })
-onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutHook() })
+onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutHook(); window.removeEventListener('focus', signedInAgain) })
 </script>
 <template>
-  <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
+  <SignedOutPage v-if="signedOut" :space-name="current?.name ?? ''" />
+  <section v-else-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
   <component :is="typstEditor" v-else-if="(legacy || liveSpace) && typstEditor && auth.user.value" :key="scopeKey" />
   <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :default-license="defaultLicense" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" />
 </template>

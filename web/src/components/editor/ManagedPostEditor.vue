@@ -74,9 +74,14 @@ const pendingMove = shallowRef<{ from: AddressInput; to: AddressInput; metadata:
  * A request other than a save runs, or the author is signed out, so an open dialog cannot publish, save or discard
  * until it ends. The status actions wait for a save instead, so only this disables them.
  */
-const operationBlocked = computed(() => !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value
-  || owner.value?.failure.value?.code === 'signed_out')
+const operationBlocked = computed(() => !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value || signedOut.value)
 const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value)
+/**
+ * The session ended. Until the same author signs in again (`signedIn`), the page sends no request: another
+ * user's session in this browser must not load this post's versions, comparisons, previews or sources.
+ */
+const signedOut = computed(() => owner.value?.failure.value?.code === 'signed_out')
+function openVersions() { if (!signedOut.value) modal.value = 'versions' }
 /** Failures the header shows itself, with Retry or Sign in, stay out of the notice. */
 type HeaderFailure = 'unconfirmed' | 'transport' | 'signed_out'
 const ownerKeys = { conflict: 'save.conflict', address_in_use: 'save.addressInUse', unresolved: 'save.unresolved', recovery: 'save.recovery', field: 'save.field',
@@ -167,6 +172,7 @@ async function signedIn() {
   const current = owner.value
   if (!active || !current || current.failure.value?.code !== 'signed_out' || id !== props.userId) return
   current.clearFailure()
+  preview.value?.invalidate()
   if (current.pendingSave.value) await save(true)
   else if (current.dirty.value) await automatic.value?.flush()
 }
@@ -183,7 +189,7 @@ function openSettings() {
 async function loadVersionCounts() {
   const request = ++versionCountsRequest, postId = owner.value?.saved.value?.postId
   versionCounts.value = null
-  if (!postId) return
+  if (!postId || signedOut.value) return
   try {
     const versions = await getPostVersions(postId)
     if (active && request === versionCountsRequest) versionCounts.value = { published: versions.publishedTotal, drafts: versions.drafts.length }
@@ -386,6 +392,7 @@ async function remove() {
 watch(() => actions.value?.removed.value, removed => { if (active && removed) emit('back') })
 async function tableSource(id: string) {
   selectedBinding.value = id; modal.value = 'tableSource'; sourceInfoError.value = ''
+  if (signedOut.value) return
   try { const values = await listTableSources(props.space); if (active) connections.value = values }
   catch (reason) { if (active) sourceInfoError.value = toErrorMessage(reason) }
 }
@@ -541,7 +548,8 @@ onMounted(async () => {
     owner.value = current
     const pending = current.pendingSave.value
     if (pending?.creation) { typedSlug.value = pending.creation.slug ?? null; category.value = pending.creation.category }
-    preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value, page: true, category: () => category.value })
+    preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value, page: true, category: () => category.value,
+      allowed: () => current.failure.value?.code !== 'signed_out' })
     actions.value = createDocumentActions(current, creation, {}, { onSucceeded: postId => getPostDocument(postId).then(current.updateStatus) })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
       save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },
@@ -578,7 +586,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
         :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
-          <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
+          <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
           <div v-if="outsideChange" class="editor-notice" role="status">
             <span>{{ outsideChange }}</span><button :disabled="operationBlocked" @click="compare('outside')">{{ t('notice.showChanges') }}</button><button @click="dismissOutsideChange">{{ t('notice.dismiss') }}</button>
           </div>
@@ -589,20 +597,20 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       </WritingEditor>
       <template v-else>
         <ManagedWritingToolbar mode="visual" :disabled="true" />
-        <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
+        <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
         <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">{{ t('status.loading') }}</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
         <p v-else-if="loadError" class="loading-document" role="alert">{{ say(loadError.key, loadError.detail) }}</p>
       </template>
-      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
+      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" :disabled="signedOut" @click="openVersions">{{ t('status.versions') }}</button></footer>
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
       :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"
-      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @unpublish="confirmUnpublish" @delete="remove" />
+      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="openVersions" @unpublish="confirmUnpublish" @delete="remove" />
     <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
       <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>
     </ManagedEditorDialog>
-    <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value" :post-id="owner.saved.value.postId" :space="space" :schedule="owner.saved.value.schedule" :busy="blocked" @close="closeModal" @restore="restore" />
+    <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value && !signedOut" :post-id="owner.saved.value.postId" :space="space" :schedule="owner.saved.value.schedule" :busy="blocked" @close="closeModal" @restore="restore" />
     <PublishDialog v-if="modal === 'publish'" :title="published ? t('publish.changesTitle') : t('publish.publishTitle')" :post-title="document?.metadata.title || t('publish.untitled')"
       :audience="published ? undefined : { space: spaceName, visibility: document?.metadata.visibility ?? '' }" :busy="blocked" @close="closeModal" @publish="note => publish(note, seenLiveVersion)" />
     <ManagedEditorDialog v-if="modal === 'schedule'" :title="t('publish.scheduleTitle')" :close-label="t('dialog.close', { title: t('publish.scheduleTitle').toLowerCase() })" @close="closeModal">

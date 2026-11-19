@@ -110,7 +110,8 @@ const generalRoutes: RouteRecordRaw[] = [
     path: '/write/:space?/:category?/:slug?',
     name: 'write',
     component: () => import('../pages/editor/EditorGateway.vue'),
-    meta: { bareLayout: true },
+    // A request that finds the session ended keeps the post open: the page offers sign-in and resumes saving.
+    meta: { bareLayout: true, keepPageWhenSignedOut: true },
   },
   // The non-admin home renders inside the scope-primary shell (rail + chrome),
   // so it is NOT bareLayout. App.vue routes it to HybridShell via isShellRoute.

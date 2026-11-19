@@ -93,3 +93,16 @@ it('a page address that arrives after the preview closes is not kept', async () 
   expect(preview.html.value).toBe('<p>A</p>'); expect(preview.frame.value).toBe('')
   preview.dispose()
 })
+it('sends nothing while requests are not allowed, and compiles again once they are', async () => {
+  const session = createSourceSession(documentFixture()), context = vi.fn(async () => ({ dependencyFingerprint: 'context' }))
+  const request = vi.fn(async (_s, _t, body) => ({ ...body, html: '<p>A</p>', diagnostics: [], dependencyFingerprint: 'context' }))
+  let allowed = false
+  const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), allowed: () => allowed, context, request })
+  await preview.compile()
+  expect(context).not.toHaveBeenCalled(); expect(request).not.toHaveBeenCalled()
+  expect(preview.state.value.status).toBe('idle')
+  allowed = true
+  await preview.compile()
+  expect(request).toHaveBeenCalledTimes(1); expect(preview.state.value.status).toBe('current')
+  preview.dispose()
+})

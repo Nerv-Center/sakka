@@ -6,7 +6,7 @@ import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-fli
 import { memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { movePostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
-import { answers, auth, clickSave, hoisted, mountEditor, mountWithFakeTimers, named, notice, signInAs, signedOut, signedOutAfterRetry, waitForAutomaticSave, wrappers } from './ManagedPostEditor.test-support'
+import { answers, api, auth, clickSave, hoisted, mountEditor, mountWithFakeTimers, named, notice, signInAs, signedOut, signedOutAfterRetry, waitForAutomaticSave, wrappers } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -272,4 +272,36 @@ it('stops listening for sign-in after the page closes', async () => {
   signInAs('7')
   await flushPromises()
   expect(auth.currentUserId).not.toHaveBeenCalled()
+})
+
+it('loads no versions while signed out, nor after someone else signs in, and loads them once the same author is back', async () => {
+  const flights = answers('signed_out')
+  api.getPostVersions.mockResolvedValue({ publishedTotal: 0, published: [], drafts: [] })
+  vi.stubGlobal('open', vi.fn())
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  vi.useFakeTimers()
+  owner.editMetadata({ title: 'Night market' })
+  await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  const versions = () => wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!
+  /** Opens Versions, then Article settings, which loads the version counts. */
+  async function openEverything() {
+    await versions().trigger('click')
+    const shown = wrapper.findComponent({ name: 'ManagedVersionsDialog' }).exists()
+    await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+    await flushPromises()
+    return shown
+  }
+  expect(await openEverything()).toBe(false)
+  expect(api.getPostVersions).not.toHaveBeenCalled()
+  signInAs('8')
+  await flushPromises()
+  expect(await openEverything()).toBe(false)
+  expect(api.getPostVersions).not.toHaveBeenCalled()
+  signInAs('7')
+  await flushPromises()
+  expect(wrapper.find('.save-status').text()).toBe('Saved')
+  expect(await openEverything()).toBe(true)
+  expect(api.getPostVersions).toHaveBeenCalled()
 })

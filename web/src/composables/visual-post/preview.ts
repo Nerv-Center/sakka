@@ -5,8 +5,11 @@ import type { SourceSession } from '../../editor/visual/document-types'
 import type { SourceTarget } from '../../editor/visual/recovery'
 import type { PreviewState } from '../../editor/visual/tiptap-presentation'
 import { toErrorMessage } from '../../utils/error'
-/** With `page`, it also asks for the page in the site's look: always for a saved post, for a new draft only once `category()` names one. */
-export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget; page?: boolean; category?(): string;
+/**
+ * With `page`, it also asks for the page in the site's look: always for a saved post, for a new draft only once `category()` names one.
+ * While `allowed()` is false nothing is requested, and the last output stays; `invalidate()` compiles again once it is true.
+ */
+export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget; page?: boolean; category?(): string; allowed?(): boolean;
   context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument }) {
   const state = shallowRef<PreviewState>({ status: 'idle' })
   const html = computed(() => state.value.status === 'idle' ? '' : state.value.lastGood?.html ?? '')
@@ -22,7 +25,7 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
   }
   const unsubscribe = options.session.subscribe(invalidate)
   async function compile(): Promise<void> {
-    if (disposed) return
+    if (disposed || options.allowed?.() === false) return
     if (timer !== undefined) clearTimeout(timer)
     abort?.abort(); abort = new AbortController()
     const signal = abort.signal, generation = ++epoch, snapshot = options.session.snapshot(), target = structuredClone(options.target())

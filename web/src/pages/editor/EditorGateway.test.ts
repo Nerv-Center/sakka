@@ -8,7 +8,9 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { fileDraftSession } from '../../editor/visual/recovery'
 import { documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
-import { HttpError } from '../../api/http-error'
+import { HttpError, SignedOutError } from '../../api/http-error'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import EditorGateway from './EditorGateway.vue'
 vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: vi.fn(async () => ({ config: {} })) }))
 /** The sign-out checks the page registered. */
@@ -17,7 +19,9 @@ const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
 const logoutHooks = vi.hoisted(() => new Set<() => void | Promise<void>>())
 /** The signed-in user every gateway sees; a test sets it to null to sign out. */
 const user = vi.hoisted(() => ({ current: undefined as unknown as import('vue').Ref<{ id: number; username: string } | null> }))
-vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: user.current,
+/** Who the server says is signed in when the page asks after a sign-in elsewhere. */
+const signedIn = vi.hoisted(() => ({ id: null as string | null }))
+vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: user.current, currentUserId: async () => signedIn.id,
   onBeforeLogout: (guard: () => Promise<boolean>) => { logoutGuards.add(guard); return () => { logoutGuards.delete(guard) } },
   onLogout: (hook: () => void | Promise<void>) => { logoutHooks.add(hook); return () => { logoutHooks.delete(hook) } } }) }))
 vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
@@ -30,7 +34,7 @@ vi.mock('./EditorDocument.vue', async () => {
 })
 const blogSpace = { slug: 'blog', name: 'Blog', space_type: 'blog' }
 beforeEach(() => {
-  user.current = ref({ id: 7, username: 'Lea' }); localStorage.clear(); typstChunk.fails = false
+  user.current = ref({ id: 7, username: 'Lea' }); signedIn.id = null; localStorage.clear(); typstChunk.fails = false
   vi.mocked(getSpace).mockReset(); vi.mocked(getSpace).mockResolvedValue(blogSpace as never)
   vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() })
 })
@@ -381,4 +385,30 @@ it('shows no Typst editor without a user', async () => {
   expect(getSpace).toHaveBeenCalled()
   expect(wrapper.findComponent(LegacyStub).exists()).toBe(false)
   wrapper.unmount()
+})
+
+it.each([['the space', 'space'], ['the post', 'post']])('a session that ended before %s loaded shows the signed-out header, not an error', async (_, failing) => {
+  if (failing === 'space') vi.mocked(getSpace).mockRejectedValueOnce(new SignedOutError())
+  else vi.mocked(resolvePostDocument).mockRejectedValueOnce(new SignedOutError())
+  vi.stubGlobal('open', vi.fn())
+  const Stub = defineComponent({ name: 'ManagedPostEditor', setup: () => () => h('div', 'Editor') })
+  const router = gatewayRouter()
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router, createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.text()).not.toContain('Loading article…'))
+  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(wrapper.text()).not.toContain('Your session has ended')
+  expect(wrapper.findAll('button').map(button => button.text())).not.toContain('Retry')
+  await wrapper.findAll('button').find(button => button.text() === 'Sign in')!.trigger('click')
+  expect(window.open).toHaveBeenCalledExactlyOnceWith(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener')
+  // Someone else signing in elsewhere leaves the page signed out.
+  signedIn.id = '8'
+  window.dispatchEvent(new Event('focus')); await flushPromises()
+  expect(wrapper.findComponent(Stub).exists()).toBe(false)
+  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  // The same author signing back in opens the post.
+  signedIn.id = '7'
+  window.dispatchEvent(new Event('focus')); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
+  wrapper.unmount(); vi.unstubAllGlobals()
 })
