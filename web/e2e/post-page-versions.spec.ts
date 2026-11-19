@@ -66,3 +66,21 @@ test('scrolling to the end of the list loads older published versions without re
   expect(restores()).toEqual([])
   expect(await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)).toEqual(current)
 })
+
+test('a comparison of a 20,000-line rewrite shows within a second', async ({ page }) => {
+  const lines = (word: string) => Array.from({ length: 20_000 }, (_, index) => `${word} line ${index + 1} of the long rewrite`).join('\n')
+  api.versions.published = [published(1)]
+  api.versions.drafts = [draft(1, '1'), draft(2, '7')]
+  api.versions.draftSources[1] = { source: 'Hello world', previousSource: '' }
+  api.versions.draftSources[2] = { source: lines('New'), previousSource: lines('Old') }
+  const { dialog, rows } = await openVersions(page)
+  await expect(dialog.locator('.diff-line.added')).toHaveCount(1)
+  const first = dialog.locator('.diff-line.removed').first()
+  const started = Date.now()
+  await rows.nth(2).click()
+  await expect(first).toBeVisible({ timeout: 20_000 })
+  const elapsed = Date.now() - started
+  await expect(first).toContainText('Old line 1 of the long rewrite')
+  console.log(`20,000-line rewrite shown after ${elapsed} ms`)
+  expect(elapsed).toBeLessThan(1000)
+})

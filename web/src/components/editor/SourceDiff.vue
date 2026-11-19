@@ -6,7 +6,9 @@ import { diffLines, foldUnchanged, sideBySide, type DiffLine, type DiffRow } fro
 const props = defineProps<{ before: string; after: string; layout: 'unified' | 'columns'; beforeLabel?: string; afterLabel?: string }>()
 const { t } = usePostPageI18n()
 
-const lines = computed(() => diffLines(props.before, props.after).lines)
+/** A comparison that takes longer than this returns a coarser result, so a large rewrite shows quickly. */
+const COMPARISON_TIME_LIMIT_MS = 250
+const lines = computed(() => diffLines(props.before, props.after, { timeoutMs: COMPARISON_TIME_LIMIT_MS }).lines)
 const expanded = ref(new Set<number>())
 /** Rows are drawn 400 at a time, the next 400 when the end of the drawn rows scrolls into view. */
 const BATCH = 400

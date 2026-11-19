@@ -3,6 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import SourceDiff from './SourceDiff.vue'
+import * as lineDiff from '../../utils/line-diff'
+
+vi.mock('../../utils/line-diff', { spy: true })
 
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
 const before = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`)
@@ -61,3 +64,9 @@ it.each([['unified', '.diff-line'], ['columns', '.diff-column:first-child .diff-
   wrapper.unmount()
 })
 afterEach(() => vi.unstubAllGlobals())
+
+it.each(['unified', 'columns'] as const)('limits the line comparison to 250 ms (%s)', layout => {
+  vi.mocked(lineDiff.diffLines).mockClear()
+  mount(SourceDiff, { props: { ...props, layout }, global }).unmount()
+  expect(lineDiff.diffLines).toHaveBeenCalledWith(props.before, props.after, { timeoutMs: 250 })
+})
