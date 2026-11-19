@@ -1,13 +1,22 @@
 import { TYPST_INSERTIONS } from '../typstInsertions'
 import { createCoordinates } from './source-coordinates'
-import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
+import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession, SourceSnapshot } from './document-types'
 import type { RawEdit } from './types'
 
 export type SourceCommand = { kind: 'snippet'; id: string } | { kind: 'linebreak' } | { kind: 'newline' } | { kind: 'table'; rows: number; columns: number }
 const size = (value: string) => new TextEncoder().encode(value).length
 /** Existing toolbar syntax goes through the same guarded source/history owner. */
 export function runSourceCommand(command: SourceCommand, selection: RawSelection, session: SourceSession): AppliedTransaction | EditRejected {
-  const snapshot = session.snapshot(), body = snapshot.document.body
+  const planned = planSourceCommand(command, selection, session.snapshot())
+  if ('kind' in planned) return planned
+  session.closeHistoryGroup()
+  const result = session.transact(planned)
+  session.closeHistoryGroup()
+  return result
+}
+/** The source edit a toolbar command makes at `selection`, as its own undo step; nothing is applied. */
+export function planSourceCommand(command: SourceCommand, selection: RawSelection, snapshot: SourceSnapshot): DocumentTransaction | EditRejected {
+  const body = snapshot.document.body
   const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: snapshot.revision, code })
   const coordinates = createCoordinates(body)
   const anchor = coordinates.rawByteToUtf16(selection.anchor), head = coordinates.rawByteToUtf16(selection.head)
@@ -47,9 +56,6 @@ export function runSourceCommand(command: SourceCommand, selection: RawSelection
       after = from + size(marker < 0 ? insert : insertion.snippet.slice(0, marker))
     } else return reject('unsupported_edit')
   }
-  session.closeHistoryGroup()
-  const result = session.transact({ baseRevision: snapshot.revision, origin: 'toolbar', edits, selection,
-    selectionAfter: { anchor: after, head: after, affinity: 'after' }, historyGroup: `toolbar:${command.kind}:${snapshot.revision}` })
-  session.closeHistoryGroup()
-  return result
+  return { baseRevision: snapshot.revision, origin: 'toolbar', edits, selection,
+    selectionAfter: { anchor: after, head: after, affinity: 'after' }, historyGroup: `toolbar:${command.kind}:${snapshot.revision}` }
 }

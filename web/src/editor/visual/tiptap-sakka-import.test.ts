@@ -140,6 +140,13 @@ describe('the sakka.typ import in the writing view', () => {
     key(editor, 'Backspace'); key(editor, 'Delete')
     expect(body()).toBe(start)
   })
+  it('a toolbar command goes through the import guard', () => {
+    const start = `${IMPORT}\n\nText`, { bridge, body, rejected } = open(start)
+    const end = bytes(IMPORT)
+    expect(bridge.sourceCommand({ kind: 'snippet', id: 'hr' }, { anchor: end, head: end, affinity: 'after' })).toBe(false)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+    expect(body()).toBe(start)
+  })
   it('a selected picture deleted keeps the import', () => {
     const { editor, body } = open(`${IMPORT}\n\nFirst\n\n#media("cat.png")`)
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, editor.state.doc.child(0).nodeSize)))

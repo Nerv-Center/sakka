@@ -1,6 +1,8 @@
 /**
  * Refuses raw edits that would break the `sakka.typ` import the writing view hides, or remove it
- * while a media call still uses it. Every transaction the writing view applies passes this check.
+ * while a media call still uses it. The writing view's adapter runs it on every edit it applies:
+ * typing and its planners' range, paste, table and media edits, and the toolbar's list, quote, rule
+ * and snippet commands. Edits made in the Typst view do not pass it.
  * The import stays intact when no edit overlaps its text and the text keeps its own line: only
  * blank space before it on its line, and a line break, the body's end or the item list the media
  * planner extends right after it. Removing the whole import is allowed once no call needs it.

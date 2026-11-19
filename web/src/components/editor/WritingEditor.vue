@@ -4,7 +4,7 @@ import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { createDocumentProjection } from '../../composables/visual-post/projection'
 import { insertSourceTable } from '../../composables/visual-post/source-table'
 import type { LspConfig } from '../../composables/useCodemirror'
-import { runSourceCommand } from '../../editor/visual/source-commands'
+import { runSourceCommand, type SourceCommand } from '../../editor/visual/source-commands'
 import { createCoordinates } from '../../editor/visual/source-coordinates'
 import { encodeTableInput } from '../../editor/visual/table-content'
 import type { MediaChange } from '../../editor/visual/media-edit'
@@ -76,9 +76,12 @@ async function command(id: string) {
     if (id === 'linebreak') { visual.value?.run({ kind: 'break' }); return }
   }
   if (id === 'paragraph') { sourceParagraph(); return }
-  const result = runSourceCommand(id === 'linebreak' ? { kind: 'linebreak' } : { kind: 'snippet', id }, remembered, session)
+  const sourceCommand: SourceCommand = id === 'linebreak' ? { kind: 'linebreak' } : { kind: 'snippet', id }
+  // The writing view applies its commands itself, so they pass its guards; a refusal is reported by the view.
+  if (mode.value === 'visual') { await visual.value?.current(); if (active) visual.value?.sourceCommand(sourceCommand, remembered); return }
+  const result = runSourceCommand(sourceCommand, remembered, session)
   if (result.kind === 'rejected') editRejected(result)
-  else { remembered = result.selectionAfter; if (mode.value === 'source') source.value?.focus() }
+  else { remembered = result.selectionAfter; source.value?.focus() }
 }
 // The Typst view stays mounted and reports its caret on every change, also while the writing view is shown,
 // so its style is read only while it is shown, from the caret's line alone.

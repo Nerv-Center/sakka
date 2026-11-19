@@ -21,6 +21,8 @@ import { overPasteLimit, parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
 import { gluesMarker } from './marker-guard'
 import { breaksSakkaImport } from './import-guard'
+import { closeTransaction, emptyBlockAt, openBlock, selectionIntoOpened } from './paragraph-opening'
+import { planSourceCommand, type SourceCommand } from './source-commands'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
 import { rawBytes } from './raw-text'
 import type { MediaItem, PasteMode } from './editor-host'
@@ -64,6 +66,12 @@ export interface VisualEditorAdapter {
   mediaState(block: number): MediaControlState | undefined
   /** Resolves once the installed view is at the session's revision and no composition runs; at once when it already is. */
   current(): Promise<void>
+  /**
+   * Runs a toolbar list, quote, rule or snippet command at raw `selected` as its own undo step, through the same
+   * guards as every other edit. In an empty block where no paragraph starts, the command first writes the
+   * missing paragraph breaks and acts on that new line. Refusals are reported.
+   */
+  sourceCommand(command: SourceCommand, selected: RawSelection): boolean
   /** Focuses the view, or once the pending parse makes it editable again; `'start'` first puts the caret at the start of the body. */
   focus(at?: 'start'): void
 }
@@ -588,6 +596,17 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
    * Applies a planned media edit as its own undo step. It is not `committing`: the session's
    * subscription keeps the planned selection pending and installs the parsed projection when it arrives.
    */
+  function sourceCommand(command: SourceCommand, selected: RawSelection): boolean {
+    if (destroyed || composition) return false
+    const snapshot = session.snapshot(), projection = frame.projection
+    if (projection.revision !== snapshot.revision) { report('stale_revision'); return false }
+    const block = selected.anchor === selected.head ? emptyBlockAt(projection, selected.head) : undefined
+    const opened = block && openBlock(projection, snapshot, block)
+    if (!opened) return transactOutside(planSourceCommand(command, selected, snapshot))
+    const planned = planSourceCommand(command, selectionIntoOpened(opened, selected), opened.snapshot)
+    if ('kind' in planned) return transactOutside({ ...planned, revision: snapshot.revision })
+    return transactOutside(closeTransaction(opened, planned) ?? { kind: 'rejected', revision: snapshot.revision, code: 'unsupported_edit' })
+  }
   function transactOutside(plan: DocumentTransaction | EditRejected): boolean {
     if ('kind' in plan) { options.onRejected?.(plan); return false }
     session.closeHistoryGroup(); remember(session.snapshot().document.body, frame.projection)
@@ -711,7 +730,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, selectedText, link, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, afterCaret, changeMedia, removeMedia,
+  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, selectedText, link, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, afterCaret, changeMedia, removeMedia, sourceCommand,
     mediaState(block) {
       const node = frame.projection.nodes[block]
       return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined

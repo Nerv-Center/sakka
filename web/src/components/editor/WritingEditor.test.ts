@@ -766,3 +766,22 @@ it('reads the Typst caret line for the paragraph style only while the Typst view
   wrapper.findComponent({ name: 'ManagedSourceEditor' }).vm.$emit('selection', caret(0)); await flushPromises()
   expect(toolbar.props('blockStyle')).toBe('paragraph')
 })
+
+describe('toolbar commands next to the hidden sakka.typ import', () => {
+  const IMPORT = '#import "sakka.typ": media'
+  const importOnly = (): Projection => ({ revision: 0, mode: 'visual', byteLength: IMPORT.length, diagnostics: [],
+    nodes: [{ kind: 'opaque', range: { from: 0, to: IMPORT.length }, reason: 'unsupported_syntax' }],
+    sakkaImport: { range: { from: 0, to: IMPORT.length }, itemsEnd: IMPORT.length, names: ['media'], wildcard: false } })
+  it.each([
+    ['ul', `${IMPORT}\n\n- `],
+    ['hr', `${IMPORT}\n\n#line(length: 100%)\n`],
+    ['quote', `${IMPORT}\n\n#quote[]`],
+  ])('%s in a body holding only the import writes on a line of its own', async (id, expected) => {
+    parsed.projection = importOnly()
+    const wrapper = mountEditor({}, { body: IMPORT, visual: true })
+    await flushPromises()
+    const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+    toolbar.vm.$emit('remember'); toolbar.vm.$emit('command', id); await flushPromises()
+    expect((wrapper.props('session') as SourceSession).snapshot().document.body).toBe(expected)
+  })
+})

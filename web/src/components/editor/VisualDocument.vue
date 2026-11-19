@@ -13,6 +13,7 @@ import type { EditorMediaOperations, MediaSelection, PasteMode } from '../../edi
 import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../../editor/visual/types'
 import type { MediaInsert } from '../../editor/visual/media-insert'
 import type { MediaChange } from '../../editor/visual/media-edit'
+import type { SourceCommand } from '../../editor/visual/source-commands'
 import { createUploadQueue, uploadableFiles, uploadNames, type UploadQueue, type UploadSlot } from '../../editor/visual/media-uploads'
 import { dropBoundary, uploadPlugin, uploadPluginKey, type UploadView } from '../../editor/visual/tiptap-upload-view'
 import type { EditorView } from '@tiptap/pm/view'
@@ -245,6 +246,7 @@ defineExpose({ composing, run, link,
   uploadAfterCaret,
   changeMedia: (block: number, change: MediaChange) => bridge?.changeMedia(block, change) ?? false,
   removeMedia: (block: number) => bridge?.removeMedia(block) ?? false,
+  sourceCommand: (command: SourceCommand, selection: RawSelection) => bridge?.sourceCommand(command, selection) ?? false,
   mediaState: (block: number) => bridge?.mediaState(block),
   current: () => bridge?.current() ?? Promise.resolve(),
   settled: () => bridge?.settled() ?? Promise.resolve(),
