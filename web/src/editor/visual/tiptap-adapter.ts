@@ -9,6 +9,7 @@ import type { Editor } from '@tiptap/core'
 import { modKey } from './shortcut-keys'
 import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
 import { present, presentMarks, type VisualBlock, type VisualFrame, type VisualRun } from './tiptap-presentation'
@@ -174,6 +175,17 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
    * (or the one that does is not an atom and has no run), no later block has a run, and no block ends
    * at or before the caret, or the last one that does is not an atom and has no run.
    */
+  /**
+   * The start of the body as a caret, never a block selected whole: the first text position when the
+   * first block holds text, otherwise a gap caret before the leading picture, Typst block, table or rule,
+   * where an arrow key would put it. Undefined when neither exists.
+   */
+  function startOf(doc: PMNode): Selection | undefined {
+    const text = doc.firstChild?.isAtom ? null : Selection.findFrom(doc.resolve(0), 1, true)
+    if (text) return text
+    const $start = doc.resolve(0)
+    return GapCursor.valid($start) ? new GapCursor($start) : undefined
+  }
   function caretBeside(transaction: Transaction, next: VisualFrame, raw: number): boolean {
     const runIn = (block: VisualBlock) => next.runs.find(item => item.from >= block.from && item.to <= block.to)
     const containing = next.blocks.find(block => block.source.from <= raw && raw < block.source.to)
@@ -710,7 +722,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
     settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
     focus(at) {
-      if (at === 'start' && !composition) originalDispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)).scrollIntoView())
+      const start = at === 'start' && !composition ? startOf(editor.state.doc) : undefined
+      if (start) originalDispatch(editor.state.tr.setSelection(start).scrollIntoView())
       if (editor.isEditable) view.focus(); else refocus = true
     },
     restoreSelection(selected) {
