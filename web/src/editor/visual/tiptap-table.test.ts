@@ -167,7 +167,9 @@ describe('exact synced table presentation', () => {
     parse({ ...f.projection, revision: 1 })
     expect(editor.view.dom.querySelector('[aria-readonly="true"]')?.textContent).toContain('0012')
     expect(editor.view.dom.textContent).toContain('=SUM(A1)')
-    expect(editor.isEditable).toBe(false)
+    // The view stays editable for selecting or deleting the table; its data is an atom block, not text a key can change.
+    expect(editor.isEditable).toBe(true)
+    expect(editor.state.doc.child(0).type.spec.atom).toBe(true)
     expect(session.snapshot().document.body).toBe(body)
   })
   it('uses a direct source fallback when refreshed CSV width differs from the unchanged source columns', async () => {
@@ -206,7 +208,8 @@ describe('exact synced table presentation', () => {
     expect(editor.view.dom.querySelector('.visual-table-error')?.hasAttribute('hidden')).toBe(true)
     expect(bridge.table({ kind: 'style', preset: 'grid' }, 0)).toBe(true)
     expect(session.snapshot().document.body).toContain('stroke: 0.5pt + luma(78%)')
-    expect(editor.isEditable).toBe(false)
+    expect(editor.isEditable).toBe(true)
+    expect(editor.state.doc.child(0).type.spec.atom).toBe(true)
     expect(bridge.undo()).toBe(true)
     expect(session.snapshot().document.body).toBe(body)
     expect(session.snapshot().document.tableSources).toEqual([binding])

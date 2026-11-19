@@ -149,7 +149,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if (!placed) transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
     }
     if (transaction.docChanged || transaction.selectionSet) originalDispatch(transaction.setMeta('addToHistory', false))
-    const editable = next.projection.mode === 'visual' && next.runs.length > 0
+    // A body holding only pictures or Typst boxes stays editable: a writer selects and deletes them, or types beside them.
+    const editable = next.projection.mode === 'visual'
     const turnedOn = editable && !editor.isEditable, wanted = refocus
     if (editor.isEditable !== editable) editor.setEditable(editable, false)
     // The record is for this install only: a later one must not pull focus into the editor.
