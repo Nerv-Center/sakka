@@ -167,6 +167,15 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     return true
   }
   /**
+   * The start of the body as a caret, never a block selected whole: the first text position when the
+   * first block holds text, otherwise a gap caret before the leading picture, Typst block, table or rule,
+   * where an arrow key would put it. Undefined when the first block holds no text position either.
+   */
+  function startOf(doc: PMNode): Selection | undefined {
+    if (doc.firstChild?.isAtom) return new GapCursor(doc.resolve(0))
+    return Selection.findFrom(doc.resolve(0), 1, true) ?? undefined
+  }
+  /**
    * Places a raw caret that maps to no run:
    * - inside a block's source: the block selected whole when it is an atom, else the start of its first run;
    * - otherwise the start of the first run in the first block that starts at or after the caret;
@@ -175,17 +184,6 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
    * (or the one that does is not an atom and has no run), no later block has a run, and no block ends
    * at or before the caret, or the last one that does is not an atom and has no run.
    */
-  /**
-   * The start of the body as a caret, never a block selected whole: the first text position when the
-   * first block holds text, otherwise a gap caret before the leading picture, Typst block, table or rule,
-   * where an arrow key would put it. Undefined when neither exists.
-   */
-  function startOf(doc: PMNode): Selection | undefined {
-    const text = doc.firstChild?.isAtom ? null : Selection.findFrom(doc.resolve(0), 1, true)
-    if (text) return text
-    const $start = doc.resolve(0)
-    return GapCursor.valid($start) ? new GapCursor($start) : undefined
-  }
   function caretBeside(transaction: Transaction, next: VisualFrame, raw: number): boolean {
     const runIn = (block: VisualBlock) => next.runs.find(item => item.from >= block.from && item.to <= block.to)
     const containing = next.blocks.find(block => block.source.from <= raw && raw < block.source.to)
