@@ -167,7 +167,9 @@ async function signedIn() {
   else if (current.dirty.value) await automatic.value?.flush()
 }
 function closeModal() { modal.value = null; pendingMove.value = undefined }
-function openSettings() { openedAddress = { category: category.value, slug: addressSlug.value }; addressInUse.value = false; pendingMove.value = undefined; modal.value = 'settings' }
+/** The category Article settings shows: the saved post's, which another tab may have changed, else the one chosen here. */
+const settingsCategory = computed(() => owner.value?.saved.value?.location.category ?? category.value)
+function openSettings() { openedAddress = { category: settingsCategory.value, slug: addressSlug.value }; addressInUse.value = false; pendingMove.value = undefined; modal.value = 'settings' }
 /** Whether the post has the title and category publishing needs; says which is missing otherwise. */
 async function readyToPublish() {
   await settled(); if (!active || !actions.value) return false
@@ -237,33 +239,40 @@ async function unpublish() {
 }
 /**
  * Done in Article settings. An address the author did not edit stays as it is. A post never saved takes the typed
- * address on its first save, a saved post moves at once, and a post with a live copy asks first.
+ * address on its first save, a saved post moves at once, and a post with a live copy asks first. The other settings
+ * apply only once a move succeeded, so a move that fails changes nothing.
  */
 async function applySettings(value: { location: AddressInput; metadata: Partial<PostEditableMetadata> }) {
   if (!owner.value) return
   addressInUse.value = false
-  const changed = changedLocation(openedAddress, value.location)
   const current = owner.value.saved.value?.location ?? props.file?.location
+  let changed = changedLocation(openedAddress, value.location)
+  // A post with an address keeps its slug when the field is left blank; a post never saved follows its title again.
+  if (changed && current && !changed.slug) changed = changedLocation(openedAddress, { category: changed.category, slug: openedAddress.slug })
   if (changed && current && liveCopy.value) { pendingMove.value = { from: { category: current.category, slug: current.slug }, to: changed, metadata: value.metadata }; return }
-  editMetadata(value.metadata)
-  if (changed && !current) {
+  if (changed && current) { if (!await move(changed)) return }
+  else if (changed) {
     if (changed.slug !== openedAddress.slug) typedSlug.value = changed.slug || null
     if (changed.category !== openedAddress.category) category.value = changed.category
   }
-  if (changed && current && !await move(changed)) return
+  editMetadata(value.metadata)
   closeModal()
 }
-/** Move post in Change address?: applies the settings and moves the post. Article settings stays open unless the move succeeded. */
+/** Move post in Change address?: moves the post, then applies the other settings. Article settings stays open unless the move succeeded. */
 async function confirmMove() {
   const pending = pendingMove.value
   if (!pending || blocked.value) return
-  editMetadata(pending.metadata)
   const moved = await move(pending.to)
   pendingMove.value = undefined
-  if (moved) closeModal()
+  if (!moved) return
+  editMetadata(pending.metadata)
+  closeModal()
 }
 const isAddressInUse = (reason: unknown) => reason instanceof HttpError && reason.status === 409 && reason.code === 'address_in_use'
-/** Moves the post to `to`, saving it first when the server does not hold the text on screen. A taken address shows under the Address field. */
+/**
+ * Moves the post to `to`, saving it first when the server does not hold the text on screen. A move refused because
+ * `to` is taken shows under the Address field; a refused save shows its own notice.
+ */
 async function move(to: AddressInput): Promise<boolean> {
   const current = owner.value
   if (!current) return false
@@ -272,7 +281,7 @@ async function move(to: AddressInput): Promise<boolean> {
     if (current.pendingSave.value || current.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return false }
     if (!current.saved.value || current.dirty.value) {
       const result = await current.save(creation())
-      if (result?.kind !== 'saved') { addressInUse.value = result?.code === 'address_in_use'; return false }
+      if (result?.kind !== 'saved') return false
     }
     const saved = current.saved.value!
     const result = await movePostDocument(saved.postId, saved.draftRevision, to.category, to.slug)
@@ -547,7 +556,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       </template>
       <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
     </section>
-    <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="category" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked"
+    <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked"
       :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
     <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>

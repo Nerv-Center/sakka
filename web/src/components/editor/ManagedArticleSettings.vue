@@ -17,7 +17,7 @@ function apply() { emit('apply', { location: { category: category.value, slug: s
 <template>
   <ManagedEditorDialog :title="t('settings.title')" :close-label="t('dialog.close', { title: t('settings.title').toLowerCase() })" @close="emit('close')">
     <form @submit.prevent="apply">
-      <label>{{ t('settings.address') }}<span class="address-field"><span class="address-prefix">/{{ category }}/</span><input v-model="slug" required
+      <label>{{ t('settings.address') }}<span class="address-field"><span class="address-prefix">/{{ category }}/</span><input v-model="slug" :required="saved"
         :aria-invalid="addressInUse || undefined" :aria-describedby="addressInUse ? addressErrorId : undefined" @input="emit('addressEdited')"></span></label>
       <p v-if="addressInUse" :id="addressErrorId" class="field-error address-error">{{ t('settings.addressInUse') }}</p>
       <label v-if="categories.length > 1">{{ t('settings.category') }}<select v-model="category" @change="emit('addressEdited')"><option v-for="item in categories" :key="item.slug" :value="item.slug">{{ item.name }}</option></select></label>

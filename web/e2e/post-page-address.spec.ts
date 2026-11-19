@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test'
 import { createDocumentStore, reloadStored, startFixtureServer, type DocumentStore } from './support/visual-writing'
-import { routePostPageApi, type RecordedRequest } from './support/post-page'
+import { routePostPageApi, type PostPageApi, type RecordedRequest } from './support/post-page'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
-let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore, requests: RecordedRequest[]
+let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore, requests: RecordedRequest[], api: PostPageApi
 test.use({ channel: 'chromium' })
 test.beforeAll(async () => { server = await startFixtureServer(output); baseURL = server.baseURL })
 test.afterAll(async () => { await server.close() })
-test.beforeEach(async ({ page }) => { store = createDocumentStore(); ({ requests } = await routePostPageApi(page, store)) })
+test.beforeEach(async ({ page }) => { store = createDocumentStore(); api = await routePostPageApi(page, store); ({ requests } = api) })
 const creates = () => requests.filter(request => request.method === 'POST' && request.path.endsWith('/post-documents'))
 const updates = () => requests.filter(request => request.method === 'PUT' && /\/post-documents\/[^/]+$/.test(request.path))
 const moves = () => requests.filter(request => request.method === 'PUT' && request.path.endsWith('/location'))
@@ -35,4 +35,41 @@ test('the address follows the title until it is edited', async ({ page }) => {
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   await expect(page.getByRole('dialog', { name: 'Article settings' }).getByRole('textbox', { name: 'Address' })).toHaveValue('my-big-trip')
   expect(moves()).toEqual([])
+})
+
+test('a published post asks before it moves, and the new address is stored', async ({ page }) => {
+  await page.goto(`${baseURL}/visual-writing-editor.html?published`)
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await page.getByRole('button', { name: 'Article settings' }).first().click()
+  const settings = page.getByRole('dialog', { name: 'Article settings' })
+  await settings.getByRole('textbox', { name: 'Address' }).fill('a-story-east')
+  await settings.getByRole('button', { name: 'Done' }).click()
+  const question = page.getByRole('dialog', { name: 'Change address?' })
+  await expect(question.locator('dl > div')).toHaveText(['Current address/journal/a-story', 'New address/journal/a-story-east'])
+  expect(moves()).toEqual([])
+  await question.getByRole('button', { name: 'Move post' }).click()
+  await expect(question).toHaveCount(0)
+  await expect(settings).toHaveCount(0)
+  expect(moves()).toHaveLength(1)
+  expect(moves()[0]!.body).toMatchObject({ category: 'journal', slug: 'a-story-east' })
+  await reloadStored(page, baseURL)
+  await page.getByRole('button', { name: 'Article settings' }).first().click()
+  await expect(page.getByRole('dialog', { name: 'Article settings' }).getByRole('textbox', { name: 'Address' })).toHaveValue('a-story-east')
+})
+
+test('a taken address shows Address in use under the field and nothing moves', async ({ page }) => {
+  api.takeAddress('journal', 'taken')
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await page.getByRole('button', { name: 'Article settings' }).first().click()
+  const settings = page.getByRole('dialog', { name: 'Article settings' })
+  const field = settings.getByRole('textbox', { name: 'Address' })
+  await field.fill('taken')
+  await settings.getByRole('button', { name: 'Done' }).click()
+  await expect(settings.getByText('Address in use', { exact: true })).toBeVisible()
+  await expect(field).toHaveAttribute('aria-invalid', 'true')
+  await expect(settings).toBeVisible()
+  expect(moves()).toHaveLength(1)
+  expect(moves()[0]!.body).toMatchObject({ category: 'journal', slug: 'taken' })
+  expect(store.latest()?.location.slug).not.toBe('taken')
 })

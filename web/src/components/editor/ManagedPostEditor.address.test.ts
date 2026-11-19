@@ -212,3 +212,121 @@ it('names pasted pictures after the saved address', async () => {
   owner.editMetadata({ title: 'Night market' })
   expect(media.namePrefix!()).toBe('a-story')
 })
+
+it('a refused save before a move shows the page notice and no field error', async () => {
+  const file = markRaw({ location: { space: 'blog', category: 'journal', slug: 'story' }, document: postFixture().document, sourceHash: 'captured' })
+  hoisted.transport = async () => { throw addressInUse() }
+  const { wrapper } = await mountEditor(undefined, file, real)
+  await openSettings(wrapper)
+  await addressField(wrapper).setValue('new-story')
+  await done(wrapper)
+  expect(movePostDocument).not.toHaveBeenCalled()
+  expect(settings(wrapper).exists()).toBe(true)
+  expect(settings(wrapper).find('.field-error').exists()).toBe(false)
+  expect(addressField(wrapper).attributes('aria-invalid')).toBeUndefined()
+  expect(notice(wrapper)).toBe('This address is already in use. Change it in Article settings.')
+})
+
+it('a post never saved can leave the address empty, and its first save still sends no slug', async () => {
+  const flights = recordSaves()
+  const { wrapper, owner } = await mountEditor(undefined, undefined, real)
+  owner.editMetadata({ title: '東京の夜市' })
+  await openSettings(wrapper)
+  expect((addressField(wrapper).element as HTMLInputElement).value).toBe('')
+  expect(addressField(wrapper).attributes('required')).toBeUndefined()
+  await settings(wrapper).findAll('input')[1]!.setValue('night')
+  await done(wrapper)
+  expect(settings(wrapper).exists()).toBe(false)
+  expect(owner.snapshot.value.document.metadata.tags).toEqual(['night'])
+  await clickSave(wrapper)
+  expect(flights[0]!.creation).toEqual({ category: 'journal' })
+})
+
+it('a saved post needs an address', async () => {
+  recordSaves()
+  const { wrapper } = await mountEditor(markRaw(postFixture()), undefined, real)
+  await openSettings(wrapper)
+  expect(addressField(wrapper).attributes('required')).toBeDefined()
+})
+
+it('a blank address on a saved post counts as not edited', async () => {
+  recordSaves()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()), undefined, real)
+  await openSettings(wrapper)
+  await addressField(wrapper).setValue('   ')
+  await done(wrapper)
+  expect(movePostDocument).not.toHaveBeenCalled()
+  expect(settings(wrapper).exists()).toBe(false)
+  expect(owner.saved.value?.location.slug).toBe('a-story')
+})
+
+it('a failed Move post leaves the other settings unapplied, and Cancel keeps them so', async () => {
+  recordSaves()
+  vi.mocked(movePostDocument).mockRejectedValueOnce(addressInUse())
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState()), undefined, real)
+  await openSettings(wrapper)
+  await addressField(wrapper).setValue('taken')
+  await settings(wrapper).findAll('input')[1]!.setValue('market')
+  await done(wrapper)
+  await actionButton(changeAddress(wrapper), 'Move post').trigger('click'); await flushPromises()
+  expect(settings(wrapper).get('.field-error').text()).toBe('Address in use')
+  expect(owner.snapshot.value.document.metadata.tags).toEqual([])
+  await settings(wrapper).findAll('.modal-actions button').find(button => button.text() === 'Cancel')!.trigger('click'); await flushPromises()
+  expect(settings(wrapper).exists()).toBe(false)
+  expect(owner.snapshot.value.document.metadata.tags).toEqual([])
+})
+
+it('a failed immediate move leaves the other settings unapplied', async () => {
+  recordSaves()
+  vi.mocked(movePostDocument).mockRejectedValueOnce(new Error('offline'))
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()), undefined, real)
+  await openSettings(wrapper)
+  await addressField(wrapper).setValue('night-market')
+  await settings(wrapper).findAll('input')[1]!.setValue('market')
+  await done(wrapper)
+  expect(settings(wrapper).exists()).toBe(true)
+  expect(notice(wrapper)).toBe('offline')
+  expect(owner.snapshot.value.document.metadata.tags).toEqual([])
+})
+
+it('a scheduled post with no live version moves at once', async () => {
+  recordSaves()
+  const scheduled = { ...publishedState('scheduled'), publishedRevision: null, liveVersion: null }
+  scheduled.status = { ...scheduled.status, live: null }
+  const { wrapper } = await mountEditor(markRaw(scheduled), undefined, real)
+  await openSettings(wrapper)
+  await addressField(wrapper).setValue('night-market')
+  await done(wrapper)
+  expect(changeAddress(wrapper)).toBeUndefined()
+  expect(movePostDocument).toHaveBeenCalledExactlyOnceWith(ids.post, '1', 'journal', 'night-market')
+})
+
+it('a published post opened from its file asks first, saves at the file address, then moves', async () => {
+  const live = publishedState()
+  const file = markRaw({ location: { space: 'blog', category: 'journal', slug: 'story' }, document: postFixture().document, sourceHash: 'captured', status: live.status })
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); expect(movePostDocument).not.toHaveBeenCalled(); return { ...live, document: file.document, location: file.location } }
+  const { wrapper, owner } = await mountEditor(undefined, file, real)
+  await openSettings(wrapper)
+  await addressField(wrapper).setValue('new-story')
+  await done(wrapper)
+  expect(flights).toEqual([])
+  const dialog = changeAddress(wrapper)!
+  expect(dialog.findAll('dl > div').map(line => line.get('dd').text())).toEqual(['/journal/story', '/journal/new-story'])
+  await actionButton(dialog, 'Move post').trigger('click'); await flushPromises()
+  expect(flights.map(flight => flight.creation)).toEqual([{ category: 'journal', slug: 'story', file: { sourceHash: 'captured' } }])
+  expect(movePostDocument).toHaveBeenCalledExactlyOnceWith(ids.post, '1', 'journal', 'new-story')
+  expect(owner.saved.value?.location.slug).toBe('new-story')
+  expect(settings(wrapper).exists()).toBe(false)
+})
+
+it('after taking a version moved to another category, editing only the slug moves within that category', async () => {
+  recordSaves()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()), undefined, real)
+  expect(await owner.resolveConflict({ ...postFixture(), location: { space: 'blog', category: 'notes', slug: 'x' } })).toBe(true)
+  await openSettings(wrapper)
+  expect(settings(wrapper).text()).toContain('/notes/')
+  await addressField(wrapper).setValue('y')
+  await done(wrapper)
+  expect(movePostDocument).toHaveBeenCalledExactlyOnceWith(ids.post, '1', 'notes', 'y')
+})
