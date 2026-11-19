@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { AllSelection } from '@tiptap/pm/state'
+import { AllSelection, NodeSelection } from '@tiptap/pm/state'
 import { destroyFixtures, fixture, key } from './tiptap-adapter-test-support'
 import { parseBody } from './syntax-test-parser'
 
@@ -23,6 +23,12 @@ describe('a body holding only Typst the writing view draws as a box', () => {
     reparse()
     expect(editor.isEditable).toBe(true)
     selectAllAndDelete(editor)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe('')
+  })
+  it('deletes the box selected whole', () => {
+    const { editor, body, rejected } = open('#custom[keep]')
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0))); key(editor, 'Delete')
     expect(rejected).not.toHaveBeenCalled()
     expect(body()).toBe('')
   })
