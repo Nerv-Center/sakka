@@ -456,3 +456,36 @@ describe('typed spaces', () => {
     expect(typeSlowly(`a${space}${space}`, 'b')).toBe(`a${space} b` + next)
   })
 })
+
+describe('text typed into an empty block where no paragraph starts', () => {
+  const IMPORT = '#import "sakka.typ": media'
+  /** The writing view's projection of a body holding only the import: the import block and the empty block after it. */
+  function importOnly(revision = 0): Projection {
+    const end = bytes(IMPORT)
+    return { revision, mode: 'visual', byteLength: end, diagnostics: [],
+      nodes: [{ kind: 'opaque', range: range(0, end), reason: 'unsupported_syntax' }, { kind: 'editable', range: range(end, end), text: '' }],
+      sakkaImport: { range: range(0, end), itemsEnd: end, names: ['media'], wildcard: false } }
+  }
+  it('treats spaces and tabs on a blank line as part of the paragraph break', () => {
+    const body = 'A\n \t\n', owner = session(body)
+    const node: EditableNode = { kind: 'editable', range: range(5, 5), text: '' }
+    const projection: Projection = { revision: 0, mode: 'visual', byteLength: 5, diagnostics: [],
+      nodes: [{ kind: 'editable', range: range(0, 1), text: 'A' }, { kind: 'opaque', range: range(1, 5), reason: 'paragraph_separator' }, node] }
+    apply(owner, projection, { ...target(node, undefined, 0), kind: 'replace', text: 'x' })
+    expect(owner.snapshot().document.body).toBe('A\n \t\nx')
+  })
+  it('advances the first key locally, so the next keys land before any parse', () => {
+    const owner = session(IMPORT)
+    let projection = importOnly()
+    for (const value of 'Hello') {
+      const node = projection.nodes.at(-1) as EditableNode, run = inlineNodes(node)[0] as LiteralRun
+      const change = apply(owner, projection, { ...target(node, run, run.text.length), kind: 'replace', text: value, historyGroup: 'typing' })
+      const local = advanceLiteralProjection(projection, change)
+      expect(local).not.toHaveProperty('kind', 'needsParse')
+      projection = local as Projection
+    }
+    expect(owner.snapshot().document.body).toBe(`${IMPORT}\n\nHello`)
+    expect(projection.nodes.map(node => node.kind === 'editable' ? node.text : node.kind)).toEqual(['opaque', 'opaque', 'Hello'])
+    expect(projection.sakkaImport?.range).toEqual(range(0, bytes(IMPORT)))
+  })
+})

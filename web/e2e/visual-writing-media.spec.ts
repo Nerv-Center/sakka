@@ -318,6 +318,19 @@ test('the sakka.typ import stays out of the writing view through edits around it
   await expect(page.getByRole('textbox', { name: 'Typst source', exact: true })).toContainText(imported)
 })
 
+test('fast typing into a post holding only the sakka.typ import keeps every key', async ({ page }) => {
+  type FixtureWindow = Window & { managedFixture: { snapshot(): { document: { body: string } } | undefined } }
+  const current = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+  const imported = '#import "sakka.typ": media'
+  store.record(postFixture(documentFixture(imported)))
+  await reloadStored(page, baseURL)
+  const editor = page.getByRole('textbox', { name: 'Document body' })
+  await editor.locator('p').click()
+  await page.keyboard.type('Harbour notes')
+  await expect.poll(current).toBe(`${imported}\n\nHarbour notes`)
+  await expect(editor.locator('p')).toHaveText('Harbour notes')
+})
+
 test('Remove deletes the image block', async ({ page }) => {
   const { editor, controls } = await selectPicture(page, '#import "sakka.typ": media\n\nBefore.\n\n#media("blog/wing.png", alt: "The east wing")\n\nAfter.')
   await controls.getByRole('button', { name: 'Remove' }).click()

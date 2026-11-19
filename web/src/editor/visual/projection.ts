@@ -1,5 +1,5 @@
 import { paragraphEdit } from './paragraph-edit'
-import { closeTransaction, intoOpened, openBlock } from './paragraph-opening'
+import { closeTransaction, emptyBlockAt, intoOpened, openBlock, openProjection } from './paragraph-opening'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { editMapper, flattenTables, isTable } from './table-projection'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
@@ -214,6 +214,15 @@ export function advanceLiteralProjection(projection: Projection, change: Applied
   if (change.edits.length === 0) return { ...projection, revision: change.revision }
   if (change.origin !== 'visual' || change.edits.length !== 1) return needsParse
   const edit = change.edits[0]!
+  // Text typed into an empty block where no paragraph starts writes the missing paragraph breaks
+  // first: the block moves after them and the text is advanced as typed into it there.
+  const lead = /^(?:\r\n|\n|\r)+/.exec(edit.insert)?.[0]
+  if (lead) {
+    const block = edit.range.from === edit.range.to ? emptyBlockAt(projection, edit.range.from) : undefined
+    if (!block) return needsParse
+    const at = edit.range.from + size(lead)
+    return advanceLiteralProjection(openProjection(projection, block, lead), { ...change, edits: [{ range: point(at), expected: '', insert: edit.insert.slice(lead.length) }] })
+  }
   const candidates: { node: EditableNode; run: LiteralRun; from: number; to: number }[] = []
   for (const node of projection.nodes) {
     if (node.kind !== 'editable' || !capabilities(node).includes('replace')) continue
