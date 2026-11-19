@@ -214,6 +214,16 @@ it('flush saves at once and resolves after the save', async () => {
   automatic.dispose()
 })
 
+it('flush sends at once when the host asks, even with no change waiting', async () => {
+  const { automatic, change, save } = fixture({ save: async () => save.mock.calls.length === 1 ? refused : saved })
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(1)
+  await automatic.flush()
+  expect(save).toHaveBeenCalledTimes(2)
+  automatic.dispose()
+})
+
 it('stops listening and sends nothing after dispose', async () => {
   const { automatic, change, save, listeners } = fixture()
   change()

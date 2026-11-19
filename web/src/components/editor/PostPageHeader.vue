@@ -9,6 +9,8 @@ const { t } = usePostPageI18n()
 const statusKeys = { not_saved: 'status.notSaved', saving: 'status.saving', saved: 'status.saved', failed: 'status.failed', signed_out: 'status.signedOut' } as const
 const failing = computed(() => props.saveState === 'failed' || props.saveState === 'signed_out')
 const signedOut = computed(() => props.saveState === 'signed_out')
+/** Save draft and Retry are one button, so keyboard focus stays on it when the label changes. */
+const failed = computed(() => props.saveState === 'failed')
 const statusText = computed(() => props.saveState === 'none' ? '' : t(statusKeys[props.saveState]))
 </script>
 
@@ -19,8 +21,7 @@ const statusText = computed(() => props.saveState === 'none' ? '' : t(statusKeys
       <span v-if="failing" class="save-status err" role="alert"><span class="i-carbon-warning" aria-hidden="true"></span>{{ statusText }}</span>
       <span v-else-if="statusText" class="save-status" role="status"><span v-if="saveState === 'saving'" class="spinner" aria-hidden="true"></span>{{ statusText }}</span>
       <button v-if="signedOut" type="button" @click="emit('signIn')">{{ t('header.signIn') }}</button>
-      <button v-if="saveState === 'failed'" type="button" :disabled="blocked" @click="emit('retry')">{{ t('header.retry') }}</button>
-      <button v-else type="button" :disabled="blocked || signedOut" @click="emit('save')">{{ t('header.saveDraft') }}</button>
+      <button type="button" :disabled="blocked || signedOut" @click="failed ? emit('retry') : emit('save')">{{ failed ? t('header.retry') : t('header.saveDraft') }}</button>
       <button class="primary" type="button" :disabled="primaryDisabled || signedOut" @click="emit('publish')">{{ primaryLabel === 'publish_changes' ? t('header.publishChanges') : t('header.publishNow') }}<span class="i-carbon-arrow-right" aria-hidden="true"></span></button>
     </div>
   </header>

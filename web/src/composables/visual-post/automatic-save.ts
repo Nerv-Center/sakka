@@ -79,7 +79,9 @@ export function createAutomaticSave(options: {
     async flush() {
       if (disposed) return
       if (running) await running
-      if (disposed || !(waiting || options.pending()) || !options.ready()) return
+      // The host asked for this save, so it goes out even when no change is waiting here,
+      // as after a refusal this module did not see; `ready()` still decides.
+      if (disposed || !options.ready()) return
       clear(retryTimer); retryTimer = undefined
       await start()
     },

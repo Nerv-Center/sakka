@@ -74,3 +74,16 @@ it('disables Save draft and Retry while another request runs, and the primary bu
   expect(named(wrapper, 'Save draft')!.attributes('disabled')).toBeUndefined()
   expect(wrapper.get('button.primary').attributes('disabled')).toBeUndefined()
 })
+
+it('keeps keyboard focus on Save draft when it turns into Retry', async () => {
+  const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saving', primaryLabel: 'publish_now', primaryDisabled: false, blocked: false },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }, attachTo: document.body })
+  wrappers.push(wrapper)
+  const button = named(wrapper, 'Save draft')!.element as HTMLButtonElement
+  button.focus()
+  await wrapper.setProps({ saveState: 'failed' })
+  expect(named(wrapper, 'Retry')!.element).toBe(button)
+  expect(document.activeElement).toBe(button)
+  await wrapper.setProps({ saveState: 'saved' })
+  expect(named(wrapper, 'Save draft')!.element).toBe(button)
+})

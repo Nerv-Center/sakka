@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
 import { UserInfo as UserInfoSchema } from '@/api/generated'
 import { validateResponse } from '@/api/validate'
+import { Value } from '@sinclair/typebox/value'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
@@ -50,6 +51,22 @@ export function useAuth() {
     }
   }
 
+  /**
+   * Asks the server who is signed in now, without changing the app-wide `user`: a page that
+   * found its session ended checks whether the same person signed back in. Null when nobody
+   * is signed in, the answer does not match the contract, or the request fails.
+   */
+  async function currentUserId(): Promise<string | null> {
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'include' })
+      if (!res.ok) return null
+      const json: unknown = await res.json()
+      return Value.Check(UserInfoSchema, json) ? String(json.id) : null
+    } catch {
+      return null
+    }
+  }
+
   async function ensureLoaded(): Promise<void> {
     if (!loaded) await loadUser()
   }
@@ -80,5 +97,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, loadUser, ensureLoaded, logout, onBeforeLogout }
+  return { user, isAdmin, loadUser, currentUserId, ensureLoaded, logout, onBeforeLogout }
 }

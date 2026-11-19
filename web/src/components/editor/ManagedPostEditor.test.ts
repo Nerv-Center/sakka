@@ -5,19 +5,20 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
 import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
+import type { RecoveryStorage } from '../../editor/visual/recovery'
 import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import ManagedPostEditor from './ManagedPostEditor.vue'
 import { movePostDocument } from '../../api/post-documents'
 import { HttpError, SignedOutError } from '../../api/http-error'
 
-const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
-const auth = vi.hoisted(() => ({ user: { value: null as { id: number } | null }, loadUser: async () => {} }))
+const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState>, storage: undefined as undefined | (() => RecoveryStorage) }))
+const auth = vi.hoisted(() => ({ loadUser: (() => {}) as () => Promise<void>, currentUserId: (() => {}) as () => Promise<string | null> }))
 vi.mock('../../composables/useAuth', () => ({ useAuth: () => auth }))
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
   const original = await importOriginal<typeof import('../../composables/useVisualPostDocument')>()
   const { createRecoveryStore } = await import('../../editor/visual/recovery')
   return { ...original, useVisualPostDocument: (options: Parameters<typeof original.useVisualPostDocument>[0]) =>
-    original.useVisualPostDocument({ ...options, recovery: createRecoveryStore(memoryStorage()), transport: flight => hoisted.transport(flight) }) }
+    original.useVisualPostDocument({ ...options, recovery: createRecoveryStore((hoisted.storage ?? memoryStorage)()), transport: flight => hoisted.transport(flight) }) }
 })
 vi.mock('../../api/post-documents', async importOriginal => ({
   ...await importOriginal<typeof import('../../api/post-documents')>(),
@@ -44,7 +45,7 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
 const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false }
 const wrappers: VueWrapper[] = []
-afterEach(() => { auth.user.value = null; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
+afterEach(() => { hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(movePostDocument).mockClear() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
@@ -247,63 +248,112 @@ it('an unanswered automatic save is retried with the same request id', async () 
 })
 
 const named = (wrapper: VueWrapper, name: string) => wrapper.findAll('.document-actions button').find(button => button.text() === name)
-/** The first automatic save gets no response; its automatic retry finds the session ended. */
-async function signedOutAfterRetry() {
+const located = (flight: SaveFlight) => ({ ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } })
+/** Answers each save in turn: `lost` is no answer, `signed_out` a 401, anything else a confirmed save. */
+function answers(...replies: ('lost' | 'signed_out' | 'saved')[]) {
   const flights: SaveFlight[] = []
   hoisted.transport = async flight => {
-    flights.push(flight)
-    if (flights.length === 1) throw new TypeError('Failed to fetch')
-    if (flights.length === 2) throw new SignedOutError()
-    return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } }
+    const reply = replies[flights.push(flight) - 1] ?? 'saved'
+    if (reply === 'lost') throw new TypeError('Failed to fetch')
+    if (reply === 'signed_out') throw new SignedOutError()
+    return located(flight)
   }
-  const open = vi.fn(); vi.stubGlobal('open', open)
+  return flights
+}
+/** Types a title, then lets the automatic save run with the given answers until the page shows it is signed out. */
+async function signedOut(flights: SaveFlight[], until: (wrapper: VueWrapper) => Promise<void>) {
+  vi.stubGlobal('open', vi.fn())
   const mounted = await mountWithFakeTimers()
   mounted.owner.editMetadata({ title: 'Night market' })
   await waitForAutomaticSave()
-  expect(mounted.wrapper.find('.save-status').text()).toBe('Not saved: the server did not respond.')
-  await vi.advanceTimersByTimeAsync(10_000)
-  await flushPromises()
-  expect(flights).toHaveLength(2)
+  await until(mounted.wrapper)
   expect(mounted.wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
-  await named(mounted.wrapper, 'Sign in')!.trigger('click')
-  expect(open).toHaveBeenCalledExactlyOnceWith('/login', '_blank', 'noopener')
   return { ...mounted, flights }
 }
-function signInAs(id: number) {
-  auth.loadUser = vi.fn(async () => { auth.user.value = { id } })
+/** The first automatic save gets no response; its automatic retry finds the session ended. */
+const signedOutAfterRetry = () => signedOut(answers('lost', 'signed_out'), async () => { await vi.advanceTimersByTimeAsync(10_000); await flushPromises() })
+function signInAs(id: string | null) {
+  auth.loadUser = vi.fn(async () => {})
+  auth.currentUserId = vi.fn(async () => id)
   window.dispatchEvent(new Event('focus'))
 }
 
-it('retries the pending save when the same user signs in again', async () => {
-  const { wrapper, owner, flights } = await signedOutAfterRetry()
-  signInAs(7)
+it('opens the sign-in page in a new tab', async () => {
+  // The app is served under its Vite base, as is its sign-in page.
+  vi.stubEnv('BASE_URL', '/_kanri/')
+  const { wrapper } = await signedOutAfterRetry()
+  await named(wrapper, 'Sign in')!.trigger('click')
+  expect(window.open).toHaveBeenCalledExactlyOnceWith(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener')
+  expect(window.open).toHaveBeenCalledWith('/_kanri/login', '_blank', 'noopener')
+})
+
+it('sends nothing on Save draft or Ctrl+S while signed out', async () => {
+  const { wrapper, flights } = await signedOutAfterRetry()
+  await wrapper.find('main').trigger('keydown', { key: 's', ctrlKey: true })
   await flushPromises()
-  expect(auth.loadUser).toHaveBeenCalledTimes(1)
+  expect(flights).toHaveLength(2)
+  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+})
+
+it('retries the pending save when the same user signs in again', async () => {
+  // Storage that cannot record the refusal keeps the request pending.
+  hoisted.storage = () => { const storage = memoryStorage(); return { ...storage, async write(key, value, update) { if (update?.kind === 'reject') throw new Error('Quota exceeded'); return storage.write(key, value, update) } } }
+  const flights = answers('signed_out')
+  const { wrapper, owner } = await signedOut(flights, async () => {})
+  expect(owner.pendingSave.value).toBeTruthy()
+  signInAs('7')
+  await flushPromises()
+  expect(flights).toHaveLength(2)
+  expect(flights[1]!.requestId).toBe(flights[0]!.requestId)
+  expect(owner.pendingSave.value).toBeFalsy()
+  expect(wrapper.find('.save-status').text()).toBe('Saved')
+  expect(auth.loadUser).not.toHaveBeenCalled()
+})
+
+it('saves the text at once when the same user signs in after the automatic retry found the session ended', async () => {
+  const { wrapper, owner, flights } = await signedOutAfterRetry()
+  expect(owner.pendingSave.value).toBeFalsy()
+  signInAs('7')
+  await flushPromises()
   expect(owner.failure.value).toBeNull()
-  await waitForAutomaticSave()
   expect(flights).toHaveLength(3)
   expect(flights[2]!.requested.document.metadata.title).toBe('Night market')
   expect(owner.saved.value?.document.metadata.title).toBe('Night market')
   expect(wrapper.find('.save-status').text()).toBe('Saved')
 })
 
-it('stays signed out when a different user signs in', async () => {
-  const { wrapper, owner, flights } = await signedOutAfterRetry()
-  signInAs(8)
+it('saves the text when the same user signs in after a manual Retry found the session ended', async () => {
+  const flights = answers('lost', 'signed_out')
+  const { wrapper, owner } = await signedOut(flights, async wrapper => { await named(wrapper, 'Retry')!.trigger('click'); await flushPromises() })
+  expect(owner.pendingSave.value).toBeFalsy()
+  expect(owner.dirty.value).toBe(true)
+  signInAs('7')
   await flushPromises()
-  expect(auth.loadUser).toHaveBeenCalledTimes(1)
+  expect(flights).toHaveLength(3)
+  expect(flights[2]!.requestId).not.toBe(flights[0]!.requestId)
+  expect(flights[2]!.requested.document.metadata.title).toBe('Night market')
+  expect(wrapper.find('.save-status').text()).toBe('Saved')
+})
+
+it.each([['a different user', '8'], ['nobody', null]])('stays signed out when %s signs in', async (_, id) => {
+  const { wrapper, owner, flights } = await signedOutAfterRetry()
+  signInAs(id)
+  await flushPromises()
+  expect(auth.currentUserId).toHaveBeenCalledTimes(1)
+  expect(auth.loadUser).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(120_000)
   await flushPromises()
   expect(flights).toHaveLength(2)
   expect(owner.failure.value?.code).toBe('signed_out')
   expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
   expect(named(wrapper, 'Save draft')!.attributes('disabled')).toBeDefined()
+  expect(named(wrapper, 'Sign in')).toBeDefined()
 })
 
 it('stops listening for sign-in after the page closes', async () => {
   const { wrapper } = await signedOutAfterRetry()
   wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
-  signInAs(7)
+  signInAs('7')
   await flushPromises()
-  expect(auth.loadUser).not.toHaveBeenCalled()
+  expect(auth.currentUserId).not.toHaveBeenCalled()
 })

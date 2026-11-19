@@ -105,6 +105,8 @@ function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
 const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
 async function save(retry = false) {
   await settled(); if (!active || !owner.value) return
+  // Signed out: only the same author signing back in (`signedIn`) may send this text.
+  if (owner.value.failure.value?.code === 'signed_out') return
   const missing = retry ? '' : missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
@@ -116,16 +118,19 @@ function reportSaved(result: SaveResult | undefined) {
   automatic.value?.saveSucceeded()
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
-function signIn() { window.open('/login', '_blank', 'noopener') }
-/** Back from signing in, possibly in another tab: the same user resumes saving; anyone else stays signed out here. */
+function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener') }
+/**
+ * Back from signing in, possibly in another tab. Asks who is signed in without changing the
+ * app-wide user: the same author resumes saving, anyone else leaves this page signed out.
+ */
 async function signedIn() {
   if (owner.value?.failure.value?.code !== 'signed_out') return
-  await auth.loadUser()
+  const id = await auth.currentUserId()
   const current = owner.value
-  if (!active || !current || current.failure.value?.code !== 'signed_out' || String(auth.user.value?.id) !== props.userId) return
+  if (!active || !current || current.failure.value?.code !== 'signed_out' || id !== props.userId) return
   current.clearFailure()
   if (current.pendingSave.value) await save(true)
-  else automatic.value?.resume()
+  else if (current.dirty.value) await automatic.value?.flush()
 }
 function closeModal() { modal.value = null }
 async function publish() {
