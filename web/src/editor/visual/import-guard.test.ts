@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { breaksSakkaImport } from './import-guard'
 import { projectionFixture } from './test-projections'
 import type { Projection, RawEdit } from './types'
@@ -29,6 +29,15 @@ describe('the sakka.typ import guard', () => {
   it('removes the whole import only once no picture needs it', () => {
     expect(breaksSakkaImport(projection, body, [edit(0, 28, '')])).toBe(true)
     expect(breaksSakkaImport(projection, body, [edit(0, 28, ''), edit(33, 52, '')])).toBe(false)
+  })
+  it('encodes the body only for an edit that reaches the import', () => {
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode')
+    try {
+      breaksSakkaImport(projection, body, [edit(28, 33, 'Changed')])
+      expect(encode.mock.calls.filter(([text]) => text === body)).toHaveLength(0)
+      breaksSakkaImport(projection, body, [edit(26, 26, '\n\nNote')])
+      expect(encode.mock.calls.filter(([text]) => text === body)).toHaveLength(1)
+    } finally { encode.mockRestore() }
   })
 })
 

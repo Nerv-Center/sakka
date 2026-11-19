@@ -30,8 +30,8 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
     if (start < to && end > from || start > from && start < to) return true
     if (end === from || start === to) touched = true
   }
-  const source = rawBytes(body)
   if (removed) {
+    const source = rawBytes(body)
     // A move to the top, as a picture inserted above the import makes it, writes it again first with every name it had.
     if (sorted.some(edit => edit.range.from === 0 && reimports(edit.insert, imported))) return false
     const kept = (node: ProjectionNode) => !sorted.some(edit => edit.range.from <= node.range.from && node.range.to <= edit.range.to)
@@ -40,7 +40,7 @@ export function breaksSakkaImport(projection: Projection, body: string, edits: r
     return imported.names.some(name => new RegExp(`#${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'u').test(text))
   }
   if (!touched) return false
-  const raw = applied(source, sorted)
+  const raw = applied(rawBytes(body), sorted)
   const start = mapRawOffset(from, sorted, 'after'), end = mapRawOffset(to, sorted.filter(edit => !extendsList(edit)), 'before')
   let before = start
   while (before > 0 && (raw[before - 1] === 32 || raw[before - 1] === 9)) before--

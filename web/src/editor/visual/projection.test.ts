@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { advanceLiteralProjection, inlineNodes, planVisualEdit, verifyRun } from './projection'
 import { runSourceCommand } from './source-commands'
 import { planImportTable } from './table-commands'
@@ -8,6 +8,7 @@ import type { ParsedTable } from './clipboard'
 import { createSourceSession } from './source-session'
 import { planRangeEdit, type RangePlan } from './range-edit'
 import { planPaste } from './paste-edit'
+import { openBlock } from './paragraph-opening'
 import type { PastedBlock } from './clipboard-content'
 import type { AppliedTransaction, DocumentDraft, DocumentTransaction, SourceSession } from './document-types'
 import type { ByteRange, EditableNode, LiteralRun, Projection, VisualIntent } from './types'
@@ -545,6 +546,16 @@ describe('text typed into an empty block where no paragraph starts', () => {
           media: { call: 'media', kind: 'image', source: { value: 'cat.png', valueRange: range(at + 7, end - 1) }, arguments: [], appendAt: end - 1 } }],
       sakkaImport: { range: range(0, bytes(IMPORT)), itemsEnd: bytes(IMPORT), names: ['media'], wildcard: false } }
   }
+  it('opens nothing for a block with content, without encoding the body', () => {
+    const body = `${IMPORT}\n\nText`, owner = session(body), at = bytes(`${IMPORT}\n\n`)
+    const node: EditableNode = { kind: 'editable', range: range(at, at + 4), text: 'Text' }
+    const projection: Projection = { ...importOnly(), byteLength: bytes(body), nodes: [{ kind: 'opaque', range: range(0, at), reason: 'unsupported_syntax' }, node] }
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode')
+    try {
+      expect(openBlock(projection, owner.snapshot(), node)).toBeUndefined()
+      expect(encode.mock.calls.filter(([text]) => text === body)).toHaveLength(0)
+    } finally { encode.mockRestore() }
+  })
   it('writes the paragraph breaks after text typed into an empty block that a block follows on its line', () => {
     const owner = session(`${IMPORT}\n\n#media("cat.png")`), projection = beforePicture()
     const node = projection.nodes[1] as EditableNode

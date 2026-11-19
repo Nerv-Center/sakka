@@ -79,6 +79,7 @@ export function openProjection(projection: Projection, node: EditableNode, break
 
 /** The opened body for an edit into `node`, or undefined when `node` needs no breaks or has no line ending to use. */
 export function openBlock(projection: Projection, snapshot: SourceSnapshot, node: EditableNode): Opened | undefined {
+  if (node.range.from !== node.range.to) return undefined
   const body = snapshot.document.body, raw = rawBytes(body), breaks = paragraphOpening(body, raw, node), closing = paragraphClosing(body, raw, node)
   if (breaks === undefined || closing === undefined || !breaks && !closing || projection.nodes.indexOf(node) < 0) return undefined
   const at = node.range.from, split = new TextDecoder().decode(raw.subarray(0, at)).length

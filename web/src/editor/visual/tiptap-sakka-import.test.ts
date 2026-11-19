@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AllSelection, NodeSelection } from '@tiptap/pm/state'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import type { Editor } from '@tiptap/core'
@@ -162,6 +162,16 @@ describe('the sakka.typ import in the writing view', () => {
     expect(editor.state.selection.$head.parent.textContent).toBe('Hi')
     expect(session.undo()?.document.body).toBe(start)
     expect(drawn(editor)).toEqual(['sourceMedia'])
+  })
+  it('a key typed into a paragraph encodes the body no more often with the import than without it', () => {
+    const encodes = (start: string) => {
+      const { editor } = open(start), encode = vi.spyOn(TextEncoder.prototype, 'encode')
+      try {
+        select(editor, editor.state.doc.content.size - 1); type(editor, 'X')
+        return encode.mock.calls.filter(([text]) => text === start).length
+      } finally { encode.mockRestore() }
+    }
+    expect(encodes(`${IMPORT}\n\nFirst\n\nText`)).toBe(encodes(`Intro\n\nFirst\n\nText`))
   })
   it('text typed at a caret after a closing picture becomes a paragraph after it', () => {
     const { editor, body, rejected } = open(`${IMPORT}\n\n#media("cat.png")`)
