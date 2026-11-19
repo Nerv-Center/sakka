@@ -1068,7 +1068,10 @@
         "moveToTrash": "Move to trash",
         "trashNPosts": "Trash {n} posts",
         "moveToTrashConfirmOne": "Move '{title}' to trash? You can restore it later.",
-        "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later."
+        "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later.",
+        "deleteFailed": "{n} post could not be deleted. | {n} posts could not be deleted.",
+        "moveFailed": "{n} post could not be moved. | {n} posts could not be moved.",
+        "failureLine": "{title}: {reason}"
       },
       "postsSectionBody": {
         "allPosts": "All",

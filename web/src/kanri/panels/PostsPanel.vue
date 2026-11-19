@@ -209,14 +209,31 @@ function toggleIncludeTag(tag: string) {
 
 // --- delete / move / quick-edit ---
 const postKey = (p: PostEntry) => `${p.space}/${p.category}/${p.slug}`
+// A bulk action tries every post in order; the ones that fail are listed here.
+const bulkFailures = ref<{ post: PostEntry; reason: string }[]>([])
+const bulkFailureAction = ref<'delete' | 'move'>('delete')
+
+/** Runs `action` on each post in order and returns the keys of the posts it succeeded on. */
+async function runEach(items: PostEntry[], kind: 'delete' | 'move', action: (p: PostEntry) => Promise<unknown>) {
+  bulkFailures.value = []
+  bulkFailureAction.value = kind
+  const done = new Set<string>()
+  const failures: { post: PostEntry; reason: string }[] = []
+  for (const p of items) {
+    try {
+      await action(p)
+      done.add(postKey(p))
+    } catch (e) { failures.push({ post: p, reason: toErrorMessage(e) }) }
+  }
+  bulkFailures.value = failures
+  return done
+}
+
 const deleteAction = useConfirmAction<PostEntry[]>()
 async function executeDelete() {
   await deleteAction.execute(async (items) => {
-    try {
-      for (const p of items) await deletePost(p.space, p.category, p.slug)
-      const gone = new Set(items.map(postKey))
-      posts.value = posts.value.filter(p => !gone.has(postKey(p)))
-    } catch (e) { error.value = toErrorMessage(e, 'Delete failed'); throw e }
+    const gone = await runEach(items, 'delete', p => deletePost(p.space, p.category, p.slug))
+    posts.value = posts.value.filter(p => !gone.has(postKey(p)))
   })
 }
 
@@ -226,15 +243,19 @@ async function executeMove(targetSpace: string, targetCategory: string) {
   if (!movingPosts.value) return
   moveLoading.value = true
   try {
-    for (const p of movingPosts.value) {
-      await movePost(p.space, p.category, p.slug, { target_space: targetSpace, target_category: targetCategory })
-    }
-    const moved = new Set(movingPosts.value.map(postKey))
+    const moved = await runEach(movingPosts.value, 'move', p =>
+      movePost(p.space, p.category, p.slug, { target_space: targetSpace, target_category: targetCategory }))
     for (const p of posts.value) if (moved.has(postKey(p))) { p.space = targetSpace; p.category = targetCategory }
     movingPosts.value = null
-  } catch (e) { error.value = toErrorMessage(e, 'Move failed') }
-  finally { moveLoading.value = false }
+  } finally { moveLoading.value = false }
 }
+
+const bulkFailureMessage = computed(() => t(
+  bulkFailureAction.value === 'delete' ? 'kanri.panels.postsPanel.deleteFailed' : 'kanri.panels.postsPanel.moveFailed',
+  bulkFailures.value.length,
+))
+const bulkFailureLines = computed(() => bulkFailures.value.map(({ post, reason }) =>
+  t('kanri.panels.postsPanel.failureLine', { title: post.title, reason })))
 
 async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<void> {
   const updated = await updatePost(post.space, post.category, post.slug, data)
@@ -281,6 +302,13 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
       <ErrorBanner :message="error" :dismissible="false" />
       <button class="btn-secondary" type="button" @click="load">{{ t('content.quickEditRow.retry') }}</button>
     </div>
+    <ErrorBanner
+      v-if="bulkFailures.length"
+      data-testid="kanri-posts-bulk-failures"
+      :message="bulkFailureMessage"
+      :details="bulkFailureLines"
+      @dismiss="bulkFailures = []"
+    />
     <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
     <EmptyState v-else-if="!filteredPosts.length && !error">
       <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
