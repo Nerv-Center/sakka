@@ -177,6 +177,8 @@ button span[class^='i-'] { display: inline-block; flex: none; width: 14px; heigh
 .cover-empty > span[class^='i-'] { width: 24px; height: 24px; }
 .cover-empty button { margin-top: 6px; }
 .licence :deep(.select-trigger) { width: 100%; min-height: 40px; font-size: 13px; }
+/* The dialog's field rule would put the search text under the picker's search icon. */
+.managed-dialog .licence :deep(input[role='combobox']) { margin-top: 0; padding-left: 28px; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* A 44 px tall touch target around the 20 px switch. */
 .toggle-row :deep(.toggle-switch)::after { content: ''; position: absolute; inset: -12px -4px; }
