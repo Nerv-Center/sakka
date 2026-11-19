@@ -93,17 +93,33 @@ it('Use the published version discards the draft, and Cancel changes nothing', a
   expect(wrapper.emitted('restored')).toEqual([[changedState(4, false)]])
 })
 
+/** Publishes from the Publish dialog with `note`; the publish is refused because the live copy changed. */
+async function refusedPublish(wrapper: VueWrapper, note: string) {
+  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
+  const publish = wrapper.findComponent({ name: 'PublishDialog' })
+  await publish.get('textarea').setValue(note)
+  await publish.findAll('.modal-actions button').find(button => button.text() === 'Publish')!.trigger('click'); await flushPromises()
+}
+
 it('Publish my draft sends no note', async () => {
+  hoisted.transport = vi.fn()
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  const { wrapper } = await mountEditor(markRaw(changedState()))
+  await click(wrapper, 'Show changes')
+  comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
+  expect(vi.mocked(publishPostDocument).mock.calls[0]![3]).not.toHaveProperty('note')
+})
+
+it('a note from a refused publish does not reach a later comparison', async () => {
   hoisted.transport = vi.fn()
   vi.mocked(publishPostDocument).mockRejectedValueOnce(new HttpError('Live copy changed', 409, 'live_changed'))
   vi.mocked(getLiveComparison).mockResolvedValue(comparison)
   vi.mocked(getPostDocument).mockResolvedValueOnce(changedState())
   const { wrapper } = await mountEditor(markRaw(changedState(3, false)))
-  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
-  const publish = wrapper.findComponent({ name: 'PublishDialog' })
-  await publish.get('textarea').setValue('Fixed the night shift times')
-  await publish.findAll('.modal-actions button').find(button => button.text() === 'Publish')!.trigger('click'); await flushPromises()
+  await refusedPublish(wrapper, 'Fixed the night shift times')
   expect(comparisonDialog(wrapper).props('mode')).toBe('outside')
+  comparisonDialog(wrapper).vm.$emit('close'); await flushPromises()
+  await click(wrapper, 'Show changes')
   comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
   expect(vi.mocked(publishPostDocument).mock.calls.map(call => call[3])).toEqual([{ note: 'Fixed the night shift times', expectedLiveVersion: 3 }, { expectedLiveVersion: 4 }])
 })

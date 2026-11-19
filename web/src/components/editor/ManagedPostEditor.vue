@@ -52,6 +52,8 @@ const typedSlug = ref<string | null>(null), category = ref(props.initial?.locati
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false), comparison = shallowRef<LiveComparison>()
 /** `draft` for View changes; `outside` when the live post changed outside the editor. */
 const comparisonMode = ref<'draft' | 'outside'>('draft')
+/** The version note of the refused publish that opened the comparison, sent again by Publish my draft; empty otherwise. */
+let comparisonNote = ''
 const theme = useAdminTheme()
 const auth = useAuth()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value })
@@ -214,15 +216,18 @@ async function publish(note: string, expectedLiveVersion: () => number | null) {
   await actions.value.publish(options)
   reportPublished()
   if (!active) return
-  if (actions.value.failure.value?.code === 'live_changed') await liveChanged()
+  if (actions.value.failure.value?.code === 'live_changed') await liveChanged(note)
 }
-/** A refusal because the live post changed: reload its status, so the next request names the new live version, then show the change. */
-async function liveChanged() {
+/**
+ * A refusal because the live post changed: reload its status, so the next request names the new live version, then show the change.
+ * `note` is the refused publish's version note, kept with the comparison.
+ */
+async function liveChanged(note = '') {
   const current = owner.value, saved = current?.saved.value
   if (!current || !saved) return
   try { current.updateStatus(await getPostDocument(saved.postId)) }
   catch (reason) { if (active) feedback.value = failed(reason) }
-  if (active) await compare('outside')
+  if (active) await compare('outside', note)
 }
 async function schedule() {
   if (!await readyToPublish() || !actions.value) return
@@ -235,11 +240,11 @@ function startPublish() {
   if (postStatus.value?.liveChanged) void compare('outside')
   else modal.value = 'publish'
 }
-/** Publish in the comparison: the publish dialog for the draft's changes, or the draft over the outside change, with no version note. */
+/** Publish in the comparison: the publish dialog for the draft's changes, or the draft over the outside change with the comparison's note. */
 function publishFromComparison() {
   if (comparisonMode.value === 'draft') { modal.value = 'publish'; return }
   const shown = comparison.value?.liveVersion ?? null
-  void publish('', () => shown)
+  void publish(comparisonNote, () => shown)
 }
 /** Opens the Unpublish confirmation for a published post; refused while another request runs or the author is signed out. */
 function confirmUnpublish() { if (published.value && owner.value?.saved.value && !blocked.value) modal.value = 'unpublish' }
@@ -409,9 +414,9 @@ function saveSettled(current: VisualPostDocument) {
 const isConflict = (reason: unknown) => reason instanceof HttpError && reason.status === 409
 /**
  * Opens the draft beside the live post. Sends the waiting change first, without adding a version, so "Your draft"
- * is the text on screen. A failed save still opens what the server has.
+ * is the text on screen. A failed save still opens what the server has. `note` goes with the comparison it opens.
  */
-async function compare(mode: 'draft' | 'outside') {
+async function compare(mode: 'draft' | 'outside', note = '') {
   const current = owner.value
   if (!active || !current || operationBlocked.value || (!current.saved.value && !props.file)) return
   await settled(); await saveSettled(current)
@@ -422,7 +427,7 @@ async function compare(mode: 'draft' | 'outside') {
   else if (automaticReady.value && !composing()) await automatic.value?.flush()
   const saved = current.saved.value
   if (!active || owner.value !== current || !saved) return
-  try { const value = await getLiveComparison(saved.postId); if (active) { comparison.value = value; comparisonMode.value = mode; modal.value = 'compare' } }
+  try { const value = await getLiveComparison(saved.postId); if (active) { comparison.value = value; comparisonMode.value = mode; comparisonNote = note; modal.value = 'compare' } }
   catch (reason) { if (active) feedback.value = failed(reason) }
 }
 /** Saves unsaved text first, so the discard applies to the draft on screen, then opens the live text. */
