@@ -11,7 +11,7 @@ const { t, locale } = useWritingEditorI18n()
 const ACCEPT = 'video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.ogv,.ogg'
 const TITLE_DELAY_MS = 300
 const titleId = useId(), linkId = useId(), fileLabelId = useId(), errorId = useId()
-const dialog = ref<HTMLDialogElement>(), linkInput = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), removeButton = ref<HTMLButtonElement>()
+const dialog = ref<HTMLDialogElement>(), linkInput = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), insertButton = ref<HTMLButtonElement>()
 const link = ref(''), file = ref<File>(), fileError = ref(false), title = ref<string>()
 let returnFocus: HTMLElement | undefined, titleTimer: ReturnType<typeof setTimeout> | undefined, titleRequest: AbortController | undefined
 
@@ -48,7 +48,7 @@ async function onFile(event: Event) {
   const name = picked.name.toLowerCase()
   if (!VIDEO_EXTENSIONS.some(extension => name.endsWith(extension))) { fileError.value = true; return }
   fileError.value = false; file.value = picked
-  await nextTick(); removeButton.value?.focus()
+  await nextTick(); insertButton.value?.focus()
 }
 async function removeFile() {
   file.value = undefined
@@ -80,7 +80,7 @@ onBeforeUnmount(() => { cancelTitle(); dialog.value?.close(); if (returnFocus?.i
           <span class="i-carbon-video" aria-hidden="true"></span>
           <span class="file-name">{{ file.name }}</span>
           <span class="file-size">{{ formatFileSize(file.size, locale) }}</span>
-          <button ref="removeButton" type="button" class="small" @click="removeFile">{{ t('video.remove') }}</button>
+          <button type="button" class="small" @click="removeFile">{{ t('video.remove') }}</button>
         </div>
       </template>
       <template v-else>
@@ -105,7 +105,7 @@ onBeforeUnmount(() => { cancelTitle(); dialog.value?.close(); if (returnFocus?.i
       <input ref="fileInput" class="file-input" type="file" :accept="ACCEPT" tabindex="-1" aria-hidden="true" @change="onFile">
       <div class="modal-actions">
         <button type="button" @click="emit('close')">{{ t('video.cancel') }}</button>
-        <button type="submit" class="primary" :disabled="!canInsert">{{ t('video.insert') }}</button>
+        <button ref="insertButton" type="submit" class="primary" :disabled="!canInsert">{{ t('video.insert') }}</button>
       </div>
     </form>
   </dialog>

@@ -237,11 +237,15 @@ describe('insert video dialog, further behaviour', () => {
     expect(calls).toBe(1)
   })
 
-  it('moves focus to Remove when a file is accepted', async () => {
+  it('moves focus to Insert when a file is accepted, so Enter inserts the file instead of removing it', async () => {
     const wrapper = fixture()
-    await pick(wrapper, mp4())
+    const file = mp4()
+    await pick(wrapper, file)
     await flushPromises()
-    expect(document.activeElement).toBe(button(wrapper, 'Remove')!.element)
+    expect(document.activeElement).toBe(button(wrapper, 'Insert')!.element)
+    ;(document.activeElement as HTMLButtonElement).click()
+    await flushPromises()
+    expect(wrapper.emitted('insert')).toEqual([[{ kind: 'file', file }]])
   })
 
   it('clears the refused-file alert when the link changes', async () => {
