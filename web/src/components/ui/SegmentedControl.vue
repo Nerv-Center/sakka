@@ -81,4 +81,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   opacity: 0.5;
   cursor: default;
 }
+@media (max-width: 700px) {
+  .seg-btn { min-height: 44px; }
+}
 </style>
