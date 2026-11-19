@@ -32,7 +32,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
 const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads'], setup(_, { expose }) {
-  expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {} })
+  expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
 const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor') }
@@ -493,7 +493,7 @@ it('keeps the Typst caret when an upload lands while the Typst view is open', as
     { kind: 'editable', range: range(19, 25), text: 'Second' }] }
   // The Typst view's caret is inside `#let`.
   const typst = defineComponent({ name: 'ManagedSourceEditor', inheritAttrs: false, emits: ['save', 'rejected', 'selection'], setup(_, { expose }) {
-    expose({ settled: async () => {}, composing: () => false, selection: () => caret(12), restoreSelection: () => true, focus() {} })
+    expose({ settled: async () => {}, composing: () => false, selection: () => caret(12), restoreSelection: () => true, caretLine: () => '', focus() {} })
     return () => h('div')
   } })
   let finish: (item: { name: string; url: string; size: number; kind: 'image' }) => void = () => {}
@@ -611,7 +611,7 @@ describe('focus after Insert video', () => {
     const calls: string[] = []
     let accepted = true
     const visual = defineComponent({ name: 'VisualDocument', inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection'], setup(_, { expose }) {
-      expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus: () => { calls.push('focus') },
+      expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus: () => { calls.push('focus') },
         insertMedia: () => { calls.push('insert'); return accepted }, uploadAfterCaret: () => { calls.push('upload'); return accepted } })
       return () => h('div')
     } })
@@ -745,4 +745,24 @@ describe('link dialog in the writing view', () => {
     expect(session.snapshot().document.body).toBe(body)
     expect(wrapper.findAll('[role="status"]').map(status => status.text())).toContain(refusal)
   })
+})
+
+it('reads the Typst caret line for the paragraph style only while the Typst view is shown', async () => {
+  let line = '== Harbour', reads = 0
+  const caret = (at: number) => ({ anchor: at, head: at, affinity: 'after' as const })
+  const source = defineComponent({ name: 'ManagedSourceEditor', inheritAttrs: false, emits: ['save', 'rejected', 'selection'], setup(_, { expose }) {
+    expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {}, caretLine: () => { reads++; return line } })
+    return () => h('div')
+  } })
+  const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview: markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} }), media: testMedia },
+    global: { stubs: { VisualDocument: stubs.VisualDocument, ManagedSourceEditor: source } }, attachTo: document.body })
+  wrappers.push(wrapper)
+  const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+  wrapper.findComponent({ name: 'ManagedSourceEditor' }).vm.$emit('selection', caret(0))
+  expect(reads).toBe(0)
+  toolbar.vm.$emit('mode'); await flushPromises()
+  expect(toolbar.props('blockStyle')).toBe('h2')
+  line = 'Plain text'
+  wrapper.findComponent({ name: 'ManagedSourceEditor' }).vm.$emit('selection', caret(0)); await flushPromises()
+  expect(toolbar.props('blockStyle')).toBe('paragraph')
 })

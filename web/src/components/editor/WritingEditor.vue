@@ -47,7 +47,7 @@ async function switchMode(next?: 'visual' | 'source', range?: ByteRange) {
   if (range) remembered = { anchor: range.from, head: range.to, affinity: 'after' }
   mode.value = next ?? (mode.value === 'visual' ? 'source' : 'visual')
   await nextTick()
-  if (mode.value === 'source') { source.value?.restoreSelection(remembered); source.value?.focus() }
+  if (mode.value === 'source') { source.value?.restoreSelection(remembered); source.value?.focus(); readSourceStyle() }
   else { pendingVisualSelection = remembered; restoreVisualSelection() }
 }
 function restoreVisualSelection() { if (mode.value === 'visual' && pendingVisualSelection && visual.value?.restoreSelection(pendingVisualSelection)) { pendingVisualSelection = undefined; visual.value?.focus() } }
@@ -80,13 +80,16 @@ async function command(id: string) {
   if (result.kind === 'rejected') editRejected(result)
   else { remembered = result.selectionAfter; if (mode.value === 'source') source.value?.focus() }
 }
+// The Typst view stays mounted and reports its caret on every change, also while the writing view is shown,
+// so its style is read only while it is shown, from the caret's line alone.
 function sourceSelection(selected: RawSelection) {
   remembered = selected
-  const body = props.session.snapshot().document.body, at = createCoordinates(body).rawByteToUtf16(selected.head)
-  if (typeof at !== 'number') return
-  let lineStart = at
-  while (lineStart > 0 && !['\n', '\r'].includes(body[lineStart - 1]!)) lineStart--
-  const prefix = body.slice(lineStart).match(/^(={1,3}) /)?.[1]
+  if (mode.value === 'source') readSourceStyle()
+}
+function readSourceStyle() {
+  const line = source.value?.caretLine()
+  if (line === undefined) return
+  const prefix = /^(={1,3}) /.exec(line)?.[1]
   sourceStyle.value = prefix ? `h${prefix.length}` : 'paragraph'
 }
 function sourceParagraph() {

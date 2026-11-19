@@ -32,7 +32,12 @@ onMounted(async () => {
 })
 watch(() => props.active, async active => { if (active) { await nextTick(); cm.editorView.value?.requestMeasure() } })
 onBeforeUnmount(cm.destroy)
-defineExpose({ selection, restoreSelection, settled, composing: cm.composing, focus: () => cm.editorView.value?.focus() })
+/** The text of the line holding the caret, or undefined before the editor is ready. */
+function caretLine(): string | undefined {
+  const state = cm.editorView.value?.state
+  return state?.doc.lineAt(state.selection.main.head).text
+}
+defineExpose({ selection, restoreSelection, settled, composing: cm.composing, focus: () => cm.editorView.value?.focus(), caretLine })
 </script>
 <template><section class="managed-source" :aria-label="t('view.sourceEditor')"><div ref="editorRef" class="source-content"></div></section></template>
 <style scoped>
