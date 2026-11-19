@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useAdminTheme } from '../../composables/useAdminTheme'
 import { ArticleScopeError, emptyArticle, useVisualPostDocument, type OwnerFailure, type VisualPostDocument } from '../../composables/useVisualPostDocument'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
@@ -8,6 +8,7 @@ import { createDocumentActions, type ActionFailure, type ActionNotice, type Publ
 import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
 import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
+import { createSessionGate, sessionGateKey } from '../../composables/visual-post/session-gate'
 import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
 import { saveState } from '../../composables/visual-post/header-state'
 import { useAuth } from '../../composables/useAuth'
@@ -62,7 +63,13 @@ const theme = useAdminTheme()
 onBeforeUnmount(keepPageOpenWhenSignedOut())
 const auth = useAuth()
 const { pasteMode, load: loadEditorPrefs } = useEditorPrefs()
-const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value })
+/**
+ * Every request for this post passes the gate. It closes when a request finds the session ended or another user
+ * signs in, and opens again only when this page's author is signed in (`signedIn`).
+ */
+const gate = createSessionGate()
+provide(sessionGateKey, gate.run)
+const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value, gate: gate.run })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends a slug only when
@@ -84,11 +91,8 @@ const uploading = ref(0)
 const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value)
 /** Publishing and scheduling also wait for uploads, so the published post has every file. */
 const publishHeld = computed(() => blocked.value || uploading.value > 0)
-/**
- * The session ended. Until the same author signs in again (`signedIn`), the page sends no request: another
- * user's session in this browser must not load this post's versions, comparisons, previews or sources.
- */
-const signedOut = computed(() => owner.value?.failure.value?.code === 'signed_out')
+/** The session ended or another user signed in: the gate sends nothing until this page's author is back. */
+const signedOut = computed(() => gate.signedOut.value)
 function openVersions() { if (!signedOut.value) modal.value = 'versions' }
 /** Failures the header shows itself, with Retry or Sign in, stay out of the notice. */
 type HeaderFailure = 'unconfirmed' | 'transport' | 'signed_out'
@@ -114,8 +118,8 @@ function noticeText(value: ActionNotice) {
 }
 const error = computed(() => (owner.value?.failure.value ? failureText(owner.value.failure.value) : '') || (actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : '')
   || (feedback.value ? say(feedback.value.key, feedback.value.detail) : ''))
-const headerState = computed(() => owner.value ? saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
-  pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }) : 'none')
+const headerState = computed(() => !owner.value ? 'none' : signedOut.value ? 'signed_out' : saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
+  pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }))
 /** Restored changes with no save pending can be discarded. A pending save shows Retry in the header instead, because it may have reached the server. */
 const restoredChanges = computed(() => !!owner.value?.recovered.value && !owner.value.pendingSave.value)
 const notice = computed(() => {
@@ -147,7 +151,7 @@ const automaticReady = computed(() => {
   if (!current || !actions.value) return false
   const located = !!current.saved.value || (!!current.snapshot.value.document.metadata.title.trim() && !!category.value)
   return located && (current.dirty.value || !!current.pendingSave.value) && !current.recoveredUntouched.value && !current.discarded.value && !current.busy.value && !current.conflict.value
-    && current.failure.value?.code !== 'signed_out' && !operationBusy.value && !actions.value.busy.value && !signingOut.value
+    && !signedOut.value && !operationBusy.value && !actions.value.busy.value && !signingOut.value
 })
 watch(automaticReady, ready => { if (ready) automatic.value?.resume() })
 function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
@@ -159,7 +163,7 @@ const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: 
 async function save(retry = false) {
   await settled(); if (!active || !owner.value || signingOut.value) return
   // Signed out: only the same author signing back in (`signedIn`) may send this text.
-  if (owner.value.failure.value?.code === 'signed_out') return
+  if (signedOut.value) return
   const missing = retry ? '' : missingLocation('saving')
   if (missing) { feedback.value = missing; return }
   feedback.value = null
@@ -173,15 +177,18 @@ function reportSaved(result: SaveResult | undefined) {
 }
 function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener') }
 /**
- * Back from signing in, possibly in another tab. Asks who is signed in without changing the
- * app-wide user: the same author resumes saving, anyone else leaves this page signed out.
+ * Back on the page, possibly after signing in in another tab. Asks who is signed in without changing the
+ * app-wide user. Another user signs this page out; once this page's author is signed in again, it resumes saving.
+ * A lookup that fails changes nothing.
  */
 async function signedIn() {
-  if (owner.value?.failure.value?.code !== 'signed_out') return
   const id = await auth.currentUserId()
   const current = owner.value
-  if (!active || !current || current.failure.value?.code !== 'signed_out' || id !== props.userId) return
-  current.clearFailure()
+  if (!active || !current || !id) return
+  if (id !== props.userId) { gate.signOut(); return }
+  if (!signedOut.value) return
+  gate.signIn()
+  if (current.failure.value?.code === 'signed_out') current.clearFailure()
   preview.value?.invalidate()
   if (current.pendingSave.value) await save(true)
   else if (current.dirty.value) await automatic.value?.flush()
@@ -201,7 +208,7 @@ async function loadVersionCounts() {
   versionCounts.value = null
   if (!postId || signedOut.value) return
   try {
-    const versions = await getPostVersions(postId)
+    const versions = await gate.run(() => getPostVersions(postId))
     if (active && request === versionCountsRequest) versionCounts.value = { published: versions.publishedTotal, drafts: versions.drafts.length }
   } catch { /* The row keeps Open without the counts. */ }
 }
@@ -243,7 +250,7 @@ async function publish(note: string, expectedLiveVersion: () => number | null) {
 async function liveChanged(note = '') {
   const current = owner.value, saved = current?.saved.value
   if (!current || !saved) return
-  try { current.updateStatus(await getPostDocument(saved.postId)) }
+  try { current.updateStatus(await gate.run(() => getPostDocument(saved.postId))) }
   catch (reason) { if (active) feedback.value = failed(reason) }
   if (active) await compare('outside', note)
 }
@@ -321,7 +328,7 @@ async function move(to: AddressInput): Promise<boolean> {
       if (result?.kind !== 'saved') return false
     }
     const saved = current.saved.value!
-    const result = await movePostDocument(saved.postId, saved.draftRevision, to.category, to.slug)
+    const result = await gate.run(() => movePostDocument(saved.postId, saved.draftRevision, to.category, to.slug))
     if (!active) return false
     if (!await current.resolveConflict(result)) { feedback.value = { key: 'save.moved' }; return false }
     category.value = to.category
@@ -345,7 +352,7 @@ async function restore(source: { publishedVersion: number } | { draftSlot: numbe
   operationBusy.value = true
   const localRevision = current.snapshot.value.revision
   try {
-    const result = await restorePostVersion(saved.postId, saved.draftRevision, source)
+    const result = await gate.run(() => restorePostVersion(saved.postId, saved.draftRevision, source))
     if (!active) return
     if (current.snapshot.value.revision !== localRevision) { restoreNotice({ key: 'save.restoredKeptLocal' }); return }
     if (!await current.resolveConflict(result)) { restoreNotice({ key: 'save.restoredReopen' }); return }
@@ -381,7 +388,7 @@ async function discardRestored() {
     // Refused when typing arrived meanwhile or storage failed; the notice stays, with any storage error.
     if (current.dirty.value && !await current.discardRecovery(current.session.snapshot().revision)) return
     const saved = current.saved.value
-    const latest = saved ? await getPostDocument(saved.postId) : undefined
+    const latest = saved ? await gate.run(() => getPostDocument(saved.postId)) : undefined
     if (!active || owner.value !== current) return
     emit('restored', latest)
   } catch (reason) { feedback.value = failed(reason) }
@@ -390,7 +397,8 @@ async function discardRestored() {
 async function resolveConflict() {
   const current = owner.value
   if (!current?.saved.value || !window.confirm(t('confirm.keep'))) return
-  try { await current.resolveConflict(await getPostDocument(current.saved.value.postId)) }
+  const postId = current.saved.value.postId
+  try { await current.resolveConflict(await gate.run(() => getPostDocument(postId))) }
   catch (reason) { feedback.value = failed(reason) }
 }
 async function remove() {
@@ -403,7 +411,7 @@ watch(() => actions.value?.removed.value, removed => { if (active && removed) em
 async function tableSource(id: string) {
   selectedBinding.value = id; modal.value = 'tableSource'; sourceInfoError.value = ''
   if (signedOut.value) return
-  try { const values = await listTableSources(props.space); if (active) connections.value = values }
+  try { const values = await gate.run(() => listTableSources(props.space)); if (active) connections.value = values }
   catch (reason) { if (active) sourceInfoError.value = toErrorMessage(reason) }
 }
 /** A post that has never reached the server: no saved state, and not opened from a file. */
@@ -446,7 +454,7 @@ async function compare(mode: 'draft' | 'outside', note = '') {
   else if (automaticReady.value && !composing()) await automatic.value?.flush()
   const saved = current.saved.value
   if (!active || owner.value !== current || !saved) return
-  try { const value = await getLiveComparison(saved.postId); if (active) { comparison.value = value; comparisonMode.value = mode; comparisonNote = note; modal.value = 'compare' } }
+  try { const value = await gate.run(() => getLiveComparison(saved.postId)); if (active) { comparison.value = value; comparisonMode.value = mode; comparisonNote = note; modal.value = 'compare' } }
   catch (reason) { if (active) feedback.value = failed(reason) }
 }
 /** Saves unsaved text first, so the discard applies to the draft on screen, then opens the live text. */
@@ -463,7 +471,7 @@ async function discardChanges() {
     }
     const saved = current.saved.value
     if (!saved) return
-    const result = await discardPostDraft(saved.postId, saved.draftRevision)
+    const result = await gate.run(() => discardPostDraft(saved.postId, saved.draftRevision))
     if (!active || owner.value !== current) return
     await settled()
     // The author asked for the live text, so text typed while the discard ran goes too: its browser copy is
@@ -551,7 +559,7 @@ onMounted(async () => {
   try {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
-      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility) })
+      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility), gate: gate.run })
     // Sign-out went ahead while this owner was opening: it must not write the copy it restored.
     if (signingOut.value) current.stopRecovery()
     if (!active) { await current.dispose(); return }
@@ -559,12 +567,12 @@ onMounted(async () => {
     const pending = current.pendingSave.value
     if (pending?.creation) { typedSlug.value = pending.creation.slug ?? null; category.value = pending.creation.category }
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value, page: true, category: () => category.value,
-      allowed: () => current.failure.value?.code !== 'signed_out' })
-    actions.value = createDocumentActions(current, creation, {}, { onSucceeded: postId => getPostDocument(postId).then(current.updateStatus) })
+      allowed: () => !signedOut.value, gate: gate.run })
+    actions.value = createDocumentActions(current, creation, { gate: gate.run }, { onSucceeded: postId => gate.run(() => getPostDocument(postId)).then(current.updateStatus) })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
       save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },
       retry: async () => { const result = await current.retry(); reportSaved(result); return result } })
-    refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing })
+    refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing, gate: gate.run })
     window.addEventListener('beforeunload', beforeUnload)
     window.addEventListener('focus', signedIn)
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }

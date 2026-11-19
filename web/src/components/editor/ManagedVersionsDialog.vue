@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { downloadDocumentRevision, getDraftSlotSource, getPostVersions, getPublishedVersionSource, getRevisionDocument, type VersionSource } from '../../api/post-documents'
 import type { DraftSlotEntry, PostSchedule, PublishedVersion } from '../../api/generated'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { createDocumentPreview } from '../../composables/visual-post/preview'
+import { openGate, sessionGateKey } from '../../composables/visual-post/session-gate'
 import { toErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/time-format'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
@@ -15,6 +16,8 @@ import AnchoredPanel from '../ui/AnchoredPanel.vue'
 const props = defineProps<{ postId: string; space: string; schedule: PostSchedule | null; busy?: boolean }>()
 const emit = defineEmits<{ close: []; restore: [source: { publishedVersion: number } | { draftSlot: number }] }>()
 const { t, dateLocale } = usePostPageI18n()
+/** The post page's gate, so no version loads while the page is signed out. */
+const gate = inject(sessionGateKey, openGate)
 type Entry = { kind: 'published'; item: PublishedVersion } | { kind: 'draft'; item: DraftSlotEntry }
 const keyOf = (entry: Entry) => entry.kind === 'published' ? `published-${entry.item.version}` : `draft-${entry.item.slot}`
 const published = ref<PublishedVersion[]>([]), drafts = ref<DraftSlotEntry[]>([]), publishedTotal = ref(0)
@@ -50,7 +53,7 @@ async function load() {
   const current = ++listEpoch
   loading.value = true; listFailed.value = false; olderFailed.value = false; loadingOlder.value = false
   try {
-    const list = await getPostVersions(props.postId)
+    const list = await gate(() => getPostVersions(props.postId))
     if (disposed || current !== listEpoch) return
     published.value = list.published; drafts.value = list.drafts; publishedTotal.value = list.publishedTotal
     const first: Entry | undefined = list.drafts[0] ? { kind: 'draft', item: list.drafts[0] } : list.published[0] ? { kind: 'published', item: list.published[0] } : undefined
@@ -64,7 +67,7 @@ async function loadOlder() {
   if (disposed || loadingOlder.value || !moreOlder.value || before === undefined) return
   loadingOlder.value = true; olderFailed.value = false
   try {
-    const list = await getPostVersions(props.postId, before)
+    const list = await gate(() => getPostVersions(props.postId, before))
     if (disposed || current !== listEpoch) return
     const older = list.published.filter(item => item.version < before)
     published.value = [...published.value, ...older]
@@ -91,7 +94,7 @@ async function select(entry: Entry) {
   // The oldest loaded version is compared with one not loaded yet; load it so the comparison has its date.
   const last = entry.kind === 'published' && published.value.at(-1)?.version === entry.item.version && moreOlder.value
   try {
-    const [next] = await Promise.all([entry.kind === 'draft' ? getDraftSlotSource(props.postId, entry.item.slot) : getPublishedVersionSource(props.postId, entry.item.version), last ? loadOlder() : undefined])
+    const [next] = await Promise.all([gate(() => entry.kind === 'draft' ? getDraftSlotSource(props.postId, entry.item.slot) : getPublishedVersionSource(props.postId, entry.item.version)), last ? loadOlder() : undefined])
     if (disposed || current !== epoch) return
     source.value = next
   } catch { if (!disposed && current === epoch) sourceFailed.value = true }
@@ -106,9 +109,9 @@ async function showPreview() {
   if (preview.value) { preview.value.setEnabled(true); return }
   previewFailed.value = false
   try {
-    const document = await getRevisionDocument(props.postId, entry.item.revision)
+    const document = await gate(() => getRevisionDocument(props.postId, entry.item.revision))
     if (disposed || current !== epoch || tab.value !== 'preview' || preview.value) return
-    preview.value = createDocumentPreview({ session: createSourceSession(document), space: props.space, target: () => ({ kind: 'post', postId: props.postId }), page: true })
+    preview.value = createDocumentPreview({ session: createSourceSession(document), space: props.space, target: () => ({ kind: 'post', postId: props.postId }), page: true, gate })
     preview.value.setEnabled(true)
     await preview.value.compile()
   } catch { if (!disposed && current === epoch) previewFailed.value = true }
@@ -128,7 +131,7 @@ async function download(format: 'source' | 'bundle') {
   if (!revision) return
   downloadError.value = ''
   try {
-    const blob = await downloadDocumentRevision(props.postId, revision, format)
+    const blob = await gate(() => downloadDocumentRevision(props.postId, revision, format))
     if (disposed) return
     const url = URL.createObjectURL(blob), anchor = document.createElement('a')
     anchor.href = url; anchor.download = `article-${revision}.${format === 'source' ? 'typ' : 'json'}`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)

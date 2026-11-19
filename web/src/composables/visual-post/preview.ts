@@ -5,12 +5,15 @@ import type { SourceSession } from '../../editor/visual/document-types'
 import type { SourceTarget } from '../../editor/visual/recovery'
 import type { PreviewState } from '../../editor/visual/tiptap-presentation'
 import { toErrorMessage } from '../../utils/error'
+import { openGate, type Gate } from './session-gate'
 /**
  * With `page`, it also asks for the page in the site's look: always for a saved post, for a new draft only once `category()` names one.
  * While `allowed()` is false nothing is requested, and the last output stays; `invalidate()` compiles again once it is true.
+ * Every request passes `gate`.
  */
 export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget; page?: boolean; category?(): string; allowed?(): boolean;
-  context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument }) {
+  context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument; gate?: Gate }) {
+  const gate = options.gate ?? openGate
   const state = shallowRef<PreviewState>({ status: 'idle' })
   const html = computed(() => state.value.status === 'idle' ? '' : state.value.lastGood?.html ?? '')
   // The page address of the last compile that returned html while the preview was open; cleared when it closes, since the address expires.
@@ -39,14 +42,14 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
     state.value = { status: 'loading', revision: snapshot.revision, dependencyKey: key, lastGood }
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        fingerprint ??= (await (options.context ?? getDocumentPreviewContext)(options.space, signal)).dependencyFingerprint
+        fingerprint ??= (await gate(() => (options.context ?? getDocumentPreviewContext)(options.space, signal))).dependencyFingerprint
         if (!current()) return
         const bytes = new TextEncoder().encode(JSON.stringify([fingerprint, snapshot.document]))
         const digest = await crypto.subtle.digest('SHA-256', bytes)
         key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
         if (!current()) return
         state.value = { status: 'loading', revision: snapshot.revision, dependencyKey: key, lastGood }
-        const result = await (options.request ?? previewPostDocument)(options.space, target, { document: snapshot.document, localRevision: snapshot.revision, dependencyKey: key, ...page }, signal)
+        const result = await gate(() => (options.request ?? previewPostDocument)(options.space, target, { document: snapshot.document, localRevision: snapshot.revision, dependencyKey: key, ...page }, signal))
         if (!current()) return
         if (result.localRevision !== snapshot.revision || result.dependencyKey !== key) throw new Error('Preview response did not match this article.')
         if (result.dependencyFingerprint !== fingerprint) { fingerprint = undefined; continue }

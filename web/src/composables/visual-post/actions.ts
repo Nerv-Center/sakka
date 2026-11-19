@@ -5,6 +5,7 @@ import type { VisualPostDocument } from '../useVisualPostDocument'
 import type { SaveCreationContext } from '../../editor/visual/save-flight'
 import { toErrorMessage } from '../../utils/error'
 import { HttpError } from '../../api/http-error'
+import { openGate, type Gate } from './session-gate'
 /** What a publish, unpublish, delete or schedule request has reached; the page turns it into text. */
 export type ActionNotice = { action: 'publish' | 'unpublish' | 'delete'; state: 'queued' | 'building' | 'succeeded' | 'failed' | 'interrupted' | 'status_unavailable' | 'status_retrying' }
   | { action: 'schedule'; state: 'scheduled'; dueAt: string } | { action: 'schedule'; state: 'cancelled' }
@@ -22,9 +23,11 @@ type PendingAction = { kind: 'publish'; postId: string; revision: string; reques
 type Publication = Exclude<PendingAction, { kind: 'schedule' }>
 /** `onSucceeded` runs once a publication or an unpublish succeeds, so the host can reload the post's status. */
 export type ActionHooks = { onSucceeded?(postId: string): Promise<void> }
+/** Every request passes `transport.gate`. */
 export function createDocumentActions(owner: VisualPostDocument, location: () => SaveCreationContext,
-  transport: { publish?: typeof publishPostDocument; unpublish?: typeof unpublishPostDocument; schedule?: typeof schedulePostDocument; cancel?: typeof cancelPostSchedule; status?: typeof getPostPublication; remove?: typeof deletePostDocument } = {},
+  transport: { publish?: typeof publishPostDocument; unpublish?: typeof unpublishPostDocument; schedule?: typeof schedulePostDocument; cancel?: typeof cancelPostSchedule; status?: typeof getPostPublication; remove?: typeof deletePostDocument; gate?: Gate } = {},
   hooks: ActionHooks = {}) {
+  const gate = transport.gate ?? openGate
   const busy = ref(false), failure = shallowRef<ActionFailure | null>(null), notice = shallowRef<ActionNotice | null>(null), operation = shallowRef<PublicationOperation>(), pending = shallowRef<PendingAction>()
   const removing = ref(false), removed = ref(false)
   let disposed = false, statusEpoch = 0, statusTimer: ReturnType<typeof setTimeout> | undefined
@@ -56,7 +59,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     if (!publicationResult(flight, result)) return
     async function poll() {
       try {
-        const latest = await (transport.status ?? getPostPublication)(flight.postId, result.id)
+        const latest = await gate(() => (transport.status ?? getPostPublication)(flight.postId, result.id))
         if (disposed || statusEpoch !== epoch) return
         if (!publicationResult(flight, latest)) return
       } catch (reason) {
@@ -84,13 +87,13 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     if (!flight || disposed) return
     try {
       if (flight.kind !== 'schedule') {
-        const result = flight.kind === 'delete' ? await (transport.remove ?? deletePostDocument)(flight.postId, flight.revision, flight.requestId)
-          : flight.kind === 'unpublish' ? await (transport.unpublish ?? unpublishPostDocument)(flight.postId, flight.requestId, flight.expectedLiveVersion)
-          : await (transport.publish ?? publishPostDocument)(flight.postId, flight.revision, flight.requestId, flight.options)
+        const result = await gate(() => flight.kind === 'delete' ? (transport.remove ?? deletePostDocument)(flight.postId, flight.revision, flight.requestId)
+          : flight.kind === 'unpublish' ? (transport.unpublish ?? unpublishPostDocument)(flight.postId, flight.requestId, flight.expectedLiveVersion)
+          : (transport.publish ?? publishPostDocument)(flight.postId, flight.revision, flight.requestId, flight.options))
         if (disposed) return
         trackPublication(flight, result)
       } else {
-        const result = await (transport.schedule ?? schedulePostDocument)(flight.postId, flight.revision, flight.scheduleVersion, flight.dueAt, flight.requestId)
+        const result = await gate(() => (transport.schedule ?? schedulePostDocument)(flight.postId, flight.revision, flight.scheduleVersion, flight.dueAt, flight.requestId))
         if (disposed) return
         if (owner.saved.value?.postId === flight.postId) owner.saved.value = { ...owner.saved.value, schedule: result }
         notice.value = { action: 'schedule', state: 'scheduled', dueAt: result.dueAt }
@@ -142,7 +145,8 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
     if (!saved?.schedule || busy.value || disposed || removing.value || removed.value) return
     busy.value = true; failure.value = null
     try {
-      const schedule = await (transport.cancel ?? cancelPostSchedule)(saved.postId, saved.schedule.version)
+      const version = saved.schedule.version
+      const schedule = await gate(() => (transport.cancel ?? cancelPostSchedule)(saved.postId, version))
       if (!disposed && owner.saved.value?.postId === saved.postId) { owner.saved.value = { ...owner.saved.value, schedule }; notice.value = { action: 'schedule', state: 'cancelled' } }
     } catch (reason) { if (!disposed) failure.value = { code: 'server', detail: toErrorMessage(reason) } }
     finally { busy.value = false }
