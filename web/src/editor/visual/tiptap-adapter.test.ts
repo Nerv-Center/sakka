@@ -7,7 +7,8 @@ import { modKey } from './shortcut-keys'
 import { testMedia } from './test-labels'
 import { projectionFixture } from './test-projections'
 import { destroyFixtures, fixture, key, prose, range, select, type } from './tiptap-adapter-test-support'
-import type { EditableNode, Projection } from './types'
+import type { EditableNode, LiteralRun, Projection } from './types'
+import { inlineNodes, verifyRun } from './projection'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
@@ -101,6 +102,30 @@ describe('canonical-source visual editor bridge', () => {
     expect(editor.view.hasFocus()).toBe(true)
     type(editor, 'X')
     expect(editor.state.doc.textContent).toBe('XHello')
+  })
+  it('writes a typed trailing space plainly when Shift+Enter follows it', () => {
+    const body = 'The boats leave early.\n\nNext.'
+    const { editor, session, rejected, parse, bridge } = fixture(body, { revision: 0, mode: 'visual', byteLength: 29, diagnostics: [], nodes: [
+      { kind: 'editable', range: range(0, 22), text: 'The boats leave early.' }, { kind: 'opaque', range: range(22, 24), reason: 'paragraph_separator' },
+      { kind: 'editable', range: range(24, 29), text: 'Next.' }] })
+    select(editor, 23); type(editor, ' ')
+    expect(session.snapshot().document.body).toBe('The boats leave early.\\u{20}\n\nNext.')
+    parse({ revision: session.snapshot().revision, mode: 'visual', byteLength: 35, diagnostics: [], nodes: [
+      { kind: 'editable', range: range(0, 28), text: 'The boats leave early. ', children: [{ kind: 'text', range: range(0, 28), text: 'The boats leave early. ', marks: [],
+        maps: [{ kind: 'identity', range: range(0, 22), display: range(0, 22) }, { kind: 'escape', range: range(22, 28), display: range(22, 23) }] }] },
+      { kind: 'opaque', range: range(28, 30), reason: 'paragraph_separator' }, { kind: 'editable', range: range(30, 35), text: 'Next.' }] })
+    key(editor, 'Enter', true)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toBe('The boats leave early. #linebreak()\n\nNext.')
+    // The view shows the result without a parse, with source maps that match the new body exactly.
+    const shown = bridge.frame.projection.nodes[0] as EditableNode, raw = new TextEncoder().encode(session.snapshot().document.body)
+    expect(inlineNodes(shown).filter((child): child is LiteralRun => child.kind === 'text').every(run => verifyRun(run, raw))).toBe(true)
+    // A key that changes the text before the break is planned on those maps.
+    select(editor, 1); type(editor, 'X')
+    expect(session.snapshot().document.body).toBe('XThe boats leave early. #linebreak()\n\nNext.')
+    select(editor, 26)
+    type(editor, 'Tides')
+    expect(session.snapshot().document.body).toBe('XThe boats leave early. #linebreak()Tides\n\nNext.')
   })
   it('uses paragraph and forced-break source syntax for Enter and Shift+Enter', () => {
     const paragraph = fixture('ab'), line = fixture('ab')

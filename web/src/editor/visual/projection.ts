@@ -127,8 +127,9 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
       const deletion = !value && start < end
       const joinLeft = deletion && jointPunctuation(prefix), joinRight = deletion && jointPunctuation(suffix)
       escapeAll = joinLeft || joinRight
-      const widenLeft = forcedLeft ? !respelled(0, prefix.length) : joinLeft || respelled(0, prefix.length)
-      const widenRight = forcedRight ? !respelled(middle, middle + suffix.length) : joinRight || respelled(middle, middle + suffix.length)
+      const around = context(outerFrom, outerTo)
+      const widenLeft = forcedLeft ? !!releasedSpace(raw, node, run, previous, start, '', value + suffix, around) : joinLeft || respelled(0, prefix.length)
+      const widenRight = forcedRight ? !!releasedSpace(raw, node, run, end, following, prefix + value, '', around) : joinRight || respelled(middle, middle + suffix.length)
       if (widenLeft) { typed = prefix.length; value = prefix + value; start = left }
       if (widenRight) { value += suffix; end = right }
     }
@@ -155,7 +156,12 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
     const separator = createCoordinates(session.document.body).paragraphSeparator(from)
     if (typeof separator !== 'string') return reject('invalid_boundary')
     const insert = '#linebreak()'
-    return transaction([{ range: { from, to }, expected, insert }], caret(from + size(insert)))
+    // A typed space that ended the paragraph is written plainly once the break follows it.
+    const plain = releasedSpaceBefore(raw, node, run, from, insert)
+    const linebreak: RawEdit = { range: { from, to }, expected, insert }
+    if (!plain) return transaction([linebreak], caret(from + size(insert)))
+    const shrink = plain.range.to - plain.range.from - size(plain.spelling)
+    return transaction([edit(plain.range, plain.spelling), linebreak], caret(from + size(insert) - shrink))
   }
   if (intent.kind === 'heading') {
     if (node.role !== undefined && node.role !== 'heading') return reject('unsupported_edit')
@@ -556,6 +562,31 @@ function forcedSpaceEscape(run: LiteralRun, raw: Uint8Array, node: EditableNode,
   if (!map) return false
   const alone = encodeLiteral(text, literalContext(raw, map.range.from, map.range.to, node), false)
   return alone?.maps[0]?.kind === 'escape'
+}
+/** Retained source bytes written again as `spelling`, which a map of `kind` shows. */
+export type Respelling = { range: ByteRange; spelling: string; kind: LiteralMap['kind'] }
+/**
+ * An escaped whitespace scalar at display [from, to) of `run` that only its current raw context
+ * forces, such as a typed space that ended its paragraph, written plainly once an edit puts text
+ * beside it: encoded after `preceding` and before `following`, the text the edit writes next to it,
+ * in `context`, it needs no escape. Every planner that writes text next to retained text asks this,
+ * so a typed space never stays `\u{20}` after the writer goes on. Undefined otherwise.
+ */
+export function releasedSpace(raw: Uint8Array, node: EditableNode, run: LiteralRun, from: number, to: number, preceding: string, following: string, context: LiteralContext): Respelling | undefined {
+  if (!forcedSpaceEscape(run, raw, node, from, to)) return undefined
+  const text = run.text.slice(from, to), encoded = encodeLiteral(preceding + text + following, context, false)
+  const shown = encoded?.maps.find(map => map.display.from <= preceding.length && preceding.length + text.length <= map.display.to)
+  if (shown?.kind !== 'identity') return undefined
+  const map = run.maps.find(map => map.kind === 'escape' && map.display.from === from && map.display.to === to)!
+  return { range: { ...map.range }, spelling: text, kind: 'identity' }
+}
+/** `releasedSpace` for the scalar of `run` that ends at raw offset `at`, where an edit writes `after` (source) right after it. */
+export function releasedSpaceBefore(raw: Uint8Array, node: EditableNode, run: LiteralRun, at: number, after: string): Respelling | undefined {
+  const display = rawToDisplay(run, at)
+  if (!display) return undefined
+  const previous = scalarBefore(run.text, display), from = displayToRaw(run, previous)
+  if (from === undefined) return undefined
+  return releasedSpace(raw, node, run, previous, display, '', '', { ...literalContext(raw, from, at, node), after })
 }
 function decodeEncoded(raw: string, code: boolean): string | undefined {
   if (code) return wellFormed(raw) && !raw.includes('`') && !raw.includes('\r') && !raw.includes('\n') ? raw : undefined

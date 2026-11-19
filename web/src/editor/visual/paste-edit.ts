@@ -4,7 +4,7 @@
  * over a paragraph's whole visible text, which turns the paragraph into it; several blocks split
  * the block they land in. Pasted text is always escaped as text, never read as Typst.
  */
-import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, verifyRun } from './projection'
+import { displayText, guardEnumMarker, inlineNodes, joinEdits, literalContext, rawToDisplay, releasedSpaceBefore, verifyRun } from './projection'
 import { escapeAt, holdsComment, isCloser, isMark, isOpener, joinRuns, planRangeEdit, resolve, retainedJoint, shiftNode, sliceRun, type End, type RangePlan } from './range-edit'
 import { gluesMarker } from './marker-guard'
 import { closeTransaction, intoOpened, openingAt, selectionIntoOpened } from './paragraph-opening'
@@ -168,8 +168,10 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
 
   const make = (value: ByteRange, text: string): RawEdit => ({ range: value, expected: source(value), insert: text })
   const joints = [from - 1, to].filter((value, index) => retainedJoint(raw, index ? end : start, value))
-  const base = [make({ from, to }, insert), ...joints.map(value => make({ from: value, to: value + 1 }, '\\' + String.fromCharCode(raw[value]!)))]
-    .sort((a, b) => a.range.from - b.range.from)
+  // A typed space that ended the block is written plainly once the pasted text follows it.
+  const plain = start.text.run ? releasedSpaceBefore(raw, S, start.text.run, from, insert) : undefined
+  const base = [make({ from, to }, insert), ...joints.map(value => make({ from: value, to: value + 1 }, '\\' + String.fromCharCode(raw[value]!))),
+    ...(plain ? [make(plain.range, plain.spelling)] : [])].sort((a, b) => a.range.from - b.range.from)
   const guarded = guardEnumMarker(raw, base, S)
   const edits = [joinEdits(raw, guarded.edits)]
   if (gluesMarker(projection, plan.snapshot.document.body, edits)) return reject('unsupported_edit')
@@ -178,9 +180,12 @@ function planBlocks(plan: Plan, reject: (code: EditRejected['code']) => EditReje
 
   let middle: ProjectionNode[] | undefined = nodes
   for (const value of joints.map(item => item < from ? item : item + delta).sort((a, b) => b - a)) middle = middle && escapeAt(middle, value, 1, 2)
+  const shrink = plain ? plain.range.to - plain.range.from - size(plain.spelling) : 0
+  if (middle && plain) middle = escapeAt(middle, plain.range.from, plain.range.to - plain.range.from, size(plain.spelling), plain.kind)
   if (middle && guarded.period !== undefined) middle = escapeAt(middle, guarded.period, 1, 2)
   if (!middle || !lastNode) return reject('unsupported_edit')
   if (joints.includes(from - 1)) caret++
+  caret -= shrink
   if (guarded.period !== undefined && guarded.period < caret) caret++
   const map = editMapper(edits)
   const after = projection.nodes.slice(end.index + (ending.absorb ? 2 : 1)).map(node => shiftNode(node, grown, map))

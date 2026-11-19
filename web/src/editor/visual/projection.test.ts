@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { advanceLiteralProjection, inlineNodes, planVisualEdit } from './projection'
+import { advanceLiteralProjection, inlineNodes, planVisualEdit, verifyRun } from './projection'
 import { runSourceCommand } from './source-commands'
 import { planImportTable } from './table-commands'
 import { tableSession } from './table-test-fixtures'
 import { advanceCommandProjection } from './tiptap-projection'
 import type { ParsedTable } from './clipboard'
 import { createSourceSession } from './source-session'
+import { planRangeEdit, type RangePlan } from './range-edit'
+import { planPaste } from './paste-edit'
+import type { PastedBlock } from './clipboard-content'
 import type { AppliedTransaction, DocumentDraft, DocumentTransaction, SourceSession } from './document-types'
 import type { ByteRange, EditableNode, LiteralRun, Projection, VisualIntent } from './types'
 const bytes = (value: string) => new TextEncoder().encode(value).length
@@ -454,6 +457,51 @@ describe('typed spaces', () => {
   it('leaves an escaped space alone when the edit does not make its escape unnecessary', () => {
     expect(typeSlowly(`a${space}b`, '!')).toBe(`a${space}b!` + next)
     expect(typeSlowly(`a${space}${space}`, 'b')).toBe(`a${space} b` + next)
+  })
+  /** A typed trailing space, then `follow` at the end of the paragraph with the projection the parse gives. */
+  function after(follow: (owner: SourceSession, projection: Projection, node: EditableNode, run: LiteralRun) => void): string {
+    const owner = session(`The boats leave early.${space}` + next), projection = parsed(`The boats leave early.${space}`, 0)
+    const node = projection.nodes[0] as EditableNode, run = node.children![0] as LiteralRun
+    follow(owner, projection, node, run)
+    return owner.snapshot().document.body
+  }
+  it('writes a typed trailing space plainly when pasted text follows it', () => {
+    expect(after((owner, projection, node) => {
+      const plan = planRangeEdit(projection, { from: node.range.to, to: node.range.to, content: [{ kind: 'text', text: 'Tides vary.' }], selection: caret(node.range.to), historyGroup: 'paste' }, owner.snapshot())
+      expect(plan).not.toHaveProperty('kind', 'rejected')
+      const { transaction, projection: local } = plan as RangePlan
+      expect(owner.transact(transaction).kind).toBe('applied')
+      // The local projection shows the result exactly, so the next key needs no parse.
+      const run = inlineNodes(local.nodes[0] as EditableNode)[0] as LiteralRun
+      expect(run.text).toBe('The boats leave early. Tides vary.')
+      expect(verifyRun(run, new TextEncoder().encode(owner.snapshot().document.body))).toBe(true)
+      expect(transaction.selectionAfter).toEqual(caret(bytes('The boats leave early. Tides vary.')))
+    })).toBe('The boats leave early. Tides vary.' + next)
+  })
+  it('writes a typed trailing space plainly when pasted paragraphs follow it', () => {
+    expect(after((owner, projection, node) => {
+      const blocks: PastedBlock[] = [{ kind: 'paragraph', content: [{ kind: 'text', text: 'Tides vary.' }] }, { kind: 'paragraph', content: [{ kind: 'text', text: 'Winds too.' }] }]
+      const plan = planPaste(projection, { from: node.range.to, to: node.range.to }, blocks, owner.snapshot(), caret(node.range.to), 'paste')
+      expect(plan).not.toHaveProperty('kind', 'rejected')
+      const { transaction, projection: local } = plan as RangePlan
+      expect(owner.transact(transaction).kind).toBe('applied')
+      const raw = new TextEncoder().encode(owner.snapshot().document.body)
+      expect(local.nodes.filter((item): item is EditableNode => item.kind === 'editable').flatMap(item => inlineNodes(item))
+        .every(run => run.kind !== 'text' || verifyRun(run, raw))).toBe(true)
+      expect(transaction.selectionAfter).toEqual(caret(bytes('The boats leave early. Tides vary.\n\nWinds too.')))
+    })).toBe('The boats leave early. Tides vary.\n\nWinds too.' + next)
+  })
+  it('writes a typed trailing space plainly when an inserted link follows it', () => {
+    expect(after((owner, projection, node) => {
+      const plan = planRangeEdit(projection, { from: node.range.to, to: node.range.to, content: [{ kind: 'link', href: 'https://example.com/', children: [{ kind: 'text', text: 'Tides' }] }],
+        selection: caret(node.range.to), historyGroup: 'link' }, owner.snapshot())
+      expect(plan).not.toHaveProperty('kind', 'rejected')
+      expect(owner.transact((plan as RangePlan).transaction).kind).toBe('applied')
+    })).toBe('The boats leave early. #link("https://example.com/")[Tides]' + next)
+  })
+  it('writes a typed trailing space plainly when Shift+Enter follows it', () => {
+    expect(after((owner, projection, node, run) => { apply(owner, projection, { ...target(node, run, run.text.length), kind: 'break' }) }))
+      .toBe('The boats leave early. #linebreak()' + next)
   })
 })
 

@@ -2,6 +2,7 @@ import { paragraphEdit } from './paragraph-edit'
 import { flattenTables, isTable } from './table-projection'
 import { displayToRaw, inlineNodes } from './projection'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
+import { escapeAt } from './range-edit'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, Projection, ProjectionNode, RawEdit, VisualIntent } from './types'
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
@@ -19,6 +20,23 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
   const children = inlineNodes(active)
   const selected = children.find((node): node is LiteralRun => node.kind === 'text' && same(node.range, intent.selection.runRange))
   if (!selected) return undefined
+  // An edit that writes one escaped scalar of the run as itself, such as a typed space the planner
+  // writes plainly beside the command's own edit, is applied first; the command then advances as usual.
+  const plain = edits.length > 1 ? edits.findIndex(edit => selected.maps.some(map => map.kind === 'escape' && same(map.range, edit.range)
+    && selected.text.slice(map.display.from, map.display.to) === edit.insert)) : -1
+  if (plain >= 0) {
+    const respelled = edits[plain]!, width = bytes(respelled.insert), shift = width - (respelled.range.to - respelled.range.from)
+    const nodes = escapeAt(projection.nodes, respelled.range.from, respelled.range.to - respelled.range.from, width, 'identity')
+    if (!nodes) return undefined
+    const move = (value: number) => value >= respelled.range.to ? value + shift : value
+    const moved = (value: ByteRange): ByteRange => ({ from: move(value.from), to: move(value.to) })
+    const encoded = new TextEncoder().encode(body ?? ''), decoder = new TextDecoder()
+    const nextBody = body === undefined ? undefined : decoder.decode(encoded.subarray(0, respelled.range.from)) + respelled.insert + decoder.decode(encoded.subarray(respelled.range.to))
+    return advanceCommandProjection({ ...projection, nodes, byteLength: projection.byteLength + shift, ...moveProjectionOffsets(projection, move),
+      diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: moved(diagnostic.range) })) },
+    { ...intent, nodeRange: moved(intent.nodeRange), selection: { ...intent.selection, runRange: moved(intent.selection.runRange) } },
+    edits.filter((_, index) => index !== plain).map(edit => ({ ...edit, range: moved(edit.range) })), revision, nextBody)
+  }
   const start = Math.min(intent.selection.anchor, intent.selection.head), end = Math.max(intent.selection.anchor, intent.selection.head)
   const from = displayToRaw(selected, start), to = displayToRaw(selected, end)
   if (from === undefined || to === undefined) return undefined
