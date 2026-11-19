@@ -16,6 +16,7 @@ import { present, presentMarks, type VisualBlock, type VisualFrame, type VisualR
 import { advanceCommandProjection } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
 import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
+import { planUnstyle } from './block-unstyle'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { overPasteLimit, parseClipboardContent } from './clipboard-content'
 import { cleanPaste, planPaste } from './paste-edit'
@@ -737,7 +738,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
         if (edit === undefined) return originalKeydown?.(view, event) ?? false
         event.preventDefault()
         if (edit === 'select') selectNeighbour(backward)
-        else if (edit !== 'none') { sequence++; commitRange(edit) }
+        else if (edit === 'none') return true
+        else if ('kind' in edit) transactOutside(planUnstyle(frame.projection, edit.block, session.snapshot(), `visual-range:${++sequence}`))
+        else { sequence++; commitRange(edit) }
         return true
       }
       if (event.key === 'Enter') { synchronizeDOMSelection(); run({ kind: event.shiftKey ? 'break' : 'paragraph' }); event.preventDefault(); return true }

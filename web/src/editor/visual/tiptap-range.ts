@@ -31,9 +31,10 @@ export function pointToRaw(frame: VisualFrame, position: number, side: 'start' |
 /**
  * Backspace or Delete with an empty selection at the edge of a text block: the join with the
  * neighbouring text block, 'select' when the neighbour is a block to select before removing,
- * 'none' at the start or end of the document. Undefined anywhere else.
+ * 'unstyle' with the block's index for Backspace at the start of a heading or quote that opens the
+ * document, 'none' at the start or end of the document otherwise. Undefined anywhere else.
  */
-export function boundaryEdit(frame: VisualFrame, state: EditorState, direction: 'backward' | 'forward', historyGroup: string): RangeEdit | 'select' | 'none' | undefined {
+export function boundaryEdit(frame: VisualFrame, state: EditorState, direction: 'backward' | 'forward', historyGroup: string): RangeEdit | { kind: 'unstyle'; block: number } | 'select' | 'none' | undefined {
   const selected = state.selection
   if (!selected.empty || !selected.$head.parent.inlineContent) return undefined
   const head = selected.head, $head = selected.$head
@@ -42,7 +43,7 @@ export function boundaryEdit(frame: VisualFrame, state: EditorState, direction: 
   const current = frame.blocks[index], node = current && frame.projection.nodes[current.node]
   if (!node || !isTextBlock(node)) return undefined
   const neighbour = frame.blocks[direction === 'backward' ? index - 1 : index + 1]
-  if (!neighbour) return 'none'
+  if (!neighbour) return direction === 'backward' && node.kind === 'editable' && (node.role === 'heading' || node.role === 'quote') ? { kind: 'unstyle', block: current.node } : 'none'
   const other = frame.projection.nodes[neighbour.node]!
   if (!isTextBlock(other)) return 'select'
   const [from, to] = direction === 'backward' ? [other.range.to, node.range.from] : [node.range.to, other.range.from]
