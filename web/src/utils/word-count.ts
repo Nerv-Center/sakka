@@ -24,6 +24,10 @@ export function countWords(text: string): number {
   // Inline code (` ... `)
   stripped = stripped.replace(/`[^`\n]*`/g, ' ')
 
+  // Import statements (#import "sakka.typ": media) — drop entirely, with a
+  // parenthesised name list that spans lines
+  stripped = stripped.replace(/#import\b[^\n(]*(?:\([^)]*\))?[^\n]*/g, ' ')
+
   // Typst function calls: #func[content], #func(args)[content], #func(args)
   // Match the function name and its immediately-following [..] / (..) blocks.
   // We keep the content of [..] (it's prose) but drop the # marker and args.

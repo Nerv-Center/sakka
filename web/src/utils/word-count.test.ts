@@ -104,4 +104,11 @@ A line with $a = b + c$ math and a #link("u")[hyperlink].
     // For "= H\n== S\n=== SS\n- a\n- b" the naive count was 10; correct is 5.
     expect(countWords('= H\n== S\n=== SS\n- a\n- b')).toBe(5)
   })
+
+  it('leaves out import statements, such as the sakka.typ import pictures need', () => {
+    expect(countWords('#import "sakka.typ": media')).toBe(0)
+    expect(countWords('#import "sakka.typ": media\n\nHello world')).toBe(2)
+    expect(countWords('Intro\n\n#import "sakka.typ": media, youtube\n\nHello world')).toBe(3)
+    expect(countWords('#import "@preview/cetz:0.3.1": (\n  canvas,\n  draw,\n)\n\nHello world')).toBe(2)
+  })
 })
