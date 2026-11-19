@@ -62,8 +62,8 @@ async function load() {
   finally { if (epoch === generation) loading.value = false }
 }
 function back() { void router.push(current.value ? `/s/${encodeURIComponent(current.value.slug)}/posts` : '/home') }
-/** Leave checks still waiting on the editor, and the newest save confirmed meanwhile. */
-let leaveChecks = 0, savedWhileLeaving: PostDocumentState | undefined
+/** Leave checks not yet settled, the newest save confirmed meanwhile, and whether the page is still open. */
+let leaveChecks = 0, savedWhileLeaving: PostDocumentState | undefined, mounted = true
 function saved(state: PostDocumentState) {
   // Replacing the URL now would cancel the navigation the leave check is guarding.
   if (leaveChecks) { savedWhileLeaving = state; return }
@@ -88,28 +88,49 @@ async function restored(state: PostDocumentState | undefined) {
   await load()
 }
 /**
- * Asks the editor whether the page may go. A save confirmed during the check moves the URL only when the page
- * stays; a page that goes leaves or reloads, and if it stays after all the next confirmed save emits again.
+ * Resolves once the navigation being guarded has ended and the browser shows the router's URL again.
+ * A cancelled Back or Forward is undone by a browser traversal that runs after the router gives up on it.
  */
-async function canLeave() {
+function navigationSettled(): Promise<void> {
+  return new Promise(resolve => {
+    let stopAfterEach = router.afterEach(check)
+    function check() {
+      stopAfterEach(); window.removeEventListener('popstate', check)
+      if (router.options.history.location === router.currentRoute.value.fullPath) { resolve(); return }
+      window.addEventListener('popstate', check); stopAfterEach = router.afterEach(check)
+    }
+  })
+}
+/**
+ * Asks the editor whether the page may go. A save confirmed during the check is held: when the editor answers
+ * false, the URL moves to the saved post once a guarded navigation has settled. When it answers true or throws,
+ * the held change is dropped and the URL stays as it was, even if the page then stays.
+ */
+async function canLeave(navigation: boolean) {
   leaveChecks++
-  let leave = false
-  try { leave = await editor.value?.canLeave() ?? true; return leave }
+  let answered = false, stay = false
+  // Listening starts before the check, so the guarded navigation's end is not missed.
+  const settled = navigation ? navigationSettled() : Promise.resolve()
+  try { const leave = await editor.value?.canLeave() ?? true; answered = true; stay = !leave; return leave }
   finally {
-    const kept = --leaveChecks ? undefined : savedWhileLeaving
-    if (!leaveChecks) savedWhileLeaving = undefined
-    if (kept && !leave) saved(kept)
+    // A check that threw fails the navigation without `afterEach`, so nothing is waited for or applied.
+    void (answered ? settled : Promise.resolve()).then(() => {
+      if (--leaveChecks) return
+      const kept = savedWhileLeaving
+      savedWhileLeaving = undefined
+      if (kept && stay && mounted) saved(kept)
+    })
   }
 }
-onBeforeRouteLeave(canLeave)
+onBeforeRouteLeave(() => canLeave(true))
 onBeforeRouteUpdate(async to => {
   if (routeScope(to) === internalScope) return true
   if (routeScope(to) === scopeKey.value) return true
-  return canLeave()
+  return canLeave(true)
 })
-const stopLogout = auth.onBeforeLogout(canLeave)
+const stopLogout = auth.onBeforeLogout(() => canLeave(false))
 watch(scopeKey, key => { if (key === internalScope) { internalScope = undefined; return }; void load() }, { immediate: true })
-onBeforeUnmount(() => { generation++; stopLogout() })
+onBeforeUnmount(() => { mounted = false; generation++; stopLogout() })
 </script>
 <template>
   <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
