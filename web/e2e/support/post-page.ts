@@ -46,9 +46,13 @@ function afterPublication(store: DocumentStore, publication: RecordedPublication
 
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
   const requests: RecordedRequest[] = [], publications: RecordedPublication[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>(), taken = new Set<string>()
-  // The `?published` page's post: its live version 1 and its saved draft at revision 1.
-  const versions: PostVersions = { published: [{ version: 1, revision: '1', publishedAt: 1_794_405_720, publishedBy, note: null, origin: 'editor', live: true, draft: false }],
-    drafts: [{ slot: 1, revision: '1', savedAt: 1_794_492_000, savedBy: publishedBy, current: true, kept: false }], publishedSources: {}, draftSources: {}, documents: {} }
+  const versions: PostVersions = { published: [], drafts: [], publishedSources: {}, draftSources: {}, documents: {} }
+  // Opening the `?published` page lists its post's live version 1 and its saved draft at revision 1, unless the spec set its own lists.
+  page.on('framenavigated', frame => {
+    if (frame !== page.mainFrame() || !new URL(frame.url()).searchParams.has('published') || versions.published.length || versions.drafts.length) return
+    versions.published.push({ version: 1, revision: '1', publishedAt: 1_794_405_720, publishedBy, note: null, origin: 'editor', live: true, draft: false })
+    versions.drafts.push({ slot: 1, revision: '1', savedAt: 1_794_492_000, savedBy: publishedBy, current: true, kept: false })
+  })
   await routeEditorApi(page, store)
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method()
