@@ -81,7 +81,9 @@ const pendingMove = shallowRef<{ from: AddressInput; to: AddressInput; metadata:
 const operationBlocked = computed(() => !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value || signedOut.value)
 /** Files still uploading into the text: publishing now would leave them out, and leaving the page stops them. */
 const uploading = ref(0)
-const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value || uploading.value > 0)
+const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value)
+/** Publishing and scheduling also wait for uploads, so the published post has every file. */
+const publishHeld = computed(() => blocked.value || uploading.value > 0)
 /**
  * The session ended. Until the same author signs in again (`signedIn`), the page sends no request: another
  * user's session in this browser must not load this post's versions, comparisons, previews or sources.
@@ -205,7 +207,7 @@ async function loadVersionCounts() {
 }
 /** Whether the post has the title and category publishing needs; says which is missing otherwise. */
 async function readyToPublish() {
-  await settled(); if (!active || !actions.value) return false
+  await settled(); if (!active || !actions.value || uploading.value > 0) return false
   const missing = missingLocation('publishing')
   feedback.value = missing
   return !missing
@@ -590,7 +592,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <span class="rail-spacer"></span><span class="author-avatar" :aria-label="author">{{ author.charAt(0).toUpperCase() }}</span>
     </aside>
     <section class="managed-shell">
-      <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || blocked || nothingToPublish" :blocked="!owner || blocked"
+      <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || publishHeld || nothingToPublish" :blocked="!owner || blocked"
         :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
@@ -620,12 +622,12 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     </ManagedEditorDialog>
     <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value && !signedOut" :post-id="owner.saved.value.postId" :space="space" :schedule="owner.saved.value.schedule" :busy="blocked" @close="closeModal" @restore="restore" />
     <PublishDialog v-if="modal === 'publish'" :title="published ? t('publish.changesTitle') : t('publish.publishTitle')" :post-title="document?.metadata.title || t('publish.untitled')"
-      :audience="published ? undefined : { space: spaceName, visibility: document?.metadata.visibility ?? '' }" :busy="blocked" @close="closeModal" @publish="note => publish(note, seenLiveVersion)" />
+      :audience="published ? undefined : { space: spaceName, visibility: document?.metadata.visibility ?? '' }" :busy="publishHeld" @close="closeModal" @publish="note => publish(note, seenLiveVersion)" />
     <ManagedEditorDialog v-if="modal === 'schedule'" :title="t('publish.scheduleTitle')" :close-label="t('dialog.close', { title: t('publish.scheduleTitle').toLowerCase() })" @close="closeModal">
       <p class="publish-article-title">{{ document?.metadata.title || t('publish.untitled') }}</p>
       <dl><div><dt>{{ t('publish.space') }}</dt><dd>{{ spaceName }}</dd></div><div><dt>{{ t('publish.visibility') }}</dt><dd>{{ visibilityName(document?.metadata.visibility ?? '') }}</dd></div><div><dt>{{ t('publish.when') }}</dt><dd>{{ t('publish.scheduledTime') }}</dd></div></dl>
       <label>{{ t('publish.time') }}<input v-model="dueAt" type="datetime-local" required></label>
-      <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="blocked || !dueAt" @click="schedule">{{ t('publish.schedule') }}</button></div>
+      <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="publishHeld || !dueAt" @click="schedule">{{ t('publish.schedule') }}</button></div>
     </ManagedEditorDialog>
     <ConfirmModal v-if="modal === 'unpublish'" :title="t('unpublish.title')" :message="t('unpublish.message')" :confirm-label="t('unpublish.confirm')" :cancel-label="t('publish.cancel')" variant="danger" :loading="blocked" @cancel="closeModal" @confirm="unpublish" />
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ formatDateTime(binding.snapshot.fetchedAt, dateLocale) }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>

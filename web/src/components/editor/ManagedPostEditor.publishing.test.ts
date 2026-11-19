@@ -256,6 +256,17 @@ it('keeps Publish and Schedule off while a file uploads, and warns before the ta
   expect(closing()).toBe(false)
 })
 
+it('leaves Save draft and Article settings usable while a file uploads', async () => {
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  const button = (label: string) => wrapper.findAll('button').find(button => button.text().startsWith(label))!
+  wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('pendingUploads', 1); await flushPromises()
+  expect(button('Publish now').attributes('disabled')).toBeDefined()
+  expect(button('Save draft').attributes('disabled')).toBeUndefined()
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click'); await flushPromises()
+  // `busy` disables Done, Delete, Unpublish and the schedule row.
+  expect(wrapper.findComponent({ name: 'ManagedArticleSettings' }).props('busy')).toBe(false)
+})
+
 it('shows the scheduled time and a table source update time in the site locale', async () => {
   const dueAt = '2030-01-01T09:00:00Z', fetchedAt = '2026-11-01T12:00:00Z'
   vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/schedule')
