@@ -13,6 +13,8 @@ import MediaBulkBar from '@/components/media/MediaBulkBar.vue'
 import MediaDetailPanel from '@/components/media/MediaDetailPanel.vue'
 import MediaPreviewModal from '@/components/media/MediaPreviewModal.vue'
 import MediaPageDialogs from '@/components/media/MediaPageDialogs.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
+import { useMediaUsageFilter } from '@/composables/useMediaUsageFilter'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { classifyMedia, type MediaCategory } from '@/utils/mediaTypes'
 import { formatSize, isSystemFile } from '@/components/media/media-file'
@@ -76,6 +78,7 @@ function closeEncode() {
 const usage = ref<MediaUsage[]>([])
 const usageLoading = ref(false)
 const showUsageModal = ref(false)
+const { post: usagePost, notUsed, postOptions, loadPostOptions, apply: applyUsageFilter } = useMediaUsageFilter(activeSpace, error)
 
 // Preview modal
 const showPreview = ref(false)
@@ -256,23 +259,18 @@ const typeFilters = computed(() => {
     .map(([key, label]) => ({ key, label, count: typeCounts.value[key] }))
 })
 
-const filteredFiles = computed(() => {
+// Files under the system-file, space and type filters
+const scopedFiles = computed(() => {
   let result = files.value
+  if (!showSystem.value) result = result.filter(f => !isSystemFile(f.filename))
+  if (activeSpace.value !== 'all') result = result.filter(f => fileSpace(f.filename) === activeSpace.value)
+  if (activeType.value !== 'all') result = result.filter(f => classifyMedia(f.filename) === activeType.value)
+  return result
+})
+const notUsedCount = computed(() => scopedFiles.value.filter(f => f.used_in?.count === 0).length)
 
-  // Exclude system files unless toggle is on
-  if (!showSystem.value) {
-    result = result.filter(f => !isSystemFile(f.filename))
-  }
-
-  // Space filter
-  if (activeSpace.value !== 'all') {
-    result = result.filter(f => fileSpace(f.filename) === activeSpace.value)
-  }
-
-  // Type filter
-  if (activeType.value !== 'all') {
-    result = result.filter(f => classifyMedia(f.filename) === activeType.value)
-  }
+const filteredFiles = computed(() => {
+  let result = applyUsageFilter(scopedFiles.value)
 
   // Backend filter
   if (activeBackend.value !== 'all') {
@@ -350,6 +348,12 @@ function selectFile(file: AdminMediaEntry, e: MouseEvent) {
     selected.value = selected.value?.filename === file.filename ? null : file
     lastClickedIndex.value = idx
   }
+}
+
+function openUsage(file: AdminMediaEntry) {
+  selected.value = file
+  lastClickedIndex.value = filteredFiles.value.findIndex(f => f.filename === file.filename)
+  showUsageModal.value = true
 }
 
 function toggleSort(field: 'date' | 'name' | 'size') {
@@ -690,6 +694,20 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           {{ t.label }} <span class="opacity-60">{{ t.count }}</span>
         </button>
       </div>
+      <div class="media-usage-tools flex items-center gap-3">
+        <span id="media-post-label" class="text-[10px] font-medium text-admin-muted uppercase tracking-wide">{{ t('media.usage.post') }}</span>
+        <div class="w-[150px]" data-testid="media-post-filter" @focusin="loadPostOptions" @pointerdown="loadPostOptions">
+          <SearchSelect v-model="usagePost" :options="[{ value: '', label: t('media.usage.allPosts') }, ...postOptions]" label-key="label" value-key="value" size="sm" full-width :clearable="false" :placeholder="t('media.usage.allPosts')" aria-labelledby="media-post-label" />
+        </div>
+        <button
+          class="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-all cursor-pointer"
+          :class="notUsed ? 'bg-admin-accent text-admin-accent-fg border-admin-accent' : 'bg-admin-surface text-admin-muted border-admin-border hover:border-admin-accent hover:text-admin-accent'"
+          :aria-pressed="notUsed"
+          @click="notUsed = !notUsed"
+        >
+          {{ t('media.usage.notUsed') }} <span class="opacity-60">{{ notUsedCount }}</span>
+        </button>
+      </div>
       <!-- Backend filter pills -->
       <div v-if="hasMultipleBackends" class="flex items-center gap-1 pl-2.5 ml-0.5 border-l border-admin-border">
         <span class="text-[10px] font-medium text-admin-muted uppercase tracking-wide mr-0.5">Backend</span>
@@ -852,6 +870,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                 :has-multiple-backends="hasMultipleBackends"
                 :active-space="activeSpace"
                 @toggle-bulk-select="toggleBulkSelect"
+                @open-usage="openUsage(file)"
               />
             </div>
           </div>
@@ -943,5 +962,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+@media (max-width: 699px) {
+  .media-usage-tools > button, .media-usage-tools :deep(.select-trigger) { min-height: 44px; }
 }
 </style>

@@ -799,6 +799,13 @@
       "saveSucceeded": "Visibility updated",
       "saveFailed": "Couldn't update visibility: {reason}",
       "s3LimitationWarning": "Private media is not enforced on S3 backends. This file remains publicly reachable via its S3 URL."
+    },
+    "usage": {
+      "usedIn": "Used in",
+      "usedInCount": "Used in {n} posts",
+      "notUsed": "Not used",
+      "post": "Post",
+      "allPosts": "All posts"
     }
   },
   "roles": {

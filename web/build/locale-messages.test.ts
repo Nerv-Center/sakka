@@ -111,7 +111,7 @@ describe('locale precompilation', () => {
       }
     }
     visit(source, compiled)
-    expect(leaves).toBe(2674)
+    expect(leaves).toBe(2679)
   })
 
   it.each(['invalid @literal', '<script>alert(1)</script>'])('rejects unsafe or invalid messages: %s', message => {
@@ -148,6 +148,7 @@ describe('English count messages', () => {
     'pages.logsPage.summary.hits',
     'ui.moveModal.titleMultiple',
     'ui.colorScopeOverview.colorCountPlural',
+    'media.usage.usedInCount',
   ])
 
   it('give every count a singular form', () => {

@@ -15,6 +15,7 @@ defineProps<{
 
 const emit = defineEmits<{
   toggleBulkSelect: [filename: string, event: Event]
+  openUsage: []
 }>()
 
 const { t } = useI18n()
@@ -82,5 +83,30 @@ const { t } = useI18n()
         class="px-1 py-0.5 rounded bg-admin-surface text-admin-muted text-[9px] font-medium"
       >{{ file.filename.split('/')[0] }}</span>
     </div>
+    <div v-if="file.used_in" class="media-used" data-testid="media-used">
+      <span v-if="file.used_in.count === 0" class="media-used-none">{{ t('media.usage.notUsed') }}</span>
+      <template v-else-if="file.used_in.count <= 2">
+        <div class="media-used-head">{{ t('media.usage.usedIn') }}</div>
+        <RouterLink
+          v-for="p in file.used_in.posts.slice(0, 2)"
+          :key="`${p.space}/${p.category}/${p.slug}`"
+          :to="`/write/${p.space}/${p.category}/${p.slug}`"
+          :title="p.title"
+          @click.stop
+        >{{ p.title }}</RouterLink>
+      </template>
+      <button v-else type="button" class="media-used-count" @click.stop="emit('openUsage')">
+        {{ t('media.usage.usedInCount', { n: file.used_in.count }) }}
+      </button>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.media-used { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--admin-border); font-size: 11px; }
+.media-used-head { margin-bottom: 2px; font-size: 10px; color: var(--admin-muted); }
+.media-used-none { color: var(--admin-muted); }
+.media-used a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; color: var(--admin-accent); text-decoration: none; }
+.media-used a:hover, .media-used-count:hover { text-decoration: underline; }
+.media-used-count { display: block; padding: 0; border: 0; background: none; font: inherit; line-height: 1.6; text-align: left; color: var(--admin-accent); cursor: pointer; }
+</style>
