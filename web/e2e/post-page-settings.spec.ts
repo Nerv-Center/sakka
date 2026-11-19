@@ -64,3 +64,18 @@ test('Unpublish takes the post off the site', async ({ page }) => {
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   await expect(page.getByRole('dialog', { name: 'Article settings' }).getByRole('button', { name: 'Unpublish' })).toHaveCount(0)
 })
+
+test('on a phone the Licence field and the Parent post options are at least 44 px tall', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.route('**/posts/light**', route => route.fulfill({ json: [{ title: 'Visiting hours', slug: 'visiting-hours', category_slug: 'journal', parent_category: null, parent_slug: null, tags: [], updated_at: 0 }] }))
+  await page.goto(`${baseURL}/visual-writing-editor.html?published`)
+  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
+  await page.getByRole('button', { name: 'Article settings' }).first().click()
+  const settings = page.getByRole('dialog', { name: 'Article settings' })
+  const heights: Record<string, number> = {}
+  heights.licence = (await settings.getByRole('button', { name: 'Licence' }).boundingBox())!.height
+  await settings.getByRole('group', { name: 'Parent post' }).getByRole('button', { name: 'Change' }).click()
+  heights.none = (await settings.getByRole('option', { name: 'None' }).boundingBox())!.height
+  heights.post = (await settings.getByRole('option', { name: /Visiting hours/ }).boundingBox())!.height
+  for (const [name, height] of Object.entries(heights)) expect.soft(height, name).toBeGreaterThanOrEqual(44)
+})

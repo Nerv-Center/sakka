@@ -256,6 +256,7 @@ onBeforeUnmount(() => {
   margin-top: 4px;
 }
 .list-only .dropdown { position: static; flex: 1 1 100%; margin-top: 0; box-shadow: none; }
+@media (max-width: 700px) { .list-only .option { min-height: 44px; justify-content: center; box-sizing: border-box; } }
 .search-input {
   width: 100%; padding: 4px 8px; font-size: 13px;
   border: 1px solid var(--admin-border); border-radius: 3px;

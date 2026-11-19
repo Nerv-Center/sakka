@@ -194,7 +194,7 @@ button span[class^='i-'] { display: inline-block; flex: none; width: 14px; heigh
 .post-actions .warn span[class^='i-'] { color: var(--admin-warning); }
 .managed-dialog .post-actions .danger { border-color: var(--admin-danger); background: var(--admin-danger); color: #fff; }
 @media (max-width: 700px) {
-  .managed-dialog button.small { min-height: 44px; }
+  .managed-dialog button.small, .licence :deep(.select-trigger) { min-height: 44px; }
   .toggle-row { min-height: 44px; }
 }
 </style>
