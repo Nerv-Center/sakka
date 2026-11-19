@@ -267,3 +267,16 @@ describe('adding a file while the view waits for a parse', () => {
     expect(sent).toEqual([])
   })
 })
+
+describe('pending uploads', () => {
+  it('reports how many files are still uploading, and none once they end', async () => {
+    let finish!: (item: MediaItem) => void
+    const { wrapper, dom } = await mounted('two-paragraphs', () => new Promise(resolve => { finish = resolve }))
+    paste(dom, [png('dog.png')])
+    await flushPromises()
+    expect(wrapper.emitted('pendingUploads')?.at(-1)).toEqual([1])
+    finish(stored('dog.png'))
+    await flushPromises()
+    expect(wrapper.emitted('pendingUploads')?.at(-1)).toEqual([0])
+  })
+})

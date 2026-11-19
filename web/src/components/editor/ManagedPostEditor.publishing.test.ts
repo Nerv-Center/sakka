@@ -230,3 +230,26 @@ it('Unpublish cannot be confirmed or opened while signed out', async () => {
   confirmUnpublish(wrapper); await flushPromises()
   expect(confirm().exists()).toBe(false)
 })
+
+it('keeps Publish and Schedule off while a file uploads, and warns before the tab closes', async () => {
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  const publish = () => wrapper.findAll('.document-actions button').find(button => button.text().startsWith('Publish now'))!
+  const uploads = (count: number) => { wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('pendingUploads', count); return flushPromises() }
+  const closing = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
+  await wrapper.find('button[aria-label="Article settings"]').trigger('click')
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('schedule')
+  await flushPromises()
+  await wrapper.get('input[type="datetime-local"]').setValue('2030-01-01T10:00')
+  const schedule = () => wrapper.findAll('.modal-actions button').find(button => button.text() === 'Schedule')!
+  expect(publish().attributes('disabled')).toBeUndefined()
+  expect(schedule().attributes('disabled')).toBeUndefined()
+  expect(closing()).toBe(false)
+  await uploads(1)
+  expect(publish().attributes('disabled')).toBeDefined()
+  expect(schedule().attributes('disabled')).toBeDefined()
+  expect(closing()).toBe(true)
+  await uploads(0)
+  expect(publish().attributes('disabled')).toBeUndefined()
+  expect(schedule().attributes('disabled')).toBeUndefined()
+  expect(closing()).toBe(false)
+})

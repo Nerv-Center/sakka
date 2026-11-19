@@ -31,7 +31,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
 }))
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
-const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection'], setup(_, { expose }) {
+const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads'], setup(_, { expose }) {
   expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
@@ -62,6 +62,12 @@ it.each([
   const status = wrapper.findAll('[role="status"]')
   expect(status).toHaveLength(1)
   expect(status[0]!.text()).toBe(message)
+})
+
+it('passes on how many files are still uploading', () => {
+  const wrapper = mountEditor()
+  wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('pendingUploads', 2)
+  expect(wrapper.emitted('pendingUploads')).toEqual([[2]])
 })
 
 it('renders the head and notices slots', () => {

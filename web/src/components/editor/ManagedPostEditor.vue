@@ -75,7 +75,9 @@ const pendingMove = shallowRef<{ from: AddressInput; to: AddressInput; metadata:
  * until it ends. The status actions wait for a save instead, so only this disables them.
  */
 const operationBlocked = computed(() => !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value || signedOut.value)
-const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value)
+/** Files still uploading into the text: publishing now would leave them out, and leaving the page stops them. */
+const uploading = ref(0)
+const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value || uploading.value > 0)
 /**
  * The session ended. Until the same author signs in again (`signedIn`), the page sends no request: another
  * user's session in this browser must not load this post's versions, comparisons, previews or sources.
@@ -533,7 +535,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
   const current = owner.value
   if (!current) return
   const dirty = current.dirty.value
-  if ((dirty && neverSaved.value) || current.pendingSave.value || headerState.value === 'failed' || (dirty && !current.recoveryCurrent.value)) { event.preventDefault(); event.returnValue = '' }
+  if ((dirty && neverSaved.value) || current.pendingSave.value || headerState.value === 'failed' || (dirty && !current.recoveryCurrent.value) || uploading.value > 0) { event.preventDefault(); event.returnValue = '' }
 }
 function keyboard(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() } }
 onMounted(async () => {
@@ -584,7 +586,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <section class="managed-shell">
       <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || blocked || nothingToPublish" :blocked="!owner || blocked"
         :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
-      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
+      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
           <div v-if="outsideChange" class="editor-notice" role="status">

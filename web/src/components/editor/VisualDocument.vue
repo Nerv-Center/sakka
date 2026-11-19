@@ -21,7 +21,9 @@ const props = withDefaults(defineProps<{ session: SourceSession; projection: Pro
   /** The caret of the editor the writer sees, which an upload landing in the background keeps; this view's own when it gives none. */
   writerSelection?: () => RawSelection | undefined }>(), { pasteMode: 'formatted', writerSelection: undefined })
 const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [error: EditRejected]; requestRefresh: [bindingId: string]; requestTableSource: [bindingId: string]
-  mediaSelection: [value: MediaSelection | undefined]; notice: [message: string] }>()
+  mediaSelection: [value: MediaSelection | undefined]; notice: [message: string]
+  /** How many dropped, pasted or chosen files are still uploading; leaving the page stops them. */
+  pendingUploads: [count: number] }>()
 const { t, locale } = useWritingEditorI18n()
 const labels = writingViewLabels(t, () => locale.value)
 const editor = shallowRef<Editor>(), composing = ref(false)
@@ -156,9 +158,11 @@ function uploadView(): UploadView | undefined {
   if (!attached || !session) return undefined
   return { frame: attached.frame, body: () => session.snapshot().document.body, current: attached.frame.projection.revision === revision, slots, dropAt }
 }
+let reportedUploads = 0
+function reportUploads(count: number) { if (count !== reportedUploads) { reportedUploads = count; emit('pendingUploads', count) } }
 function attach() {
   bridge?.destroy()
-  uploads?.dispose(); unsubscribeRevision?.(); slots = []; dropAt = undefined
+  uploads?.dispose(); unsubscribeRevision?.(); slots = []; dropAt = undefined; reportUploads(0)
   composing.value = false
   if (!editor.value) return
   const session = props.session, projection = props.projection
@@ -172,7 +176,7 @@ function attach() {
   revision = session.snapshot().revision
   unsubscribeRevision = session.subscribe(change => { revision = change.revision })
   uploads = createUploadQueue({ session, get media() { return props.media }, current: () => attached.current(),
-    insert: (item, at) => attached.insertMediaBefore(item, at, props.writerSelection?.()), onChange: next => { slots = next; redraw() },
+    insert: (item, at) => attached.insertMediaBefore(item, at, props.writerSelection?.()), onChange: next => { slots = next; reportUploads(next.filter(slot => slot.status === 'uploading').length); redraw() },
     onNotInserted: name => emit('notice', labels.notInserted(name)) })
   redraw()
 }
@@ -204,7 +208,7 @@ watch(() => props.session, async () => {
 })
 watch(() => props.projection, () => { if (bridge?.updateProjection()) reportMediaSelection(false) })
 onBeforeUnmount(() => {
-  clearDrop(); uploads?.dispose(); uploads = undefined; unsubscribeRevision?.(); slots = []
+  clearDrop(); uploads?.dispose(); uploads = undefined; unsubscribeRevision?.(); slots = []; reportUploads(0)
   bridge?.destroy(); bridge = undefined; editor.value?.destroy()
   mediaSelected = undefined; emit('mediaSelection', undefined)
 })
