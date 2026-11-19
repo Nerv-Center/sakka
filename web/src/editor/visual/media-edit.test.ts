@@ -177,10 +177,14 @@ describe('planMediaRemove', () => {
   })
   it('refuses to remove a block between a list item and an indented line', () => {
     for (const name of ['media-edit-remove-indent', 'media-edit-remove-indent-plus', 'media-edit-remove-indent-enum', 'media-edit-remove-indent-term',
-      'media-edit-remove-indent-comment', 'media-edit-remove-indent-blank']) {
+      'media-edit-remove-indent-comment', 'media-edit-remove-indent-blank', 'media-edit-remove-indent-line-comment']) {
       const { projection, owner, block } = fixture(name)
       expect(rejected(planMediaRemove(projection, block, owner.snapshot())), name).toBe('unsupported_edit')
     }
+  })
+  it('reads an indented line after a list item and a comment line as part of the list item', () => {
+    // One node holds the import, the list item, the comment and the indented line.
+    expect(projectionFixture('list-item-comment-then-indented-line').projection.nodes.map(node => node.kind)).toEqual(['opaque'])
   })
   it('removes a block after a list item when the next line is not indented', () => {
     const { body } = remove('media-edit-remove-after-item')

@@ -113,12 +113,30 @@ function itemBefore(projection: Projection, block: number, body: Uint8Array): bo
     const range = projection.nodes[index]!.range
     let source: string
     try { source = decoder.decode(body.subarray(range.from, range.to)) } catch { return false }
-    if (/^[ \t\r\n]*$/.test(source)) continue
+    if (commentsOnly(source)) continue
     const lines = source.split(/\r\n|\r|\n/)
     const last = lines.filter(line => line && line[0] !== ' ' && line[0] !== '\t').at(-1)
     return itemMarker.test(lines[0]!.replace(/^[ \t]+/, '')) || last !== undefined && itemMarker.test(last)
   }
   return false
+}
+
+/** Whether `source` holds only whitespace, line comments and block comments, which nest in Typst. */
+function commentsOnly(source: string): boolean {
+  let at = 0
+  while (at < source.length) {
+    if (/[ \t\r\n]/.test(source[at]!)) at++
+    else if (source.startsWith('//', at)) { const end = source.slice(at).search(/\r|\n/); at = end < 0 ? source.length : at + end }
+    else if (source.startsWith('/*', at)) {
+      let depth = 0
+      while (at < source.length) {
+        if (source.startsWith('/*', at)) { depth++; at += 2 }
+        else if (source.startsWith('*/', at)) { at += 2; if (--depth === 0) break }
+        else at++
+      }
+    } else return false
+  }
+  return true
 }
 
 /** Line breaks in `body[from, to)`, a CR LF counted once. */

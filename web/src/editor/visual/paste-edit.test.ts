@@ -135,6 +135,9 @@ const cases: Case[] = [
     result: 'pasted-list-item-inline-before-indented-list', body: 'y\n  - b', caret: 1 },
   { name: 'pastes one heading over a line before an indented list', source: 'line-then-indented-list', from: 0, to: 1, blocks: [h(2, 'T')],
     result: 'pasted-heading-over-line-before-indented-list', body: '== T\n  - b', caret: 4 },
+  // Blank lines between them do not end the list item, so the indented line would still continue it.
+  { name: 'pastes one list item inline over a line before a blank line and an indented line', source: 'line-then-blank-indented-line', from: 0, to: 5, blocks: [li(false, 'y')],
+    result: 'pasted-list-item-inline-before-blank-indented-line', body: 'y\n\n  C', caret: 1 },
   // The paragraph holds its trailing line ending as a space; the line ending stays after the new block.
   { name: 'pastes one heading over the visible text of the last line', source: 'paragraph-then-line', from: 3, to: 4, blocks: [h(2, 'T')],
     result: 'pasted-heading-over-last-line', body: 'A\n\n== T\n', caret: 7 },
@@ -168,6 +171,10 @@ function check(entry: Case): RangePlan {
 
 describe('paste into the writing view', () => {
   for (const entry of cases) it(entry.name, () => { check(entry) })
+
+  it('reads an indented line after a blank line as part of the list item before it', () => {
+    expect(projectionFixture('list-item-then-blank-indented-line').projection.nodes.map(node => node.kind)).toEqual(['opaque'])
+  })
 
   it('keeps Typst-looking pasted text as text in the raw source', () => {
     const raw = check(cases.find(entry => entry.result === 'pasted-typst-looking-text')!).transaction.edits.map(edit => edit.insert).join('')

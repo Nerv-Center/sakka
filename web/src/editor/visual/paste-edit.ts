@@ -287,16 +287,22 @@ function lineEnding(projection: Projection, end: End, raw: Uint8Array, kind: Kin
   return !following || following.kind === 'editable' && (following.role === 'heading' || following.role === 'listItem') ? { absorb: next } : undefined
 }
 
-/** Whether the bytes at `at` are spaces or tabs, one line ending, then an indented line of text. */
+/**
+ * Whether the bytes at `at` are spaces or tabs, a line ending, any blank lines, then an indented
+ * line of text. Blank lines do not end a list item, so that line would still continue it.
+ */
 function indentedLineAfter(raw: Uint8Array, at: number): boolean {
   const blank = (byte: number | undefined) => byte === 32 || byte === 9
   while (blank(raw[at])) at++
-  if (raw[at] === 13 && raw[at + 1] === 10) at += 2
-  else if (raw[at] !== undefined && lineEnd(raw[at]!)) at++
-  else return false
-  if (!blank(raw[at])) return false
-  while (blank(raw[at])) at++
-  return raw[at] !== undefined && !lineEnd(raw[at]!)
+  for (;;) {
+    if (raw[at] === 13 && raw[at + 1] === 10) at += 2
+    else if (raw[at] !== undefined && lineEnd(raw[at]!)) at++
+    else return false
+    const start = at
+    while (blank(raw[at])) at++
+    if (raw[at] === undefined) return false
+    if (!lineEnd(raw[at]!)) return at > start
+  }
 }
 
 type Lower = Ending & { end: End; to: number; kind: Kind; blockFrom: number; contentFrom: number; encodedAt: number; children: InlineNode[]; openers: string[]; delta: number; revision: number }
