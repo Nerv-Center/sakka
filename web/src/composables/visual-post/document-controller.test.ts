@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { useVisualPostDocument } from '../useVisualPostDocument'
 import { createRecoveryStore } from '../../editor/visual/recovery'
 import { documentFixture, postFixture, memoryStorage, deferred, ids } from './test-fixtures'
@@ -271,4 +271,65 @@ it('discarding restored changes removes the browser copy', async () => {
   expect(reopened.recovered.value).toBe(false)
   expect(reopened.snapshot.value.document.body).toBe('Hello')
   await reopened.dispose()
+})
+
+const rebased = (document: PostDocumentState['document']) => ({ ...document, frontmatter: { ...document.frontmatter, raw: document.frontmatter.raw.replace('---\n[post]', '---\n[post]\nupdated = "2"') } })
+it.each([['the server keeps the frontmatter', false], ['the server rewrites the frontmatter', true]])('removes the browser copy once a save reaches the server: %s', async (_, rewrite) => {
+  const storage = memoryStorage()
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage),
+    transport: async flight => postFixture(rewrite ? rebased(flight.requested.document) : flight.requested.document, '2') })
+  owner.editMetadata({ summary: 'Sent' }); await owner.flushRecovery()
+  expect(await owner.save({ category: 'journal', slug: 'a-story' })).toMatchObject({ kind: 'saved' })
+  expect(owner.dirty.value).toBe(false)
+  expect(await storage.read(postKey)).toBeUndefined()
+  await owner.dispose()
+})
+it('removes the browser copy once a save reaches the server after an edit made and undone during the save', async () => {
+  const storage = memoryStorage(), sent = deferred<SaveFlight>(), response = deferred<PostDocumentState>()
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage),
+    transport: flight => { sent.resolve(flight); return response.promise } })
+  owner.editMetadata({ summary: 'Sent' }); await owner.flushRecovery()
+  const saving = owner.save({ category: 'journal', slug: 'a-story' })
+  const flight = await sent.promise
+  owner.editMetadata({ summary: 'Sent and more' }); owner.session.undo()
+  response.resolve(postFixture(flight.requested.document, '2'))
+  expect(await saving).toMatchObject({ kind: 'saved' })
+  expect(owner.dirty.value).toBe(false)
+  expect(await storage.read(postKey)).toBeUndefined()
+  await owner.dispose()
+})
+it('a copy dropped as equal on open does not set the revision the next save expects', async () => {
+  const storage = memoryStorage(), flights: SaveFlight[] = []
+  await storeCopy(storage)
+  const owner = await useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(documentFixture(), '2'), recovery: createRecoveryStore(storage),
+    transport: async flight => { flights.push(flight); return postFixture(flight.requested.document, '3') } })
+  expect(owner.conflict.value).toBe(false)
+  owner.editMetadata({ summary: 'Mine' })
+  expect(await owner.save({ category: 'journal', slug: 'a-story' })).toMatchObject({ kind: 'saved' })
+  expect(flights[0]!.expectedRevision).toBe('2')
+  await owner.dispose()
+})
+describe('a post opened from a file and never saved as a record', () => {
+  const fileKey = JSON.stringify(['7', 'blog', 'draft', ids.draft])
+  const openFile = (storage: ReturnType<typeof memoryStorage>) =>
+    useVisualPostDocument({ editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'draft', draftSessionId: ids.draft }, document: documentFixture('From the file'), recovery: createRecoveryStore(storage), transport: vi.fn() })
+  it('does not report a copy equal to the file', async () => {
+    const storage = memoryStorage()
+    await storage.write(fileKey, { version: 1, baseRevision: null, snapshot: { revision: 2, document: documentFixture('From the file') } })
+    const owner = await openFile(storage)
+    expect(owner.recovered.value).toBe(false)
+    expect(owner.dirty.value).toBe(false)
+    expect(await storage.read(fileKey)).toBeUndefined()
+    await owner.dispose()
+  })
+  it('removes the copy when an edit is undone back to the file', async () => {
+    const storage = memoryStorage()
+    const owner = await openFile(storage)
+    owner.editMetadata({ summary: 'Typed' }); await owner.flushRecovery()
+    expect(await storage.read(fileKey)).toBeDefined()
+    owner.session.undo(); await owner.flushRecovery()
+    expect(owner.dirty.value).toBe(false)
+    expect(await storage.read(fileKey)).toBeUndefined()
+    await owner.dispose()
+  })
 })

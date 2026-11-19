@@ -99,7 +99,7 @@ const automaticReady = computed(() => {
   const current = owner.value
   if (!current || !actions.value) return false
   const located = !!current.saved.value || (!!current.snapshot.value.document.metadata.title.trim() && !!category.value)
-  return located && (current.dirty.value || !!current.pendingSave.value) && !current.recoveredUntouched.value && !current.busy.value && !current.conflict.value
+  return located && (current.dirty.value || !!current.pendingSave.value) && !current.recoveredUntouched.value && !current.discarded.value && !current.busy.value && !current.conflict.value
     && current.failure.value?.code !== 'signed_out' && !operationBusy.value && !actions.value.busy.value
 })
 watch(automaticReady, ready => { if (ready) automatic.value?.resume() })
@@ -196,18 +196,18 @@ async function restore(revision: string) {
 }
 /** Drops the restored changes and opens the last saved draft, or a new draft for a post that was never saved. */
 async function discardRestored() {
-  await settled()
   const current = owner.value
   if (!active || !current || blocked.value || current.pendingSave.value) return
+  // Busy before waiting for the editor, so an automatic save cannot start in between.
   operationBusy.value = true
   try {
-    if (current.dirty.value) {
-      // Store the newest text first, so the conditional removal matches it.
-      await current.flushRecovery()
-      if (!active || owner.value !== current) return
-      // Refused when typing arrived meanwhile or storage failed; the notice stays, with any storage error.
-      if (!await current.discardRecovery(current.session.snapshot().revision)) return
-    }
+    await settled()
+    if (!active || owner.value !== current) return
+    // Stores the newest text, or removes the copy when the text is back to the saved draft.
+    await current.flushRecovery()
+    if (!active || owner.value !== current) return
+    // Refused when typing arrived meanwhile or storage failed; the notice stays, with any storage error.
+    if (current.dirty.value && !await current.discardRecovery(current.session.snapshot().revision)) return
     const saved = current.saved.value
     const latest = saved ? await getPostDocument(saved.postId) : undefined
     if (!active || owner.value !== current) return

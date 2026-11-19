@@ -30,11 +30,16 @@ test('restored changes can be discarded', async ({ page }) => {
   await body.click(); await page.keyboard.press('Control+End'); await page.keyboard.insertText(' Unsent.')
   // Reload once the copy is stored, before the automatic save would send it.
   await expect.poll(() => storedBodies(page), { timeout: 2_000 }).toEqual([expect.stringContaining('Unsent.')])
+  const puts = () => api.requests.filter(request => request.method === 'PUT')
+  const sentBefore = puts().length
   await reloadStored(page, baseURL)
   const notice = page.locator('.editor-notice')
   await expect(notice.locator('span').first()).toHaveText('Unsaved changes from this browser were restored.')
   expect(await bodyText(page)).toContain('Unsent.')
   await expect(page.locator('.editor-status')).not.toContainText('Recovered')
+  // Longer than the automatic save waits after a change: the restored text is not sent on its own.
+  await page.waitForTimeout(3_500)
+  expect(puts()).toHaveLength(sentBefore)
   await notice.getByRole('button', { name: 'Discard them' }).click()
   await expect(body).toHaveText('Hello world')
   await expect(notice).toHaveCount(0)

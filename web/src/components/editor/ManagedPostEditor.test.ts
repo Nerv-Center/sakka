@@ -421,3 +421,36 @@ it('a restored copy with an unanswered save offers Retry instead of Discard them
   expect(named(wrapper, 'Retry')).toBeDefined()
   expect(wrapper.find('.save-status').text()).toBe('Not saved: the server did not respond.')
 })
+
+it('a discarded copy is not saved automatically when loading the saved draft fails', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return postFixture(flight.requested.document, '2') }
+  const storage = storedCopy('post')
+  vi.mocked(getPostDocument).mockRejectedValueOnce(new Error('Service unavailable'))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Touched' })
+  await discard(wrapper)!.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('restored')).toBeUndefined()
+  expect(notice(wrapper)).toBe('Service unavailable')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(flights).toHaveLength(0)
+  expect(await storage.read(postKey)).toBeUndefined()
+})
+
+it('Discard them removes the copy when the text was already changed back to the saved draft', async () => {
+  hoisted.transport = vi.fn()
+  const storage = memoryStorage(), document = { ...postFixture().document, metadata: { ...postFixture().document.metadata, summary: 'Unsent' } }
+  void storage.write(postKey, { version: 1, baseRevision: '1', snapshot: { revision: 3, document } })
+  hoisted.storage = () => storage
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  expect(owner.recovered.value).toBe(true)
+  owner.editMetadata({ summary: '' })
+  expect(owner.dirty.value).toBe(false)
+  await discard(wrapper)!.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('restored')).toHaveLength(1)
+  expect(await storage.read(postKey)).toBeUndefined()
+})
