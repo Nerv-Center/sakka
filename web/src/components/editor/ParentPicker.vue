@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
   border-radius: 4px; padding: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);
   margin-top: 4px;
 }
-.list-only .dropdown { position: static; margin-top: 0; box-shadow: none; }
+.list-only .dropdown { position: static; flex: 1 1 100%; margin-top: 0; box-shadow: none; }
 .search-input {
   width: 100%; padding: 4px 8px; font-size: 13px;
   border: 1px solid var(--admin-border); border-radius: 3px;
