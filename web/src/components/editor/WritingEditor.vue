@@ -201,7 +201,7 @@ function replaceImage(item: MediaItem) {
   modal.value = null
   changeImage({ name: 'source', value: item.name })
 }
-// A host that renders pages shows only the status until its page arrives, rather than the unstyled body first.
+// A host that renders pages shows the status and an empty box the page's size until its page arrives, rather than the unstyled body first.
 const awaitingPage = computed(() => !!props.preview.frame && (props.preview.state.value.status === 'stale' || props.preview.state.value.status === 'loading'))
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
@@ -234,7 +234,8 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>
       <details v-if="preview.state.value.status !== 'idle' && preview.state.value.diagnostics?.length"><summary>{{ t('preview.errors') }}</summary><p v-for="(diagnostic, index) in preview.state.value.diagnostics" :key="index">{{ diagnostic.message }}</p></details>
       <iframe v-if="preview.frame?.value" class="article-preview" :title="t('preview.title')" :src="preview.frame.value" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-      <iframe v-else-if="preview.html.value && !awaitingPage" class="article-preview" :title="t('preview.title')" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
+      <div v-else-if="awaitingPage" class="article-preview" aria-hidden="true"></div>
+      <iframe v-else-if="preview.html.value" class="article-preview" :title="t('preview.title')" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
     </ManagedEditorDialog>
   </div>
 </template>

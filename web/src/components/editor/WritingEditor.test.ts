@@ -636,7 +636,7 @@ describe('focus after Insert video', () => {
 })
 
 describe('preview dialog', () => {
-  async function openPreview(status: 'loading' | 'current', html: string, frame?: string) {
+  async function openPreview(status: 'loading' | 'stale' | 'current', html: string, frame?: string) {
     const state = ref<PreviewState>({ status, revision: 0, dependencyKey: 'k' })
     const preview: EditorPreview = markRaw({ state, html: ref(html), ...(frame === undefined ? {} : { frame: ref(frame) }), compile() {}, setEnabled() {} })
     const wrapper = mountEditor({}, { preview })
@@ -651,10 +651,12 @@ describe('preview dialog', () => {
     expect(frames[0]!.getAttribute('referrerpolicy')).toBe('no-referrer')
     expect(frames[0]!.hasAttribute('srcdoc')).toBe(false)
   })
-  it('shows only the status while a page-rendering host waits for its page', async () => {
-    const frames = await openPreview('loading', 'A', '')
+  it.each([['loading', 'Compiling preview'], ['stale', 'Preview is out of date']] as const)('shows only the status and an empty box while a page-rendering host waits for its page (%s)', async (status, text) => {
+    const frames = await openPreview(status, 'A', '')
     expect(frames).toHaveLength(0)
-    expect(document.querySelector('.preview-status')!.textContent).toContain('Compiling preview')
+    const box = document.querySelector('.article-preview')!
+    expect(box.tagName).toBe('DIV'); expect(box.textContent).toBe('')
+    expect(document.querySelector('.preview-status')!.textContent).toContain(text)
   })
   it('shows the compiled body when the host rendered no page', async () => {
     const frames = await openPreview('current', 'A', '')
