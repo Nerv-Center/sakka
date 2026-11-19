@@ -445,8 +445,9 @@ test('adds a video file after the block where the writer just typed', async ({ p
   const chooser = page.waitForEvent('filechooser')
   await dialog.getByRole('button', { name: 'Upload file' }).click()
   await (await chooser).setFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: webm })
-  await expect(dialog.getByRole('button', { name: 'Remove' })).toBeFocused()
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click()
+  // Focus moves to Insert, so Enter inserts the chosen file.
+  await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(dialog).toBeHidden()
   await expect(editor.locator('figure.visual-media[data-kind="video"] video')).toBeVisible()
   await expect(editor).toBeFocused()
