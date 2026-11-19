@@ -235,13 +235,47 @@ async function tableSource(id: string) {
   try { const values = await listTableSources(props.space); if (active) connections.value = values }
   catch (reason) { if (active) sourceInfoError.value = toErrorMessage(reason) }
 }
+/** A post that has never reached the server: no saved state, and not opened from a file. */
+const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !props.file)
+/** Answers the open "Leave without saving?" dialog; set only while it is open. */
+const leaveAnswer = shallowRef<(leave: boolean) => void>()
+let leaveQuestion: Promise<boolean> | undefined
+/** A new post with text and no title, which no save can take, so leaving would lose the text. */
+function untitledText(current: VisualPostDocument) {
+  const { metadata, body } = current.snapshot.value.document
+  return neverSaved.value && !metadata.title.trim() && (!!body.trim() || !!metadata.summary.trim() || metadata.tags.length > 0)
+}
+function askLeave(): Promise<boolean> {
+  leaveQuestion ??= new Promise<boolean>(resolve => { leaveAnswer.value = resolve }).finally(() => { leaveQuestion = undefined })
+  return leaveQuestion
+}
+/** Leave drops the browser copy; leaving goes ahead even when the copy could not be removed. */
+async function answerLeave(leave: boolean) {
+  const resolve = leaveAnswer.value, current = owner.value
+  if (!resolve) return
+  leaveAnswer.value = undefined
+  if (leave && current) {
+    // Stores the newest text first, so the removal matches the stored copy's revision.
+    await current.flushRecovery()
+    await current.discardRecovery(current.session.snapshot().revision).catch(() => false)
+  }
+  resolve(leave)
+}
 async function canLeave() {
+  if (leaveQuestion) return leaveQuestion
   await settled()
   if (!owner.value) return true
+  if (automaticReady.value && !composing()) await automatic.value?.flush()
+  if (leaveQuestion || untitledText(owner.value)) return askLeave()
   const result = await owner.value.flushRecovery()
   return (result.saved && owner.value.recoveryCurrent.value) || !owner.value.dirty.value || window.confirm(t('leave.confirm'))
 }
-function beforeUnload(event: BeforeUnloadEvent) { if (owner.value?.dirty.value && !owner.value.recoveryCurrent.value) { event.preventDefault(); event.returnValue = '' } }
+function beforeUnload(event: BeforeUnloadEvent) {
+  const current = owner.value
+  if (!current) return
+  const dirty = current.dirty.value
+  if ((dirty && neverSaved.value) || current.pendingSave.value || headerState.value === 'failed' || (dirty && !current.recoveryCurrent.value)) { event.preventDefault(); event.returnValue = '' }
+}
 function keyboard(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() } }
 onMounted(async () => {
   try {
@@ -310,6 +344,10 @@ defineExpose({ canLeave, owner })
       <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="blocked || (modal === 'schedule' && !dueAt)" @click="publish">{{ modal === 'schedule' ? t('publish.schedule') : t('publish.publishNow') }}</button></div>
     </ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ new Date(binding.snapshot.fetchedAt).toLocaleString() }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
+    <ManagedEditorDialog v-if="leaveAnswer" :title="t('leave.untitledTitle')" :close-label="t('dialog.close', { title: t('leave.untitledName') })" @close="answerLeave(false)">
+      <p>{{ t('leave.untitledText') }}</p>
+      <div class="modal-actions"><button @click="answerLeave(true)">{{ t('leave.leave') }}</button><button class="primary" @click="answerLeave(false)">{{ t('leave.stay') }}</button></div>
+    </ManagedEditorDialog>
   </main>
 </template>
 <style src="./managed-editor.css"></style>

@@ -99,7 +99,12 @@
     "deleteUnsaved": "Delete this article? Unsaved changes will be lost."
   },
   "leave": {
-    "confirm": "Recovery could not be saved on this device. Leave this article and lose changes kept only in this tab?"
+    "confirm": "Recovery could not be saved on this device. Leave this article and lose changes kept only in this tab?",
+    "untitledTitle": "Leave without saving?",
+    "untitledName": "leave without saving",
+    "untitledText": "This post has no title, so it has not been saved.",
+    "leave": "Leave",
+    "stay": "Stay"
   },
   "dialog": {
     "close": "Close {title}"

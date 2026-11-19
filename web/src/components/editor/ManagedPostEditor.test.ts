@@ -46,7 +46,9 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
   expose({ settled: async () => {}, composing: () => composingNow, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), undo() {}, redo() {}, focus() {} })
   return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
-const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
+const dialog = defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, emits: ['close'], setup(props, { slots, emit }) {
+  return () => h('div', { class: 'stub-dialog' }, [h('h2', props.title), h('button', { class: 'close-button', 'aria-label': props.closeLabel, onClick: () => emit('close') }), slots.default?.()])
+} })
 const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false }
 const wrappers: VueWrapper[] = []
 afterEach(() => { composingNow = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(movePostDocument).mockClear(); vi.mocked(getPostDocument).mockClear() })
@@ -476,4 +478,155 @@ it('a version restore that keeps local text during a composition keeps its brows
   await vi.advanceTimersByTimeAsync(60_000)
   await flushPromises()
   expect(flights.map(flight => flight.requested.document.metadata.summary)).toEqual(['Typed here'])
+})
+
+const canLeave = (wrapper: VueWrapper) => (wrapper.vm as unknown as { canLeave(): Promise<boolean> }).canLeave()
+const leaveDialogs = (wrapper: VueWrapper) => wrapper.findAll('.stub-dialog').filter(found => found.find('h2').text() === 'Leave without saving?')
+const leaveButton = (wrapper: VueWrapper, name: string) => leaveDialogs(wrapper)[0]!.findAll('.modal-actions button').find(button => button.text() === name)!
+/** A new post with text in its summary and no title, its browser copy written. */
+async function untitledPost() {
+  hoisted.transport = vi.fn()
+  const storage = memoryStorage(); hoisted.storage = () => storage
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const mounted = await mountEditor()
+  mounted.owner.editMetadata({ summary: 'Stalls by the river' }); await mounted.owner.flushRecovery()
+  expect(await storage.read(draftKey)).toBeDefined()
+  return { ...mounted, storage }
+}
+
+it('asks before leaving a new post with text and no title', async () => {
+  const { wrapper } = await untitledPost()
+  const answer = canLeave(wrapper)
+  await flushPromises()
+  const second = canLeave(wrapper)
+  await flushPromises()
+  const dialogs = leaveDialogs(wrapper)
+  expect(dialogs).toHaveLength(1)
+  expect(dialogs[0]!.find('p').text()).toBe('This post has no title, so it has not been saved.')
+  expect(dialogs[0]!.find('.close-button').attributes('aria-label')).toBe('Close leave without saving')
+  expect(dialogs[0]!.findAll('.modal-actions button').map(button => [button.text(), button.classes('primary')])).toEqual([['Leave', false], ['Stay', true]])
+  expect(window.confirm).not.toHaveBeenCalled()
+  await leaveButton(wrapper, 'Stay').trigger('click')
+  expect(await answer).toBe(false)
+  expect(await second).toBe(false)
+})
+
+it('Leave removes the browser copy and allows leaving', async () => {
+  const { wrapper, storage } = await untitledPost()
+  const answer = canLeave(wrapper)
+  await flushPromises()
+  await leaveButton(wrapper, 'Leave').trigger('click')
+  expect(await answer).toBe(true)
+  expect(await storage.read(draftKey)).toBeUndefined()
+  // Closing the page afterwards writes no new copy.
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  await flushPromises()
+  expect(await storage.read(draftKey)).toBeUndefined()
+})
+
+it('Stay keeps the editor open', async () => {
+  const { wrapper, storage } = await untitledPost()
+  const answer = canLeave(wrapper)
+  await flushPromises()
+  await leaveButton(wrapper, 'Stay').trigger('click')
+  expect(await answer).toBe(false)
+  await flushPromises()
+  expect(leaveDialogs(wrapper)).toHaveLength(0)
+  expect(await storage.read(draftKey)).toBeDefined()
+})
+
+it('the close button of the leave dialog answers Stay', async () => {
+  const { wrapper, storage } = await untitledPost()
+  const answer = canLeave(wrapper)
+  await flushPromises()
+  await leaveDialogs(wrapper)[0]!.find('.close-button').trigger('click')
+  expect(await answer).toBe(false)
+  await flushPromises()
+  expect(leaveDialogs(wrapper)).toHaveLength(0)
+  expect(await storage.read(draftKey)).toBeDefined()
+})
+
+it('leaves a new post with no text and no title without asking', async () => {
+  hoisted.transport = vi.fn()
+  vi.stubGlobal('confirm', vi.fn(() => false))
+  const { wrapper } = await mountEditor()
+  expect(await canLeave(wrapper)).toBe(true)
+  expect(leaveDialogs(wrapper)).toHaveLength(0)
+  expect(window.confirm).not.toHaveBeenCalled()
+})
+
+it('a file post whose title was cleared does not open the leave dialog', async () => {
+  hoisted.transport = vi.fn()
+  vi.stubGlobal('confirm', vi.fn(() => false))
+  const file = markRaw({ location: { space: 'blog', category: 'journal', slug: 'story' }, document: postFixture().document, sourceHash: 'captured' })
+  const { wrapper, owner } = await mountEditor(undefined, file)
+  owner.editMetadata({ title: '' }); await owner.flushRecovery()
+  expect(await canLeave(wrapper)).toBe(true)
+  expect(leaveDialogs(wrapper)).toHaveLength(0)
+})
+
+it('leaving saves a waiting change first', async () => {
+  const flights = answers('saved')
+  vi.stubGlobal('confirm', vi.fn(() => false))
+  const { wrapper, owner } = await mountWithFakeTimers()
+  owner.editMetadata({ title: 'Night market' })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(flights).toHaveLength(0)
+  expect(await canLeave(wrapper)).toBe(true)
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['automatic'])
+  expect(owner.saved.value?.document.metadata.title).toBe('Night market')
+  expect(window.confirm).not.toHaveBeenCalled()
+})
+
+function unloadPrevented() {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+it('closing the tab is held while a new post has unsaved changes, even with a current browser copy', async () => {
+  const { owner } = await untitledPost()
+  expect(owner.recoveryCurrent.value).toBe(true)
+  expect(unloadPrevented()).toBe(true)
+})
+
+it('closing the tab is held while a save is pending', async () => {
+  hoisted.transport = () => new Promise(() => {})
+  storedCopy('post', true)
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  await named(wrapper, 'Retry')!.trigger('click')
+  await flushPromises()
+  // Saving, so the header does not show a failure; the copy is current.
+  expect(owner.busy.value).toBe(true)
+  expect(owner.pendingSave.value).toBeTruthy()
+  expect(owner.recoveryCurrent.value).toBe(true)
+  expect(unloadPrevented()).toBe(true)
+})
+
+it('closing the tab is held while the header shows a failed save', async () => {
+  hoisted.transport = vi.fn()
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  // An unconfirmed answer whose pending request is no longer held, as when another tab holds it.
+  owner.failure.value = { code: 'unconfirmed' }
+  await flushPromises()
+  expect(owner.dirty.value).toBe(false)
+  expect(owner.pendingSave.value).toBeFalsy()
+  expect(wrapper.find('.save-status').text()).toBe('Not saved: the server did not respond.')
+  expect(unloadPrevented()).toBe(true)
+})
+
+it('closing the tab is held while a saved post has changes not yet copied to this browser', async () => {
+  hoisted.transport = vi.fn()
+  const { owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Typed here' })
+  expect(owner.recoveryCurrent.value).toBe(false)
+  expect(unloadPrevented()).toBe(true)
+})
+
+it('closing the tab is not held when a saved post has its changes copied to this browser', async () => {
+  hoisted.transport = vi.fn()
+  const { owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Typed here' }); await owner.flushRecovery()
+  expect(owner.recoveryCurrent.value).toBe(true)
+  expect(unloadPrevented()).toBe(false)
 })
