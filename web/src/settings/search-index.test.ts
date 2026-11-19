@@ -17,7 +17,7 @@ const t = i18n.global.t
 // registered there. Editor ids stay hand-typed below: EditorSettingsDialog.vue
 // has no sections.ts-equivalent registry to derive them from.
 const HUB_SECTION_IDS = new Set(settingsSections.map(s => s.id))
-const EDITOR_SECTION_IDS = new Set(['layout', 'editor', 'appearance', 'accessibility'])
+const EDITOR_SECTION_IDS = new Set(['profile', 'layout', 'editor', 'appearance', 'accessibility'])
 
 describe('typeChipFor', () => {
   it('renders bool as "on / off"', () => {
@@ -213,16 +213,16 @@ describe('cross-route jump entries', () => {
   // tab ('/admin/firewall'); ip_reputation_threshold/block_tor/block_vpn
   // live on its Automated tab ('/admin/firewall/automated') — both verified
   // against router/index.ts's static /admin/firewall route entries and
-  // atoms.ts's 'firewall' nav entry, category 'configure'); editor_fab_visible
-  // lives on ProfileSection.vue at '/profile' (router/index.ts). `route` tells
+  // atoms.ts's 'firewall' nav entry, category 'configure'). `route` tells
   // the jump handler to navigate to the page instead of scrolling.
+  // editor_fab_visible has no route: its control is in the user settings
+  // page's own Profile section.
   const EXPECTED_ROUTES: Record<string, string> = {
     'ip-reputation-enabled': '/admin/firewall',
     'ip-reputation-threshold': '/admin/firewall/automated',
     'block-tor': '/admin/firewall/automated',
     'block-vpn': '/admin/firewall/automated',
     'geoip-countries': '/admin/firewall/automated',
-    'editor_fab_visible': '/profile',
   }
 
   it('cross-shell entries point to the page that owns each control', () => {

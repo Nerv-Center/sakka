@@ -59,7 +59,6 @@ function mountProfile() {
   return mount(ProfileSection, {
     global: {
       stubs: {
-        RouterLink: { template: '<a :to="to"><slot/></a>', props: ['to'] },
         Teleport: true,
       },
     },
@@ -93,15 +92,6 @@ beforeEach(() => {
 })
 
 describe('ProfileSection — structure', () => {
-  it('renders the serif pagehead and the editor settings link', async () => {
-    const w = mountProfile()
-    await flushPromises()
-    expect(w.find('h2').text()).toBe('Profile')
-    const link = w.find('a')
-    expect(link.attributes('to')).toBe('/settings/editor')
-    expect(w.text()).toContain('Editor settings')
-  })
-
   it('renders the Account card with username/role/display-name and a Signed-in badge', async () => {
     const w = mountProfile()
     await flushPromises()

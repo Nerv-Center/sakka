@@ -66,29 +66,33 @@ const generalRoutes: RouteRecordRaw[] = [
     path: '/',
     redirect: () => landingForCurrentUser(),
   },
+  // The user's own settings page, opened on its Profile section. Shares the
+  // page with /settings/editor below.
   {
     path: '/profile',
     name: 'profile',
-    component: () => import('../components/editor-settings/ProfileSection.vue'),
+    component: () => import('../pages/UserSettingsPage.vue'),
+    props: { initialSection: 'profile' },
+    meta: { ownScroll: true },
   },
   {
     path: '/setup-mfa',
     name: 'setup-mfa',
     component: () => import('../pages/MfaSetupPage.vue'),
   },
-  // Editor settings graduated from a modal to a full page on the settings
-  // shell (mockups/settings-shell-ia.html state 2) — user scope, gated the
-  // same as /profile (no requiredRole: any authenticated user, not just
-  // admins). ownScroll because the page roots on a flex-1 overflow-y-auto
-  // element, same as SettingsPage.vue. App.vue's isShellRoute and
-  // shell-nav-map.ts's resolveNav both special-case this path alongside
-  // /profile so it renders inside the scope-primary shell as an account
-  // page (rail + page only, no domain tabs) instead of falling through to
-  // the bare-fallback RouterView.
+  // The user's own settings page (Profile, Layout, Editor, Appearance,
+  // Accessibility), opened on its Layout section. Same page as /profile, so
+  // following a link between the two keeps the page and switches the
+  // section. Any authenticated user, no requiredRole. ownScroll because the
+  // page roots on a flex-1 overflow-y-auto element, same as SettingsPage.vue.
+  // App.vue's isShellRoute and shell-nav-map.ts's resolveNav special-case
+  // both paths so they render inside the scope-primary shell as account
+  // pages (rail + page only, no domain tabs).
   {
     path: '/settings/editor',
     name: 'editor-settings',
     component: () => import('../pages/UserSettingsPage.vue'),
+    props: { initialSection: 'layout' },
     meta: { ownScroll: true },
   },
   // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-/** User-scoped editor preferences grouped in the shared settings shell. */
+/** The signed-in user's own settings: profile and editor preferences in the shared settings shell. */
 import { ref, computed, watch, nextTick, provide, readonly, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import SettingsShell, { type ShellSection } from '@/components/settings/SettingsShell.vue'
 import type { SettingsSearchEntry } from '@/settings/search-entry'
+import ProfileSection from '@/components/editor-settings/ProfileSection.vue'
 import LayoutSection from '@/components/editor-settings/LayoutSection.vue'
 import EditorSection from '@/components/editor-settings/EditorSection.vue'
 import AccessibilitySection from '@/components/editor-settings/AccessibilitySection.vue'
@@ -15,7 +16,11 @@ import { buildEditorIndex } from '@/settings/search-index'
 const { t } = useI18n()
 const router = useRouter()
 
-type SectionId = 'layout' | 'editor' | 'appearance' | 'accessibility'
+type SectionId = 'profile' | 'layout' | 'editor' | 'appearance' | 'accessibility'
+
+// /profile and /settings/editor both render this page and differ only in
+// the section they open on.
+const props = withDefaults(defineProps<{ initialSection?: SectionId }>(), { initialSection: 'layout' })
 
 // Mount-time load: localStorage first, then API-authoritative override —
 // same call every settings surface that consumes useEditorPrefs makes from
@@ -24,12 +29,16 @@ const { load } = useEditorPrefs()
 onMounted(() => { load() })
 
 const sections = computed<ShellSection[]>(() => [
+  { id: 'profile',       label: t('editor.editorSettingsDialog.catProfile'),       icon: 'i-carbon-user' },
   { id: 'layout',        label: t('editor.editorSettingsDialog.catLayout'),        icon: 'i-carbon-template' },
   { id: 'editor',        label: t('editor.editorSettingsDialog.catEditor'),        icon: 'i-carbon-text-font' },
   { id: 'appearance',    label: t('editor.editorSettingsDialog.catAppearance'),    icon: 'i-carbon-color-palette' },
   { id: 'accessibility', label: t('editor.editorSettingsDialog.catAccessibility'), icon: 'i-carbon-accessibility' },
 ])
-const activeId = ref<SectionId>('layout')
+const activeId = ref<SectionId>(props.initialSection)
+// A link from /profile to /settings/editor (or back) keeps this instance and
+// changes only the prop, so follow it.
+watch(() => props.initialSection, (id) => { activeId.value = id })
 const activeSection = computed(() => sections.value.find(s => s.id === activeId.value))
 
 // AppearanceSettings nests rail-style/editor-theme inside its collapsed
@@ -89,11 +98,11 @@ watch([isFiltering, matchingSectionIds], () => {
 
 function onQueryChange(q: string) { searchQuery.value = q }
 
-/** Jump contract: identical to SettingsPage.vue's. Entries whose real
- *  control lives on another top-level page (editor-fab-visible -> /profile)
- *  carry `route` and navigate straight there. Everything else lives in this
- *  page's own DOM across the four sections, so the handler switches to the
- *  owning section and then scrolls/highlights the matching data-setting-id. */
+/** Jump contract: identical to SettingsPage.vue's. An entry whose control
+ *  lives on another top-level page carries `route` and navigates straight
+ *  there. Everything else lives in this page's own DOM across its sections,
+ *  so the handler switches to the owning section and then scrolls to and
+ *  highlights the matching data-setting-id. */
 async function onJump(entry: SettingsSearchEntry) {
   if (entry.route) {
     router.push(entry.route)
@@ -124,7 +133,7 @@ async function onJump(entry: SettingsSearchEntry) {
       <SettingsShell
         :sections="sections"
         :active-id="activeId"
-        :scope-label="t('settings.scopeEditor')"
+        :scope-label="t('settings.scopeUser')"
         :search-index="searchIndex"
         @navigate="onNavigate"
         @jump="onJump"
@@ -134,7 +143,8 @@ async function onJump(entry: SettingsSearchEntry) {
           <h2 class="content-h2">{{ activeSection.label }}</h2>
         </template>
 
-        <LayoutSection v-if="activeId === 'layout'" />
+        <ProfileSection v-if="activeId === 'profile'" />
+        <LayoutSection v-else-if="activeId === 'layout'" />
         <EditorSection v-else-if="activeId === 'editor'" />
         <AppearanceSettings v-else-if="activeId === 'appearance'" ref="appearanceRef" />
         <AccessibilitySection v-else-if="activeId === 'accessibility'" />

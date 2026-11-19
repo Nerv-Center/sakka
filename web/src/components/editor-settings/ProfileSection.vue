@@ -237,15 +237,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-8 max-w-[760px]">
-    <div class="flex items-baseline justify-between mb-6">
-      <h2 class="profile-heading">{{ t('profile.heading') }}</h2>
-      <RouterLink to="/settings/editor" class="shrink-0 inline-flex items-center gap-1 text-xs text-admin-accent hover:underline">
-        {{ t('profile.editorSettingsLink') }}
-        <span class="i-carbon-arrow-right text-xs"></span>
-      </RouterLink>
-    </div>
-
+  <div class="max-w-[760px]">
     <!-- Account -->
     <SectionCard :title="t('profile.account.title')" data-testid="profile-account">
       <template #actions>
@@ -567,16 +559,3 @@ onMounted(() => {
     @cancel="totpDeleteAction.cancel"
   />
 </template>
-
-<style scoped>
-/* Same trio EditorSettingsPage.vue/SettingsPage.vue use for their content
-   H2 (minus the eyebrow — Profile isn't inside SettingsShell, it's its own
-   standalone page, so there's no rail section label to echo). */
-.profile-heading {
-  font-family: var(--admin-font-display);
-  font-weight: 600;
-  font-size: 26px;
-  line-height: 1.2;
-  color: var(--admin-fg);
-}
-</style>

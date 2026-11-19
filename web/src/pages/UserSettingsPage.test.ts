@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, config } from '@vue/test-utils'
-import { createRouter, createMemoryHistory } from 'vue-router'
+import { createRouter, createMemoryHistory, type RouteRecordRaw } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
@@ -9,13 +9,18 @@ import SettingsShell from '@/components/settings/SettingsShell.vue'
 
 // useEditorPrefs / useAdminTheme / useEditorTheme all read this on mount
 // and on every setter call.
+// The Profile section also loads passkeys and the two-factor status.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
   patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
+  listPasskeys: vi.fn().mockResolvedValue([]),
+  getTotpStatus: vi.fn().mockResolvedValue({ enabled: false, enrolled_at: null }),
 }))
 
 import UserSettingsPage from './UserSettingsPage.vue'
 import { getUserPreferences } from '@/api/client'
+import { router as appRouter } from '@/router'
+import { useAuth } from '@/composables/useAuth'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
@@ -46,6 +51,25 @@ function makeRouter() {
   })
 }
 
+// A router built from the app's own /profile and /settings/editor records,
+// so the tests exercise the real components and route props.
+function makeAppRouter() {
+  const records = ['/profile', '/settings/editor'].map((path) => {
+    const record = appRouter.getRoutes().find(r => r.path === path)!
+    return { path, component: record.components!.default!, props: record.props.default } satisfies RouteRecordRaw
+  })
+  return createRouter({ history: createMemoryHistory(), routes: records })
+}
+
+async function mountAt(path: string) {
+  const router = makeAppRouter()
+  router.push(path)
+  await router.isReady()
+  const wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+  await flushPromises()
+  return { router, wrapper }
+}
+
 async function mountPage(opts: { attachTo?: Element } = {}) {
   const router = makeRouter()
   router.push('/settings/editor')
@@ -61,6 +85,7 @@ async function mountPage(opts: { attachTo?: Element } = {}) {
 beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   vi.mocked(getUserPreferences).mockReset().mockResolvedValue({ preferences: {} })
+  useAuth().user.value = { id: 1, username: 'flynn', role: 'admin', display_name: 'Flynn', public_contributions: false }
 })
 
 afterEach(() => {
@@ -68,15 +93,18 @@ afterEach(() => {
 })
 
 describe('UserSettingsPage — shell rail', () => {
-  it('renders a rail item for every section with the editor scope', async () => {
+  it('lists Profile, Layout, Editor, Appearance and Accessibility under Your settings', async () => {
     const { wrapper } = await mountPage()
 
-    for (const id of ['layout', 'editor', 'appearance', 'accessibility']) {
+    const shell = wrapper.findComponent(SettingsShell)
+    expect(shell.props('scopeLabel')).toBe('Your settings')
+    expect(shell.props('footLabel')).toBeUndefined()
+    const sections = shell.props('sections') as { id: string, label: string, icon: string }[]
+    expect(sections.map(s => s.label)).toEqual(['Profile', 'Layout', 'Editor', 'Appearance', 'Accessibility'])
+    expect(sections[0]).toMatchObject({ id: 'profile', icon: 'i-carbon-user' })
+    for (const { id } of sections) {
       expect(wrapper.find(`[data-testid="shell-rail-item-${id}"]`).exists()).toBe(true)
     }
-    const shell = wrapper.findComponent(SettingsShell)
-    expect(shell.props('scopeLabel')).toBe(t('settings.scopeEditor'))
-    expect(shell.props('footLabel')).toBeUndefined()
   })
 
   it('defaults to the Layout section', async () => {
@@ -96,6 +124,38 @@ describe('UserSettingsPage — shell rail', () => {
     expect(wrapper.text()).not.toContain(t('settings.editorAutosaveChip'))
   })
 
+})
+
+describe('UserSettingsPage — routes', () => {
+  it('opens Profile from /profile and Layout from /settings/editor', async () => {
+    const profile = await mountAt('/profile')
+    expect(profile.wrapper.find('h2.content-h2').text()).toBe('Profile')
+    expect(profile.wrapper.find('[data-setting-id="display_name"]').exists()).toBe(true)
+    profile.wrapper.unmount()
+
+    const editor = await mountAt('/settings/editor')
+    expect(editor.wrapper.find('h2.content-h2').text()).toBe('Layout')
+    expect(editor.wrapper.find('[data-setting-id="sidebar-side"]').exists()).toBe(true)
+    editor.wrapper.unmount()
+  })
+
+  it('following a link to /settings/editor from /profile shows Layout', async () => {
+    const { router, wrapper } = await mountAt('/profile')
+    await router.push('/settings/editor')
+    await flushPromises()
+    expect(wrapper.find('h2.content-h2').text()).toBe('Layout')
+    expect(wrapper.find('[data-setting-id="sidebar-side"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('has no link in the Profile heading', async () => {
+    const { wrapper } = await mountAt('/profile')
+    const headings = wrapper.findAll('h2').filter(h => h.text() === 'Profile')
+    expect(headings).toHaveLength(1)
+    expect(headings[0]!.find('a').exists()).toBe(false)
+    expect(wrapper.find('a[href$="/settings/editor"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })
 
 describe('UserSettingsPage — section switching', () => {
@@ -158,17 +218,20 @@ describe('UserSettingsPage — jump', () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0 })
   })
 
-  it('jump on the editor-fab-visible entry navigates to /profile, without scrolling', async () => {
-    const routeEntry = buildEditorIndex(t).find(e => e.route)!
+  it('the floating button setting is found under Profile', async () => {
+    const fabEntry = buildEditorIndex(t).find(e => e.id === 'editor_fab_visible')!
     const { router, wrapper } = await mountPage({ attachTo: document.body })
 
-    await wrapper.find('[data-testid="settings-search-input"]').setValue(routeEntry.label)
+    await wrapper.find('[data-testid="settings-search-input"]').setValue(fabEntry.label)
     await flushPromises()
-    await wrapper.find(`[data-testid="search-hit-${routeEntry.id}"]`).trigger('click')
+    await wrapper.find(`[data-testid="search-hit-${fabEntry.id}"]`).trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.path).toBe(routeEntry.route)
-    expect(scrollIntoViewSpy).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/settings/editor')
+    expect(wrapper.find('h2.content-h2').text()).toBe('Profile')
+    const target = document.querySelector('[data-setting-id="editor_fab_visible"]')
+    expect(target?.classList.contains('setting-highlight')).toBe(true)
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
     wrapper.unmount()
   })
 

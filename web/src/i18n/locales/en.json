@@ -260,6 +260,7 @@
       "searchAriaLabel": "Search settings",
       "clearSearch": "Clear search",
       "noMatch": "No settings match \"{query}\"",
+      "catProfile": "Profile",
       "catLayout": "Layout",
       "catEditor": "Editor",
       "catAppearance": "Appearance",
@@ -708,8 +709,6 @@
     }
   },
   "profile": {
-    "heading": "Profile",
-    "editorSettingsLink": "Editor settings",
     "passwordSection": "Change password",
     "passwordSectionHint": "Signs out your other sessions.",
     "passwordCurrentLabel": "Current password",
@@ -1645,7 +1644,7 @@
       "none": "Default"
     },
     "restartNotice": "Saved. {keys} takes effect after a server restart. | Saved. {keys} take effect after a server restart.",
-    "scopeEditor": "Your editor settings",
+    "scopeUser": "Your settings",
     "scopeInstance": "Instance",
     "searchIndex": {
       "countryFiltering": {
