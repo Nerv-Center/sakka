@@ -61,6 +61,11 @@ describe('ConfirmModal', () => {
     expect(confirmBtn.text()).toBe('Loading...')
   })
 
+  it('cancelLabel overrides the default cancel text, which stays the global one', () => {
+    expect(mountModal({}).get('[data-testid="confirm-modal-cancel"]').text()).toBe('Cancel')
+    expect(mountModal({ cancelLabel: 'Keep it' }).get('[data-testid="confirm-modal-cancel"]').text()).toBe('Keep it')
+  })
+
   it('confirmLabel overrides the default confirm text', () => {
     const w = mountModal({ confirmLabel: 'Remove' })
     expect(w.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Remove')

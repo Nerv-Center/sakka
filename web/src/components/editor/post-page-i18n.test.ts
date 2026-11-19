@@ -252,7 +252,7 @@ it('takes the Unpublish confirmation and its notice from the locale', async () =
   const wrapper = await mountEditor({ initial: { ...postFixture(), liveVersion: 3, status: postStatus() } })
   ;(wrapper.vm as unknown as { confirmUnpublish(): void }).confirmUnpublish(); await flushPromises()
   const confirm = wrapper.findComponent({ name: 'ConfirmModal' })
-  expect(confirm.props()).toMatchObject({ title: '⟦Unpublish this post?⟧', message: '⟦Readers will no longer see it.⟧', confirmLabel: '⟦Unpublish⟧' })
+  expect(confirm.props()).toMatchObject({ title: '⟦Unpublish this post?⟧', message: '⟦Readers will no longer see it.⟧', confirmLabel: '⟦Unpublish⟧', cancelLabel: '⟦Cancel⟧' })
   confirm.vm.$emit('confirm'); await flushPromises()
   expect(wrapper.get('.editor-notice').text()).toContain('⟦Post unpublished⟧')
 })
