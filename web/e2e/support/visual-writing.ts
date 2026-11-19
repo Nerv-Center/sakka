@@ -43,7 +43,7 @@ export async function routeEditorApi(page: Page, store: DocumentStore): Promise<
     const url = new URL(route.request().url()), method = route.request().method()
     const payload = method === 'GET' || url.pathname.endsWith('/api/media') ? undefined : route.request().postDataJSON()
     if (url.pathname.endsWith('/preview-context')) { await route.fulfill({ json: { dependencyFingerprint: 'actual-fixture-context' } }); return }
-    if (url.pathname.endsWith('/preview')) { await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: '<!doctype html><p>Compiled article</p>', diagnostics: [] } }); return }
+    if (url.pathname.endsWith('/preview')) { await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: '<!doctype html><p>Compiled article</p>', pageUrl: null, diagnostics: [] } }); return }
     if (url.pathname.endsWith('/post-documents') && method === 'POST') {
       store.saves.push(payload.document)
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: payload.slug }, draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null, status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }

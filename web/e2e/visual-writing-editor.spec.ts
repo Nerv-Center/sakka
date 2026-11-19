@@ -159,7 +159,7 @@ test('preview compile failure visibly retains the last successful whole-article 
   let fail = false
   await page.route('**/api/post-documents/*/preview', async route => {
     const payload = route.request().postDataJSON()
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: fail ? null : '<!doctype html><p>Last successful article</p>', diagnostics: fail ? [{ message: 'Unknown function', severity: 'error' }] : [] } })
+    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: fail ? null : '<!doctype html><p>Last successful article</p>', pageUrl: null, diagnostics: fail ? [{ message: 'Unknown function', severity: 'error' }] : [] } })
   })
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
@@ -259,7 +259,7 @@ test('Versions starts with the newest source and scrolling loads older revisions
   })
   await page.route('**/api/post-documents/*/preview', async route => {
     const payload = route.request().postDataJSON(); previewBodies.push(payload.document.body)
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, diagnostics: [] } })
+    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, pageUrl: null, diagnostics: [] } })
   })
 
   await page.getByRole('button', { name: 'Versions', exact: true }).click()

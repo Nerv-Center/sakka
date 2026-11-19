@@ -78,7 +78,7 @@ it('publishes the exact revision string and keeps errors with their stable code'
   expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ expectedRevision: '12', requestId: ids.request })
 })
 it('previews transient drafts without creating a server document', async () => {
-  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ localRevision: 2, dependencyKey: 'hash', dependencyFingerprint: 'context', html: '<p>A</p>', diagnostics: [] })))
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ localRevision: 2, dependencyKey: 'hash', dependencyFingerprint: 'context', html: '<p>A</p>', pageUrl: null, diagnostics: [] })))
   vi.stubGlobal('fetch', fetch)
   await previewPostDocument('blog', { kind: 'draft', draftSessionId: ids.draft }, { document: documentFixture(), localRevision: 2, dependencyKey: 'hash' })
   expect(fetch.mock.calls[0]![0]).toBe('/api/spaces/blog/post-documents/preview')
