@@ -4,6 +4,7 @@ import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, markRaw, ref, shallowRef } from 'vue'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture } from '../../composables/visual-post/test-fixtures'
+import nodeConsole from 'node:console'
 import WritingEditor from './WritingEditor.vue'
 import writingEditor from './WritingEditor.vue?raw'
 import editorHost from '../../editor/visual/editor-host.ts?raw'
@@ -644,7 +645,12 @@ describe('preview dialog', () => {
     return document.querySelectorAll('iframe')
   }
   it('shows the themed page when the host gives a frame address', async () => {
+    // The test DOM loads no frame pages and logs that it refused this one to the process console, not the test's.
+    const logged = vi.spyOn(nodeConsole, 'error').mockImplementation(() => {})
     const frames = await openPreview('current', 'A', '/api/preview/html/t1')
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(String(logged.mock.calls[0]![0])).toContain('Failed to load iframe page "http://localhost:3000/api/preview/html/t1"')
+    logged.mockRestore()
     expect(frames).toHaveLength(1)
     expect(frames[0]!.getAttribute('src')).toBe('/api/preview/html/t1')
     expect(frames[0]!.getAttribute('sandbox')).toBe('allow-scripts')
