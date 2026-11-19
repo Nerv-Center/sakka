@@ -3,13 +3,13 @@ import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import en from '@/i18n/locales/en.json'
-import { listAllPosts } from '@/api/client'
+import { listReadablePosts } from '@/api/client'
 import { getMediaUsage, listAdminMedia } from '@/api/media'
 import type { AdminMediaEntry, MediaUsage } from '@/api/types'
 import MediaPage from './MediaPage.vue'
 
 vi.mock('@/api/client', () => ({
-  listSpaces: vi.fn().mockResolvedValue([]), listAllPosts: vi.fn(), listSpacePosts: vi.fn().mockResolvedValue([]),
+  listSpaces: vi.fn().mockResolvedValue([]), listReadablePosts: vi.fn(), listSpacePosts: vi.fn().mockResolvedValue([]),
   getEncodingCatalog: vi.fn(), createEncodingPreset: vi.fn(), submitEncodingJobs: vi.fn(),
 }))
 vi.mock('@/api/media', () => ({
@@ -51,7 +51,7 @@ describe('MediaPage usage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(listAdminMedia).mockResolvedValue([two, many, none, doc])
-    vi.mocked(listAllPosts).mockResolvedValue([
+    vi.mocked(listReadablePosts).mockResolvedValue([
       { space: 'news', category: 'general', slug: 'first', title: 'First post' },
       { space: 'news', category: 'general', slug: 'second', title: 'Second post' },
     ] as never)

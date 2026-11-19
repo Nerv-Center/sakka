@@ -1,6 +1,6 @@
 // The media library's usage filters: files one post uses, and files no post uses.
 import { ref, watch, type Ref } from 'vue'
-import { listAllPosts, listSpacePosts } from '@/api/client'
+import { listReadablePosts, listSpacePosts } from '@/api/client'
 import { listAdminMedia } from '@/api/media'
 import type { AdminMediaEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -24,7 +24,7 @@ export function useMediaUsageFilter(activeSpace: Ref<string>, error: Ref<string>
     if (loadedFor === space) return
     loadedFor = space
     try {
-      const posts = space === 'all' || space === 'shared' ? await listAllPosts() : await listSpacePosts(space)
+      const posts = space === 'all' || space === 'shared' ? await listReadablePosts() : await listSpacePosts(space)
       if (activeSpace.value !== space) return
       postOptions.value = posts.map(p => ({ value: `${p.space}/${p.category}/${p.slug}`, label: p.title }))
     } catch (e: unknown) {

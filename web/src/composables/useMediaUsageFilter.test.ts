@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { listAllPosts, listSpacePosts } from '@/api/client'
+import { listReadablePosts, listSpacePosts } from '@/api/client'
 import { listAdminMedia } from '@/api/media'
 import type { AdminMediaEntry } from '@/api/types'
 import { useMediaUsageFilter } from './useMediaUsageFilter'
 
-vi.mock('@/api/client', () => ({ listAllPosts: vi.fn(), listSpacePosts: vi.fn() }))
+vi.mock('@/api/client', () => ({ listReadablePosts: vi.fn(), listSpacePosts: vi.fn() }))
 vi.mock('@/api/media', () => ({ listAdminMedia: vi.fn() }))
 
 function entry(filename: string, count: number): AdminMediaEntry {
@@ -24,7 +24,7 @@ function setup(space = 'all') {
 describe('useMediaUsageFilter', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(listAllPosts).mockResolvedValue([])
+    vi.mocked(listReadablePosts).mockResolvedValue([])
     vi.mocked(listSpacePosts).mockResolvedValue([])
   })
 
@@ -32,7 +32,7 @@ describe('useMediaUsageFilter', () => {
     vi.mocked(listAdminMedia).mockResolvedValue([entry('a.png', 1)])
     const { activeSpace, filter } = setup()
     await filter.loadPostOptions()
-    expect(listAllPosts).toHaveBeenCalledTimes(1)
+    expect(listReadablePosts).toHaveBeenCalledTimes(1)
     filter.post.value = 'news/general/one'
     await flushPromises()
     expect(filter.apply([entry('a.png', 1), entry('b.png', 0)]).map(f => f.filename)).toEqual(['a.png'])
@@ -43,6 +43,13 @@ describe('useMediaUsageFilter', () => {
     expect(filter.post.value).toBe('')
     expect(listSpacePosts).toHaveBeenCalledWith('news')
     expect(filter.apply([entry('a.png', 1), entry('b.png', 0)])).toHaveLength(2)
+  })
+
+  it('offers draft posts on the All tab', async () => {
+    vi.mocked(listReadablePosts).mockResolvedValue([{ space: 'news', category: 'general', slug: 'rota', title: 'Night rota', draft: true }] as never)
+    const { filter } = setup()
+    await filter.loadPostOptions()
+    expect(filter.postOptions.value).toEqual([{ value: 'news/general/rota', label: 'Night rota' }])
   })
 
   it('leaves the filter off when the post request fails', async () => {

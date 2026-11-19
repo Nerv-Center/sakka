@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import { deleteMedia, png } from './_helpers'
-import { createRecordPost, deleteRecordPost, publishAndWait } from './support/post-documents-api'
+import { createRecordPost, deleteRecordPost } from './support/post-documents-api'
 
 const SUFFIX = `${Date.now()}-${process.pid}`
 const USED = `usage-used-${SUFFIX}.png`
@@ -18,10 +18,10 @@ test('cards show where each file is used, and the toolbar filters by post and by
   await page.locator('input[type="file"]').setInputFiles([USED, UNUSED].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
   expect((await uploaded).ok()).toBe(true)
 
-  // The body as the editor's Image dialog writes it; the post is published so the all-spaces Post list offers it.
+  // The body as the editor's Image dialog writes it; the post stays a draft.
   const title = `Prison yard at dusk ${SUFFIX}`
   const body = `#import "sakka.typ": media\n\n#media("${USED}")\n`
-  const post = await publishAndWait(page, await createRecordPost(page, { space: 'example', category: 'general', title, body }))
+  const post = await createRecordPost(page, { space: 'example', category: 'general', title, body })
   try {
     await page.reload()
     const used = page.locator('.media-card').filter({ hasText: USED })
