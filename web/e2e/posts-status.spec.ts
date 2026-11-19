@@ -22,3 +22,30 @@ test('a published post with a saved change shows both states', async ({ page }) 
     }
   } finally { await deleteRecordPost(page, post) }
 })
+
+test('the pill fits at every width', async ({ page }) => {
+  const title = `East wing rota ${Date.now()}`
+  const post = await publishedWithChanges(page, title)
+  try {
+    const layouts = [
+      { name: '1280 px', width: 1280, columns: null },
+      { name: '1100 px', width: 1100, columns: null },
+      { name: '1280 px with Date', width: 1280, columns: ['title', 'location', 'modified', 'date', 'status', 'tags'] },
+      { name: '375 px', width: 375, columns: null },
+    ]
+    await page.goto('/_kanri/posts')
+    for (const layout of layouts) {
+      await page.setViewportSize({ width: layout.width, height: 800 })
+      await page.evaluate(columns => {
+        if (columns) localStorage.setItem('sakka-post-columns', JSON.stringify(columns))
+        else localStorage.removeItem('sakka-post-columns')
+      }, layout.columns)
+      await page.reload()
+      const pill = page.getByRole('row').filter({ hasText: title }).locator('.status-pill')
+      await expect(pill, layout.name).toContainText('Changes not published')
+      const fits = (element: Element) => element.scrollWidth <= element.clientWidth
+      expect(await page.locator('.post-table-scroll').evaluate(fits), `${layout.name}: the table scrolls sideways`).toBe(true)
+      expect(await pill.evaluate(fits), `${layout.name}: the pill is clipped`).toBe(true)
+    }
+  } finally { await deleteRecordPost(page, post) }
+})

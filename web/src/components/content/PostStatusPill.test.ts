@@ -105,3 +105,12 @@ it('disables the popover actions while busy', async () => {
   // The trigger itself still opens, so the author can read what is live.
   expect(rows(popover)).toHaveLength(2)
 })
+
+it('lets the pill wrap only when the list asks for it', () => {
+  const editor = mountPill(status({ draftDiffers: true }))
+  expect(editor.get('.status-pill').classes()).not.toContain('wrap')
+  const list = mount(PostStatusPill, { props: { status: status({ draftDiffers: true }), wrap: true },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+  wrappers.push(list)
+  expect(list.get('.status-pill').classes()).toContain('wrap')
+})

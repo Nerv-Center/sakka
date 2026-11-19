@@ -124,8 +124,6 @@ describe('PostTable interactions', () => {
     expect(status.text()).toContain('Changes not published')
     expect(status.text()).not.toContain('Draft')
     expect(status.find('button').exists()).toBe(false)
-    // The pill clips its own text when squeezed, so the column holds both segments on one line.
-    expect(postTableSource).toMatch(/\n\.status-cell\s*\{[^}]*width:\s*250px/)
   })
   it('shows the date of a live post whose saved draft is not published', () => {
     const live: PostEntry = { ...first, draft: true, date: '2026-03-04', status: {

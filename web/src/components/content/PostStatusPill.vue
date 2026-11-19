@@ -9,9 +9,10 @@ import PostStatusSegments from './PostStatusSegments.vue'
 
 /**
  * A post's publication state. A published post shows one pill, with a second segment while its saved
- * draft differs from the live post; with `interactive` the pill opens what is live and the draft actions.
+ * draft differs from the live post; with `interactive` the pill opens what is live and the draft actions. `wrap` lets
+ * a narrow pill wrap its segments instead of clipping them.
  */
-const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean }>(), { interactive: false, busy: false })
+const props = withDefaults(defineProps<{ status: PostStatus; interactive?: boolean; busy?: boolean; wrap?: boolean }>(), { interactive: false, busy: false, wrap: false })
 const emit = defineEmits<{ view: []; discard: []; publish: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 /** Only a popover with something in it opens: a published file post not yet saved as a record has no live version, save time or difference. */
@@ -40,7 +41,7 @@ const opens = computed(() => props.interactive && (!!props.status.live || props.
         </div>
       </template>
     </AnchoredPanel>
-    <PostStatusSegments v-else :changes="status.draftDiffers" />
+    <PostStatusSegments v-else :changes="status.draftDiffers" :wrap="wrap" />
   </template>
   <Badge v-else-if="status.state === 'scheduled' && status.scheduledFor" variant="scheduled" dot>{{ t('postStatus.scheduled', { when: formatDateTime(status.scheduledFor, dateLocale) }) }}</Badge>
   <Badge v-else variant="draft" dot>{{ t('postStatus.draft') }}</Badge>
