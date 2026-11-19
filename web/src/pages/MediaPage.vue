@@ -543,10 +543,12 @@ async function executeBulkDownload() {
   }
 }
 
-// Escape key to clear all selections
+// Escape closes the innermost open thing: the preview, the space menu, then the selection.
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    if (spaceDropdownOpen.value) {
+    if (showPreview.value) {
+      showPreview.value = false
+    } else if (spaceDropdownOpen.value) {
       closeSpaceDropdown()
     } else if (selectMode.value) {
       deselectAll()

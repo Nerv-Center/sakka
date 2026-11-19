@@ -73,7 +73,7 @@ function resetPreviewZoom() {
             {{ selected.filename }}, {{ formatSize(selected.size) }}
           </div>
           <button
-            class="w-8 h-8 rounded-full bg-admin-surface/10 text-white border-none text-lg cursor-pointer flex items-center justify-center hover:bg-admin-surface/20 shrink-0"
+            class="w-8 h-8 rounded-full bg-white/10 text-white border-none text-lg cursor-pointer flex items-center justify-center hover:bg-white/20 shrink-0"
             @click="emit('close')"
           >
             &times;
@@ -129,7 +129,7 @@ function resetPreviewZoom() {
           class="flex items-center justify-center gap-3 px-4 py-2.5 shrink-0"
         >
           <button
-            class="w-7 h-7 rounded bg-admin-surface/10 text-white border-none text-sm cursor-pointer flex items-center justify-center hover:bg-admin-surface/20"
+            class="w-7 h-7 rounded bg-white/10 text-white border-none text-sm cursor-pointer flex items-center justify-center hover:bg-white/20"
             title="Zoom out"
             @click="previewZoom = Math.max(0.25, previewZoom - 0.25)"
           >
@@ -145,7 +145,7 @@ function resetPreviewZoom() {
             @input="previewZoom = parseFloat(($event.target as HTMLInputElement).value)"
           >
           <button
-            class="w-7 h-7 rounded bg-admin-surface/10 text-white border-none text-sm cursor-pointer flex items-center justify-center hover:bg-admin-surface/20"
+            class="w-7 h-7 rounded bg-white/10 text-white border-none text-sm cursor-pointer flex items-center justify-center hover:bg-white/20"
             title="Zoom in"
             @click="previewZoom = Math.min(8, previewZoom + 0.25)"
           >
@@ -153,7 +153,7 @@ function resetPreviewZoom() {
           </button>
           <span class="text-white/60 text-xs w-12 text-center tabular-nums">{{ Math.round(previewZoom * 100) }}%</span>
           <button
-            class="px-2 py-1 rounded bg-admin-surface/10 text-white/70 border-none text-[11px] cursor-pointer hover:bg-admin-surface/20 hover:text-white"
+            class="px-2 py-1 rounded bg-white/10 text-white/70 border-none text-[11px] cursor-pointer hover:bg-white/20 hover:text-white"
             title="Reset zoom"
             @click="resetPreviewZoom"
           >
