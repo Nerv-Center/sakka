@@ -224,3 +224,24 @@ it('an automatic first save moves the page to the post address', async () => {
   expect(saved![0]![0].postId).toBe(created.postId)
   expect(saved![0]![0].location).toEqual(created.location)
 })
+
+it('an unanswered automatic save is retried with the same request id', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => {
+    flights.push(flight)
+    if (flights.length === 1) throw new TypeError('Failed to fetch')
+    return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } }
+  }
+  const { owner } = await mountWithFakeTimers()
+  owner.editMetadata({ title: 'Night market' })
+  await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  expect(owner.pendingSave.value).toBeTruthy()
+  await vi.advanceTimersByTimeAsync(10_000)
+  await flushPromises()
+  expect(flights).toHaveLength(2)
+  expect(flights[1]!.requestId).toBe(flights[0]!.requestId)
+  expect(flights[1]!.mode).toEqual(flights[0]!.mode)
+  expect(owner.pendingSave.value).toBeFalsy()
+  expect(owner.saved.value?.postId).toBe(postFixture().postId)
+})

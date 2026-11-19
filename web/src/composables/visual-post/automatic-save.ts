@@ -22,15 +22,16 @@ export function createAutomaticSave(options: {
   save(): Promise<SaveResult | undefined>
   retry(): Promise<SaveResult | undefined>
   timers?: Timers
-}): { flush(): Promise<void>; resume(): void; dispose(): void } {
+}): { flush(): Promise<void>; resume(): void; saveSucceeded(): void; dispose(): void } {
   const timers = options.timers ?? browserTimers
   let idle: unknown, maxWait: unknown, retryTimer: unknown, retryStep = 0
-  /** A change (or an unanswered save) that no save has taken yet. */
+  /** A change that no save has taken yet. A retry resends an earlier request, so it does not take one. */
   let waiting = false, disposed = false
   let running: Promise<void> | undefined
 
   function clear(id: unknown) { if (id !== undefined) timers.clear(id) }
   function clearSchedule() { clear(idle); clear(maxWait); idle = undefined; maxWait = undefined }
+  function saveSucceeded() { retryStep = 0; clear(retryTimer); retryTimer = undefined }
   function scheduleIdle() { clear(idle); idle = timers.set(() => { idle = undefined; void fire() }, AUTOMATIC_SAVE_IDLE_MS) }
 
   const unsubscribe = options.session.subscribe(() => {
@@ -41,18 +42,19 @@ export function createAutomaticSave(options: {
   })
 
   async function send(): Promise<void> {
-    waiting = false
-    const result = await (options.pending() ? options.retry() : options.save())
+    const retrying = options.pending()
+    // A retry resends the request as it was first captured; text typed since then still waits.
+    if (!retrying) waiting = false
+    const result = await (retrying ? options.retry() : options.save())
     if (disposed) return
-    if (!result) { waiting = true; return }
-    if (result.kind === 'saved') { retryStep = 0; clear(retryTimer); retryTimer = undefined; return }
-    if (result.saved === 'unknown' || result.code === 'transport') {
-      waiting = true
-      clear(retryTimer)
-      const delay = AUTOMATIC_RETRY_MS[Math.min(retryStep, AUTOMATIC_RETRY_MS.length - 1)]!
-      retryStep++
-      retryTimer = timers.set(() => { retryTimer = undefined; void fire() }, delay)
-    }
+    // Not sent (the owner was busy): the change still waits; a pending save is found again by `pending()`.
+    if (!result) { if (!retrying) waiting = true; return }
+    if (result.kind === 'saved') { saveSucceeded(); return }
+    if (result.saved !== 'unknown' && result.code !== 'transport') { waiting = false; return }
+    clear(retryTimer)
+    const delay = AUTOMATIC_RETRY_MS[Math.min(retryStep, AUTOMATIC_RETRY_MS.length - 1)]!
+    retryStep++
+    retryTimer = timers.set(() => { retryTimer = undefined; void fire() }, delay)
   }
   function start(): Promise<void> {
     clearSchedule()
@@ -78,8 +80,10 @@ export function createAutomaticSave(options: {
       clear(retryTimer); retryTimer = undefined
       await start()
     },
+    /** The host confirmed a save on its own (Save draft, Retry): the retry delays start again from the first. */
+    saveSucceeded,
     resume() {
-      if (disposed || running || !waiting || idle !== undefined || retryTimer !== undefined) return
+      if (disposed || running || !(waiting || options.pending()) || idle !== undefined || retryTimer !== undefined) return
       scheduleIdle()
     },
     dispose() {

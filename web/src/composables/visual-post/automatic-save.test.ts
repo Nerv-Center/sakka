@@ -96,6 +96,48 @@ it('an unanswered save is retried with the same request id before newer text is 
   automatic.dispose()
 })
 
+it('saves text typed after an unanswered save once its retry succeeds', async () => {
+  let pending = false
+  const { automatic, change, save, retry } = fixture({ pending: () => pending, save: async () => { pending = true; return unknown }, retry: async () => { pending = false; return saved } })
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(2_000)
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(retry).toHaveBeenCalledTimes(1)
+  save.mockImplementation(async () => saved)
+  await vi.advanceTimersByTimeAsync(2_999)
+  expect(save).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(save).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(retry).toHaveBeenCalledTimes(1)
+  automatic.dispose()
+})
+
+it('a success the host reports restarts the retry delays from 10 s', async () => {
+  let pending = false
+  const { automatic, change, save, retry } = fixture({ pending: () => pending, save: async () => { pending = true; return unknown }, retry: async () => unknown })
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(retry).toHaveBeenCalledTimes(1)
+  // Save draft confirmed the pending save; the 30 s retry is no longer due.
+  pending = false; automatic.saveSucceeded()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(retry).toHaveBeenCalledTimes(1)
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(9_999)
+  expect(retry).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(retry).toHaveBeenCalledTimes(2)
+  automatic.dispose()
+})
+
 it('does not repeat a save the server refused until the next change', async () => {
   const { automatic, change, save } = fixture({ save: async () => refused })
   change()

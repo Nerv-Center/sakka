@@ -104,6 +104,7 @@ async function save(retry = false) {
 /** Tells the page about a confirmed save, so its address follows the saved post. */
 function reportSaved(result: SaveResult | undefined) {
   if (!active || result?.kind !== 'saved' || !owner.value) return
+  automatic.value?.saveSucceeded()
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
 function closeModal() { modal.value = null }
