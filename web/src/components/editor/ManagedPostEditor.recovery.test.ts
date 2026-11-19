@@ -5,7 +5,7 @@ import { markRaw } from 'vue'
 import type { SaveFlight } from '../../editor/visual/save-flight'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { getPostDocument } from '../../api/post-documents'
-import { draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+import { api, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -109,7 +109,7 @@ it('a version restore that keeps local text during a composition keeps its brows
   owner.editMetadata({ summary: 'Typed here' }); await owner.flushRecovery()
   await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
   editorStub.composing = true
-  wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', '2')
+  wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', { draftSlot: 2 })
   await flushPromises()
   editorStub.composing = false
   expect(notice(wrapper)).toBe('Version restored. Later local changes were kept; reopen the article to review them.')
@@ -117,4 +117,16 @@ it('a version restore that keeps local text during a composition keeps its brows
   await vi.advanceTimersByTimeAsync(60_000)
   await flushPromises()
   expect(flights.map(flight => flight.requested.document.metadata.summary)).toEqual(['Typed here'])
+})
+
+it('a version restore sends the selected source, and Versions gets the schedule', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const schedule = { version: '3', savedRevision: '1', state: 'waiting' as const, dueAt: '2026-11-14T09:00:00Z', operationId: null }
+  const { wrapper } = await mountEditor(markRaw({ ...postFixture(), schedule }))
+  await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
+  const versions = wrapper.findComponent({ name: 'ManagedVersionsDialog' })
+  expect(versions.props('schedule')).toEqual(schedule)
+  versions.vm.$emit('restore', { publishedVersion: 4 }); await flushPromises()
+  expect(api.restorePostVersion).toHaveBeenLastCalledWith(ids.post, '1', { publishedVersion: 4 })
+  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Restored version'), '3')]])
 })

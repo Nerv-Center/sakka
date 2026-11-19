@@ -11,7 +11,7 @@ import { createAutomaticSave } from '../../composables/visual-post/automatic-sav
 import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
 import { saveState } from '../../composables/visual-post/header-state'
 import { useAuth } from '../../composables/useAuth'
-import { discardPostDraft, getLiveComparison, getPostDocument, movePostDocument, restorePostDocument, type LiveComparison } from '../../api/post-documents'
+import { discardPostDraft, getLiveComparison, getPostDocument, movePostDocument, restorePostVersion, type LiveComparison } from '../../api/post-documents'
 import type { PostStatus } from '../../api/generated'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
@@ -296,14 +296,14 @@ async function move(to: AddressInput): Promise<boolean> {
     return false
   } finally { operationBusy.value = false }
 }
-async function restore(revision: string) {
+async function restore(source: { publishedVersion: number } | { draftSlot: number }) {
   await settled()
   const current = owner.value, saved = current?.saved.value
   if (!current || !saved || current.pendingSave.value || !window.confirm(t('confirm.restore'))) return
   operationBusy.value = true
   const localRevision = current.snapshot.value.revision
   try {
-    const result = await restorePostDocument(saved.postId, saved.draftRevision, revision)
+    const result = await restorePostVersion(saved.postId, saved.draftRevision, source)
     if (!active) return
     if (current.snapshot.value.revision !== localRevision) { feedback.value = { key: 'save.restoredKeptLocal' }; return }
     if (!await current.resolveConflict(result)) { feedback.value = { key: 'save.restoredReopen' }; return }
@@ -562,7 +562,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
       <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>
     </ManagedEditorDialog>
-    <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value" :post-id="owner.saved.value.postId" :space="space" :busy="blocked" @close="closeModal" @restore="restore" />
+    <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value" :post-id="owner.saved.value.postId" :space="space" :schedule="owner.saved.value.schedule" :busy="blocked" @close="closeModal" @restore="restore" />
     <PublishDialog v-if="modal === 'publish'" :title="published ? t('publish.changesTitle') : t('publish.publishTitle')" :post-title="document?.metadata.title || t('publish.untitled')"
       :audience="published ? undefined : { space: spaceName, visibility: document?.metadata.visibility ?? '' }" :busy="blocked" @close="closeModal" @publish="note => publish(note, seenLiveVersion)" />
     <ManagedEditorDialog v-if="modal === 'schedule'" :title="t('publish.scheduleTitle')" :close-label="t('dialog.close', { title: t('publish.scheduleTitle').toLowerCase() })" @close="closeModal">

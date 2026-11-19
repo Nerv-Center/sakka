@@ -243,39 +243,6 @@ test('uncertain deletion retries the captured request and leaves only after obse
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.backEvents())).toBe(1)
 })
 
-test('Versions starts with the newest source and scrolling loads older revisions without restoring the draft', async ({ page }) => {
-  const pages: (string | null)[] = [], previewBodies: string[] = []
-  await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
-  const current = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)
-  const entries = Array.from({ length: 55 }, (_, index) => ({ revision: String(55 - index), createdAt: 1793090000 + index, createdBy: 7, sourceHash: 'hash', location: { space: 'blog', category: 'journal', slug: 'a-story' } }))
-  await page.route('**/api/post-documents/*/history?*', async route => {
-    const before = new URL(route.request().url()).searchParams.get('before'); pages.push(before)
-    await route.fulfill({ json: entries.filter(entry => !before || BigInt(entry.revision) < BigInt(before)).slice(0, 50) })
-  })
-  await page.route('**/api/post-documents/*/history/**', async route => {
-    const path = new URL(route.request().url()).pathname, revision = path.match(/\/history\/(\d+)/)![1]!
-    await route.fulfill({ json: path.endsWith('/document') ? { ...current, body: `Historical ${revision}` } : { ...entries.find(entry => entry.revision === revision)!, rawPost: `Exact Typst source ${revision}\r\n` } })
-  })
-  await page.route('**/api/post-documents/*/preview', async route => {
-    const payload = route.request().postDataJSON(); previewBodies.push(payload.document.body)
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, pageUrl: null, diagnostics: [] } })
-  })
-
-  await page.getByRole('button', { name: 'Versions', exact: true }).click()
-  await expect(page.getByLabel('Saved Typst source')).toContainText('Exact Typst source 55')
-  const list = page.getByRole('navigation', { name: 'Saved versions' })
-  await expect(list.getByRole('button')).toHaveCount(50)
-  await list.evaluate(element => { element.scrollTop = element.scrollHeight })
-  await expect(list.getByRole('button')).toHaveCount(55)
-  expect(pages).toEqual([null, '6'])
-  await list.getByRole('button', { name: /^Version 1 / }).click()
-  await expect(page.getByLabel('Saved Typst source')).toContainText('Exact Typst source 1')
-  await page.getByRole('button', { name: 'Preview', exact: true }).last().click()
-  await expect(page.frameLocator('iframe[title="Saved article preview"]').getByText('Historical 1')).toBeVisible()
-  expect(previewBodies.at(-1)).toBe('Historical 1')
-  expect(await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)).toEqual(current)
-})
 test('unsupported visual insertion points report the rejection inside the open table dialog', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' }); await expect(body).toBeEditable()

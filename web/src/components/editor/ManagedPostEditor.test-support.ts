@@ -21,7 +21,7 @@ export const auth = { loadUser: (() => {}) as () => Promise<void>, currentUserId
 /** The post-documents calls the page makes, as the mocked module returns them. */
 export const api = {
   getPostDocument: vi.fn(async () => postFixture(documentFixture('Saved on the server'), '2')),
-  restorePostDocument: vi.fn(async () => postFixture(documentFixture('Restored version'), '3')),
+  restorePostVersion: vi.fn(async () => postFixture(documentFixture('Restored version'), '3')),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   unpublishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   discardPostDraft: vi.fn(), getLiveComparison: vi.fn(),

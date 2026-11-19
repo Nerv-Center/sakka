@@ -1,6 +1,8 @@
 /** Browser harness for the post page specs: the writing editor's API mocks plus a request log and a create that follows the title. */
 import type { Page } from '@playwright/test'
 import type { PostDocumentState } from '../../src/editor/visual/save-flight'
+import type { DocumentDraft } from '../../src/editor/visual/document-types'
+import type { DraftSlotEntry, PublishedVersion, VersionSource } from '../../src/api/generated'
 import { routeEditorApi, type DocumentStore } from './visual-writing'
 import { documentFixture } from '../../src/composables/visual-post/test-fixtures'
 
@@ -20,7 +22,11 @@ export type PostPageApi = {
   abortAll(method: string): void
   /** Refuses moves to `/{category}/{slug}` with 409 `address_in_use`. */
   takeAddress(category: string, slug: string): void
+  /** What Versions lists and shows; `documents` holds each listed revision's document, which a restore makes the draft. */
+  versions: PostVersions
 }
+/** Published versions newest first, 50 to a page; draft slots newest first. A source not given is `Version {n}` with no previous source. */
+export type PostVersions = { published: PublishedVersion[]; drafts: DraftSlotEntry[]; publishedSources: Record<number, VersionSource>; draftSources: Record<number, VersionSource>; documents: Record<string, DocumentDraft> }
 
 /** The live post behind the fixture's `?published` page, and the draft that page opens with. */
 const liveDocument = documentFixture('The live text.'), publishedDraft = documentFixture('The draft text, not yet published.')
@@ -40,6 +46,7 @@ function afterPublication(store: DocumentStore, publication: RecordedPublication
 
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
   const requests: RecordedRequest[] = [], publications: RecordedPublication[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>(), taken = new Set<string>()
+  const versions: PostVersions = { published: [], drafts: [], publishedSources: {}, draftSources: {}, documents: {} }
   await routeEditorApi(page, store)
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method()
@@ -93,7 +100,26 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
       if (publication.status === 'queued') { publication.status = 'succeeded'; store.record(afterPublication(store, publication)) }
       await route.fulfill({ json: { id: publication.id, status: 'succeeded', revision: 1, details: null } }); return
     }
+    if (/\/post-documents\/[^/]+\/versions$/.test(url.pathname) && method === 'GET') {
+      const before = url.searchParams.get('before')
+      await route.fulfill({ json: { published: versions.published.filter(item => before === null || item.version < Number(before)).slice(0, 50), drafts: versions.drafts, publishedTotal: versions.published.length } }); return
+    }
+    const versionSource = /\/post-documents\/[^/]+\/versions\/(published|drafts)\/(\d+)$/.exec(url.pathname)
+    if (versionSource && method === 'GET') {
+      const number = Number(versionSource[2])
+      const found = versionSource[1] === 'published' ? versions.publishedSources[number] : versions.draftSources[number]
+      await route.fulfill({ json: found ?? { source: `Version ${number}`, previousSource: null } }); return
+    }
+    const revisionDocument = /\/post-documents\/[^/]+\/history\/([^/]+)\/document$/.exec(url.pathname)
+    if (revisionDocument && method === 'GET') { await route.fulfill({ json: versions.documents[decodeURIComponent(revisionDocument[1]!)] ?? publishedDraft }); return }
+    if (url.pathname.endsWith('/restore') && method === 'POST') {
+      const restore = body as { expectedRevision: string; draftSlot?: number; publishedVersion?: number }
+      const revision = restore.draftSlot !== undefined ? versions.drafts.find(item => item.slot === restore.draftSlot)?.revision : versions.published.find(item => item.version === restore.publishedVersion)?.revision
+      const current = latest ?? { ...afterPublication(store, { id: 'fixture', kind: 'unpublish', status: 'succeeded', body: null }), draftRevision: restore.expectedRevision }
+      const state: PostDocumentState = { ...current, draftRevision: String(Number(restore.expectedRevision) + 1), document: versions.documents[revision ?? ''] ?? current.document }
+      store.record(state); await route.fulfill({ json: state }); return
+    }
     await route.fallback()
   })
-  return { requests, publications, abortNext: method => { aborts.add(method) }, abortAll: method => { alwaysAborted.add(method) }, takeAddress: (category, slug) => { taken.add(`${category}/${slug}`) } }
+  return { requests, publications, versions, abortNext: method => { aborts.add(method) }, abortAll: method => { alwaysAborted.add(method) }, takeAddress: (category, slug) => { taken.add(`${category}/${slug}`) } }
 }

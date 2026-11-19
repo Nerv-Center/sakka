@@ -6,7 +6,8 @@ import { defineComponent, h, markRaw, ref } from 'vue'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
 import type { RecoveryOutcome, RecoveryStorage } from '../../editor/visual/recovery'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
-import { getDocumentHistory, getDocumentRevision } from '../../api/post-documents'
+import { getDraftSlotSource, getPostVersions, getPublishedVersionSource } from '../../api/post-documents'
+import { formatDateTime } from '../../utils/time-format'
 import { listTableSources } from '../../api/table-sources'
 import ManagedPostEditor from './ManagedPostEditor.vue'
 import ManagedArticleSettings from './ManagedArticleSettings.vue'
@@ -46,7 +47,7 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
 })
 vi.mock('../../api/post-documents', async importOriginal => ({
   ...await importOriginal<typeof import('../../api/post-documents')>(),
-  getDocumentHistory: vi.fn(), getDocumentRevision: vi.fn(),
+  getPostVersions: vi.fn(), getDraftSlotSource: vi.fn(), getPublishedVersionSource: vi.fn(),
   getRevisionDocument: async () => (await import('../../composables/visual-post/test-fixtures')).documentFixture('Saved'),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'queued', revision: 2, details: null })),
   unpublishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
@@ -72,7 +73,8 @@ afterEach(() => { hoisted.storage = undefined; wrappers.splice(0).forEach(wrappe
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
 
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
-const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString()]
+const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString(),
+  ...[100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en'))]
 const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
   'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved']
 
@@ -94,10 +96,12 @@ const withTableSource = () => {
 }
 const outcome = (): RecoveryOutcome => ({ operation: 'save', saved: false, error: new Error('Quota exceeded'), fallback: { saved: true, storage: 'memory' } })
 async function mountVersions(after?: (wrapper: VueWrapper) => Promise<void>) {
-  const entries = [7, 6].map(revision => ({ revision: String(revision), createdAt: 100, createdBy: 7, sourceHash: 'hash', location: { space: 'blog', category: 'journal', slug: 'story' } }))
-  vi.mocked(getDocumentHistory).mockImplementation(async () => entries)
-  vi.mocked(getDocumentRevision).mockImplementation(async (_id, revision) => ({ ...entries.find(entry => entry.revision === revision)!, rawPost: `Exact source ${revision}` }))
-  const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog' }, global, attachTo: document.body }))
+  const person = { id: 7, name: 'Ada Lovelace' }
+  vi.mocked(getPostVersions).mockResolvedValue({ published: [{ version: 1, revision: '6', publishedAt: 100_000, publishedBy: person, note: 'Notes', origin: 'editor', live: true, draft: false }],
+    drafts: [7, 4].map((revision, index) => ({ slot: index + 1, revision: String(revision), savedAt: 300_000 - index * 100_000, savedBy: person, current: index === 0, kept: false })), publishedTotal: 1 })
+  vi.mocked(getDraftSlotSource).mockResolvedValue({ source: 'Exact source 7', previousSource: 'Exact source 6' })
+  vi.mocked(getPublishedVersionSource).mockResolvedValue({ source: 'Exact source 6', previousSource: null })
+  const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog', schedule: schedule('waiting') }, global, attachTo: document.body }))
   await flushPromises()
   await after?.(wrapper)
   return wrapper.element
@@ -209,18 +213,18 @@ const components: [string, () => Promise<Element>][] = [
   ['ManagedArticleSettings with a cancelled schedule', mountSettings(true, schedule('cancelled'))],
   ['ManagedVersionsDialog', () => mountVersions()],
   ['ManagedVersionsDialog showing the preview', () => mountVersions(async wrapper => {
-    await wrapper.findAll('.version-view button')[1]!.trigger('click'); await flushPromises()
+    await wrapper.findAll('[role="tab"]')[1]!.trigger('click'); await flushPromises()
   })],
   ['ManagedVersionsDialog when the history cannot be loaded', async () => {
-    vi.mocked(getDocumentHistory).mockRejectedValue(new Error('offline'))
-    const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog' }, global, attachTo: document.body }))
+    vi.mocked(getPostVersions).mockRejectedValue(new Error('offline'))
+    const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog', schedule: null }, global, attachTo: document.body }))
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     return wrapper.element
   }],
   ['ManagedVersionsDialog with no versions', async () => {
-    vi.mocked(getDocumentHistory).mockResolvedValue([])
-    const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog' }, global, attachTo: document.body }))
+    vi.mocked(getPostVersions).mockResolvedValue({ published: [], drafts: [], publishedTotal: 0 })
+    const wrapper = keep(mount(ManagedVersionsDialog, { props: { postId: ids.post, space: 'blog', schedule: null }, global, attachTo: document.body }))
     await flushPromises()
     return wrapper.element
   }],
@@ -252,7 +256,7 @@ it('takes the restore confirmation from the locale', async () => {
   const confirm = vi.fn(() => false); vi.stubGlobal('confirm', confirm)
   const wrapper = await mountEditor({ initial: postFixture() })
   await button(wrapper, 'Versions').trigger('click')
-  wrapper.findComponent(ManagedVersionsDialog).vm.$emit('restore', '7'); await flushPromises()
+  wrapper.findComponent(ManagedVersionsDialog).vm.$emit('restore', { draftSlot: 2 }); await flushPromises()
   expect(confirm).toHaveBeenCalledExactlyOnceWith('⟦Restore this saved version as the current draft? Unsaved changes will be replaced.⟧')
 })
 

@@ -4,9 +4,11 @@ import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 /**
  * `bare` drops the trigger's own border, padding and background, for a trigger whose slot draws it; its visible
  * text then names it, and `label` names only the panel. `align` lines the panel up with the trigger's start or end.
+ * `inline` keeps the panel next to its trigger instead of at the end of the page, for a trigger inside a modal
+ * dialog: everything outside an open modal dialog ignores the pointer and keyboard.
  */
-const props = withDefaults(defineProps<{ label: string; disabled?: boolean; iconOnly?: boolean; bare?: boolean; align?: 'start' | 'end' }>(),
-  { disabled: false, iconOnly: false, bare: false, align: 'end' })
+const props = withDefaults(defineProps<{ label: string; disabled?: boolean; iconOnly?: boolean; bare?: boolean; align?: 'start' | 'end'; inline?: boolean }>(),
+  { disabled: false, iconOnly: false, bare: false, align: 'end', inline: false })
 const id = useId()
 const open = ref(false)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -66,7 +68,7 @@ onBeforeUnmount(() => close())
     :disabled="disabled" @click="toggle" @keydown.down.prevent="!open && toggle()">
     <slot name="trigger" />
   </button>
-  <Teleport to="body">
+  <Teleport to="body" :disabled="inline">
     <div v-if="open" :id="id" ref="panel" role="dialog" :aria-label="label"
       class="anchored-panel" :style="position" @keydown="navigate">
       <slot :close="() => close(true)" />
