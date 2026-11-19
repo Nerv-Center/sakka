@@ -9,7 +9,8 @@ import SourceDiff from './SourceDiff.vue'
  * The live post beside the saved draft. `draft` asks whether to publish or drop the draft's changes;
  * `outside` follows a change made to the published post elsewhere and asks which side to keep.
  */
-const props = defineProps<{ comparison: LiveComparison; mode: 'draft' | 'outside'; busy?: boolean }>()
+/** `publishBusy` holds only the publish button, while files upload into the text. */
+const props = defineProps<{ comparison: LiveComparison; mode: 'draft' | 'outside'; busy?: boolean; publishBusy?: boolean }>()
 const emit = defineEmits<{ close: []; discard: []; publish: [] }>()
 const { t } = usePostPageI18n()
 const title = computed(() => props.mode === 'draft' ? t('compare.draftTitle') : t('compare.outsideTitle'))
@@ -21,7 +22,7 @@ const title = computed(() => props.mode === 'draft' ? t('compare.draftTitle') : 
     <div class="modal-actions">
       <button type="button" @click="emit('close')">{{ t('compare.cancel') }}</button>
       <button type="button" :disabled="busy" @click="emit('discard')">{{ mode === 'draft' ? t('compare.discard') : t('compare.usePublished') }}</button>
-      <button type="button" class="primary" :disabled="busy" @click="emit('publish')">{{ mode === 'draft' ? t('compare.publish') : t('compare.publishDraft') }}</button>
+      <button type="button" class="primary" :disabled="busy || publishBusy" @click="emit('publish')">{{ mode === 'draft' ? t('compare.publish') : t('compare.publishDraft') }}</button>
     </div>
   </ManagedEditorDialog>
 </template>

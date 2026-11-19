@@ -8,7 +8,7 @@ import { discardPostDraft, getLiveComparison, getPostDocument, publishPostDocume
 import { HttpError } from '../../api/http-error'
 import { useLocale } from '../../composables/useLocale'
 import { formatDateTime } from '../../utils/time-format'
-import { answers, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+import { answers, api, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -265,6 +265,17 @@ it('leaves Save draft and Article settings usable while a file uploads', async (
   await wrapper.find('button[aria-label="Article settings"]').trigger('click'); await flushPromises()
   // `busy` disables Done, Delete, Unpublish and the schedule row.
   expect(wrapper.findComponent({ name: 'ManagedArticleSettings' }).props('busy')).toBe(false)
+})
+
+it('holds Publish in the comparison while a file uploads, and leaves its other action usable', async () => {
+  api.getLiveComparison.mockResolvedValue({ liveSource: 'Live text', draftSource: 'Draft text', liveVersion: 3, liveChanged: false, baseSource: null, baseVersion: null })
+  const { wrapper } = await mountEditor(markRaw(postFixture()), undefined, ['LiveComparisonDialog'])
+  wrapper.findComponent({ name: 'PostPageHeader' }).vm.$emit('viewChanges'); await flushPromises()
+  const actions = () => wrapper.findComponent({ name: 'LiveComparisonDialog' }).findAll('.modal-actions button')
+  expect(actions().map(button => button.text())).toEqual(['Cancel', 'Discard changes', 'Publish changes'])
+  wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('pendingUploads', 1); await flushPromises()
+  expect(actions()[2]!.attributes('disabled')).toBeDefined()
+  expect(actions()[1]!.attributes('disabled')).toBeUndefined()
 })
 
 it('shows the scheduled time and a table source update time in the site locale', async () => {
