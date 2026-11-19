@@ -6,7 +6,7 @@ import type { PostDocumentState } from '../../editor/visual/save-flight'
 import { documentFixture, ids, postFixture } from '../../composables/visual-post/test-fixtures'
 import { discardPostDraft, getLiveComparison, getPostDocument, publishPostDocument, unpublishPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
-import { hoisted, mountEditor, notice } from './ManagedPostEditor.test-support'
+import { answers, hoisted, mountEditor, notice, waitForAutomaticSave } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -121,4 +121,111 @@ it('a live_changed refusal of Unpublish opens the published-copy comparison', as
   wrapper.findComponent({ name: 'ConfirmModal' }).vm.$emit('confirm'); await flushPromises()
   expect(comparisonDialog(wrapper).props()).toMatchObject({ comparison, mode: 'outside' })
   expect(notice(wrapper)).toBe('')
+})
+
+const confirmUnpublish = (wrapper: VueWrapper) => (wrapper.vm as unknown as { confirmUnpublish(): void }).confirmUnpublish()
+async function unpublishNow(wrapper: VueWrapper) {
+  confirmUnpublish(wrapper); await flushPromises()
+  wrapper.findComponent({ name: 'ConfirmModal' }).vm.$emit('confirm'); await flushPromises()
+}
+
+it('a refused Unpublish reloads the post, so the next Unpublish sends the new live version', async () => {
+  hoisted.transport = vi.fn()
+  vi.mocked(unpublishPostDocument).mockRejectedValueOnce(liveChanged())
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  vi.mocked(getPostDocument).mockResolvedValueOnce({ ...publishedState({ liveChanged: true, live: { version: 4, publishedAt: 200, publishedBy: null } }), liveVersion: 4 })
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState()))
+  await unpublishNow(wrapper)
+  expect(getPostDocument).toHaveBeenCalledExactlyOnceWith(ids.post)
+  expect(owner.saved.value?.liveVersion).toBe(4)
+  expect(comparisonDialog(wrapper).props('mode')).toBe('outside')
+  comparisonDialog(wrapper).vm.$emit('close'); await flushPromises()
+  await unpublishNow(wrapper)
+  expect(vi.mocked(unpublishPostDocument).mock.calls.map(call => call[2])).toEqual([3, 4])
+})
+
+it('a refused publish reloads the post, so Publish changes then shows the comparison first', async () => {
+  hoisted.transport = vi.fn()
+  vi.mocked(publishPostDocument).mockRejectedValueOnce(liveChanged())
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  vi.mocked(getPostDocument).mockResolvedValueOnce({ ...publishedState({ liveChanged: true, live: { version: 4, publishedAt: 200, publishedBy: null } }), liveVersion: 4 })
+  const { wrapper } = await mountEditor(markRaw(publishedState()))
+  await openPublish(wrapper)
+  await publishWith(wrapper, '')
+  comparisonDialog(wrapper).vm.$emit('close'); await flushPromises()
+  await openPublish(wrapper)
+  expect(publishDialog(wrapper).exists()).toBe(false)
+  expect(comparisonDialog(wrapper).props('mode')).toBe('outside')
+  expect(publishPostDocument).toHaveBeenCalledOnce()
+})
+
+it('Publish my draft sends no live version when the comparison has no live copy', async () => {
+  hoisted.transport = vi.fn()
+  vi.mocked(publishPostDocument).mockRejectedValueOnce(liveChanged())
+  vi.mocked(getLiveComparison).mockResolvedValue({ ...comparison, liveSource: null, liveVersion: null })
+  vi.mocked(getPostDocument).mockResolvedValueOnce(postFixture(documentFixture('Draft text')))
+  const { wrapper } = await mountEditor(markRaw(publishedState()))
+  await openPublish(wrapper)
+  await publishWith(wrapper, 'Back online')
+  comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
+  expect(vi.mocked(publishPostDocument).mock.calls.map(call => call[3])).toEqual([{ note: 'Back online', expectedLiveVersion: 3 }, { note: 'Back online' }])
+})
+
+it.each([
+  ['a lost connection', new TypeError('Failed to fetch'), 'Unpublishing failed. Try again. Failed to fetch'],
+  ['a refusal', new HttpError('Not allowed', 403), 'Unpublishing failed. Try again. Not allowed'],
+])('a failed Unpublish after %s says so, not that the article was saved', async (_, reason, text) => {
+  hoisted.transport = vi.fn()
+  vi.mocked(unpublishPostDocument).mockRejectedValueOnce(reason)
+  const { wrapper } = await mountEditor(markRaw(publishedState()))
+  await unpublishNow(wrapper)
+  expect(notice(wrapper)).toContain(text)
+  expect(notice(wrapper)).not.toContain('Article saved')
+})
+
+/** A published post opened from its file, before this editor saved it. */
+function publishedFile(overrides: Partial<PostDocumentState['status']> = {}) {
+  return markRaw({ location: { space: 'blog', category: 'journal', slug: 'a-story' }, document: documentFixture('Draft text'), sourceHash: 'captured',
+    status: { ...publishedState().status, live: { version: 5, publishedAt: 100, publishedBy: null }, ...overrides } })
+}
+
+it('a post opened from its file expects the live version its file status showed on its first publish', async () => {
+  // The first save answers with another live version; the publish must still name the one the author saw.
+  hoisted.transport = async flight => ({ ...publishedState(), document: flight.requested.document, liveVersion: 9 })
+  const { wrapper } = await mountEditor(undefined, publishedFile())
+  await openPublish(wrapper)
+  expect(publishDialog(wrapper).props('title')).toBe('Publish changes')
+  await publishWith(wrapper, '')
+  expect(vi.mocked(publishPostDocument).mock.calls[0]![3]).toEqual({ expectedLiveVersion: 5 })
+})
+
+it('a post opened from its file whose live copy changed shows the comparison first', async () => {
+  const saves: unknown[] = []
+  hoisted.transport = async flight => { saves.push(flight); return { ...publishedState({ liveChanged: true }), document: flight.requested.document } }
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  const { wrapper } = await mountEditor(undefined, publishedFile({ liveChanged: true }))
+  await openPublish(wrapper)
+  expect(saves).toHaveLength(1)
+  expect(publishDialog(wrapper).exists()).toBe(false)
+  expect(comparisonDialog(wrapper).props('mode')).toBe('outside')
+  expect(publishPostDocument).not.toHaveBeenCalled()
+})
+
+it('Unpublish cannot be confirmed or opened while signed out', async () => {
+  answers('signed_out')
+  vi.stubGlobal('open', vi.fn())
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState()))
+  confirmUnpublish(wrapper); await flushPromises()
+  const confirm = () => wrapper.findComponent({ name: 'ConfirmModal' })
+  expect(confirm().props('loading')).toBe(false)
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Typed before the session ended' })
+  await waitForAutomaticSave()
+  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(confirm().props('loading')).toBe(true)
+  confirm().vm.$emit('confirm'); await flushPromises()
+  expect(unpublishPostDocument).not.toHaveBeenCalled()
+  confirm().vm.$emit('cancel'); await flushPromises()
+  confirmUnpublish(wrapper); await flushPromises()
+  expect(confirm().exists()).toBe(false)
 })

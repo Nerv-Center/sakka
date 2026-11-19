@@ -12,7 +12,7 @@ export type ActionNotice = { action: 'publish' | 'unpublish' | 'delete'; state: 
  * Why a request did not go out or was not confirmed. `detail` carries the server's own message.
  * `live_changed`: the published post changed since the live version the request named, so nothing changed.
  */
-export type ActionFailure = { code: 'pending_save' | 'conflict' | 'not_saved' | 'request_pending' | 'choose_time' | 'delete_blocked' | 'delete_unconfirmed' | 'saved_server' | 'live_changed' | 'server'; detail?: string }
+export type ActionFailure = { code: 'pending_save' | 'conflict' | 'not_saved' | 'request_pending' | 'choose_time' | 'delete_blocked' | 'delete_unconfirmed' | 'unpublish_unconfirmed' | 'saved_server' | 'live_changed' | 'server'; detail?: string }
 /** A version note, and the live version the author saw, which the server checks is still live. */
 export type PublishOptions = { note?: string; expectedLiveVersion?: number }
 type PendingAction = { kind: 'publish'; postId: string; revision: string; requestId: string; options: PublishOptions }
@@ -101,7 +101,7 @@ export function createDocumentActions(owner: VisualPostDocument, location: () =>
       const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : undefined
       if (typeof status === 'number' && [400, 403, 404, 409, 413, 422].includes(status)) { pending.value = undefined; if (flight.kind === 'delete') removing.value = false }
       failure.value = reason instanceof HttpError && reason.status === 409 && reason.code === 'live_changed' ? { code: 'live_changed' }
-        : { code: flight.kind === 'delete' ? 'delete_unconfirmed' : 'saved_server', detail: toErrorMessage(reason) }
+        : { code: flight.kind === 'delete' ? 'delete_unconfirmed' : flight.kind === 'unpublish' ? 'unpublish_unconfirmed' : 'saved_server', detail: toErrorMessage(reason) }
     }
   }
   async function begin(kind: 'publish' | 'schedule', dueAt?: string, options: PublishOptions = {}) {

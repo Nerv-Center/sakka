@@ -109,6 +109,7 @@
       "chooseTime": "Choose a publication date and time.",
       "deleteBlocked": "Resolve the pending request before deleting the article.",
       "deleteUnconfirmed": "Deletion not confirmed. {detail}",
+      "unpublishUnconfirmed": "Unpublishing failed. Try again. {detail}",
       "savedServer": "Article saved. {detail}",
       "server": "{detail}"
     }

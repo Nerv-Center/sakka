@@ -36,14 +36,14 @@ it('cannot publish while busy', async () => {
 })
 
 it.each([
-  ['public', 'Your article will be visible to everyone.'],
-  ['unlisted', 'Anyone with the address can read this article.'],
-  ['private', 'Only people with access can read this article.'],
-])('a first publish shows the space and %s visibility above the note', (visibility, sentence) => {
+  ['public', 'Public', 'Your article will be visible to everyone.'],
+  ['unlisted', 'Unlisted', 'Anyone with the address can read this article.'],
+  ['private', 'Private', 'Only people with access can read this article.'],
+])('a first publish shows the space and %s visibility above the note', (visibility, label, sentence) => {
   const wrapper = mountDialog({ title: 'Publish article', postTitle: 'Night shifts', busy: false, audience: { space: 'Fortress Notes', visibility } })
   expect(wrapper.get('h2').text()).toBe('Publish article')
   expect(wrapper.findAll('dt').map(item => item.text())).toEqual(['Space', 'Visibility', 'Publish'])
-  expect(wrapper.findAll('dd').map(item => item.text())).toEqual(['Fortress Notes', visibility, 'Now'])
+  expect(wrapper.findAll('dd').map(item => item.text())).toEqual(['Fortress Notes', label, 'Now'])
   expect(wrapper.get('.publish-audience').text()).toBe(sentence)
   const order = Array.from((wrapper.element as Element).querySelectorAll('dl, .publish-audience, label'), item => item.tagName.toLowerCase())
   expect(order).toEqual(['dl', 'p', 'label'])
