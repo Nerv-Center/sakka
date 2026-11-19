@@ -14,7 +14,7 @@ import Badge from '@/components/ui/Badge.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useLocale } from '@/composables/useLocale'
 import { usePublicationClock } from '@/composables/usePublicationClock'
-import { postStatus, type PostStatus } from '@/utils/post-status'
+import { postStatus, type PostState } from '@/utils/post-status'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -33,11 +33,11 @@ const { t } = useI18n()
 const publicationNow = usePublicationClock(() => props.posts)
 const totalPosts = computed(() => props.posts.length)
 const statusCounts = computed(() => {
-  const counts: Record<PostStatus, number> = { published: 0, scheduled: 0, draft: 0 }
+  const counts: Record<PostState, number> = { published: 0, scheduled: 0, draft: 0 }
   for (const post of props.posts) counts[postStatus(post, publicationNow.value)]++
   return counts
 })
-const statusLabels = computed<Record<PostStatus, string>>(() => ({
+const statusLabels = computed<Record<PostState, string>>(() => ({
   published: t('dashboard.dashboardBody.published'),
   scheduled: t('dashboard.dashboardBody.scheduled'),
   draft: t('dashboard.dashboardBody.draft'),

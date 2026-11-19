@@ -10,6 +10,7 @@ import { DEFAULT_POST_COLUMNS, type PostColumn } from './post-columns'
 import { postStatus } from '@/utils/post-status'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import Badge from '@/components/ui/Badge.vue'
+import PostStatusPill from './PostStatusPill.vue'
 import QuickEditRow from './QuickEditRow.vue'
 import { comparePublicationDates } from '@/utils/publication-date'
 
@@ -337,7 +338,8 @@ onMounted(() => { if (props.tree) expandAll() })
                 <td v-if="isVisible('date')" class="date-cell"><time>{{ post.draft ? '—' : formatDate(post.date) }}</time></td>
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
-                    <Badge dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
+                    <PostStatusPill v-if="post.status && postStatus(post, publicationNow) === 'published'" :status="post.status" />
+                    <Badge v-else dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
                     <span class="mobile-category">{{ postLocation(post) }}</span>
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
@@ -371,8 +373,8 @@ onMounted(() => { if (props.tree) expandAll() })
 .post-table-container { min-width: 0; container: post-table / inline-size; }
 .post-table-surface { background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 8px; }
 .post-table-scroll { overflow-x: auto; border-radius: inherit; }
-table { width: 100%; min-width: 730px; table-layout: fixed; border-collapse: collapse; font-size: 13px; color: var(--admin-fg); }
-table.has-published { min-width: 840px; }
+table { width: 100%; min-width: 868px; table-layout: fixed; border-collapse: collapse; font-size: 13px; color: var(--admin-fg); }
+table.has-published { min-width: 978px; }
 th { text-align: left; height: 43px; padding: 0 10px; color: var(--admin-muted); font-size: 12px; font-weight: 500; background: var(--admin-accent-soft); }
 td { padding: 14px 10px; vertical-align: middle; }
 .post-row { border-top: 1px solid var(--admin-border); }
@@ -381,7 +383,7 @@ td { padding: 14px 10px; vertical-align: middle; }
 .location-cell { width: clamp(140px, 18cqi, 240px); }
 .category-only .location-cell { width: clamp(100px, 12cqi, 180px); }
 .modified-cell, .date-cell { width: 110px; color: var(--admin-muted); font-size: 12px; white-space: nowrap; }
-.status-cell { width: 112px; }
+.status-cell { width: 250px; }
 .tags-cell { width: 114px; }
 .actions-cell { width: 48px; padding: 4px; }
 .check-hit { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 40px; gap: 8px; cursor: pointer; }

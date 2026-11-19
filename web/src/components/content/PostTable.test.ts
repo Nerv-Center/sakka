@@ -113,6 +113,29 @@ describe('PostTable interactions', () => {
     expect(status('Second').text()).not.toContain('Private')
     expect(status('Third').text()).not.toMatch(/Private|Unlisted/)
   })
+  it('shows the pill with Changes not published for a published row', () => {
+    const live: PostEntry = { ...first, draft: true, status: {
+      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+    } }
+    const w = render(undefined, { posts: [live] })
+    const status = w.get('tbody .status-cell')
+    expect(status.text()).toContain('Published')
+    expect(status.text()).toContain('Changes not published')
+    expect(status.text()).not.toContain('Draft')
+    expect(status.find('button').exists()).toBe(false)
+    // The pill clips its own text when squeezed, so the column holds both segments on one line.
+    expect(postTableSource).toMatch(/\n\.status-cell\s*\{[^}]*width:\s*250px/)
+  })
+  it('keeps the Draft badge for a draft row', () => {
+    const draft: PostEntry = { ...first, draft: true, status: {
+      state: 'draft', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+    } }
+    const w = render(undefined, { posts: [draft] })
+    const status = w.get('tbody .status-cell')
+    const badge = w.findAllComponents(Badge).find(b => status.element.contains(b.element) && b.text() === 'Draft')
+    expect(badge?.props('variant')).toBe('draft')
+    expect(status.text()).not.toContain('Changes not published')
+  })
 })
 
 
