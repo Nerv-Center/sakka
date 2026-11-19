@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 
-withDefaults(defineProps<{ label: string; disabled?: boolean; iconOnly?: boolean }>(), { disabled: false, iconOnly: false })
+/**
+ * `bare` drops the trigger's own border, padding and background, for a trigger whose slot draws it; its visible
+ * text then names it, and `label` names only the panel. `align` lines the panel up with the trigger's start or end.
+ */
+const props = withDefaults(defineProps<{ label: string; disabled?: boolean; iconOnly?: boolean; bare?: boolean; align?: 'start' | 'end' }>(),
+  { disabled: false, iconOnly: false, bare: false, align: 'end' })
 const id = useId()
 const open = ref(false)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -32,7 +37,7 @@ async function toggle() {
   const anchor = trigger.value.getBoundingClientRect()
   const popup = panel.value.getBoundingClientRect()
   position.value = {
-    left: `${Math.max(8, Math.min(anchor.right - popup.width, window.innerWidth - popup.width - 8))}px`,
+    left: `${Math.max(8, Math.min(props.align === 'start' ? anchor.left : anchor.right - popup.width, window.innerWidth - popup.width - 8))}px`,
     top: `${Math.max(8, Math.min(anchor.bottom + 6 + popup.height <= window.innerHeight - 8 ? anchor.bottom + 6 : anchor.top - popup.height - 6, window.innerHeight - popup.height - 8))}px`,
   }
   panel.value.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus()
@@ -56,8 +61,8 @@ onBeforeUnmount(() => close())
 </script>
 
 <template>
-  <button ref="trigger" type="button" class="anchored-trigger" :class="{ 'anchored-trigger--icon': iconOnly }"
-    :aria-label="label" :aria-expanded="open" :aria-controls="open ? id : undefined" aria-haspopup="dialog"
+  <button ref="trigger" type="button" class="anchored-trigger" :class="{ 'anchored-trigger--icon': iconOnly, 'anchored-trigger--bare': bare }"
+    :aria-label="bare ? undefined : label" :title="bare ? label : undefined" :aria-expanded="open" :aria-controls="open ? id : undefined" aria-haspopup="dialog"
     :disabled="disabled" @click="toggle" @keydown.down.prevent="!open && toggle()">
     <slot name="trigger" />
   </button>
@@ -74,6 +79,7 @@ onBeforeUnmount(() => close())
 .anchored-trigger--icon { width: 36px; height: 36px; padding: 0; background: transparent; border-color: transparent; }
 .anchored-trigger--icon > :deep(span) { width: 16px; height: 16px; }
 .anchored-trigger:hover { background: var(--admin-accent-soft); }
+.anchored-trigger--bare, .anchored-trigger--bare:hover { min-height: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; }
 .anchored-trigger:focus-visible, .anchored-panel :deep(:focus-visible) { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .anchored-trigger:disabled { opacity: .5; cursor: default; }
 .anchored-panel { position: fixed; z-index: 1000; min-width: 180px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-surface); color: var(--admin-fg); box-shadow: 0 8px 28px #0003; font-size: 13px; }
@@ -81,4 +87,5 @@ onBeforeUnmount(() => close())
 .anchored-panel :deep(.panel-option:hover) { background: var(--admin-accent-soft); }
 .anchored-panel :deep(.panel-danger) { color: var(--admin-danger); border-top: 1px solid var(--admin-border); border-radius: 0; margin-top: 4px; }
 @media (pointer: coarse) { .anchored-panel :deep(.panel-option) { min-height: 44px; } }
+@media (max-width: 700px) { .anchored-trigger--bare { min-height: 44px; } }
 </style>

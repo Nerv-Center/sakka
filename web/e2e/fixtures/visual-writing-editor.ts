@@ -13,6 +13,12 @@ export type ManagedFixture = { snapshot(): SourceSnapshot | undefined; saved(): 
 const editor = ref<InstanceType<typeof ManagedPostEditor>>(), params = new URLSearchParams(location.search)
 let initial = params.has('existing') ? postFixture(documentFixture('Hello world\r\n\r\n== A heading\n\nA paragraph with *bold* text.\n\n#custom[keep this exactly]')) : undefined
 if (params.has('stored')) initial = await getPostDocument(ids.post)
+if (params.has('published')) {
+  // Published, with a saved draft that differs from the live post.
+  initial = { ...postFixture(documentFixture('The draft text, not yet published.')), publishedRevision: '1', liveVersion: 1,
+    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
+      live: { version: 1, publishedAt: Math.floor(Date.now() / 1000) - 86_400, publishedBy: { id: 7, name: 'Lea Sørensen' } } } }
+}
 if (params.has('body') && initial) initial.document.body = params.get('body')!
 if (params.has('large') && initial) {
   const paragraph = 'The morning walk follows the harbour, passing quiet streets and familiar gardens. Take time to notice the changing light and the small details along the water. '

@@ -10,7 +10,8 @@ import { createPostMediaOperations } from '../../composables/visual-post/media-o
 import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
 import { saveState } from '../../composables/visual-post/header-state'
 import { useAuth } from '../../composables/useAuth'
-import { getPostDocument, movePostDocument, restorePostDocument } from '../../api/post-documents'
+import { discardPostDraft, getLiveComparison, getPostDocument, movePostDocument, restorePostDocument, type LiveComparison } from '../../api/post-documents'
+import type { PostStatus } from '../../api/generated'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
 import { postDocumentPath } from '../../editor/lspClient'
@@ -26,10 +27,11 @@ import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedArticleSettings from './ManagedArticleSettings.vue'
 import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 import PostPageHeader from './PostPageHeader.vue'
+import LiveComparisonDialog from './LiveComparisonDialog.vue'
 
 const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[];
-  draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
-const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined]; attachments: [] }>()
+  draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
+const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
 const automatic = shallowRef<ReturnType<typeof createAutomaticSave>>()
@@ -38,9 +40,9 @@ const { t } = usePostPageI18n()
 type PageKey = Parameters<typeof t>[0]
 /** A sentence the page itself produced: a locale key, plus the server's own words when it has them. */
 type PageMessage = { key: PageKey; detail?: string }
-const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'tableSource'>(null)
+const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'tableSource' | 'compare'>(null)
 const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
-const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false)
+const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false), comparison = shallowRef<LiveComparison>()
 const theme = useAdminTheme()
 const auth = useAuth()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => slug.value })
@@ -49,7 +51,9 @@ const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends a slug only when
 // the author typed one; otherwise the server derives it from the title and follows the title.
 const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
-const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value)
+/** Signed out counts too, so an open dialog cannot publish, save or discard until the author signs in again. */
+const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value
+  || owner.value?.failure.value?.code === 'signed_out')
 /** Failures the header shows itself, with Retry or Sign in, stay out of the notice. */
 type HeaderFailure = 'unconfirmed' | 'transport' | 'signed_out'
 const ownerKeys = { conflict: 'save.conflict', address_in_use: 'save.addressInUse', unresolved: 'save.unresolved', recovery: 'save.recovery', field: 'save.field',
@@ -239,6 +243,45 @@ async function tableSource(id: string) {
 }
 /** A post that has never reached the server: no saved state, and not opened from a file. */
 const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !props.file)
+/** What the header shows: nothing for a new post, the file's state until its first save, then the saved state. */
+const postStatus = computed(() => owner.value?.saved.value?.status ?? (owner.value ? props.file?.status : undefined))
+const published = computed(() => postStatus.value?.state === 'published')
+/** A published post with nothing new in its draft has nothing to publish. */
+const nothingToPublish = computed(() => published.value && !postStatus.value?.draftDiffers && !owner.value?.dirty.value)
+async function viewChanges() {
+  const saved = owner.value?.saved.value
+  if (!active || !saved || blocked.value) return
+  try { const value = await getLiveComparison(saved.postId); if (active) { comparison.value = value; modal.value = 'compare' } }
+  catch (reason) { if (active) feedback.value = failed(reason) }
+}
+/** Saves unsaved text first, so the discard applies to the draft on screen, then opens the live text. */
+async function discardChanges() {
+  const current = owner.value
+  if (!active || !current || blocked.value) return
+  operationBusy.value = true
+  try {
+    await settled()
+    if (!active || owner.value !== current) return
+    if (current.dirty.value || current.pendingSave.value) {
+      await save(!!current.pendingSave.value)
+      if (!active || owner.value !== current || current.dirty.value || current.pendingSave.value) return
+    }
+    const saved = current.saved.value
+    if (!saved) return
+    const revision = current.session.snapshot().revision
+    const result = await discardPostDraft(saved.postId, saved.draftRevision)
+    if (!active || owner.value !== current) return
+    await settled()
+    const untouched = current.session.snapshot().revision === revision && !composing()
+    if (untouched) await current.discardRecovery(revision)
+    if (!active || owner.value !== current) return
+    closeModal()
+    // Typing that arrived meanwhile stays: it is rebased on the live text and saved from there.
+    if (!untouched || current.session.snapshot().revision !== revision) { await current.resolveConflict(result); return }
+    emit('restored', result)
+  } catch (reason) { feedback.value = failed(reason) }
+  finally { operationBusy.value = false }
+}
 /** A question asked before the page goes; one at a time, and a check made while it is open shares its answer. */
 type Question = { kind: 'leave' | 'signOut'; resolve: (go: boolean | PromiseLike<boolean>) => void }
 const questionKeys = {
@@ -342,17 +385,14 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, owner })
       <span class="rail-logo" aria-label="Sakka">S</span>
       <button :aria-label="t('header.posts')" :title="t('header.posts')" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
       <button class="active" :aria-label="t('header.editor')" :title="t('header.editor')" @click="closeModal"><span class="i-carbon-edit" aria-hidden="true"></span></button>
-      <button :aria-label="t('header.attachments')" :title="t('header.attachments')" @click="emit('attachments')"><span class="i-carbon-image" aria-hidden="true"></span></button>
       <span class="rail-rule"></span>
       <button :aria-label="t('header.articleSettings')" :title="t('header.articleSettings')" :disabled="!owner" @click="modal = 'settings'"><span class="i-carbon-settings-adjust" aria-hidden="true"></span></button>
       <button :aria-label="t('header.changeTheme')" :title="t('header.changeTheme')" @click="theme.setMode(theme.resolvedMode.value === 'dark' ? 'light' : 'dark')"><span class="i-carbon-contrast" aria-hidden="true"></span></button>
       <span class="rail-spacer"></span><span class="author-avatar" :aria-label="author">{{ author.charAt(0).toUpperCase() }}</span>
     </aside>
     <section class="managed-shell">
-      <PostPageHeader :space-name="spaceName" :save-state="headerState" primary-label="publish_now" :primary-disabled="!owner || blocked" :blocked="!owner || blocked"
-        @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="modal = 'publish'">
-        <template #status><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? t('header.published') : t('header.draft') }}</span></template>
-      </PostPageHeader>
+      <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || blocked || nothingToPublish" :blocked="!owner || blocked"
+        :status="postStatus" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="modal = 'publish'" @view-changes="viewChanges" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
@@ -379,6 +419,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, owner })
       <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="blocked || (modal === 'schedule' && !dueAt)" @click="publish">{{ modal === 'schedule' ? t('publish.schedule') : t('publish.publishNow') }}</button></div>
     </ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ new Date(binding.snapshot.fetchedAt).toLocaleString() }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
+    <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" mode="draft" :busy="blocked" @close="closeModal" @discard="discardChanges" @publish="modal = 'publish'" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>
       <div class="modal-actions"><button @click="answer(true)">{{ t(questionKeys[question.kind].go) }}</button><button class="primary" @click="answer(false)">{{ t('leave.stay') }}</button></div>

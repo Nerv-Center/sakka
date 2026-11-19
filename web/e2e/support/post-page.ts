@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { PostDocumentState } from '../../src/editor/visual/save-flight'
 import { routeEditorApi, type DocumentStore } from './visual-writing'
+import { documentFixture } from '../../src/composables/visual-post/test-fixtures'
 
 export type RecordedRequest = { method: string; path: string; body: unknown }
 
@@ -15,6 +16,10 @@ export type PostPageApi = {
   /** Drops every post-documents request with this method without an answer. */
   abortAll(method: string): void
 }
+
+/** The live post behind the fixture's `?published` page, and the draft that page opens with. */
+const liveDocument = documentFixture('The live text.'), publishedDraft = documentFixture('The draft text, not yet published.')
+const source = (document: PostDocumentState['document']) => `${document.frontmatter.raw}${document.frontmatter.bodySeparator}${document.body}`
 
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
   const requests: RecordedRequest[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>()
@@ -31,6 +36,17 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: followedSlug(payload.document.metadata.title) },
         draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null,
         status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: true }
+      store.record(state); await route.fulfill({ json: state }); return
+    }
+    if (url.pathname.endsWith('/live') && method === 'GET') {
+      const draft = store.latest()?.document ?? publishedDraft
+      await route.fulfill({ json: { liveSource: source(liveDocument), draftSource: source(draft), liveVersion: 1, liveChanged: false, baseSource: null, baseVersion: null } }); return
+    }
+    if (url.pathname.endsWith('/discard') && method === 'POST') {
+      const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' },
+        draftRevision: String(Number((body as { expectedRevision: string }).expectedRevision) + 1), publishedRevision: '1', document: liveDocument, schedule: null,
+        status: { state: 'published', scheduledFor: null, draftDiffers: false, liveChanged: false, live: { version: 1, publishedAt: 1_794_492_120, publishedBy: { id: 7, name: 'Lea Sørensen' } }, draftSavedAt: 1_794_492_120 },
+        liveVersion: 1, addressFollowsTitle: false }
       store.record(state); await route.fulfill({ json: state }); return
     }
     await route.fallback()

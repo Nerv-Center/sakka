@@ -9,7 +9,7 @@ const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 function mountHeader(saveState: SaveState, overrides: { blocked?: boolean; primaryDisabled?: boolean } = {}) {
   const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel: 'publish_now', primaryDisabled: false, blocked: false, ...overrides },
-    slots: { status: '<span class="draft-badge">Draft</span>' }, global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   wrappers.push(wrapper)
   return wrapper
 }
@@ -56,8 +56,10 @@ it.each<[SaveState, string]>([['not_saved', 'Not saved'], ['saving', 'Saving'], 
   expect(named(wrapper, 'Sign in')).toBeUndefined()
 })
 
-it('shows the space, the status slot and the primary label', async () => {
+it('shows the space, the post status and the primary label', async () => {
   const wrapper = mountHeader('saved')
+  expect(wrapper.get('.document-path').text()).toBe('Blog/Notes')
+  await wrapper.setProps({ status: { state: 'draft', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: null } })
   expect(wrapper.get('.document-path').text()).toBe('Blog/NotesDraft')
   expect(wrapper.get('button.primary').text()).toBe('Publish now')
   await wrapper.setProps({ primaryLabel: 'publish_changes' })
@@ -86,4 +88,12 @@ it('keeps keyboard focus on Save draft when it turns into Retry', async () => {
   expect(document.activeElement).toBe(button)
   await wrapper.setProps({ saveState: 'saved' })
   expect(named(wrapper, 'Save draft')!.element).toBe(button)
+})
+
+it('passes the status pill actions on', async () => {
+  const wrapper = mountHeader('saved')
+  await wrapper.setProps({ status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 1, publishedAt: 100, publishedBy: null } } })
+  const pill = wrapper.findComponent({ name: 'PostStatusPill' })
+  pill.vm.$emit('view'); pill.vm.$emit('discard'); pill.vm.$emit('publish')
+  expect([wrapper.emitted('viewChanges')?.length, wrapper.emitted('discardChanges')?.length, wrapper.emitted('publish')?.length]).toEqual([1, 1, 1])
 })

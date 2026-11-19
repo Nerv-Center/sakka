@@ -16,6 +16,9 @@ import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
 import PostPageHeader from './PostPageHeader.vue'
+import LiveComparisonDialog from './LiveComparisonDialog.vue'
+import PostStatusPill from '../content/PostStatusPill.vue'
+import type { PostStatus } from '../../api/generated'
 import type { SaveState } from '../../composables/visual-post/header-state'
 import { visibleStrings } from './visible-strings'
 
@@ -79,7 +82,7 @@ async function mountEditor(options: { initial?: PostDocumentState; space?: strin
   if (options.settle !== false) await flushPromises()
   return wrapper
 }
-const settingsButton = (wrapper: VueWrapper) => wrapper.findAll('.managed-rail button')[3]!
+const settingsButton = (wrapper: VueWrapper) => wrapper.findAll('.managed-rail button')[2]!
 const button = (wrapper: VueWrapper, name: string) => wrapper.findAll('button').find(item => item.text().includes(name))!
 const withTableSource = () => {
   const state = postFixture(), connection = ids.connection
@@ -108,7 +111,25 @@ const sourceLines = (changed: string) => [...Array(8).fill('alpha'), changed, ..
 const header = (saveState: SaveState, primaryLabel: 'publish_now' | 'publish_changes' = 'publish_now') => async () =>
   keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, primaryDisabled: false, blocked: false }, global })).element
 
+const postStatus = (overrides: Partial<PostStatus> = {}): PostStatus => ({ state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100,
+  live: { version: 3, publishedAt: 100, publishedBy: { id: 7, name: 'Ada Lovelace' } }, ...overrides })
+const pill = (status: PostStatus, open = false) => async () => {
+  const wrapper = keep(mount(PostStatusPill, { props: { status, interactive: true }, global, attachTo: document.body }))
+  if (open) { await wrapper.get('button').trigger('click'); await flushPromises() }
+  return document.body
+}
+const comparison = (mode: 'draft' | 'outside') => async () =>
+  keep(mount(LiveComparisonDialog, { props: { comparison: { liveSource: 'alpha', draftSource: 'beta', liveVersion: 3, liveChanged: false, baseSource: null, baseVersion: null }, mode }, global, attachTo: document.body })).element
+
 const components: [string, () => Promise<Element>][] = [
+  ['PostStatusPill published with changes', pill(postStatus())],
+  ['PostStatusPill with its popover open', pill(postStatus(), true)],
+  ['PostStatusPill with its popover open and no publisher', pill(postStatus({ live: { version: 3, publishedAt: 100, publishedBy: null } }), true)],
+  ['PostStatusPill for a draft', pill(postStatus({ state: 'draft', live: null }))],
+  ['PostStatusPill for a scheduled post', pill(postStatus({ state: 'scheduled', live: null, scheduledFor: '2026-11-14T09:00:00Z' }))],
+  ['LiveComparisonDialog comparing the draft', comparison('draft')],
+  ['LiveComparisonDialog for changes made outside the editor', comparison('outside')],
+  ['PostPageHeader with a published status', async () => keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saved', primaryLabel: 'publish_changes', primaryDisabled: false, blocked: false, status: postStatus() }, global })).element],
   ...(['not_saved', 'saving', 'saved', 'failed', 'signed_out'] as const).map((state): [string, () => Promise<Element>] => [`PostPageHeader ${state}`, header(state)]),
   ['PostPageHeader with published changes to publish', header('saved', 'publish_changes')],
   ['ManagedPostEditor with a saved article', async () => (await mountEditor({ initial: postFixture() })).element],

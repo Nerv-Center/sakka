@@ -3,17 +3,29 @@
     "navigation": "Sakka navigation",
     "posts": "Posts",
     "editor": "Editor",
-    "attachments": "Attachments",
     "articleSettings": "Article settings",
     "changeTheme": "Change theme",
     "blog": "Blog",
-    "published": "Published",
-    "draft": "Draft",
     "saveDraft": "Save draft",
     "publishNow": "Publish now",
     "retry": "Retry",
     "signIn": "Sign in",
     "publishChanges": "Publish changes"
+  },
+  "postStatus": {
+    "label": "Publication status",
+    "published": "Published",
+    "changes": "Changes not published",
+    "draft": "Draft",
+    "scheduled": "Scheduled: {when}",
+    "live": "Live:",
+    "publishedBy": "published {when} by {name}",
+    "publishedAt": "published {when}",
+    "draftLine": "Draft:",
+    "savedAt": "saved {when}",
+    "view": "View changes",
+    "discard": "Discard changes",
+    "publish": "Publish changes"
   },
   "status": {
     "saving": "Saving",
@@ -193,5 +205,16 @@
   },
   "diff": {
     "unchangedLines": "{n} unchanged lines"
+  },
+  "compare": {
+    "draftTitle": "Draft compared with the live post",
+    "outsideTitle": "Changes to the published post",
+    "cancel": "Cancel",
+    "discard": "Discard changes",
+    "publish": "Publish changes",
+    "usePublished": "Use the published version",
+    "publishDraft": "Publish my draft",
+    "published": "Published now",
+    "draft": "Your draft"
   }
 }

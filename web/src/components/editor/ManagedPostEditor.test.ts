@@ -8,7 +8,7 @@ import type { VisualPostDocument } from '../../composables/useVisualPostDocument
 import type { RecoveryStorage } from '../../editor/visual/recovery'
 import { deferred, documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import ManagedPostEditor from './ManagedPostEditor.vue'
-import { getPostDocument, movePostDocument } from '../../api/post-documents'
+import { discardPostDraft, getLiveComparison, getPostDocument, movePostDocument } from '../../api/post-documents'
 import { HttpError, SignedOutError } from '../../api/http-error'
 
 const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState>, storage: undefined as undefined | (() => RecoveryStorage) }))
@@ -27,6 +27,7 @@ vi.mock('../../api/post-documents', async importOriginal => ({
   getPostDocument: vi.fn(async () => postFixture(documentFixture('Saved on the server'), '2')),
   restorePostDocument: vi.fn(async () => postFixture(documentFixture('Restored version'), '3')),
   publishPostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
+  discardPostDraft: vi.fn(), getLiveComparison: vi.fn(),
   deletePostDocument: vi.fn(async () => ({ id: 'operation', status: 'succeeded', revision: 2, details: null })),
   movePostDocument: vi.fn(async (postId: string, revision: string, category: string, slug: string) => {
     const saved = postFixture()
@@ -51,7 +52,7 @@ const dialog = defineComponent({ name: 'ManagedEditorDialog', props: { title: St
 } })
 const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false }
 const wrappers: VueWrapper[] = []
-afterEach(() => { composingNow = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(movePostDocument).mockClear(); vi.mocked(getPostDocument).mockClear() })
+afterEach(() => { composingNow = false; hoisted.storage = undefined; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.mocked(movePostDocument).mockClear(); vi.mocked(getPostDocument).mockClear(); vi.mocked(discardPostDraft).mockReset(); vi.mocked(getLiveComparison).mockReset() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
@@ -852,4 +853,101 @@ it('an editor still opening when sign-out goes ahead writes nothing once it open
   wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
   await flushPromises()
   expect(write).not.toHaveBeenCalled()
+})
+
+/** A published post whose saved draft matches the live post, or differs from it. */
+function publishedState(draftDiffers: boolean, body = 'Draft text', revision = '1'): PostDocumentState {
+  return { ...postFixture(documentFixture(body), revision), publishedRevision: '1', liveVersion: 3,
+    status: { state: 'published', draftDiffers, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
+}
+const statusPill = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'PostStatusPill' })
+
+it('Discard changes saves unsaved text first and reloads the live text', async () => {
+  const order: string[] = [], flights: SaveFlight[] = []
+  hoisted.transport = async flight => { order.push('save'); flights.push(flight); return { ...publishedState(true, '', '2'), document: flight.requested.document } }
+  const live = publishedState(false, 'Live text', '3')
+  vi.mocked(discardPostDraft).mockImplementation(async () => { order.push('discard'); return live })
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState(true)))
+  owner.editMetadata({ summary: 'Typed just now' })
+  statusPill(wrapper).vm.$emit('discard')
+  await flushPromises()
+  expect(order).toEqual(['save', 'discard'])
+  expect(flights.map(flight => flight.mode?.kind)).toEqual(['explicit'])
+  expect(flights[0]!.requested.document.metadata.summary).toBe('Typed just now')
+  expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '2')
+  expect(wrapper.emitted('restored')).toEqual([[live]])
+})
+
+it('Discard changes on a saved draft sends only the discard', async () => {
+  hoisted.transport = vi.fn()
+  const live = publishedState(false, 'Live text', '2')
+  vi.mocked(discardPostDraft).mockResolvedValue(live)
+  const { wrapper } = await mountEditor(markRaw(publishedState(true)))
+  statusPill(wrapper).vm.$emit('discard')
+  await flushPromises()
+  expect(hoisted.transport).not.toHaveBeenCalled()
+  expect(discardPostDraft).toHaveBeenCalledExactlyOnceWith(ids.post, '1')
+  expect(wrapper.emitted('restored')).toEqual([[live]])
+})
+
+it('Publish changes is disabled when the published post has no changes', async () => {
+  hoisted.transport = vi.fn()
+  const { wrapper, owner } = await mountEditor(markRaw(publishedState(false)))
+  const primary = () => wrapper.get('.document-actions button.primary')
+  expect(primary().text()).toBe('Publish changes')
+  expect(primary().attributes('disabled')).toBeDefined()
+  owner.editMetadata({ summary: 'A new line' }); await flushPromises()
+  expect(primary().attributes('disabled')).toBeUndefined()
+  const differing = await mountEditor(markRaw(publishedState(true)))
+  expect(differing.wrapper.get('.document-actions button.primary').attributes('disabled')).toBeUndefined()
+})
+
+it('shows no status for a new post, and the saved status after the first save', async () => {
+  hoisted.transport = async flight => located(flight)
+  const { wrapper, owner } = await mountEditor()
+  expect(statusPill(wrapper).exists()).toBe(false)
+  expect(wrapper.get('.document-actions button.primary').text()).toBe('Publish now')
+  owner.editMetadata({ title: 'Night market' })
+  await clickSave(wrapper)
+  expect(statusPill(wrapper).props('status')).toEqual(postFixture().status)
+})
+
+it("shows a file post's status before its first save", async () => {
+  const status = publishedState(true).status
+  const file = markRaw({ location: { space: 'blog', category: 'journal', slug: 'story' }, document: postFixture().document, sourceHash: 'captured', status })
+  const { wrapper } = await mountEditor(undefined, file)
+  expect(statusPill(wrapper).props('status')).toEqual(status)
+  expect(wrapper.get('.document-actions button.primary').text()).toBe('Publish changes')
+})
+
+it('View changes opens the draft compared with the live post', async () => {
+  hoisted.transport = vi.fn()
+  const comparison = { liveSource: 'Live', draftSource: 'Draft', liveVersion: 3, liveChanged: false, baseSource: null, baseVersion: null }
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  const { wrapper } = await mountEditor(markRaw(publishedState(true)))
+  statusPill(wrapper).vm.$emit('view')
+  await flushPromises()
+  expect(getLiveComparison).toHaveBeenCalledExactlyOnceWith(ids.post)
+  const dialog = wrapper.findComponent({ name: 'LiveComparisonDialog' })
+  expect(dialog.props()).toMatchObject({ comparison, mode: 'draft' })
+  dialog.vm.$emit('publish'); await flushPromises()
+  expect(wrapper.findComponent({ name: 'LiveComparisonDialog' }).exists()).toBe(false)
+  expect(wrapper.find('.publish-article-title').exists()).toBe(true)
+})
+
+it('has no Attachments button', async () => {
+  hoisted.transport = vi.fn()
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  expect(wrapper.findAll('.managed-rail button').map(button => button.attributes('aria-label'))).toEqual(['Posts', 'Editor', 'Article settings', 'Change theme'])
+})
+
+it('an open publish dialog cannot publish while signed out', async () => {
+  const { wrapper, flights } = await signedOut(answers('lost', 'signed_out'), async wrapper => {
+    await wrapper.get('.document-actions button.primary').trigger('click')
+    await vi.advanceTimersByTimeAsync(10_000); await flushPromises()
+  })
+  const publish = wrapper.findAll('.stub-dialog .modal-actions button').find(button => button.text() === 'Publish now')!
+  expect(publish.attributes('disabled')).toBeDefined()
+  await publish.trigger('click'); await flushPromises()
+  expect(flights).toHaveLength(2)
 })

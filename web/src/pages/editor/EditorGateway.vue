@@ -12,7 +12,7 @@ import ManagedPostEditor from '../../components/editor/ManagedPostEditor.vue'
 
 const route = useRoute(), router = useRouter(), auth = useAuth()
 const current = shallowRef<SpaceInfo>(), initial = shallowRef<PostDocumentState>(), categories = ref<CategoryInfo[]>([])
-const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }>()
+const file = shallowRef<{ location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string; status: PostDocumentState['status'] }>()
 const loading = ref(true), error = ref(''), draftSessionId = ref(''), category = ref(''), editorKey = ref(0)
 const lsp = ref({ enabled: false, projectRootUri: '' }), editor = ref<InstanceType<typeof ManagedPostEditor>>()
 function routeScope(location: Pick<RouteLocationNormalized, 'params' | 'query'>) {
@@ -41,7 +41,7 @@ async function load() {
       if (resolved.kind === 'record') {
         initial.value = markRaw(resolved.document); category.value = resolved.document.location.category; draftSessionId.value = ''
       } else {
-        file.value = markRaw({ location: resolved.location, document: markRaw(resolved.document), sourceHash: resolved.sourceHash })
+        file.value = markRaw({ location: resolved.location, document: markRaw(resolved.document), sourceHash: resolved.sourceHash, status: resolved.status })
         category.value = resolved.location.category
         draftSessionId.value = await fileDraftSession(String(auth.user.value?.id ?? ''), resolved.location)
         if (epoch !== generation) return
@@ -140,7 +140,7 @@ onBeforeUnmount(() => { mounted = false; generation++; stopLogout(); stopLogoutH
 <template>
   <section v-if="loading || error" class="gateway-state"><p :role="error ? 'alert' : 'status'">{{ error || 'Loading article…' }}</p><button v-if="error" @click="load">Retry</button><button v-if="error" @click="back">Back to posts</button></section>
   <EditorDocument v-else-if="current?.space_type === 'notes' || current?.space_type === 'wiki'" />
-  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" @attachments="router.push('/admin/media')" />
+  <ManagedPostEditor v-else-if="current && auth.user.value" :key="editorKey" ref="editor" :user-id="String(auth.user.value.id)" :author="auth.user.value.display_name || auth.user.value.username" :space="current.slug" :space-name="current.name" :visibility="current.default_visibility ?? 'public'" :category="category" :categories="categories" :draft-session-id="draftSessionId" :initial="initial" :file="file" :lsp="lsp" @back="back" @saved="saved" @restored="restored" />
 </template>
 <style scoped>
 .gateway-state { min-height: 100dvh; padding: 48px; background: var(--admin-bg); color: var(--admin-fg); }

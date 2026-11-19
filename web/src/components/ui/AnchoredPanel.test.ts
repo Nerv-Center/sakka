@@ -32,4 +32,16 @@ describe('AnchoredPanel', () => {
     window.dispatchEvent(new Event('resize'))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
+  it('names a bare trigger by its own text and lines the panel up with its start', async () => {
+    const w = mount(AnchoredPanel, { attachTo: document.body, props: { label: 'Publication status', bare: true, align: 'start' }, slots: { trigger: 'Published', default: '<p>Live</p>' } })
+    const trigger = w.get('button')
+    expect(trigger.attributes('aria-label')).toBeUndefined()
+    expect(trigger.attributes('title')).toBe('Publication status')
+    trigger.element.getBoundingClientRect = () => ({ left: 120, right: 200, top: 10, bottom: 40, width: 80, height: 30, x: 120, y: 10, toJSON() {} })
+    await trigger.trigger('click')
+    await flushPromises()
+    const panel = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(panel.getAttribute('aria-label')).toBe('Publication status')
+    expect(panel.style.left).toBe('120px')
+  })
 })
