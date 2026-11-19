@@ -67,6 +67,8 @@ export async function routeEditorApi(page: Page, store: DocumentStore): Promise<
       await route.fulfill({ json: [{ name: stored.filename, size: stored.size, url: stored.url }] }); return
     }
     if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
+    // The page reads the author's editor preferences from their user settings; this author has none.
+    if (url.pathname.endsWith('/api/settings/user') && method === 'GET') { await route.fulfill({ json: { values: {} } }); return }
     await route.fulfill({ json: [] })
   })
 }

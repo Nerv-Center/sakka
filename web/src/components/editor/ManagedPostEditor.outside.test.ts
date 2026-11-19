@@ -7,7 +7,7 @@ import { documentFixture, ids, postFixture } from '../../composables/visual-post
 import { discardPostDraft, getLiveComparison, getPostDocument, publishPostDocument } from '../../api/post-documents'
 import { HttpError } from '../../api/http-error'
 import { formatDate, formatTime } from '../../utils/time-format'
-import { hoisted, mountEditor } from './ManagedPostEditor.test-support'
+import { hoisted, mountEditor, notice } from './ManagedPostEditor.test-support'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
@@ -102,13 +102,32 @@ async function refusedPublish(wrapper: VueWrapper, note: string) {
   await publish.findAll('.modal-actions button').find(button => button.text() === 'Publish')!.trigger('click'); await flushPromises()
 }
 
-it('Publish my draft sends no note', async () => {
+it('Publish my draft from the Publish button sends no note from an earlier refused publish', async () => {
+  hoisted.transport = vi.fn()
+  vi.mocked(publishPostDocument).mockRejectedValueOnce(new HttpError('Live copy changed', 409, 'live_changed'))
+  vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  vi.mocked(getPostDocument).mockResolvedValueOnce(changedState())
+  const { wrapper } = await mountEditor(markRaw(changedState(3, false)))
+  await refusedPublish(wrapper, 'Fixed the night shift times')
+  comparisonDialog(wrapper).vm.$emit('close'); await flushPromises()
+  // The live post is now known to have changed, so Publish opens the comparison again, this time with no note.
+  await wrapper.get('.document-actions button.primary').trigger('click'); await flushPromises()
+  expect(comparisonDialog(wrapper).props('mode')).toBe('outside')
+  comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
+  expect(vi.mocked(publishPostDocument).mock.calls.map(call => call[3])).toEqual([{ note: 'Fixed the night shift times', expectedLiveVersion: 3 }, { expectedLiveVersion: 4 }])
+})
+
+it('the page notice reads apart from the outside change notice', async () => {
   hoisted.transport = vi.fn()
   vi.mocked(getLiveComparison).mockResolvedValue(comparison)
+  vi.mocked(publishPostDocument).mockRejectedValueOnce(new HttpError('Not allowed', 403))
   const { wrapper } = await mountEditor(markRaw(changedState()))
+  expect(outsideNotice(wrapper)).toBeDefined()
+  expect(notice(wrapper)).toBe('')
   await click(wrapper, 'Show changes')
   comparisonDialog(wrapper).vm.$emit('publish'); await flushPromises()
-  expect(vi.mocked(publishPostDocument).mock.calls[0]![3]).not.toHaveProperty('note')
+  expect(outsideNotice(wrapper)).toBeDefined()
+  expect(notice(wrapper)).toContain('Not allowed')
 })
 
 it('a note from a refused publish does not reach a later comparison', async () => {

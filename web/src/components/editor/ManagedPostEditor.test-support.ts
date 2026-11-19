@@ -66,7 +66,11 @@ export async function mountEditor(initial?: PostDocumentState, file?: { location
   const owner = (wrapper.vm as unknown as { owner: VisualPostDocument }).owner
   return { wrapper, owner }
 }
-export function notice(wrapper: VueWrapper) { return wrapper.find('.editor-notice').exists() ? wrapper.find('.editor-notice').text() : '' }
+/** The page's own notice, apart from the notice of a live post changed outside the editor; empty when none shows. */
+export function notice(wrapper: VueWrapper) {
+  const own = wrapper.findComponent({ name: 'ManagedEditorNotice' })
+  return own.exists() && own.find('.editor-notice').exists() ? own.get('.editor-notice').text() : ''
+}
 export async function clickSave(wrapper: VueWrapper) {
   await wrapper.findAll('button').find(button => button.text() === 'Save draft')!.trigger('click')
   await flushPromises()

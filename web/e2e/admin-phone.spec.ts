@@ -16,11 +16,12 @@ test('the Posts list status pill stays inside its row on a phone', async ({ page
     const pill = row.locator('.status-cell .status-pill')
     await expect(pill).toContainText('Changes not published')
     await expect(pill.getByRole('button')).toHaveCount(0)
-    const inside = await row.evaluate((row, pill) => {
-      const outer = row.getBoundingClientRect(), inner = pill!.getBoundingClientRect()
+    // The row is wider than the column the pill sits in, so the pill is measured against its own cell.
+    const inside = await row.locator('.status-cell').evaluate((cell, pill) => {
+      const outer = cell.getBoundingClientRect(), inner = pill!.getBoundingClientRect()
       return inner.left >= outer.left && inner.right <= outer.right
     }, await pill.elementHandle())
-    expect.soft(inside, 'the pill reaches past its row').toBe(true)
+    expect.soft(inside, 'the pill reaches past its cell').toBe(true)
     await expectFitsPhone(page, { bounds: [pill] })
   } finally { await deleteRecordPost(page, post) }
 })
@@ -30,13 +31,14 @@ test('the media usage controls are tappable on a phone', async ({ page }) => {
   const used = `phone-used-${suffix}.png`, unused = `phone-unused-${suffix}.png`
   await page.goto('/_kanri/media')
   await expect(page.getByText('Loading media...')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Upload' }).click()
-  const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-  await page.locator('input[type="file"]').setInputFiles([used, unused].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
-  expect((await uploaded).ok()).toBe(true)
-  // Three posts use the image, so its card shows the "Used in 3 posts" button instead of links.
   const posts: PostDocumentState[] = []
   try {
+    // Uploaded inside the try, so a failed check after the upload still deletes both files.
+    await page.getByRole('button', { name: 'Upload' }).click()
+    const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
+    await page.locator('input[type="file"]').setInputFiles([used, unused].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
+    expect((await uploaded).ok()).toBe(true)
+    // Three posts use the image, so its card shows the "Used in 3 posts" button instead of links.
     for (const name of ['north', 'south', 'east']) {
       posts.push(await createRecordPost(page, { space: 'example', category: 'general', title: `Yard lights ${name} ${suffix}`, body: `#import "sakka.typ": media\n\n#media("${used}")\n` }))
     }

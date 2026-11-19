@@ -71,5 +71,10 @@ test('a taken address shows Address in use under the field and nothing moves', a
   await expect(settings).toBeVisible()
   expect(moves()).toHaveLength(1)
   expect(moves()[0]!.body).toMatchObject({ category: 'journal', slug: 'taken' })
-  expect(store.latest()?.location.slug).not.toBe('taken')
+  // The page keeps the address it had: settings opened again show it, not the refused one.
+  await settings.getByRole('button', { name: 'Cancel' }).click()
+  await expect(settings).toHaveCount(0)
+  await page.getByRole('button', { name: 'Article settings' }).first().click()
+  await expect(page.getByRole('dialog', { name: 'Article settings' }).getByRole('textbox', { name: 'Address' })).toHaveValue('a-story')
+  expect(moves()).toHaveLength(1)
 })
