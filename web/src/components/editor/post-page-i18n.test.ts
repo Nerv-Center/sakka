@@ -54,6 +54,9 @@ vi.mock('../../api/post-documents', async importOriginal => ({
   getPostDocument: vi.fn(async () => (await import('../../composables/visual-post/test-fixtures')).postFixture()),
 }))
 vi.mock('../../api/table-sources', () => ({ listTableSources: vi.fn() }))
+// Article settings lists the space's posts for its parent post.
+vi.mock('../../api/client', async importOriginal => ({ ...await importOriginal<typeof import('../../api/client')>(),
+  listPostsLight: vi.fn(async () => [{ title: 'The first winter', slug: 'first-winter', category_slug: 'journal', parent_category: null, parent_slug: null, tags: [], updated_at: 0 }]) }))
 vi.mock('../../composables/visual-post/preview', () => ({
   createDocumentPreview: () => ({ state: ref({ status: 'idle' }), html: ref(''), compile() {}, invalidate() {}, setEnabled() {}, dispose() {} }),
 }))
@@ -76,7 +79,7 @@ function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return
 const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString(),
   ...[100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en'))]
 const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
-  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png']
+  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png', 'The first winter', 'journal / first-winter']
 
 const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft }
 async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
@@ -202,6 +205,21 @@ const components: [string, () => Promise<Element>][] = [
   }],
   ['ManagedArticleSettings for an unsaved article', mountSettings(false)],
   ['ManagedArticleSettings with an address in use', mountSettings(true, undefined, true)],
+  ['ManagedArticleSettings with the post list open', async () => {
+    const element = await mountSettings(true)()
+    const wrapper = wrappers.at(-1)!
+    await wrapper.findAll('[role="group"] button').find(item => item.text() === '⟦Change⟧' && item.attributes('aria-expanded') !== undefined)!.trigger('click'); await flushPromises()
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(true)
+    return element
+  }],
+  ['ManagedArticleSettings with no matching posts', async () => {
+    const element = await mountSettings(true)()
+    const wrapper = wrappers.at(-1)!
+    await wrapper.findAll('[role="group"] button').find(item => item.text() === '⟦Change⟧' && item.attributes('aria-expanded') !== undefined)!.trigger('click'); await flushPromises()
+    await wrapper.get('input[role="combobox"]').setValue('zzz')
+    expect(wrapper.find('.option-empty').exists()).toBe(true)
+    return element
+  }],
   ['ManagedPostEditor asking before a published post changes address', async () => {
     const wrapper = await mountEditor({ initial: { ...postFixture(), liveVersion: 3, status: postStatus() } })
     await settingsButton(wrapper).trigger('click')

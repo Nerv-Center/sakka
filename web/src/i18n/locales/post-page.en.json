@@ -176,6 +176,8 @@
     "pinned": "Pinned to top",
     "parent": "Parent post",
     "noParent": "None",
+    "searchPosts": "Search posts…",
+    "noMatchingPosts": "No matching posts.",
     "schedule": "Schedule",
     "notScheduled": "Not scheduled",
     "scheduleBlocked": "Schedule blocked",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRef, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRef, useId, watch } from 'vue'
 import type { PostStatus } from '../../api/generated'
 import type { PostEditableMetadata } from '../../editor/visual/document-types'
 import type { EditorMediaOperations, MediaItem } from '../../editor/visual/editor-host'
@@ -44,13 +44,17 @@ function chooseCover(item: MediaItem) { cover.value = item.name; choosingCover.v
 
 const notes = useSpaceNotesCache(toRef(props, 'space'))
 onMounted(() => { void notes.refresh() })
-/** The parent's title once the space's posts have loaded; its slug until then. */
+/** The parent's title once the space's posts have loaded; its slug until then. A parent written without its category is in this post's category. */
 const parentTitle = computed(() => {
   const { category: parentCategory, slug: parentSlug } = parent.value
-  if (!parentCategory || !parentSlug) return ''
-  return notes.notes.value.find(note => note.category_slug === parentCategory && note.slug === parentSlug)?.title ?? parentSlug
+  if (!parentSlug) return ''
+  const inCategory = parentCategory ?? category.value
+  return notes.notes.value.find(note => note.category_slug === inCategory && note.slug === parentSlug)?.title ?? parentSlug
 })
-function chooseParent(value: { category: string | null; slug: string | null }) { parent.value = value; choosingParent.value = false }
+const parentChange = ref<HTMLButtonElement>()
+/** Closes the post list and returns focus to the row's Change button. */
+async function closeParentList() { choosingParent.value = false; await nextTick(); parentChange.value?.focus() }
+function chooseParent(value: { category: string | null; slug: string | null }) { parent.value = value; void closeParentList() }
 
 const scheduled = computed(() => props.schedule && props.schedule.state !== 'cancelled' ? props.schedule : null)
 /** A schedule that will not publish on its own says so; a waiting one shows its time only. */
@@ -111,10 +115,11 @@ function apply() {
         <div class="parent-row">
           <span v-if="parentTitle" class="parent-name">{{ parentTitle }}</span>
           <span v-else class="parent-none">{{ t('settings.noParent') }}</span>
-          <button type="button" class="small" :aria-expanded="choosingParent" @click="choosingParent = !choosingParent">{{ t('settings.change') }}</button>
+          <button ref="parentChange" type="button" class="small" :aria-expanded="choosingParent" @click="choosingParent = !choosingParent">{{ t('settings.change') }}</button>
         </div>
         <ParentPicker v-if="choosingParent" class="parent-picker-panel" :space-slug="space" :current-slug="slug" :current-category="category"
-          :parent-category="parent.category" :parent-slug="parent.slug" @update:parent="chooseParent" />
+          :parent-category="parent.category" :parent-slug="parent.slug" list-only :search-label="t('settings.searchPosts')" :empty-label="t('settings.noMatchingPosts')"
+          :none-label="t('settings.noParent')" @update:parent="chooseParent" @close="closeParentList" />
       </div>
 
       <div class="setting" role="group" :aria-labelledby="scheduleId">

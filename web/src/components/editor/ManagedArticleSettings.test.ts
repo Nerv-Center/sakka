@@ -25,11 +25,12 @@ const media = (url: string | null = '/media/blog/cat.png'): EditorMediaOperation
 const published: PostStatus = { state: 'published', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } }
 const waiting: PostSchedule = { version: '3', savedRevision: '4', state: 'waiting', dueAt: '2026-11-14T09:00:00Z', operationId: null }
 type Props = InstanceType<typeof ManagedArticleSettings>['$props']
-async function mountSettings(overrides: Partial<Props> = {}) {
+/** `realParentPicker` renders the post list instead of a stub. */
+async function mountSettings(overrides: Partial<Props> = {}, realParentPicker = false) {
   const wrapper = mount(ManagedArticleSettings, {
     props: { metadata: documentFixture().metadata, slug: 'karens-prison', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }],
       schedule: null, status: null, saved: true, versionCounts: null, media: media(), defaultLicense: 'CC BY 4.0', space: 'blog', ...overrides },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { ManagedEditorDialog: dialog, InsertImageDialog: imageDialog, ParentPicker: parentPicker } },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { ManagedEditorDialog: dialog, InsertImageDialog: imageDialog, ...(realParentPicker ? {} : { ParentPicker: parentPicker }) } },
     attachTo: document.body,
   })
   wrappers.push(wrapper)
@@ -182,4 +183,47 @@ it('the address field keeps its prefix and its address-in-use error', async () =
   expect(wrapper.get(`#${input.attributes('aria-describedby')}`).text()).toBe('Address in use')
   await input.setValue('karens-prison-east')
   expect(wrapper.emitted('addressEdited')).toHaveLength(1)
+})
+
+const parentChange = (wrapper: VueWrapper) => group(wrapper, 'Parent post').findAll('button').find(item => item.text() === 'Change')!
+const withParent = (parentCategory: string | null, parentSlug: string | null) => ({ metadata: { ...documentFixture().metadata, parentCategory, parentSlug } })
+
+it('Change opens the post list with the search field focused', async () => {
+  const wrapper = await mountSettings({}, true)
+  await parentChange(wrapper).trigger('click'); await flushPromises()
+  const search = group(wrapper, 'Parent post').get('input[role="combobox"]')
+  expect(search.attributes('aria-label')).toBe('Search posts…')
+  expect(document.activeElement).toBe(search.element)
+  expect(group(wrapper, 'Parent post').findAll('[role="option"]').map(option => option.find('.option-title').text())).toEqual(['None', 'The first winter'])
+  expect(group(wrapper, 'Parent post').text()).not.toContain('Top-level page')
+})
+
+it('choosing None clears the parent', async () => {
+  const wrapper = await mountSettings(withParent('journal', 'first-winter'), true)
+  expect(group(wrapper, 'Parent post').get('.parent-name').text()).toBe('The first winter')
+  await parentChange(wrapper).trigger('click'); await flushPromises()
+  await group(wrapper, 'Parent post').findAll('[role="option"]')[0]!.trigger('click'); await flushPromises()
+  expect(group(wrapper, 'Parent post').find('[role="listbox"]').exists()).toBe(false)
+  expect(group(wrapper, 'Parent post').get('.parent-none').text()).toBe('None')
+  expect(document.activeElement).toBe(parentChange(wrapper).element)
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('apply')![0]![0]).toMatchObject({ metadata: { parentCategory: null, parentSlug: null } })
+})
+
+it('Escape closes the list and returns focus to Change', async () => {
+  const wrapper = await mountSettings({}, true)
+  await parentChange(wrapper).trigger('click'); await flushPromises()
+  await group(wrapper, 'Parent post').get('input[role="combobox"]').trigger('keydown', { key: 'Escape' }); await flushPromises()
+  expect(group(wrapper, 'Parent post').find('[role="listbox"]').exists()).toBe(false)
+  expect(document.activeElement).toBe(parentChange(wrapper).element)
+})
+
+it("a parent in the post's own category written without its category shows its title", async () => {
+  const wrapper = await mountSettings(withParent(null, 'first-winter'), true)
+  expect(group(wrapper, 'Parent post').get('.parent-name').text()).toBe('The first winter')
+  await parentChange(wrapper).trigger('click'); await flushPromises()
+  const chosen = group(wrapper, 'Parent post').findAll('[role="option"]').filter(option => option.attributes('aria-selected') === 'true')
+  expect(chosen.map(option => option.find('.option-title').text())).toEqual(['The first winter'])
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('apply')![0]![0]).toMatchObject({ metadata: { parentCategory: null, parentSlug: 'first-winter' } })
 })
