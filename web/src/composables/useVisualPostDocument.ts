@@ -47,6 +47,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   const dirty = computed(() => !same(snapshot.value.document, saved.value?.document ?? base))
   /** Set by a successful discard until the next edit: nothing may write or send the discarded text. */
   const discarded = ref(false)
+  /** Set by `stopRecovery`: this owner writes no browser copy again. */
+  let stopped = false
   let disposed = false, writeTimer: ReturnType<typeof setTimeout> | undefined, acknowledged: PostDocumentState | undefined
   /** Whether a copy this owner restored or wrote may still be stored; a clean state removes it. */
   let wroteCopy = !!restored.record && !(stale && left?.saved)
@@ -59,7 +61,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   async function flushRecovery(): Promise<RecoveryOutcome> {
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     writeTimer = undefined
-    if (disposed || discarded.value) return recoveryOutcome.value
+    if (disposed || discarded.value || stopped) return recoveryOutcome.value
     const state = handler.state(), captured = session.snapshot()
     if (!dirty.value && !state.pending && !pendingSave.value) return removeStored(state.key)
     try {
@@ -108,7 +110,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     discarded.value = false; recoveredUntouched.value = false
     snapshot.value = { revision: change.revision, document: change.document }; recoveryCurrent.value = false
     if (writeTimer !== undefined) clearTimeout(writeTimer)
-    writeTimer = setTimeout(() => { void flushRecovery() }, 200)
+    if (!stopped) writeTimer = setTimeout(() => { void flushRecovery() }, 200)
   })
   function editMetadata(patch: Partial<PostEditableMetadata>, selection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }) {
     if (disposed) return
@@ -175,6 +177,12 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (writeTimer !== undefined) clearTimeout(writeTimer)
     return true
   }
+  /** For sign-out, which clears every browser copy: no later edit, flush or `dispose` writes one again. */
+  function stopRecovery() {
+    stopped = true
+    if (writeTimer !== undefined) clearTimeout(writeTimer)
+    writeTimer = undefined
+  }
   /** Takes back a discard when the author's text is kept after all: it is copied and saved automatically again. */
   function keepDiscarded() { discarded.value = false }
   async function dispose() {
@@ -185,6 +193,6 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, clearFailure, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

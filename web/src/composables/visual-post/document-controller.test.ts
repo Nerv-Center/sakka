@@ -225,6 +225,22 @@ it('leaves no browser copy after opening and closing a post without edits', asyn
   expect(write).not.toHaveBeenCalled()
   expect(await storage.read(postKey)).toBeUndefined()
 })
+it('writes nothing after stopRecovery, including on dispose', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage(), write = vi.spyOn(storage, 'write')
+    const owner = await openPost(storage)
+    owner.editMetadata({ summary: 'Typed before signing out' })
+    owner.stopRecovery()
+    await vi.advanceTimersByTimeAsync(1_000)
+    owner.editMetadata({ summary: 'Typed after signing out' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await owner.flushRecovery()
+    await owner.dispose()
+    expect(write).not.toHaveBeenCalled()
+    expect(await storage.read(postKey)).toBeUndefined()
+  } finally { vi.useRealTimers() }
+})
 it('removes a browser copy equal to the server draft and does not report it', async () => {
   const storage = memoryStorage()
   await storeCopy(storage)

@@ -101,17 +101,20 @@ function navigationSettled(): Promise<void> {
     }
   })
 }
+type EditorCheck = (open: InstanceType<typeof ManagedPostEditor>) => Promise<boolean>
+const leaveCheck: EditorCheck = open => open.canLeave()
 /**
- * Asks the editor whether the page may go. A save confirmed during the check is held: when the editor answers
- * false, the URL moves to the saved post once a guarded navigation has settled. When it answers true or throws,
- * the held change is dropped and the URL stays as it was, even if the page then stays.
+ * Runs one of the editor's checks of whether the page may go (leaving by default). A save confirmed during the
+ * check is held: when the editor answers false, the URL moves to the saved post once a guarded navigation has
+ * settled, or at once without one. When it answers true or throws, the held change is dropped and the URL stays
+ * as it was, even if the page then stays.
  */
-async function canLeave(navigation: boolean) {
+async function canLeave(navigation: boolean, check: EditorCheck = leaveCheck) {
   leaveChecks++
   let answered = false, stay = false
   // Listening starts before the check, so the guarded navigation's end is not missed.
   const settled = navigation ? navigationSettled() : Promise.resolve()
-  try { const leave = await editor.value?.canLeave() ?? true; answered = true; stay = !leave; return leave }
+  try { const leave = editor.value ? await check(editor.value) : true; answered = true; stay = !leave; return leave }
   finally {
     // A check that threw fails the navigation without `afterEach`, so nothing is waited for or applied.
     void (answered ? settled : Promise.resolve()).then(() => {
@@ -128,7 +131,7 @@ onBeforeRouteUpdate(async to => {
   if (routeScope(to) === scopeKey.value) return true
   return canLeave(true)
 })
-const stopLogout = auth.onBeforeLogout(() => canLeave(false))
+const stopLogout = auth.onBeforeLogout(() => canLeave(false, open => open.canSignOut()))
 watch(scopeKey, key => { if (key === internalScope) { internalScope = undefined; return }; void load() }, { immediate: true })
 onBeforeUnmount(() => { mounted = false; generation++; stopLogout() })
 </script>

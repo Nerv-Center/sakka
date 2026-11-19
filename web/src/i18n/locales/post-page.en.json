@@ -106,6 +106,12 @@
     "leave": "Leave",
     "stay": "Stay"
   },
+  "signOut": {
+    "title": "Sign out without saving?",
+    "name": "sign out without saving",
+    "text": "This post has changes that are not saved.",
+    "signOut": "Sign out"
+  },
   "dialog": {
     "close": "Close {title}"
   },

@@ -1,6 +1,7 @@
 import type { SourceSnapshot, SavedRevision } from './document-types'
 import type { PostLocation, SaveFlight } from './save-flight'
 import { createSourceSession } from './source-session'
+import { RECOVERY_DATABASE, RECOVERY_STORE } from './recovery-purge'
 
 export type SourceTarget = { kind: 'post'; postId: string } | { kind: 'draft'; draftSessionId: string }
 export type RecoveryKey = { userId: string; space: string; target: SourceTarget }
@@ -369,8 +370,8 @@ export function indexedDbStorage(): RecoveryStorage {
     opening ??= new Promise<IDBDatabase>((resolve, reject) => {
       if (!globalThis.indexedDB) { reject(new Error('Recovery storage is unavailable')); return }
       let rejected = false
-      const request = indexedDB.open('sakka-document-recovery', 1)
-      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains('documents')) request.result.createObjectStore('documents') }
+      const request = indexedDB.open(RECOVERY_DATABASE, 1)
+      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(RECOVERY_STORE)) request.result.createObjectStore(RECOVERY_STORE) }
       request.onerror = () => reject(request.error)
       request.onblocked = event => { rejected = true; reject(event) }
       request.onsuccess = () => { const db = request.result; if (rejected) { db.close(); return }
@@ -381,12 +382,12 @@ export function indexedDbStorage(): RecoveryStorage {
   async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, done: (value: T) => void, fail: (error: unknown) => void) => void): Promise<T> {
     const db = await database()
     return new Promise<T>((resolve, reject) => {
-      const tx = db.transaction('documents', mode); let result: T, original: unknown
+      const tx = db.transaction(RECOVERY_STORE, mode); let result: T, original: unknown
       const fail = (error: unknown) => { original = error; tx.abort() }
       tx.oncomplete = () => resolve(result)
       tx.onabort = () => reject(original ?? tx.error ?? new Error('Recovery transaction aborted'))
       tx.onerror = () => {}
-      try { run(tx.objectStore('documents'), value => { result = value }, fail) } catch (error) { fail(error) }
+      try { run(tx.objectStore(RECOVERY_STORE), value => { result = value }, fail) } catch (error) { fail(error) }
     })
   }
   return {

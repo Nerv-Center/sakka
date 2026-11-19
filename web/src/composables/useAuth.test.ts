@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
+const purge = vi.hoisted(() => ({ run: vi.fn<() => Promise<void>>() }))
+const router = vi.hoisted(() => ({ push: vi.fn() }))
+vi.mock('../editor/visual/recovery-purge', () => ({ purgeRecoveryStorage: () => purge.run() }))
+vi.mock('../router', () => ({ router }))
+
 // useAuth keeps a module-level singleton (a `user` ref + a `loaded` flag).
 // Reset the module between tests so each starts from a clean, unloaded state,
 // and stub `fetch` per test.
 beforeEach(() => {
   vi.resetModules()
+  purge.run.mockReset().mockResolvedValue(undefined)
+  router.push.mockReset()
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -148,6 +155,54 @@ it('keeps the account signed in when a pre-logout recovery guard fails', async (
   expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(auth.user.value?.username).toBe('alice')
   release()
+})
+
+describe('useAuth.logout — browser copies of unsaved posts', () => {
+  /** Signs in, then records the order of the guard, the logout request, the purge and the logout event. */
+  async function signedIn(allow: boolean) {
+    const steps: string[] = []
+    const fetchMock = vi.fn(async (url: string) => { if (url === '/api/auth/logout') steps.push('request'); return okUser({ username: 'alice' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    purge.run.mockImplementation(async () => { steps.push('purge') })
+    const onLogout = () => { steps.push('event') }
+    window.addEventListener('sakka:logout', onLogout)
+    const { useAuth } = await import('./useAuth')
+    const auth = useAuth()
+    await auth.loadUser()
+    const release = auth.onBeforeLogout(async () => { steps.push('guard'); return allow })
+    return { auth, steps, done: () => { release(); window.removeEventListener('sakka:logout', onLogout) } }
+  }
+
+  it('clears browser copies after the guards allow logout', async () => {
+    const { auth, steps, done } = await signedIn(true)
+    await auth.logout()
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'))
+    expect(steps).toEqual(['guard', 'request', 'purge', 'event'])
+    expect(auth.user.value).toBeNull()
+    done()
+  })
+
+  it('a guard that refuses keeps the browser copies', async () => {
+    const { auth, steps, done } = await signedIn(false)
+    await auth.logout()
+    expect(steps).toEqual(['guard'])
+    expect(purge.run).not.toHaveBeenCalled()
+    expect(auth.user.value?.username).toBe('alice')
+    done()
+  })
+
+  it('a failing purge does not block logout', async () => {
+    const { auth, steps, done } = await signedIn(true)
+    const failure = new Error('Storage is unavailable')
+    purge.run.mockImplementation(async () => { steps.push('purge'); throw failure })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await auth.logout()
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'))
+    expect(steps).toEqual(['guard', 'request', 'purge', 'event'])
+    expect(logged).toHaveBeenCalledWith(expect.any(String), failure)
+    expect(auth.user.value).toBeNull()
+    done()
+  })
 })
 
 describe('useAuth.currentUserId — who is signed in, without changing the app-wide user', () => {

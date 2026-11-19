@@ -7,17 +7,17 @@ const answers: boolean[] = []
 let mounts = 0
 export const fixture = { answer: (...values: boolean[]) => { answers.push(...values) }, mounts: () => mounts }
 /**
- * Stands in for the post editor: its first leave check confirms the first save of the post,
- * as a waiting automatic save does, and every check then answers from `answers`.
+ * Stands in for the post editor: its first leave or sign-out check confirms the first save of
+ * the post, as a waiting automatic save does, and every check then answers from `answers`.
  */
 export default defineComponent({ name: 'ManagedPostEditor', props: { draftSessionId: String }, emits: ['saved'], setup(props, { expose, emit }) {
   mounts++
   const saved = shallowRef<PostDocumentState>()
-  async function canLeave() {
+  async function check() {
     if (!saved.value) { saved.value = postFixture(); emit('saved', saved.value) }
     await new Promise(resolve => setTimeout(resolve))
     return answers.shift() ?? true
   }
-  expose({ owner: { saved }, canLeave })
+  expose({ owner: { saved }, canLeave: check, canSignOut: check })
   return () => h('p', { class: 'editor' }, `Editor ${props.draftSessionId ?? ''}`)
 } })

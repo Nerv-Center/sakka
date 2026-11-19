@@ -86,6 +86,8 @@ const noSelection: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
 /** One edit session per mount: every save from this editor names it. */
 const editSession = crypto.randomUUID()
 let active = true
+/** Set once sign-out was allowed: nothing is saved or copied to this browser again, and leaving asks nothing. */
+const signingOut = ref(false)
 function selection() { return writing.value?.selection() ?? noSelection }
 async function settled() { await writing.value?.settled() }
 function composing() { return !!writing.value?.composing() }
@@ -100,7 +102,7 @@ const automaticReady = computed(() => {
   if (!current || !actions.value) return false
   const located = !!current.saved.value || (!!current.snapshot.value.document.metadata.title.trim() && !!category.value)
   return located && (current.dirty.value || !!current.pendingSave.value) && !current.recoveredUntouched.value && !current.discarded.value && !current.busy.value && !current.conflict.value
-    && current.failure.value?.code !== 'signed_out' && !operationBusy.value && !actions.value.busy.value
+    && current.failure.value?.code !== 'signed_out' && !operationBusy.value && !actions.value.busy.value && !signingOut.value
 })
 watch(automaticReady, ready => { if (ready) automatic.value?.resume() })
 function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
@@ -110,7 +112,7 @@ function missingLocation(action: 'saving' | 'publishing'): PageMessage | null {
 }
 const failed = (reason: unknown): PageMessage => ({ key: 'save.server', detail: toErrorMessage(reason) })
 async function save(retry = false) {
-  await settled(); if (!active || !owner.value) return
+  await settled(); if (!active || !owner.value || signingOut.value) return
   // Signed out: only the same author signing back in (`signedIn`) may send this text.
   if (owner.value.failure.value?.code === 'signed_out') return
   const missing = retry ? '' : missingLocation('saving')
@@ -237,38 +239,67 @@ async function tableSource(id: string) {
 }
 /** A post that has never reached the server: no saved state, and not opened from a file. */
 const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !props.file)
-/** Answers the open "Leave without saving?" dialog; set only while it is open. */
-const leaveAnswer = shallowRef<(leave: boolean) => void>()
-let leaveQuestion: Promise<boolean> | undefined
+/** A question asked before the page goes; one at a time, and a check made while it is open shares its answer. */
+type Question = { kind: 'leave' | 'signOut'; resolve: (go: boolean) => void }
+const questionKeys = {
+  leave: { title: 'leave.untitledTitle', name: 'leave.untitledName', text: 'leave.untitledText', go: 'leave.leave' },
+  signOut: { title: 'signOut.title', name: 'signOut.name', text: 'signOut.text', go: 'signOut.signOut' },
+} as const satisfies Record<Question['kind'], Record<string, PageKey>>
+/** The open question; set only while its dialog is open. */
+const question = shallowRef<Question>()
+let pendingAnswer: Promise<boolean> | undefined
 /** A new post with text and no title, which no save can take, so leaving would lose the text. A pending save may have reached the server. */
 function untitledText(current: VisualPostDocument) {
   const { metadata, body } = current.snapshot.value.document
   return neverSaved.value && !current.pendingSave.value && !metadata.title.trim() && (!!body.trim() || !!metadata.summary.trim() || metadata.tags.length > 0)
 }
-function askLeave(): Promise<boolean> {
-  leaveQuestion ??= new Promise<boolean>(resolve => { leaveAnswer.value = resolve }).finally(() => { leaveQuestion = undefined })
-  return leaveQuestion
+function ask(kind: Question['kind']): Promise<boolean> {
+  pendingAnswer ??= new Promise<boolean>(resolve => { question.value = { kind, resolve } }).finally(() => { pendingAnswer = undefined })
+  return pendingAnswer
 }
-/** Leave drops the browser copy; leaving goes ahead even when the copy could not be removed. */
-async function answerLeave(leave: boolean) {
-  const resolve = leaveAnswer.value, current = owner.value
-  if (!resolve) return
-  leaveAnswer.value = undefined
-  if (leave && current) {
+/** Leave drops the browser copy; leaving goes ahead even when the copy could not be removed. Sign out stops the copy, which sign-out then clears. */
+async function answer(go: boolean) {
+  const open = question.value, current = owner.value
+  if (!open) return
+  question.value = undefined
+  if (go && current && open.kind === 'leave') {
     // Stores the newest text first, so the removal matches the stored copy's revision.
     await current.flushRecovery()
     await current.discardRecovery(current.session.snapshot().revision).catch(() => false)
   }
-  resolve(leave)
+  if (go && open.kind === 'signOut') stopForSignOut()
+  open.resolve(go)
 }
+function stopForSignOut() { owner.value?.stopRecovery(); signingOut.value = true }
 async function canLeave() {
-  if (leaveQuestion) return leaveQuestion
+  if (signingOut.value) return true
+  if (pendingAnswer) return pendingAnswer
   await settled()
   if (!owner.value) return true
   if (automaticReady.value && !composing()) await automatic.value?.flush()
-  if (leaveQuestion || untitledText(owner.value)) return askLeave()
+  if (pendingAnswer || untitledText(owner.value)) return ask('leave')
   const result = await owner.value.flushRecovery()
   return (result.saved && owner.value.recoveryCurrent.value) || !owner.value.dirty.value || window.confirm(t('leave.confirm'))
+}
+/**
+ * Sign-out clears every browser copy, so changes the server does not hold would be lost: they are saved
+ * first when they can be, and the author is asked otherwise. Once allowed, no copy is written again.
+ */
+async function canSignOut() {
+  if (signingOut.value) return true
+  let go: boolean
+  if (pendingAnswer) go = await pendingAnswer
+  else {
+    await settled()
+    const current = owner.value
+    if (current && automaticReady.value && !composing()) {
+      if (current.pendingSave.value) await save(true)
+      else if (current.dirty.value) await automatic.value?.flush()
+    }
+    go = pendingAnswer ? await pendingAnswer : current && (current.dirty.value || current.pendingSave.value) ? await ask('signOut') : true
+  }
+  if (go) stopForSignOut()
+  return go
 }
 function beforeUnload(event: BeforeUnloadEvent) {
   const current = owner.value
@@ -297,8 +328,8 @@ onMounted(async () => {
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
-onBeforeUnmount(() => { active = false; leaveAnswer.value?.(true); automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
-defineExpose({ canLeave, owner })
+onBeforeUnmount(() => { active = false; const open = question.value; if (open?.kind === 'signOut') stopForSignOut(); open?.resolve(true); automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
+defineExpose({ canLeave, canSignOut, owner })
 </script>
 
 <template>
@@ -344,9 +375,9 @@ defineExpose({ canLeave, owner })
       <div class="modal-actions"><button @click="closeModal">{{ t('publish.cancel') }}</button><button class="primary" :disabled="blocked || (modal === 'schedule' && !dueAt)" @click="publish">{{ modal === 'schedule' ? t('publish.schedule') : t('publish.publishNow') }}</button></div>
     </ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ new Date(binding.snapshot.fetchedAt).toLocaleString() }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
-    <ManagedEditorDialog v-if="leaveAnswer" :title="t('leave.untitledTitle')" :close-label="t('dialog.close', { title: t('leave.untitledName') })" @close="answerLeave(false)">
-      <p>{{ t('leave.untitledText') }}</p>
-      <div class="modal-actions"><button @click="answerLeave(true)">{{ t('leave.leave') }}</button><button class="primary" @click="answerLeave(false)">{{ t('leave.stay') }}</button></div>
+    <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
+      <p>{{ t(questionKeys[question.kind].text) }}</p>
+      <div class="modal-actions"><button @click="answer(true)">{{ t(questionKeys[question.kind].go) }}</button><button class="primary" @click="answer(false)">{{ t('leave.stay') }}</button></div>
     </ManagedEditorDialog>
   </main>
 </template>

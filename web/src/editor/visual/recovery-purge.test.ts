@@ -1,0 +1,75 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { purgeRecoveryStorage, RECOVERY_DATABASE, RECOVERY_STORE } from './recovery-purge'
+import { fileDraftSession } from './recovery'
+
+/** An in-memory IndexedDB holding named databases of named stores, enough for opening, upgrading and clearing. */
+function fakeIndexedDb(existing?: Map<string, Map<string, unknown>>) {
+  const databases = new Map<string, { version: number; stores: Map<string, Map<string, unknown>> }>()
+  if (existing) databases.set(RECOVERY_DATABASE, { version: 1, stores: existing })
+  const opened: { name: string; version?: number; closed: boolean }[] = []
+  const factory = {
+    open(name: string, version?: number) {
+      const request = {} as IDBOpenDBRequest & { result: IDBDatabase }
+      const entry = { name, version, closed: false }
+      opened.push(entry)
+      setTimeout(() => {
+        let database = databases.get(name)
+        const upgrade = !database || (version ?? 1) > database.version
+        database ??= { version: version ?? 1, stores: new Map() }
+        databases.set(name, database)
+        const stores = database.stores
+        const db = {
+          objectStoreNames: { contains: (store: string) => stores.has(store) },
+          createObjectStore(store: string) { stores.set(store, new Map()) },
+          close() { entry.closed = true },
+          transaction(store: string) {
+            const tx = { objectStore: () => ({ clear() { stores.get(store)!.clear(); setTimeout(() => tx.oncomplete?.()); return {} } }) } as unknown as IDBTransaction & { oncomplete?: () => void }
+            if (!stores.has(store)) throw new DOMException('No such store', 'NotFoundError')
+            return tx
+          },
+        } as unknown as IDBDatabase
+        Object.defineProperty(request, 'result', { value: db })
+        if (upgrade) { database.version = version ?? 1; request.onupgradeneeded?.({} as IDBVersionChangeEvent) }
+        request.onsuccess?.({} as Event)
+      })
+      return request
+    },
+  } as unknown as IDBFactory
+  return { factory, databases, opened }
+}
+
+afterEach(() => { localStorage.clear(); vi.unstubAllGlobals() })
+function storedKeys() { return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!).sort() }
+
+it('clears every stored copy and closes the database', async () => {
+  const documents = new Map<string, unknown>([['["7","blog","draft","a"]', { version: 1 }], ['["8","notes","post","b"]', { version: 1 }]])
+  const { factory, opened } = fakeIndexedDb(new Map([[RECOVERY_STORE, documents]]))
+  await purgeRecoveryStorage(factory)
+  expect(documents.size).toBe(0)
+  expect(opened).toEqual([{ name: RECOVERY_DATABASE, version: 1, closed: true }])
+})
+
+it('creates the store when the database has none, so the purge succeeds on a fresh profile', async () => {
+  const { factory, databases } = fakeIndexedDb()
+  await purgeRecoveryStorage(factory)
+  expect(databases.get(RECOVERY_DATABASE)?.stores.get(RECOVERY_STORE)?.size).toBe(0)
+})
+
+it('removes the salts that name file post copies, for every user, and leaves other keys', async () => {
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = await fileDraftSession('7', location)
+  await fileDraftSession('8', location)
+  localStorage.setItem('sakka:theme', 'dark')
+  expect(storedKeys().filter(key => key.startsWith('sakka:file-draft-salt:'))).toHaveLength(2)
+  await purgeRecoveryStorage(fakeIndexedDb().factory)
+  expect(storedKeys()).toEqual(['sakka:theme'])
+  // The same post now gets a new session id, so no earlier copy can be found again.
+  expect(await fileDraftSession('7', location)).not.toBe(first)
+})
+
+it('resolves when the browser has no IndexedDB, still removing the salts', async () => {
+  await fileDraftSession('7', { space: 'blog', category: 'journal', slug: 'a-story' })
+  vi.stubGlobal('indexedDB', undefined)
+  await expect(purgeRecoveryStorage()).resolves.toBeUndefined()
+  expect(storedKeys()).toEqual([])
+})

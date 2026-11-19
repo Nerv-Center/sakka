@@ -9,7 +9,10 @@ import { fileDraftSession } from '../../editor/visual/recovery'
 import { documentFixture, postFixture } from '../../composables/visual-post/test-fixtures'
 import EditorGateway from './EditorGateway.vue'
 vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: async () => ({ config: {} }) }))
-vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }), onBeforeLogout: () => () => {} }) }))
+/** The sign-out checks the page registered. */
+const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
+vi.mock('../../composables/useAuth', () => ({ useAuth: () => ({ user: ref({ id: 7, username: 'Lea' }),
+  onBeforeLogout: (guard: () => Promise<boolean>) => { logoutGuards.add(guard); return () => { logoutGuards.delete(guard) } } }) }))
 vi.mock('../../api/post-documents', () => ({ resolvePostDocument: vi.fn() }))
 beforeEach(() => { localStorage.clear(); vi.mocked(getSpace).mockClear(); vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() }) })
 
@@ -206,4 +209,27 @@ it('when the author stays, the address follows a save confirmed while leaving', 
   expect(router.currentRoute.value.path).toBe('/write/blog/journal/a-story')
   expect(mounted).toHaveLength(1)
   wrapper.unmount()
+})
+
+it('signing out asks the editor its sign-out question, and staying keeps a save confirmed meanwhile', async () => {
+  const mounted: string[] = [], leave = vi.fn(async () => true)
+  const Stub = defineComponent({ name: 'ManagedPostEditor', props: { draftSessionId: String }, emits: ['saved'], setup(props, { expose, emit }) {
+    mounted.push(props.draftSessionId!)
+    const saved = shallowRef<ReturnType<typeof postFixture>>()
+    expose({ owner: { saved }, canLeave: leave, canSignOut: async () => { saved.value = postFixture(); emit('saved', postFixture()); await flushPromises(); return false } })
+    return () => h('div', 'Editor')
+  } })
+  const router = leaveRouter()
+  await router.push('/write/blog/journal'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(mounted).toHaveLength(1))
+  expect(logoutGuards.size).toBe(1)
+  const answers = await Promise.all([...logoutGuards].map(guard => guard()))
+  await flushPromises()
+  expect(answers).toEqual([false])
+  expect(leave).not.toHaveBeenCalled()
+  expect(router.currentRoute.value.path).toBe('/write/blog/journal/a-story')
+  expect(mounted).toHaveLength(1)
+  wrapper.unmount()
+  expect(logoutGuards.size).toBe(0)
 })
