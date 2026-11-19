@@ -10,8 +10,9 @@ import editorHost from '../../editor/visual/editor-host.ts?raw'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { projectionFixture } from '../../editor/visual/test-projections'
-import type { EditorMediaOperations } from '../../editor/visual/editor-host'
+import type { EditorMediaOperations, EditorPreview } from '../../editor/visual/editor-host'
 import type { Projection } from '../../editor/visual/types'
+import type { PreviewState } from '../../editor/visual/tiptap-presentation'
 import InsertImageDialog from './InsertImageDialog.vue'
 import InsertVideoDialog from './InsertVideoDialog.vue'
 import ImageControls from './ImageControls.vue'
@@ -36,8 +37,8 @@ const surface = (name: string) => defineComponent({ name, inheritAttrs: false, e
 const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor') }
 const wrappers: VueWrapper[] = []
 afterEach(() => { parsed.projection = undefined; parsed.current = undefined; wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
-function mountEditor(slots: Record<string, string> = {}, options: { body?: string; media?: EditorMediaOperations; visual?: boolean } = {}) {
-  const preview = markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
+function mountEditor(slots: Record<string, string> = {}, options: { body?: string; media?: EditorMediaOperations; visual?: boolean; preview?: EditorPreview } = {}) {
+  const preview = options.preview ?? markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} })
   const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture(options.body ?? 'a')), preview, media: options.media ?? testMedia }, slots,
     global: { stubs: options.visual ? { ManagedSourceEditor: stubs.ManagedSourceEditor } : stubs }, attachTo: document.body })
   wrappers.push(wrapper)
@@ -631,5 +632,35 @@ describe('focus after Insert video', () => {
     await dialog.findAll('button').find(button => button.text() === 'Insert')!.trigger('click')
     await flushPromises(); await flushPromises()
     expect(wrapper.get('[role="textbox"]').element).toBe(document.activeElement)
+  })
+})
+
+describe('preview dialog', () => {
+  async function openPreview(status: 'loading' | 'current', html: string, frame?: string) {
+    const state = ref<PreviewState>({ status, revision: 0, dependencyKey: 'k' })
+    const preview: EditorPreview = markRaw({ state, html: ref(html), ...(frame === undefined ? {} : { frame: ref(frame) }), compile() {}, setEnabled() {} })
+    const wrapper = mountEditor({}, { preview })
+    await wrapper.findAll('button').find(button => button.text() === 'Preview')!.trigger('click'); await flushPromises()
+    return document.querySelectorAll('iframe')
+  }
+  it('shows the themed page when the host gives a frame address', async () => {
+    const frames = await openPreview('current', 'A', '/api/preview/html/t1')
+    expect(frames).toHaveLength(1)
+    expect(frames[0]!.getAttribute('src')).toBe('/api/preview/html/t1')
+    expect(frames[0]!.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(frames[0]!.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(frames[0]!.hasAttribute('srcdoc')).toBe(false)
+  })
+  it('shows only the status while a page-rendering host waits for its page', async () => {
+    const frames = await openPreview('loading', 'A', '')
+    expect(frames).toHaveLength(0)
+    expect(document.querySelector('.preview-status')!.textContent).toContain('Compiling preview')
+  })
+  it('shows the compiled body when the host rendered no page', async () => {
+    const frames = await openPreview('current', 'A', '')
+    expect(frames).toHaveLength(1)
+    expect(frames[0]!.getAttribute('srcdoc')).toBe('A')
+    expect(frames[0]!.getAttribute('sandbox')).toBe('')
+    expect(frames[0]!.hasAttribute('src')).toBe(false)
   })
 })

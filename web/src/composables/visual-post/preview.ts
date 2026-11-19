@@ -5,10 +5,13 @@ import type { SourceSession } from '../../editor/visual/document-types'
 import type { SourceTarget } from '../../editor/visual/recovery'
 import type { PreviewState } from '../../editor/visual/tiptap-presentation'
 import { toErrorMessage } from '../../utils/error'
-export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget;
+/** With `page`, it also asks for the page in the site's look: always for a saved post, for a new draft only once `category()` names one. */
+export function createDocumentPreview(options: { session: SourceSession; space: string; target(): SourceTarget; page?: boolean; category?(): string;
   context?: typeof getDocumentPreviewContext; request?: typeof previewPostDocument }) {
   const state = shallowRef<PreviewState>({ status: 'idle' })
   const html = computed(() => state.value.status === 'idle' ? '' : state.value.lastGood?.html ?? '')
+  // The page address of the last compile that returned html; cleared when the preview closes, since the address expires.
+  const pageUrl = shallowRef(''), frame = computed(() => pageUrl.value)
   let enabled = false, disposed = false, epoch = 0, fingerprint: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined, abort: AbortController | undefined
   function invalidate() {
@@ -24,6 +27,9 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
     abort?.abort(); abort = new AbortController()
     const signal = abort.signal, generation = ++epoch, snapshot = options.session.snapshot(), target = structuredClone(options.target())
     const lastGood = state.value.status === 'idle' ? undefined : state.value.lastGood
+    const category = target.kind === 'draft' ? options.category?.() ?? '' : ''
+    const page = options.page === true && (target.kind === 'post' || category !== '')
+      ? { page: true, ...(target.kind === 'draft' ? { category } : {}) } : {}
     const current = () => !disposed && generation === epoch && options.session.snapshot().revision === snapshot.revision
       && JSON.stringify(options.target()) === JSON.stringify(target)
     let key = ''
@@ -37,11 +43,12 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
         key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
         if (!current()) return
         state.value = { status: 'loading', revision: snapshot.revision, dependencyKey: key, lastGood }
-        const result = await (options.request ?? previewPostDocument)(options.space, target, { document: snapshot.document, localRevision: snapshot.revision, dependencyKey: key }, signal)
+        const result = await (options.request ?? previewPostDocument)(options.space, target, { document: snapshot.document, localRevision: snapshot.revision, dependencyKey: key, ...page }, signal)
         if (!current()) return
         if (result.localRevision !== snapshot.revision || result.dependencyKey !== key) throw new Error('Preview response did not match this article.')
         if (result.dependencyFingerprint !== fingerprint) { fingerprint = undefined; continue }
         const diagnostics = result.diagnostics.map(diagnostic => ({ ...diagnostic, range: { from: 0, to: 0 } }))
+        if (result.html !== null) pageUrl.value = result.pageUrl ?? ''
         state.value = result.html === null ? { status: 'error', revision: snapshot.revision, dependencyKey: key, lastGood, diagnostics }
           : { status: 'current', revision: snapshot.revision, dependencyKey: key, lastGood: { revision: snapshot.revision, dependencyKey: key, html: result.html }, diagnostics }
         return
@@ -52,7 +59,7 @@ export function createDocumentPreview(options: { session: SourceSession; space: 
         diagnostics: [{ range: { from: 0, to: 0 }, message: toErrorMessage(error) }] }
     }
   }
-  return { state, html, compile, invalidate,
-    setEnabled(value: boolean) { enabled = value; if (value) invalidate(); else if (timer !== undefined) clearTimeout(timer) },
-    dispose() { disposed = true; epoch++; unsubscribe(); abort?.abort(); if (timer !== undefined) clearTimeout(timer) } }
+  return { state, html, frame, compile, invalidate,
+    setEnabled(value: boolean) { enabled = value; if (value) invalidate(); else { pageUrl.value = ''; if (timer !== undefined) clearTimeout(timer) } },
+    dispose() { disposed = true; epoch++; pageUrl.value = ''; unsubscribe(); abort?.abort(); if (timer !== undefined) clearTimeout(timer) } }
 }

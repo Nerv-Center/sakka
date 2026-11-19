@@ -84,6 +84,17 @@ it('previews transient drafts without creating a server document', async () => {
   expect(fetch.mock.calls[0]![0]).toBe('/api/spaces/blog/post-documents/preview')
   expect(JSON.parse(fetch.mock.calls[0]![1].body).draftSessionId).toBe(ids.draft)
 })
+it('sends the category only to the new-draft preview', async () => {
+  const reply = { localRevision: 2, dependencyKey: 'hash', dependencyFingerprint: 'context', html: '<p>A</p>', pageUrl: null, diagnostics: [] }
+  const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(reply))); vi.stubGlobal('fetch', fetch)
+  const body = { document: documentFixture(), localRevision: 2, dependencyKey: 'hash', page: true, category: 'journal' }
+  await previewPostDocument('blog', { kind: 'post', postId: ids.post }, body)
+  await previewPostDocument('blog', { kind: 'draft', draftSessionId: ids.draft }, body)
+  const saved = JSON.parse(fetch.mock.calls[0]![1].body), draft = JSON.parse(fetch.mock.calls[1]![1].body)
+  expect(Object.keys(saved).sort()).toEqual(['dependencyKey', 'document', 'localRevision', 'page'])
+  expect(saved.page).toBe(true)
+  expect(draft).toMatchObject({ page: true, category: 'journal', draftSessionId: ids.draft })
+})
 it('sends the captured deletion request ID and parses its asynchronous operation', async () => {
   const operation = { id: ids.request, status: 'queued', revision: 4, details: null }
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(operation), { status: 202 })); vi.stubGlobal('fetch', fetch)

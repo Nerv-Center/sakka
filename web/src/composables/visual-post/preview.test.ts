@@ -39,3 +39,44 @@ it('retains last good output with compile errors and waits 400ms after edits', a
   await vi.advanceTimersByTimeAsync(1); await vi.waitFor(() => expect(preview.state.value.status).toBe('error'))
   expect(preview.html.value).toBe('A'); preview.dispose()
 })
+const context = async () => ({ dependencyFingerprint: 'context' })
+const reply = (html: string | null, pageUrl: string | null) => async (_s: unknown, _t: unknown, body: { localRevision: number; dependencyKey: string }) =>
+  ({ localRevision: body.localRevision, dependencyKey: body.dependencyKey, dependencyFingerprint: 'context', html, pageUrl,
+    diagnostics: html === null ? [{ message: 'Unknown function', severity: 'error' }] : [] })
+it('requests a page when asked and exposes its address', async () => {
+  const session = createSourceSession(documentFixture()), request = vi.fn().mockImplementation(reply('<p>A</p>', '/api/preview/html/t1'))
+  const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
+  expect(preview.frame.value).toBe('')
+  await preview.compile()
+  const body = request.mock.calls[0]![2]
+  expect(body.page).toBe(true); expect(body).not.toHaveProperty('category')
+  expect(preview.frame.value).toBe('/api/preview/html/t1'); preview.dispose()
+})
+it('keeps the page address when a compile fails and clears it when only the body came back', async () => {
+  const session = createSourceSession(documentFixture())
+  const request = vi.fn().mockImplementationOnce(reply('<p>A</p>', '/api/preview/html/t1')).mockImplementationOnce(reply(null, null))
+    .mockRejectedValueOnce(new Error('Compile failed')).mockImplementationOnce(reply('<p>B</p>', null))
+  const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
+  await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  await preview.compile(); expect(preview.state.value.status).toBe('error'); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  await preview.compile(); expect(preview.state.value.status).toBe('error'); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  await preview.compile(); expect(preview.state.value.status).toBe('current'); expect(preview.html.value).toBe('<p>B</p>'); expect(preview.frame.value).toBe('')
+  preview.dispose()
+})
+it('clears the page address when the preview is turned off', async () => {
+  const session = createSourceSession(documentFixture()), request = vi.fn().mockImplementation(reply('<p>A</p>', '/api/preview/html/t1'))
+  const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'post', postId: ids.post }), page: true, context, request })
+  await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  preview.setEnabled(false); expect(preview.frame.value).toBe('')
+  await preview.compile(); expect(preview.frame.value).toBe('/api/preview/html/t1')
+  preview.dispose(); expect(preview.frame.value).toBe('')
+})
+it('previews the body alone when a new draft has no category', async () => {
+  const session = createSourceSession(documentFixture()), request = vi.fn().mockImplementation(reply('<p>A</p>', null))
+  let category = ''
+  const preview = createDocumentPreview({ session, space: 'blog', target: () => ({ kind: 'draft', draftSessionId: ids.draft }), page: true, category: () => category, context, request })
+  await preview.compile()
+  expect(request.mock.calls[0]![2]).not.toHaveProperty('page'); expect(request.mock.calls[0]![2]).not.toHaveProperty('category')
+  category = 'journal'; await preview.compile()
+  expect(request.mock.calls[1]![2]).toMatchObject({ page: true, category: 'journal' }); preview.dispose()
+})

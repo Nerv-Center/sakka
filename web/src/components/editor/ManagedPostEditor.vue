@@ -505,7 +505,7 @@ onMounted(async () => {
     owner.value = current
     const pending = current.pendingSave.value
     if (pending?.creation) { typedSlug.value = pending.creation.slug ?? null; category.value = pending.creation.category }
-    preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value })
+    preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value, page: true, category: () => category.value })
     actions.value = createDocumentActions(current, creation, {}, { onSucceeded: postId => getPostDocument(postId).then(current.updateStatus) })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
       save: async () => { const result = await current.save(creation(), 'automatic'); reportSaved(result); return result },

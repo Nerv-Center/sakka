@@ -53,10 +53,12 @@ export const cancelPostSchedule = (id: string, expectedScheduleVersion: string) 
 export const movePostDocument = (id: string, expectedRevision: string, category: string, slug: string) => request(`${postPath(id)}/location`, json('PUT', { expectedRevision, category, slug }), PostDocumentState)
 export const deletePostDocument = (id: string, expectedRevision: string, requestId: string) => request(postPath(id), json('DELETE', { expectedRevision, requestId }), PublicationOperation)
 export const getDocumentPreviewContext = (space: string, signal?: AbortSignal) => request(`${spacePath(space)}/preview-context`, { signal }, DocumentPreviewContext)
-export function previewPostDocument(space: string, target: SourceTarget, body: { document: DocumentDraft; localRevision: number; dependencyKey: string }, signal?: AbortSignal): Promise<DocumentPreview> {
+/** Only the new-draft route takes `category`; the saved-post route refuses unknown fields. */
+export function previewPostDocument(space: string, target: SourceTarget, body: { document: DocumentDraft; localRevision: number; dependencyKey: string; page?: boolean; category?: string }, signal?: AbortSignal): Promise<DocumentPreview> {
+  const { category, ...common } = body
   return target.kind === 'draft'
-    ? request(`${spacePath(space)}/preview`, json('POST', { ...body, draftSessionId: target.draftSessionId }, signal), DocumentPreview)
-    : request(`${postPath(target.postId)}/preview`, json('POST', body, signal), DocumentPreview)
+    ? request(`${spacePath(space)}/preview`, json('POST', { ...common, ...(category !== undefined ? { category } : {}), draftSessionId: target.draftSessionId }, signal), DocumentPreview)
+    : request(`${postPath(target.postId)}/preview`, json('POST', common, signal), DocumentPreview)
 }
 export async function downloadDocumentRevision(id: string, revision: string, format: 'source' | 'bundle'): Promise<Blob> {
   const response = await requestResponse(`${postPath(id)}/export?revision=${segment(revision)}&format=${format}`)

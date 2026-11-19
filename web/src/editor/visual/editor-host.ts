@@ -4,7 +4,10 @@ import type { PreviewState } from './tiptap-presentation'
 import type { MediaControlState } from './media-edit'
 
 /** A compiled preview of the whole document; the host decides how it is compiled. */
-export type EditorPreview = { readonly state: Readonly<Ref<PreviewState>>; readonly html: Readonly<Ref<string>>; compile(): unknown; setEnabled(enabled: boolean): void }
+export type EditorPreview = { readonly state: Readonly<Ref<PreviewState>>; readonly html: Readonly<Ref<string>>;
+  /** The address of the compiled page in the site's own look, when the host renders one. */
+  readonly frame?: Readonly<Ref<string>>;
+  compile(): unknown; setEnabled(enabled: boolean): void }
 
 /** How pasted rich text enters the writing view. */
 export type PasteMode = 'formatted' | 'plain'
