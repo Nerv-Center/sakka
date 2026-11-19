@@ -240,10 +240,10 @@ const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !
 /** Answers the open "Leave without saving?" dialog; set only while it is open. */
 const leaveAnswer = shallowRef<(leave: boolean) => void>()
 let leaveQuestion: Promise<boolean> | undefined
-/** A new post with text and no title, which no save can take, so leaving would lose the text. */
+/** A new post with text and no title, which no save can take, so leaving would lose the text. A pending save may have reached the server. */
 function untitledText(current: VisualPostDocument) {
   const { metadata, body } = current.snapshot.value.document
-  return neverSaved.value && !metadata.title.trim() && (!!body.trim() || !!metadata.summary.trim() || metadata.tags.length > 0)
+  return neverSaved.value && !current.pendingSave.value && !metadata.title.trim() && (!!body.trim() || !!metadata.summary.trim() || metadata.tags.length > 0)
 }
 function askLeave(): Promise<boolean> {
   leaveQuestion ??= new Promise<boolean>(resolve => { leaveAnswer.value = resolve }).finally(() => { leaveQuestion = undefined })
@@ -297,7 +297,7 @@ onMounted(async () => {
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
-onBeforeUnmount(() => { active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
+onBeforeUnmount(() => { active = false; leaveAnswer.value?.(true); automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
 defineExpose({ canLeave, owner })
 </script>
 

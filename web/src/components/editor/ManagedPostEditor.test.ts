@@ -630,3 +630,26 @@ it('closing the tab is not held when a saved post has its changes copied to this
   expect(owner.recoveryCurrent.value).toBe(true)
   expect(unloadPrevented()).toBe(false)
 })
+
+it('a new post whose first save got no answer does not say it was never saved', async () => {
+  answers('lost')
+  vi.stubGlobal('confirm', vi.fn(() => false))
+  const { wrapper, owner } = await mountEditor()
+  owner.editMetadata({ title: 'Night market', summary: 'Stalls by the river' })
+  await clickSave(wrapper)
+  expect(owner.pendingSave.value).toBeTruthy()
+  owner.editMetadata({ title: '' }); await owner.flushRecovery()
+  const answer = canLeave(wrapper)
+  await flushPromises()
+  expect(leaveDialogs(wrapper)).toHaveLength(0)
+  expect(await answer).toBe(true)
+})
+
+it('closing the editor answers an open leave question', async () => {
+  const { wrapper } = await untitledPost()
+  const answer = canLeave(wrapper)
+  await flushPromises()
+  expect(leaveDialogs(wrapper)).toHaveLength(1)
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  await expect(Promise.race([answer, new Promise(resolve => setTimeout(() => resolve('unanswered'), 50))])).resolves.toBe(true)
+})
