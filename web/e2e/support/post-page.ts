@@ -8,14 +8,21 @@ export type RecordedRequest = { method: string; path: string; body: unknown }
 /** The address the server gives a post whose address follows its title. */
 export const followedSlug = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
-export async function routePostPageApi(page: Page, store: DocumentStore): Promise<{ requests: RecordedRequest[] }> {
-  const requests: RecordedRequest[] = []
+export type PostPageApi = {
+  requests: RecordedRequest[]
+  /** Drops the next post-documents request with this method without an answer, as a lost connection does. */
+  abortNext(method: string): void
+}
+
+export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
+  const requests: RecordedRequest[] = [], aborts = new Set<string>()
   await routeEditorApi(page, store)
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method()
     let body: unknown
     if (method !== 'GET') { try { body = request.postDataJSON() } catch { body = request.postData() ?? undefined } }
     requests.push({ method, path: url.pathname, body })
+    if (url.pathname.includes('/post-documents') && aborts.delete(method)) { await route.abort('failed'); return }
     const payload = body as { slug?: string; category: string; document: PostDocumentState['document'] } | undefined
     if (url.pathname.endsWith('/post-documents') && method === 'POST' && payload && !payload.slug) {
       store.saves.push(payload.document)
@@ -26,5 +33,5 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
     }
     await route.fallback()
   })
-  return { requests }
+  return { requests, abortNext: method => { aborts.add(method) } }
 }

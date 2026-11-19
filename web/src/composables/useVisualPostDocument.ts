@@ -127,7 +127,9 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     await flushRecovery()
     disposed = true; unsubscribe(); handler.dispose(); recovery.setScope(null); await recovery.close()
   }
+  /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
+  function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, conflict, failure, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, clearFailure, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }

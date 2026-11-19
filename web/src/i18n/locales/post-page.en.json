@@ -10,16 +10,17 @@
     "published": "Published",
     "draft": "Draft",
     "saveDraft": "Save draft",
-    "retrySave": "Retry save",
-    "publishNow": "Publish now"
+    "publishNow": "Publish now",
+    "retry": "Retry",
+    "signIn": "Sign in",
+    "publishChanges": "Publish changes"
   },
   "status": {
-    "saving": "Saving…",
-    "unconfirmed": "Save not confirmed",
-    "conflict": "Newer saved version available",
-    "unsaved": "Unsaved changes",
-    "saved": "All changes saved",
+    "saving": "Saving",
+    "saved": "Saved",
     "notSaved": "Not saved",
+    "failed": "Not saved: the server did not respond.",
+    "signedOut": "You are signed out. Sign in again to save.",
     "loading": "Loading draft…",
     "wordCount": "{n} word | {n} words",
     "format": "Typst document",
@@ -27,13 +28,10 @@
     "versions": "Versions"
   },
   "save": {
-    "unconfirmed": "Save not confirmed. Retry the pending save.",
     "conflict": "A newer saved version exists. Review it before saving.",
     "addressInUse": "This address is already in use. Change the slug in Settings.",
-    "signedOut": "You are signed out. Sign in again to save.",
     "unresolved": "Retry the pending save before saving again.",
     "recovery": "The save could not be retained on this device. Try again.",
-    "transport": "The article could not be saved. Try again.",
     "field": "The article field could not be changed.",
     "server": "{detail}",
     "scopeChanged": "Article scope changed. Reopen the article.",

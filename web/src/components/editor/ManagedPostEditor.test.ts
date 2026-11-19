@@ -8,9 +8,11 @@ import type { VisualPostDocument } from '../../composables/useVisualPostDocument
 import { ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import ManagedPostEditor from './ManagedPostEditor.vue'
 import { movePostDocument } from '../../api/post-documents'
-import { HttpError } from '../../api/http-error'
+import { HttpError, SignedOutError } from '../../api/http-error'
 
 const hoisted = vi.hoisted(() => ({ transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState> }))
+const auth = vi.hoisted(() => ({ user: { value: null as { id: number } | null }, loadUser: async () => {} }))
+vi.mock('../../composables/useAuth', () => ({ useAuth: () => auth }))
 vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
   const original = await importOriginal<typeof import('../../composables/useVisualPostDocument')>()
   const { createRecoveryStore } = await import('../../editor/visual/recovery')
@@ -40,9 +42,9 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
   return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
 const dialog = defineComponent({ name: 'ManagedEditorDialog', setup(_, { slots }) { return () => h('div', slots.default?.()) } })
-const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false }
+const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false }
 const wrappers: VueWrapper[] = []
-afterEach(() => { vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
+afterEach(() => { auth.user.value = null; vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); vi.mocked(movePostDocument).mockClear() })
 async function mountEditor(initial?: PostDocumentState, file?: { location: PostDocumentState['location']; document: PostDocumentState['document']; sourceHash: string }) {
   const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
@@ -184,9 +186,7 @@ it('shows Not saved with the server reason when an automatic save is refused', a
   expect(notice(wrapper)).toBe('Enter a title with letters or numbers.')
   expect(owner.snapshot.value.document).toEqual(document)
   expect(owner.snapshot.value.document.metadata.title).toBe('!!!')
-  const status = wrapper.find('.save-status').text()
-  expect(status).not.toBe('All changes saved')
-  expect(status).not.toBe('Saving…')
+  expect(wrapper.find('.save-status').text()).toBe('Not saved')
 })
 
 it('Save draft and automatic saves name one edit session', async () => {
@@ -244,4 +244,66 @@ it('an unanswered automatic save is retried with the same request id', async () 
   expect(flights[1]!.mode).toEqual(flights[0]!.mode)
   expect(owner.pendingSave.value).toBeFalsy()
   expect(owner.saved.value?.postId).toBe(postFixture().postId)
+})
+
+const named = (wrapper: VueWrapper, name: string) => wrapper.findAll('.document-actions button').find(button => button.text() === name)
+/** The first automatic save gets no response; its automatic retry finds the session ended. */
+async function signedOutAfterRetry() {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => {
+    flights.push(flight)
+    if (flights.length === 1) throw new TypeError('Failed to fetch')
+    if (flights.length === 2) throw new SignedOutError()
+    return { ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } }
+  }
+  const open = vi.fn(); vi.stubGlobal('open', open)
+  const mounted = await mountWithFakeTimers()
+  mounted.owner.editMetadata({ title: 'Night market' })
+  await waitForAutomaticSave()
+  expect(mounted.wrapper.find('.save-status').text()).toBe('Not saved: the server did not respond.')
+  await vi.advanceTimersByTimeAsync(10_000)
+  await flushPromises()
+  expect(flights).toHaveLength(2)
+  expect(mounted.wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  await named(mounted.wrapper, 'Sign in')!.trigger('click')
+  expect(open).toHaveBeenCalledExactlyOnceWith('/login', '_blank', 'noopener')
+  return { ...mounted, flights }
+}
+function signInAs(id: number) {
+  auth.loadUser = vi.fn(async () => { auth.user.value = { id } })
+  window.dispatchEvent(new Event('focus'))
+}
+
+it('retries the pending save when the same user signs in again', async () => {
+  const { wrapper, owner, flights } = await signedOutAfterRetry()
+  signInAs(7)
+  await flushPromises()
+  expect(auth.loadUser).toHaveBeenCalledTimes(1)
+  expect(owner.failure.value).toBeNull()
+  await waitForAutomaticSave()
+  expect(flights).toHaveLength(3)
+  expect(flights[2]!.requested.document.metadata.title).toBe('Night market')
+  expect(owner.saved.value?.document.metadata.title).toBe('Night market')
+  expect(wrapper.find('.save-status').text()).toBe('Saved')
+})
+
+it('stays signed out when a different user signs in', async () => {
+  const { wrapper, owner, flights } = await signedOutAfterRetry()
+  signInAs(8)
+  await flushPromises()
+  expect(auth.loadUser).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(120_000)
+  await flushPromises()
+  expect(flights).toHaveLength(2)
+  expect(owner.failure.value?.code).toBe('signed_out')
+  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(named(wrapper, 'Save draft')!.attributes('disabled')).toBeDefined()
+})
+
+it('stops listening for sign-in after the page closes', async () => {
+  const { wrapper } = await signedOutAfterRetry()
+  wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
+  signInAs(7)
+  await flushPromises()
+  expect(auth.loadUser).not.toHaveBeenCalled()
 })

@@ -15,6 +15,8 @@ import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
 import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
+import PostPageHeader from './PostPageHeader.vue'
+import type { SaveState } from '../../composables/visual-post/header-state'
 import { visibleStrings } from './visible-strings'
 
 // Pseudo-locale: every value v becomes ⟦v⟧, so a string that bypasses the locale shows up unwrapped.
@@ -103,7 +105,12 @@ const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>) 
 // Eight unchanged lines on each side of one changed line, so each run folds.
 const sourceLines = (changed: string) => [...Array(8).fill('alpha'), changed, ...Array(8).fill('delta')].join(String.fromCharCode(10))
 
+const header = (saveState: SaveState, primaryLabel: 'publish_now' | 'publish_changes' = 'publish_now') => async () =>
+  keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, primaryDisabled: false, blocked: false }, global })).element
+
 const components: [string, () => Promise<Element>][] = [
+  ...(['not_saved', 'saving', 'saved', 'failed', 'signed_out'] as const).map((state): [string, () => Promise<Element>] => [`PostPageHeader ${state}`, header(state)]),
+  ['PostPageHeader with published changes to publish', header('saved', 'publish_changes')],
   ['ManagedPostEditor with a saved article', async () => (await mountEditor({ initial: postFixture() })).element],
   ['ManagedPostEditor with an unsaved article', async () => (await mountEditor()).element],
   ['ManagedPostEditor while the draft loads', async () => (await mountEditor({ settle: false })).element],

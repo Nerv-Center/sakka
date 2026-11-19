@@ -8,6 +8,8 @@ import { createDocumentActions, type ActionFailure, type ActionNotice } from '..
 import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
 import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
+import { saveState } from '../../composables/visual-post/header-state'
+import { useAuth } from '../../composables/useAuth'
 import { getPostDocument, movePostDocument, restorePostDocument } from '../../api/post-documents'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
@@ -23,6 +25,7 @@ import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedArticleSettings from './ManagedArticleSettings.vue'
 import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
+import PostPageHeader from './PostPageHeader.vue'
 
 const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[];
   draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
@@ -39,6 +42,7 @@ const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback =
 const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false)
 const theme = useAdminTheme()
+const auth = useAuth()
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => slug.value })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
@@ -46,22 +50,27 @@ const words = computed(() => countWords(document.value?.body ?? ''))
 // the author typed one; otherwise the server derives it from the title and follows the title.
 const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
 const blocked = computed(() => !!owner.value?.busy.value || !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value)
-const ownerKeys = { unconfirmed: 'save.unconfirmed', transport: 'save.transport', conflict: 'save.conflict', address_in_use: 'save.addressInUse', signed_out: 'save.signedOut',
-  unresolved: 'save.unresolved', recovery: 'save.recovery', field: 'save.field', server: 'save.server' } as const satisfies Record<OwnerFailure['code'], PageKey>
+/** Failures the header shows itself, with Retry or Sign in, stay out of the notice. */
+type HeaderFailure = 'unconfirmed' | 'transport' | 'signed_out'
+const ownerKeys = { conflict: 'save.conflict', address_in_use: 'save.addressInUse', unresolved: 'save.unresolved', recovery: 'save.recovery', field: 'save.field',
+  server: 'save.server' } as const satisfies Record<Exclude<OwnerFailure['code'], HeaderFailure>, PageKey>
 const actionKeys = { pending_save: 'notice.failure.pendingSave', conflict: 'notice.failure.conflict', not_saved: 'notice.failure.notSaved', request_pending: 'notice.failure.requestPending',
   choose_time: 'notice.failure.chooseTime', delete_blocked: 'notice.failure.deleteBlocked', delete_unconfirmed: 'notice.failure.deleteUnconfirmed', saved_server: 'notice.failure.savedServer',
   server: 'notice.failure.server' } as const satisfies Record<ActionFailure['code'], PageKey>
 const storageKeys = { tab_only: 'save.storageTabOnly', not_saved: 'save.storageNotSaved', saved_here: 'save.storageSavedHere' } as const
 function say(key: PageKey, detail = '') { return t(key, { detail }) }
-function failureText(failure: OwnerFailure) { return say(ownerKeys[failure.code], failure.detail) }
+function failureText(failure: OwnerFailure) {
+  return failure.code === 'unconfirmed' || failure.code === 'transport' || failure.code === 'signed_out' ? '' : say(ownerKeys[failure.code], failure.detail)
+}
 function actionFailureText(failure: ActionFailure) { return say(actionKeys[failure.code], failure.detail) }
 function noticeText(value: ActionNotice) {
   if (value.action === 'schedule') return value.state === 'scheduled' ? t('notice.schedule.scheduled', { dueAt: new Date(value.dueAt).toLocaleString() }) : t('notice.schedule.cancelled')
   const state = value.state.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase())
   return t(`notice.${value.action}.${state}` as 'notice.publish.queued')
 }
-const error = computed(() => owner.value?.failure.value ? failureText(owner.value.failure.value) : actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : feedback.value ? say(feedback.value.key, feedback.value.detail) : '')
-const status = computed(() => t(owner.value?.busy.value ? 'status.saving' : owner.value?.pendingSave.value ? 'status.unconfirmed' : owner.value?.conflict.value ? 'status.conflict' : owner.value?.dirty.value ? 'status.unsaved' : owner.value?.saved.value ? 'status.saved' : 'status.notSaved'))
+const error = computed(() => (owner.value?.failure.value ? failureText(owner.value.failure.value) : '') || (actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : feedback.value ? say(feedback.value.key, feedback.value.detail) : ''))
+const headerState = computed(() => owner.value ? saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
+  pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }) : 'none')
 const notice = computed(() => ({ message: error.value || (actions.value?.notice.value ? noticeText(actions.value.notice.value) : '') || (owner.value?.storageState.value ? t(storageKeys[owner.value.storageState.value]) : ''), conflict: !!owner.value?.conflict.value,
   pending: !!actions.value?.pending.value, retryDisabled: !!(actions.value?.busy.value || owner.value?.busy.value), recovery: owner.value?.recoveryOutcome.value }))
 const binding = computed(() => document.value?.tableSources.find(value => value.id === selectedBinding.value))
@@ -106,6 +115,17 @@ function reportSaved(result: SaveResult | undefined) {
   if (!active || result?.kind !== 'saved' || !owner.value) return
   automatic.value?.saveSucceeded()
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
+}
+function signIn() { window.open('/login', '_blank', 'noopener') }
+/** Back from signing in, possibly in another tab: the same user resumes saving; anyone else stays signed out here. */
+async function signedIn() {
+  if (owner.value?.failure.value?.code !== 'signed_out') return
+  await auth.loadUser()
+  const current = owner.value
+  if (!active || !current || current.failure.value?.code !== 'signed_out' || String(auth.user.value?.id) !== props.userId) return
+  current.clearFailure()
+  if (current.pendingSave.value) await save(true)
+  else automatic.value?.resume()
 }
 function closeModal() { modal.value = null }
 async function publish() {
@@ -205,10 +225,11 @@ onMounted(async () => {
       retry: async () => { const result = await current.retry(); reportSaved(result); return result } })
     refresh.value = createTableRefresh({ session: current.session, space: props.space, target: () => current.target.value, selection, composing })
     window.addEventListener('beforeunload', beforeUnload)
+    window.addEventListener('focus', signedIn)
   } catch (reason) { if (active) loadError.value = reason instanceof ArticleScopeError ? { key: 'save.scopeChanged' } : failed(reason) }
   finally { if (active) loading.value = false }
 })
-onBeforeUnmount(() => { active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload) })
+onBeforeUnmount(() => { active = false; automatic.value?.dispose(); preview.value?.dispose(); refresh.value?.dispose(); actions.value?.dispose(); void owner.value?.dispose(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', signedIn) })
 defineExpose({ canLeave, owner })
 </script>
 
@@ -225,10 +246,10 @@ defineExpose({ canLeave, owner })
       <span class="rail-spacer"></span><span class="author-avatar" :aria-label="author">{{ author.charAt(0).toUpperCase() }}</span>
     </aside>
     <section class="managed-shell">
-      <header class="document-header">
-        <div class="document-path"><span>{{ t('header.blog') }}</span><span aria-hidden="true">/</span><span>{{ spaceName }}</span><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? t('header.published') : t('header.draft') }}</span></div>
-        <div class="document-actions"><span class="save-status" role="status">{{ status }}</span><button :disabled="!owner || blocked" @click="save(!!owner?.pendingSave.value)">{{ owner?.pendingSave.value ? t('header.retrySave') : t('header.saveDraft') }}</button><button class="primary" :disabled="!owner || blocked" @click="modal = 'publish'">{{ t('header.publishNow') }}<span class="i-carbon-arrow-right" aria-hidden="true"></span></button></div>
-      </header>
+      <PostPageHeader :space-name="spaceName" :save-state="headerState" primary-label="publish_now" :primary-disabled="!owner || blocked" :blocked="!owner || blocked"
+        @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="modal = 'publish'">
+        <template #status><span class="draft-badge">{{ owner?.saved.value?.publishedRevision ? t('header.published') : t('header.draft') }}</span></template>
+      </PostPageHeader>
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" paste-mode="formatted" @save="save()" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" />

@@ -138,7 +138,7 @@ test('native source IME commits before immediate Save and a mode switch followed
   await cdp.send('Input.insertText', { text: '日本' })
   await expect.poll(() => updates.length).toBe(1)
   expect(updates[0]!.body).toMatch(/^日本Hello/)
-  await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeVisible()
+  await expect(page.locator('.document-header').getByRole('status')).toHaveText('Saved')
   await source.click(); await page.keyboard.press('Control+Home')
   await cdp.send('Input.imeSetComposition', { text: '中文', selectionStart: 2, selectionEnd: 2 })
   await source.evaluate(element => element.addEventListener('compositionend', () => {

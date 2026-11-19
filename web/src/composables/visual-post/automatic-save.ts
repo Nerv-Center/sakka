@@ -1,8 +1,9 @@
 /**
  * Saves a draft to the server by itself: a few seconds after the last change, and at least
  * every 30 s while changes keep coming. One save runs at a time; a save the server never
- * answered is retried before newer text is sent, and a save the server refused waits for
- * the next change. The host decides when a save may go out (`ready`); this module only times it.
+ * answered is retried before newer text is sent, a save the server refused waits for
+ * the next change, and a save refused because the session ended waits for `resume()`.
+ * The host decides when a save may go out (`ready`); this module only times it.
  */
 import type { SourceSession } from '../../editor/visual/document-types'
 import type { SaveResult } from '../../editor/visual/save-flight'
@@ -50,6 +51,8 @@ export function createAutomaticSave(options: {
     // Not sent (the owner was busy): the change still waits; a pending save is found again by `pending()`.
     if (!result) { if (!retrying) waiting = true; return }
     if (result.kind === 'saved') { saveSucceeded(); return }
+    // An ended session saved nothing and says nothing about the text: it waits for the next sign-in.
+    if (result.code === 'signed_out') { waiting = true; return }
     if (result.saved !== 'unknown' && result.code !== 'transport') { waiting = false; return }
     clear(retryTimer)
     const delay = AUTOMATIC_RETRY_MS[Math.min(retryStep, AUTOMATIC_RETRY_MS.length - 1)]!

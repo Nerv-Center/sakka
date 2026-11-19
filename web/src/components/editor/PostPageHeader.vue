@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { usePostPageI18n } from '../../composables/usePostPageI18n'
+import type { SaveState } from '../../composables/visual-post/header-state'
+
+const props = defineProps<{ spaceName: string; saveState: SaveState; primaryLabel: 'publish_now' | 'publish_changes'; primaryDisabled: boolean; blocked: boolean }>()
+const emit = defineEmits<{ save: []; retry: []; signIn: []; publish: [] }>()
+const { t } = usePostPageI18n()
+const statusKeys = { not_saved: 'status.notSaved', saving: 'status.saving', saved: 'status.saved', failed: 'status.failed', signed_out: 'status.signedOut' } as const
+const failing = computed(() => props.saveState === 'failed' || props.saveState === 'signed_out')
+const signedOut = computed(() => props.saveState === 'signed_out')
+const statusText = computed(() => props.saveState === 'none' ? '' : t(statusKeys[props.saveState]))
+</script>
+
+<template>
+  <header class="document-header">
+    <div class="document-path"><span>{{ t('header.blog') }}</span><span aria-hidden="true">/</span><span>{{ spaceName }}</span><slot name="status" /></div>
+    <div class="document-actions">
+      <span v-if="failing" class="save-status err" role="alert"><span class="i-carbon-warning" aria-hidden="true"></span>{{ statusText }}</span>
+      <span v-else-if="statusText" class="save-status" role="status"><span v-if="saveState === 'saving'" class="spinner" aria-hidden="true"></span>{{ statusText }}</span>
+      <button v-if="signedOut" type="button" @click="emit('signIn')">{{ t('header.signIn') }}</button>
+      <button v-if="saveState === 'failed'" type="button" :disabled="blocked" @click="emit('retry')">{{ t('header.retry') }}</button>
+      <button v-else type="button" :disabled="blocked || signedOut" @click="emit('save')">{{ t('header.saveDraft') }}</button>
+      <button class="primary" type="button" :disabled="primaryDisabled || signedOut" @click="emit('publish')">{{ primaryLabel === 'publish_changes' ? t('header.publishChanges') : t('header.publishNow') }}<span class="i-carbon-arrow-right" aria-hidden="true"></span></button>
+    </div>
+  </header>
+</template>

@@ -149,6 +149,21 @@ it('does not repeat a save the server refused until the next change', async () =
   automatic.dispose()
 })
 
+it('keeps a change waiting after the session ended, and saves it on resume', async () => {
+  let signedIn = true
+  const signedOut: SaveResult = { kind: 'failed', saved: false, code: 'signed_out' }
+  const { automatic, change, save } = fixture({ ready: () => signedIn, save: async () => save.mock.calls.length === 1 ? (signedIn = false, signedOut) : saved })
+  change()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  expect(save).toHaveBeenCalledTimes(1)
+  signedIn = true; automatic.resume()
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(save).toHaveBeenCalledTimes(2)
+  automatic.dispose()
+})
+
 it('waits while a move, publish or restore runs', async () => {
   let ready = false
   const { automatic, change, save } = fixture({ ready: () => ready })
