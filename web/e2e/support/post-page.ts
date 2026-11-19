@@ -18,6 +18,8 @@ export type PostPageApi = {
   abortNext(method: string): void
   /** Drops every post-documents request with this method without an answer. */
   abortAll(method: string): void
+  /** Refuses moves to `/{category}/{slug}` with 409 `address_in_use`. */
+  takeAddress(category: string, slug: string): void
 }
 
 /** The live post behind the fixture's `?published` page, and the draft that page opens with. */
@@ -37,7 +39,7 @@ function afterPublication(store: DocumentStore, publication: RecordedPublication
 }
 
 export async function routePostPageApi(page: Page, store: DocumentStore): Promise<PostPageApi> {
-  const requests: RecordedRequest[] = [], publications: RecordedPublication[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>()
+  const requests: RecordedRequest[] = [], publications: RecordedPublication[] = [], aborts = new Set<string>(), alwaysAborted = new Set<string>(), taken = new Set<string>()
   await routeEditorApi(page, store)
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method()
@@ -51,6 +53,21 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
       const state: PostDocumentState = { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: followedSlug(payload.document.metadata.title) },
         draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null,
         status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: true }
+      store.record(state); await route.fulfill({ json: state }); return
+    }
+    // A post whose address follows its title moves with each save that changes the title.
+    const latest = store.latest()
+    if (/\/post-documents\/[^/]+$/.test(url.pathname) && method === 'PUT' && latest?.addressFollowsTitle && payload) {
+      store.saves.push(payload.document)
+      const state: PostDocumentState = { ...latest, location: { ...latest.location, slug: followedSlug(payload.document.metadata.title) },
+        draftRevision: String(Number(latest.draftRevision) + 1), document: payload.document }
+      store.record(state); await route.fulfill({ json: state }); return
+    }
+    if (url.pathname.endsWith('/location') && method === 'PUT') {
+      const move = body as { expectedRevision: string; category: string; slug: string }
+      if (taken.has(`${move.category}/${move.slug}`)) { await route.fulfill({ status: 409, json: { error: 'Address in use', code: 'address_in_use' } }); return }
+      const current = latest ?? { ...afterPublication(store, { id: 'fixture', kind: 'publish', status: 'succeeded', body: null }), draftRevision: move.expectedRevision }
+      const state: PostDocumentState = { ...current, location: { space: 'blog', category: move.category, slug: move.slug }, draftRevision: String(Number(move.expectedRevision) + 1), addressFollowsTitle: false }
       store.record(state); await route.fulfill({ json: state }); return
     }
     if (url.pathname.endsWith('/live') && method === 'GET') {
@@ -78,5 +95,5 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
     }
     await route.fallback()
   })
-  return { requests, publications, abortNext: method => { aborts.add(method) }, abortAll: method => { alwaysAborted.add(method) } }
+  return { requests, publications, abortNext: method => { aborts.add(method) }, abortAll: method => { alwaysAborted.add(method) }, takeAddress: (category, slug) => { taken.add(`${category}/${slug}`) } }
 }

@@ -8,6 +8,7 @@ import { createDocumentActions, type ActionFailure, type ActionNotice, type Publ
 import { createTableRefresh } from '../../composables/visual-post/refresh'
 import { createPostMediaOperations } from '../../composables/visual-post/media-operations'
 import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
+import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
 import { saveState } from '../../composables/visual-post/header-state'
 import { useAuth } from '../../composables/useAuth'
 import { discardPostDraft, getLiveComparison, getPostDocument, movePostDocument, restorePostDocument, type LiveComparison } from '../../api/post-documents'
@@ -44,7 +45,8 @@ type PageKey = Parameters<typeof t>[0]
 /** A sentence the page itself produced: a locale key, plus the server's own words when it has them. */
 type PageMessage = { key: PageKey; detail?: string }
 const loading = ref(true), loadError = ref<PageMessage | null>(null), feedback = ref<PageMessage | null>(null), modal = ref<null | 'settings' | 'versions' | 'publish' | 'schedule' | 'unpublish' | 'tableSource' | 'compare'>(null)
-const customSlug = ref(props.initial?.location.slug ?? props.file?.location.slug ?? ''), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
+/** The slug the author typed for a post never saved; `null` while its address follows the title. */
+const typedSlug = ref<string | null>(null), category = ref(props.initial?.location.category ?? props.file?.location.category ?? props.category), dueAt = ref('')
 const selectedBinding = ref(''), connections = ref<ConnectionInfo[]>([]), sourceInfoError = ref(''), operationBusy = ref(false), comparison = shallowRef<LiveComparison>()
 /** `draft` for View changes; `outside` when the live post changed outside the editor. */
 const comparisonMode = ref<'draft' | 'outside'>('draft')
@@ -52,12 +54,18 @@ const comparisonMode = ref<'draft' | 'outside'>('draft')
 let lastNote = ''
 const theme = useAdminTheme()
 const auth = useAuth()
-const media = createPostMediaOperations({ space: props.space, namePrefix: () => slug.value })
+const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value })
 const document = computed(() => owner.value?.snapshot.value.document)
 const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends a slug only when
 // the author typed one; otherwise the server derives it from the title and follows the title.
-const slug = computed(() => owner.value?.saved.value?.location.slug ?? (customSlug.value || (document.value?.metadata.title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')))
+const addressSlug = computed(() => owner.value?.saved.value?.location.slug ?? typedSlug.value ?? props.file?.location.slug ?? titleSlug(document.value?.metadata.title ?? ''))
+/** The address Article settings opened with; only a change from it moves the post. */
+let openedAddress: AddressInput = { category: '', slug: '' }
+/** The taken address last applied in Article settings, shown under its Address field. */
+const addressInUse = ref(false)
+/** A move of a post with a live copy, waiting for the author's answer in Change address?. */
+const pendingMove = shallowRef<{ from: AddressInput; to: AddressInput; metadata: Partial<PostEditableMetadata> }>()
 /**
  * A request other than a save runs, or the author is signed out, so an open dialog cannot publish, save or discard
  * until it ends. The status actions wait for a save instead, so only this disables them.
@@ -112,7 +120,7 @@ function composing() { return !!writing.value?.composing() }
 function editMetadata(patch: Partial<PostEditableMetadata>) { owner.value?.editMetadata(patch, selection()) }
 function creation(): SaveCreationContext {
   if (props.file && !owner.value?.saved.value) return { category: props.file.location.category, slug: props.file.location.slug, file: { sourceHash: props.file.sourceHash } }
-  return customSlug.value ? { category: category.value, slug: customSlug.value } : { category: category.value }
+  return typedSlug.value !== null ? { category: category.value, slug: typedSlug.value } : { category: category.value }
 }
 /** Whether an automatic save may go out: something to save, an address for a new post, and no other request running. Composition is checked when the timer fires. */
 const automaticReady = computed(() => {
@@ -158,7 +166,8 @@ async function signedIn() {
   if (current.pendingSave.value) await save(true)
   else if (current.dirty.value) await automatic.value?.flush()
 }
-function closeModal() { modal.value = null }
+function closeModal() { modal.value = null; pendingMove.value = undefined }
+function openSettings() { openedAddress = { category: category.value, slug: addressSlug.value }; addressInUse.value = false; pendingMove.value = undefined; modal.value = 'settings' }
 /** Whether the post has the title and category publishing needs; says which is missing otherwise. */
 async function readyToPublish() {
   await settled(); if (!active || !actions.value) return false
@@ -226,24 +235,57 @@ async function unpublish() {
   await actions.value.unpublish(version)
   if (active && actions.value.failure.value?.code === 'live_changed') await liveChanged()
 }
-async function applySettings(value: { slug: string; category: string; metadata: Partial<PostEditableMetadata> }) {
+/**
+ * Done in Article settings. An address the author did not edit stays as it is. A post never saved takes the typed
+ * address on its first save, a saved post moves at once, and a post with a live copy asks first.
+ */
+async function applySettings(value: { location: AddressInput; metadata: Partial<PostEditableMetadata> }) {
   if (!owner.value) return
+  addressInUse.value = false
+  const changed = changedLocation(openedAddress, value.location)
+  const current = owner.value.saved.value?.location ?? props.file?.location
+  if (changed && current && liveCopy.value) { pendingMove.value = { from: { category: current.category, slug: current.slug }, to: changed, metadata: value.metadata }; return }
   editMetadata(value.metadata)
-  const location = owner.value.saved.value?.location ?? props.file?.location
-  if (location && (location.slug !== value.slug || location.category !== value.category)) {
-    operationBusy.value = true
-    try {
-      if (owner.value.pendingSave.value || owner.value.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return }
-      if (!owner.value.saved.value || owner.value.dirty.value) { const result = await owner.value.save(creation()); if (result?.kind !== 'saved') return }
-      const saved = owner.value.saved.value!
-      const result = await movePostDocument(saved.postId, saved.draftRevision, value.category, value.slug)
-      if (!active) return
-      if (!await owner.value.resolveConflict(result)) { feedback.value = { key: 'save.moved' }; return }
-      emit('saved', result)
-    } catch (reason) { feedback.value = failed(reason); return }
-    finally { operationBusy.value = false }
+  if (changed && !current) {
+    if (changed.slug !== openedAddress.slug) typedSlug.value = changed.slug || null
+    if (changed.category !== openedAddress.category) category.value = changed.category
   }
-  customSlug.value = value.slug; category.value = value.category; closeModal()
+  if (changed && current && !await move(changed)) return
+  closeModal()
+}
+/** Move post in Change address?: applies the settings and moves the post. Article settings stays open unless the move succeeded. */
+async function confirmMove() {
+  const pending = pendingMove.value
+  if (!pending || blocked.value) return
+  editMetadata(pending.metadata)
+  const moved = await move(pending.to)
+  pendingMove.value = undefined
+  if (moved) closeModal()
+}
+const isAddressInUse = (reason: unknown) => reason instanceof HttpError && reason.status === 409 && reason.code === 'address_in_use'
+/** Moves the post to `to`, saving it first when the server does not hold the text on screen. A taken address shows under the Address field. */
+async function move(to: AddressInput): Promise<boolean> {
+  const current = owner.value
+  if (!current) return false
+  operationBusy.value = true
+  try {
+    if (current.pendingSave.value || current.conflict.value) { feedback.value = { key: 'save.pendingBeforeMove' }; return false }
+    if (!current.saved.value || current.dirty.value) {
+      const result = await current.save(creation())
+      if (result?.kind !== 'saved') { addressInUse.value = result?.code === 'address_in_use'; return false }
+    }
+    const saved = current.saved.value!
+    const result = await movePostDocument(saved.postId, saved.draftRevision, to.category, to.slug)
+    if (!active) return false
+    if (!await current.resolveConflict(result)) { feedback.value = { key: 'save.moved' }; return false }
+    category.value = to.category
+    emit('saved', result)
+    return true
+  } catch (reason) {
+    if (isAddressInUse(reason)) addressInUse.value = true
+    else feedback.value = failed(reason)
+    return false
+  } finally { operationBusy.value = false }
 }
 async function restore(revision: string) {
   await settled()
@@ -317,6 +359,9 @@ const neverSaved = computed(() => !!owner.value && !owner.value.saved.value && !
 /** What the header shows: nothing for a new post, the file's state until its first save, then the saved state. */
 const postStatus = computed(() => owner.value?.saved.value?.status ?? (owner.value ? props.file?.status : undefined))
 const published = computed(() => postStatus.value?.state === 'published')
+/** Readers can reach the post at its address: published, or scheduled with an earlier version still live. */
+const liveCopy = computed(() => published.value || (postStatus.value?.state === 'scheduled'
+  && (owner.value?.saved.value ? owner.value.saved.value.liveVersion : props.file?.status?.live?.version) != null))
 /** A published post with nothing new in its draft has nothing to publish. */
 const nothingToPublish = computed(() => published.value && !postStatus.value?.draftDiffers && !owner.value?.dirty.value)
 /** Resolves once no save of this document is running. */
@@ -450,7 +495,7 @@ onMounted(async () => {
     if (!active) { await current.dispose(); return }
     owner.value = current
     const pending = current.pendingSave.value
-    if (pending?.creation) { customSlug.value = pending.creation.slug ?? ''; category.value = pending.creation.category }
+    if (pending?.creation) { typedSlug.value = pending.creation.slug ?? null; category.value = pending.creation.category }
     preview.value = createDocumentPreview({ session: current.session, space: props.space, target: () => current.target.value })
     actions.value = createDocumentActions(current, creation, {}, { onSucceeded: postId => getPostDocument(postId).then(current.updateStatus) })
     automatic.value = createAutomaticSave({ session: current.session, ready: () => automaticReady.value && !composing(), pending: () => !!current.pendingSave.value,
@@ -479,7 +524,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <button :aria-label="t('header.posts')" :title="t('header.posts')" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
       <button class="active" :aria-label="t('header.editor')" :title="t('header.editor')" @click="closeModal"><span class="i-carbon-edit" aria-hidden="true"></span></button>
       <span class="rail-rule"></span>
-      <button :aria-label="t('header.articleSettings')" :title="t('header.articleSettings')" :disabled="!owner" @click="modal = 'settings'"><span class="i-carbon-settings-adjust" aria-hidden="true"></span></button>
+      <button :aria-label="t('header.articleSettings')" :title="t('header.articleSettings')" :disabled="!owner" @click="openSettings"><span class="i-carbon-settings-adjust" aria-hidden="true"></span></button>
       <button :aria-label="t('header.changeTheme')" :title="t('header.changeTheme')" @click="theme.setMode(theme.resolvedMode.value === 'dark' ? 'light' : 'dark')"><span class="i-carbon-contrast" aria-hidden="true"></span></button>
       <span class="rail-spacer"></span><span class="author-avatar" :aria-label="author">{{ author.charAt(0).toUpperCase() }}</span>
     </aside>
@@ -491,7 +536,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
           <ManagedEditorNotice v-bind="notice" @versions="modal = 'versions'" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
         </template>
         <template #head>
-          <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="modal = 'settings'" @history="$event ? writing?.redo() : writing?.undo()" />
+          <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="openSettings" @history="$event ? writing?.redo() : writing?.undo()" />
         </template>
       </WritingEditor>
       <template v-else>
@@ -502,7 +547,12 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       </template>
       <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" @click="modal = 'versions'">{{ t('status.versions') }}</button></footer>
     </section>
-    <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="slug" :category="category" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
+    <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="category" :categories="categories" :schedule="owner.saved.value?.schedule" :saved="!!owner.saved.value" :busy="blocked"
+      :address-in-use="addressInUse" @address-edited="addressInUse = false" @close="closeModal" @apply="applySettings" @schedule="modal = 'schedule'" @cancel-schedule="actions?.cancelSchedule()" @versions="modal = 'versions'" @delete="remove" />
+    <ManagedEditorDialog v-if="modal === 'settings' && pendingMove" :title="t('address.title')" :close-label="t('dialog.close', { title: t('address.name') })" @close="pendingMove = undefined">
+      <dl class="address-change"><div><dt>{{ t('address.current') }}</dt><dd>/{{ pendingMove.from.category }}/{{ pendingMove.from.slug }}</dd></div><div><dt>{{ t('address.new') }}</dt><dd>/{{ pendingMove.to.category }}/{{ pendingMove.to.slug }}</dd></div></dl>
+      <div class="modal-actions"><button @click="pendingMove = undefined">{{ t('address.cancel') }}</button><button class="primary" :disabled="blocked" @click="confirmMove">{{ t('address.move') }}</button></div>
+    </ManagedEditorDialog>
     <ManagedVersionsDialog v-if="modal === 'versions' && owner?.saved.value" :post-id="owner.saved.value.postId" :space="space" :busy="blocked" @close="closeModal" @restore="restore" />
     <PublishDialog v-if="modal === 'publish'" :title="published ? t('publish.changesTitle') : t('publish.publishTitle')" :post-title="document?.metadata.title || t('publish.untitled')"
       :audience="published ? undefined : { space: spaceName, visibility: document?.metadata.visibility ?? '' }" :busy="blocked" @close="closeModal" @publish="note => publish(note, seenLiveVersion)" />

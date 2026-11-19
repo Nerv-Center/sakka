@@ -56,3 +56,5 @@
   .managed-editor .loading-document { padding: 30px 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .managed-editor *, .managed-editor *::before, .managed-editor *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+.managed-dialog dl.address-change > div { display: grid; gap: 2px; }
+.managed-dialog dl.address-change dd { font: 12px/1.5 ui-monospace, monospace; }

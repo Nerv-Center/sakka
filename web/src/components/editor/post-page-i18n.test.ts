@@ -74,7 +74,7 @@ function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
 const dates = [new Date(0).toLocaleString(), new Date('2026-11-01T12:00:00Z').toLocaleString(), new Date(100_000).toLocaleString()]
 const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'public', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
-  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta']
+  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved']
 
 const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], draftSessionId: ids.draft }
 async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
@@ -103,8 +103,8 @@ async function mountVersions(after?: (wrapper: VueWrapper) => Promise<void>) {
   return wrapper.element
 }
 const schedule = (state: 'waiting' | 'admitted' | 'blocked' | 'cancelled') => ({ version: '3', savedRevision: '4', state, dueAt: '2026-11-01T12:00:00Z', operationId: null })
-const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>) => async () => keep(mount(ManagedArticleSettings, {
-  props: { metadata: documentFixture().metadata, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved },
+const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>, addressInUse = false) => async () => keep(mount(ManagedArticleSettings, {
+  props: { metadata: documentFixture().metadata, slug: 'a-story', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }, { slug: 'notes', name: 'Notes' }], schedule: scheduled ?? null, saved, addressInUse },
   global: { ...global, stubs: { ManagedEditorDialog: defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, setup: (p, { slots }) => () => h('div', [h('h2', p.title), h('button', { 'aria-label': p.closeLabel }), slots.default?.()]) }) } }, attachTo: document.body })).element
 
 // Eight unchanged lines on each side of one changed line, so each run folds.
@@ -195,6 +195,14 @@ const components: [string, () => Promise<Element>][] = [
     return wrapper.element
   }],
   ['ManagedArticleSettings for an unsaved article', mountSettings(false)],
+  ['ManagedArticleSettings with an address in use', mountSettings(true, undefined, true)],
+  ['ManagedPostEditor asking before a published post changes address', async () => {
+    const wrapper = await mountEditor({ initial: { ...postFixture(), liveVersion: 3, status: postStatus() } })
+    await settingsButton(wrapper).trigger('click')
+    wrapper.findComponent(ManagedArticleSettings).vm.$emit('apply', { location: { category: 'journal', slug: 'moved' }, metadata: {} }); await flushPromises()
+    expect(wrapper.text()).toContain('/journal/moved')
+    return wrapper.element
+  }],
   ['ManagedArticleSettings with a waiting schedule', mountSettings(true, schedule('waiting'))],
   ['ManagedArticleSettings with a blocked schedule', mountSettings(true, schedule('blocked'))],
   ['ManagedArticleSettings with a queued schedule', mountSettings(true, schedule('admitted'))],

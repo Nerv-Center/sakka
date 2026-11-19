@@ -40,7 +40,7 @@
   },
   "save": {
     "conflict": "A newer saved version exists. Review it before saving.",
-    "addressInUse": "This address is already in use. Change the slug in Settings.",
+    "addressInUse": "This address is already in use. Change it in Article settings.",
     "unresolved": "Retry the pending save before saving again.",
     "recovery": "The save could not be retained on this device. Try again.",
     "field": "The article field could not be changed.",
@@ -137,6 +137,14 @@
   "dialog": {
     "close": "Close {title}"
   },
+  "address": {
+    "title": "Change address?",
+    "name": "change address",
+    "current": "Current address",
+    "new": "New address",
+    "cancel": "Cancel",
+    "move": "Move post"
+  },
   "manuscript": {
     "title": "Article title",
     "titlePlaceholder": "Untitled article",
@@ -148,7 +156,8 @@
   },
   "settings": {
     "title": "Article settings",
-    "slug": "Slug",
+    "address": "Address",
+    "addressInUse": "Address in use",
     "category": "Category",
     "tags": "Tags",
     "byline": "Byline",
