@@ -21,6 +21,7 @@ import TableImportDialog from './TableImportDialog.vue'
 import InsertImageDialog from './InsertImageDialog.vue'
 import InsertVideoDialog from './InsertVideoDialog.vue'
 import ImageControls from './ImageControls.vue'
+import PreviewFrame from './PreviewFrame.vue'
 
 const props = withDefaults(defineProps<{ session: SourceSession; preview: EditorPreview; media: EditorMediaOperations; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
 const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string] }>()
@@ -201,8 +202,6 @@ function replaceImage(item: MediaItem) {
   modal.value = null
   changeImage({ name: 'source', value: item.name })
 }
-// A host that renders pages shows the status and an empty box the page's size until its page arrives, rather than the unstyled body first.
-const awaitingPage = computed(() => !!props.preview.frame && (props.preview.state.value.status === 'stale' || props.preview.state.value.status === 'loading'))
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
 function focus() { if (mode.value === 'source') source.value?.focus(); else visual.value?.focus() }
@@ -233,9 +232,7 @@ defineExpose({ selection, settled, composing, undo: () => { void command('undo')
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" :close-label="t('preview.close')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>
       <details v-if="preview.state.value.status !== 'idle' && preview.state.value.diagnostics?.length"><summary>{{ t('preview.errors') }}</summary><p v-for="(diagnostic, index) in preview.state.value.diagnostics" :key="index">{{ diagnostic.message }}</p></details>
-      <iframe v-if="preview.frame?.value" class="article-preview" :title="t('preview.title')" :src="preview.frame.value" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-      <div v-else-if="awaitingPage" class="article-preview" aria-hidden="true"></div>
-      <iframe v-else-if="preview.html.value" class="article-preview" :title="t('preview.title')" sandbox="" referrerpolicy="no-referrer" :srcdoc="preview.html.value"></iframe>
+      <PreviewFrame :preview="preview" />
     </ManagedEditorDialog>
   </div>
 </template>
