@@ -23870,5 +23870,179 @@
         }
       ]
     }
+  },
+  {
+    "name": "escaped-at-address",
+    "body": "Mail me\\@x.com today",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 20,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 20
+          },
+          "text": "Mail me@x.com today",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 20
+              },
+              "text": "Mail me@x.com today",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 7
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 7
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 7,
+                    "to": 9
+                  },
+                  "display": {
+                    "from": 7,
+                    "to": 8
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 9,
+                    "to": 20
+                  },
+                  "display": {
+                    "from": 8,
+                    "to": 19
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 20
+    }
+  },
+  {
+    "name": "escaped-hash-replacing-address",
+    "body": "Mail C\\# guide today",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 20,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 20
+          },
+          "text": "Mail C# guide today",
+          "children": [
+            {
+              "kind": "text",
+              "range": {
+                "from": 0,
+                "to": 20
+              },
+              "text": "Mail C# guide today",
+              "maps": [
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 0,
+                    "to": 6
+                  },
+                  "display": {
+                    "from": 0,
+                    "to": 6
+                  }
+                },
+                {
+                  "kind": "escape",
+                  "range": {
+                    "from": 6,
+                    "to": 8
+                  },
+                  "display": {
+                    "from": 6,
+                    "to": 7
+                  }
+                },
+                {
+                  "kind": "identity",
+                  "range": {
+                    "from": 8,
+                    "to": 20
+                  },
+                  "display": {
+                    "from": 7,
+                    "to": 19
+                  }
+                }
+              ],
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 20
+    }
+  },
+  {
+    "name": "text-typed-after-first",
+    "body": "First the notes\n\nSecond",
+    "projection": {
+      "revision": 0,
+      "mode": "visual",
+      "byteLength": 23,
+      "nodes": [
+        {
+          "kind": "editable",
+          "range": {
+            "from": 0,
+            "to": 15
+          },
+          "text": "First the notes"
+        },
+        {
+          "kind": "opaque",
+          "range": {
+            "from": 15,
+            "to": 17
+          },
+          "reason": "unsupported_syntax"
+        },
+        {
+          "kind": "editable",
+          "range": {
+            "from": 17,
+            "to": 23
+          },
+          "text": "Second"
+        }
+      ],
+      "diagnostics": [],
+      "canAppendTable": true,
+      "tableInsertionEnd": 23
+    }
   }
 ]

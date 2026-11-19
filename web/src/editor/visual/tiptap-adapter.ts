@@ -30,6 +30,13 @@ export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading';
 export interface VisualEditorAdapter {
   destroy(): void; updateProjection(): boolean; readonly composing: boolean; settled(): Promise<void>
   run(command: VisualCommand): boolean; undo(): boolean; redo(): boolean
+  /** The selected text as the writer reads it, with blocks joined by line breaks. */
+  selectedText(): string
+  /**
+   * Links the selection to `href`, first replacing it with `text` when that differs from the selected text, through
+   * the same planners as typing and `run({ kind: 'link' })`. False, with the refusal reported, when either step is refused.
+   */
+  link(href: string, text: string): Promise<boolean>
   selection(): RawSelection | undefined; restoreSelection(selection: RawSelection): boolean
   requestSource(block: number, inline?: number): ByteRange | undefined
   tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
@@ -80,6 +87,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   const waiters: (() => void)[] = [], cache: Cached[] = []
   // Waiting for the installed view to reach the session's revision.
   const behind: (() => void)[] = []
+  // Waiting for a parse to replace the blocks built locally.
+  const parses: (() => void)[] = []
+  const builtLocally = () => frame.projection.nodes.some(node => node.kind === 'editable' && node.structuralRevision !== undefined)
+  function parsed(): Promise<void> { return destroyed || !builtLocally() ? Promise.resolve() : new Promise(resolve => parses.push(resolve)) }
   // The edits of the session's changes after the installed frame's revision, in order.
   let unshown: { revision: number; edits: readonly RawEdit[] }[] = []
   const isCurrent = (revision = session.snapshot().revision) => !composition && frame.projection.revision === revision
@@ -203,6 +214,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const selected = pendingSelection ?? selection(); pendingSelection = undefined
     install(present(projection, editor.schema, snapshot.document.body, snapshot.document.tableSources), selected)
     remember(snapshot.document.body, frame.projection)
+    for (const resolve of parses.splice(0)) resolve()
     return true
   }
   function synchronize(change: AppliedTransaction): void {
@@ -214,6 +226,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       const projection = { ...cached.projection, revision: change.revision }
       install(present(projection, editor.schema, change.document.body, change.document.tableSources), pendingSelection)
       pendingSelection = undefined
+      for (const resolve of parses.splice(0)) resolve()
     } else if (editor.isEditable) { refocus = editor.view.hasFocus(); editor.setEditable(false, false) }
   }
   const unsubscribe = session.subscribe(change => {
@@ -450,6 +463,26 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     session.closeHistoryGroup()
     return accepted
   }
+  function selectedText(): string {
+    const selected = editor.state.selection
+    return editor.state.doc.textBetween(selected.from, selected.to, '\n')
+  }
+  async function link(href: string, text: string): Promise<boolean> {
+    if (destroyed || composition || !text) return false
+    if (text !== selectedText()) {
+      const { from, to } = editor.state.selection, before = editor.state.doc
+      view.dispatch(editor.state.tr.insertText(text, from, to))
+      if (editor.state.doc.eq(before)) return false
+      // The link is planned against the parse of the new text, which then stands at the same place.
+      const revision = session.snapshot().revision
+      await parsed()
+      if (destroyed || session.snapshot().revision !== revision) return false
+      const end = from + text.length
+      if (end > editor.state.doc.content.size || editor.state.doc.textBetween(from, end, '\n') !== text) { report('unsupported_edit'); return false }
+      originalDispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, end)).setMeta('addToHistory', false))
+    }
+    return run({ kind: 'link', href })
+  }
   function tableSelection(block?: number): TableSelection | undefined {
     const selected = editor.state.selection
     const position = selected instanceof CellSelection ? selected.$headCell.pos+2 : selected.head
@@ -667,7 +700,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, afterCaret, changeMedia, removeMedia,
+  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, selectedText, link, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, afterCaret, changeMedia, removeMedia,
     mediaState(block) {
       const node = frame.projection.nodes[block]
       return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined
@@ -697,7 +730,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       destroyed = true; if (endTimer) clearTimeout(endTimer)
       composition = undefined; unsubscribe(); cache.length = 0
       view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown, handleKeyPress: originalKeypress })
-      for (const resolve of [...waiters.splice(0), ...behind.splice(0)]) resolve()
+      for (const resolve of [...waiters.splice(0), ...behind.splice(0), ...parses.splice(0)]) resolve()
       session.closeHistoryGroup()
     },
   }

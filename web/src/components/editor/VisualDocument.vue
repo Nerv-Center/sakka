@@ -214,7 +214,13 @@ function run(command: VisualCommand): boolean {
   if (accepted) editor.value?.view.focus()
   return accepted
 }
-defineExpose({ composing, run,
+async function link(href: string, text: string): Promise<boolean> {
+  const accepted = await bridge?.link(href, text) ?? false
+  if (accepted) editor.value?.view.focus()
+  return accepted
+}
+defineExpose({ composing, run, link,
+  selectedText: () => bridge?.selectedText() ?? '',
   tableCommand: (command: TableCommand, block?: number) => bridge?.table(command, block) ?? false,
   importTable: (input: ParsedTable, provenance?: ImportProvenance) => bridge?.importTable(input, provenance) ?? false,
   pasteTable: (input: ParsedTable) => bridge?.pasteTable(input) ?? false,

@@ -672,3 +672,71 @@ describe('preview dialog', () => {
     expect(frames[0]!.hasAttribute('src')).toBe(false)
   })
 })
+
+describe('link dialog in the writing view', () => {
+  /** Opens the writing view on the named parser fixture, selects raw bytes `from`..`to` and opens Insert link. */
+  async function openLink(name: string, from: number, to = from) {
+    const { body, projection } = projectionFixture(name)
+    parsed.projection = projection
+    const wrapper = mountEditor({}, { body, visual: true })
+    await flushPromises()
+    expect(wrapper.findComponent(VisualDocument).vm.restoreSelection({ anchor: from, head: to, affinity: 'after' })).toBe(true)
+    await wrapper.get('button[aria-label="Insert link"]').trigger('click')
+    await flushPromises()
+    const fields = wrapper.findAll('form input')
+    return { wrapper, body, session: wrapper.props('session') as SourceSession, text: fields[0]!, url: fields[1]! }
+  }
+  async function confirm(wrapper: VueWrapper) { await wrapper.get('form').trigger('submit'); await flushPromises() }
+  /** Installs the parser's projection of the session's current body, as the parse would. */
+  async function parse(session: SourceSession, name: string) {
+    const { body, projection } = projectionFixture(name)
+    expect(session.snapshot().document.body).toBe(body)
+    parsed.current!.value = { ...projection, revision: session.snapshot().revision }
+    await flushPromises()
+  }
+  const refusal = 'This change needs Typst source. Open Typst to edit it.'
+
+  it('shows the selected text as written and links it without adding an escape', async () => {
+    const { wrapper, session, text, url } = await openLink('escaped-at-address', 5, 14)
+    expect((text.element as HTMLInputElement).value).toBe('me@x.com')
+    await url.setValue('mailto:me@x.com')
+    await confirm(wrapper)
+    expect(session.snapshot().document.body).toBe('Mail #link("mailto:me@x.com")[me\\@x.com] today')
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  it('links the text typed in the field in place of the selection', async () => {
+    const { wrapper, session, text, url } = await openLink('escaped-at-address', 5, 14)
+    await text.setValue('C# guide')
+    await url.setValue('https://example.test/guide')
+    await confirm(wrapper)
+    // The new text is linked once its parse has arrived.
+    expect(wrapper.find('form').exists()).toBe(true)
+    await parse(session, 'escaped-hash-replacing-address')
+    expect(session.snapshot().document.body).toBe('Mail #link("https://example.test/guide")[C\\# guide] today')
+  })
+
+  it('inserts a link with its text at the caret', async () => {
+    const { wrapper, session, text, url } = await openLink('two-paragraphs', 5)
+    expect((text.element as HTMLInputElement).value).toBe('')
+    await text.setValue(' the notes')
+    await url.setValue('https://example.test')
+    await confirm(wrapper)
+    await parse(session, 'text-typed-after-first')
+    expect(session.snapshot().document.body).toBe('First#link("https://example.test")[ the notes]\n\nSecond')
+  })
+
+  it.each([
+    ['a bold edge', 'bold-in-paragraph', (body: string) => [body.indexOf('d*'), body.indexOf(' ef') + 2]],
+    ['a paragraph break', 'two-paragraphs', () => [3, 9]],
+    ['a picture', 'media-edit-text-after', (body: string) => [body.indexOf('\na\n') + 1, body.lastIndexOf('b') + 1]],
+  ])('refuses a selection across %s and leaves the text as it was', async (_, name, span) => {
+    const { body } = projectionFixture(name)
+    const [from, to] = span(body) as [number, number]
+    const { wrapper, session, url } = await openLink(name, from, to)
+    await url.setValue('https://example.test')
+    await confirm(wrapper)
+    expect(session.snapshot().document.body).toBe(body)
+    expect(wrapper.findAll('[role="status"]').map(status => status.text())).toContain(refusal)
+  })
+})

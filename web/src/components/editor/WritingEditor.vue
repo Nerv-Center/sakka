@@ -60,8 +60,12 @@ async function command(id: string) {
   if (id === 'image') { imageNames.value = postImages(); modal.value = 'image'; return }
   if (id === 'video') { modal.value = 'video'; return }
   if (id === 'link') {
-    const body = session.snapshot().document.body, coordinates = createCoordinates(body), a = coordinates.rawByteToUtf16(remembered.anchor), b = coordinates.rawByteToUtf16(remembered.head)
-    linkText.value = typeof a === 'number' && typeof b === 'number' ? body.slice(Math.min(a, b), Math.max(a, b)) : ''
+    // The writing view shows the selected text as the writer reads it; the Typst view shows the selected source.
+    if (mode.value === 'visual') linkText.value = visual.value?.selectedText() ?? ''
+    else {
+      const body = session.snapshot().document.body, coordinates = createCoordinates(body), a = coordinates.rawByteToUtf16(remembered.anchor), b = coordinates.rawByteToUtf16(remembered.head)
+      linkText.value = typeof a === 'number' && typeof b === 'number' ? body.slice(Math.min(a, b), Math.max(a, b)) : ''
+    }
     linkUrl.value = 'https://'; linkError.value = ''; modal.value = 'link'; return
   }
   if (mode.value === 'visual') {
@@ -86,9 +90,12 @@ function sourceParagraph() {
   const result = session.transact({ baseRevision: snapshot.revision, origin: 'toolbar', edits: [{ range: { from: at, to: at + prefix.length }, expected: prefix, insert: '' }], selection: remembered, historyGroup: `paragraph:${snapshot.revision}` })
   if (result.kind === 'rejected') editRejected(result)
 }
-function insertLink() {
+async function insertLink() {
   const encoded = encodeTableInput({ header: false, rows: [[[ { kind: 'link', href: linkUrl.value, children: [{ kind: 'text', text: linkText.value }] } ]]] })
   if ('code' in encoded || !linkText.value) { linkError.value = t('link.invalid'); return }
+  // In the writing view the link goes through its planners, so escapes, marks, paragraph breaks and pictures in the
+  // selection are kept or the link is refused; a refusal is reported by the view.
+  if (mode.value === 'visual') { if (await visual.value?.link(linkUrl.value, linkText.value) && active) modal.value = null; return }
   const session = props.session, snapshot = session.snapshot(), coordinates = createCoordinates(snapshot.document.body)
   const from = Math.min(remembered.anchor, remembered.head), to = Math.max(remembered.anchor, remembered.head), a = coordinates.rawByteToUtf16(from), b = coordinates.rawByteToUtf16(to)
   if (typeof a !== 'number' || typeof b !== 'number') return
