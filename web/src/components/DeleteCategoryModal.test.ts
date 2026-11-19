@@ -1,0 +1,22 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import type { PostEntry } from '@/api/types'
+import DeleteCategoryModal from './DeleteCategoryModal.vue'
+
+vi.mock('@/api/client', () => ({ listCategories: vi.fn(async () => []) }))
+enableAutoUnmount(afterEach)
+const status = (state: 'published' | 'draft') => ({ state, scheduledFor: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
+const post = (slug: string, fields: Partial<PostEntry>) => ({ slug, title: slug, summary: null, date: '2026-01-01', tags: [], draft: false, sticky: false,
+  content_type: 'post', publish_at: null, visibility: 'public', parent_category: null, parent_slug: null, license: null, cover: null, ...fields })
+
+it('badges only posts that are drafts, not a published post with a saved change', async () => {
+  const wrapper = mount(DeleteCategoryModal, {
+    props: { category: { slug: 'general', name: 'General', post_count: 2 } as never, spaces: [], currentSpace: 'example',
+      posts: [post('live', { draft: true, status: status('published') }), post('unpublished', { draft: true, status: status('draft') })] as never },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { BaseModal: { template: '<div><slot /><slot name="footer" /></div>' }, SearchSelect: true } } })
+  await flushPromises()
+  const rows = wrapper.findAll('label').filter(row => row.text().includes('2026-01-01'))
+  expect(rows.map(row => [row.text().split('2026')[0]!.trim(), row.text().includes('Draft')])).toEqual([['live', false], ['unpublished', true]])
+})

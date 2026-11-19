@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { CategoryInfo, PostInfo, SpaceInfo } from '@/api/types'
+import type { CategoryInfo, PostEntry, PostInfo, SpaceInfo } from '@/api/types'
 import { listCategories } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './ui/BaseModal.vue'
+import { postStatus } from '@/utils/post-status'
 
 const props = defineProps<{
   category: CategoryInfo
-  posts: PostInfo[]
+  posts: (PostInfo & Pick<PostEntry, 'status'>)[]
   spaces: SpaceInfo[]
   currentSpace: string
   loading?: boolean
@@ -128,7 +129,7 @@ function handleConfirm() {
           <span class="text-sm text-admin-fg truncate flex-1">{{ post.title }}</span>
           <span class="text-[10px] text-admin-muted whitespace-nowrap">{{ post.date }}</span>
           <span
-            v-if="post.draft"
+            v-if="postStatus(post) === 'draft'"
             class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
           >{{ t('components.deleteCategoryModal.draft') }}</span>
         </label>
