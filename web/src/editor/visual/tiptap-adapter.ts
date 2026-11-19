@@ -8,7 +8,7 @@ import { isTable } from './table-projection'
 import type { Editor } from '@tiptap/core'
 import { modKey } from './shortcut-keys'
 import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
 import { present, presentMarks, type VisualBlock, type VisualFrame, type VisualRun } from './tiptap-presentation'
@@ -62,8 +62,8 @@ export interface VisualEditorAdapter {
   mediaState(block: number): MediaControlState | undefined
   /** Resolves once the installed view is at the session's revision and no composition runs; at once when it already is. */
   current(): Promise<void>
-  /** Focuses the view, or once the pending parse makes it editable again. */
-  focus(): void
+  /** Focuses the view, or once the pending parse makes it editable again; `'start'` first puts the caret at the start of the body. */
+  focus(at?: 'start'): void
 }
 export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void; pasteMode?: () => PasteMode
   /** Files pasted as files, and the raw offset after the block holding the caret, where they go. */
@@ -708,7 +708,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     current: () => destroyed || isCurrent() ? Promise.resolve() : new Promise(resolve => behind.push(resolve)),
     table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
     settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
-    focus() { if (editor.isEditable) view.focus(); else refocus = true },
+    focus(at) {
+      if (at === 'start' && !composition) originalDispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)).scrollIntoView())
+      if (editor.isEditable) view.focus(); else refocus = true
+    },
     restoreSelection(selected) {
       if (composition) return false
       const transaction = editor.state.tr

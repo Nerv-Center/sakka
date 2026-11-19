@@ -2,18 +2,30 @@
 import type { PostEditableMetadata } from '../../editor/visual/document-types'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
 defineProps<{ metadata: PostEditableMetadata; category: string; readingMinutes: number }>()
-const emit = defineEmits<{ edit: [patch: Partial<PostEditableMetadata>]; settings: []; history: [redo: boolean] }>()
+const emit = defineEmits<{ edit: [patch: Partial<PostEditableMetadata>]; settings: []; history: [redo: boolean]; body: [] }>()
 const { t } = usePostPageI18n()
 function input(key: 'title' | 'summary', event: Event) {
   if ((event as InputEvent).isComposing) return
-  emit('edit', { [key]: (event.target as HTMLTextAreaElement).value })
+  const field = event.target as HTMLTextAreaElement
+  // A title is one line: pasted or dropped line breaks become spaces.
+  if (key === 'title' && /[\r\n]/.test(field.value)) {
+    const flatten = (text: string) => text.replace(/\r\n|[\r\n]/g, ' ')
+    const caret = flatten(field.value.slice(0, field.selectionStart)).length
+    field.value = flatten(field.value); field.setSelectionRange(caret, caret)
+  }
+  emit('edit', { [key]: field.value })
+}
+function titleKey(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.isComposing) return
+  event.preventDefault()
+  emit('body')
 }
 function undo(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); emit('history', event.shiftKey || event.key.toLowerCase() === 'y') } }
 </script>
 <template>
   <header class="manuscript-head" @keydown="undo">
     <p class="article-kicker">{{ category }}</p>
-    <textarea :value="metadata.title" class="article-title" rows="1" :aria-label="t('manuscript.title')" :placeholder="t('manuscript.titlePlaceholder')" spellcheck="true" @input="input('title', $event)" @compositionend="input('title', $event)"></textarea>
+    <textarea :value="metadata.title" class="article-title" rows="1" :aria-label="t('manuscript.title')" :placeholder="t('manuscript.titlePlaceholder')" spellcheck="true" @keydown="titleKey" @input="input('title', $event)" @compositionend="input('title', $event)"></textarea>
     <textarea :value="metadata.summary" class="article-summary" rows="2" :aria-label="t('manuscript.summary')" :placeholder="t('manuscript.summaryPlaceholder')" spellcheck="true" @input="input('summary', $event)" @compositionend="input('summary', $event)"></textarea>
     <div class="article-byline"><span v-if="metadata.byline">{{ t('manuscript.by', { byline: metadata.byline }) }}</span><span>{{ t('manuscript.readingTime', { n: readingMinutes }) }}</span><button @click="emit('settings')">{{ t('manuscript.settings') }}<span class="i-carbon-chevron-down" aria-hidden="true"></span></button></div>
     <div class="manuscript-rule"></div>

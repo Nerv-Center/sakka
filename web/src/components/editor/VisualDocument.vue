@@ -239,7 +239,7 @@ defineExpose({ composing, run, link,
   restoreSelection: (selection: RawSelection) => bridge?.restoreSelection(selection) ?? false,
   undo: () => bridge?.undo() ?? false,
   redo: () => bridge?.redo() ?? false,
-  focus: () => { if (bridge) bridge.focus(); else editor.value?.view.focus() },
+  focus: (at?: 'start') => { if (bridge) bridge.focus(at); else editor.value?.view.focus() },
 })
 </script>
 

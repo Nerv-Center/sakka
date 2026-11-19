@@ -211,7 +211,12 @@ function replaceImage(item: MediaItem) {
 }
 async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
-function focus() { if (mode.value === 'source') source.value?.focus(); else visual.value?.focus() }
+/** Focuses the active view; `'start'` puts the caret at the start of the body. */
+function focus(at?: 'start') {
+  if (mode.value === 'visual') { visual.value?.focus(at); return }
+  if (at === 'start') source.value?.restoreSelection({ anchor: 0, head: 0, affinity: 'after' })
+  source.value?.focus()
+}
 onBeforeUnmount(() => { active = false; stopSession(); parser.dispose(); trackImage(undefined) })
 defineExpose({ selection, settled, composing, undo: () => { void command('undo') }, redo: () => { void command('redo') }, focus })
 </script>

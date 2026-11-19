@@ -93,6 +93,15 @@ describe('canonical-source visual editor bridge', () => {
     expect(editor.state.selection.eq(selected)).toBe(true)
     expect(editor.state.doc.child(0).firstChild?.marks.map(mark => mark.type.name)).toEqual(['bold'])
   })
+  it('focuses with the caret at the start of the body when asked', () => {
+    const { editor, bridge } = fixture('Hello')
+    select(editor, 4)
+    bridge.focus('start')
+    expect(bridge.selection()).toEqual({ anchor: 0, head: 0, affinity: 'after' })
+    expect(editor.view.hasFocus()).toBe(true)
+    type(editor, 'X')
+    expect(editor.state.doc.textContent).toBe('XHello')
+  })
   it('uses paragraph and forced-break source syntax for Enter and Shift+Enter', () => {
     const paragraph = fixture('ab'), line = fixture('ab')
     select(paragraph.editor, 2); key(paragraph.editor, 'Enter')

@@ -613,7 +613,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
           </div>
         </template>
         <template #head>
-          <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="openSettings" @history="$event ? writing?.redo() : writing?.undo()" />
+          <ManagedManuscriptHead :metadata="document.metadata" :category="category" :reading-minutes="Math.max(1, Math.ceil(words / 200))" @edit="editMetadata" @settings="openSettings" @history="$event ? writing?.redo() : writing?.undo()" @body="writing?.focus('start')" />
         </template>
       </WritingEditor>
       <template v-else>
