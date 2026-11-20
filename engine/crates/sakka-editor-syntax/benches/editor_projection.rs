@@ -1,5 +1,10 @@
 //! Reproducible parser/projection costs on the same representative source.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "benchmark code; a failed setup should abort the run"
+)]
+
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use sakka_editor_syntax::{ByteRange, EditorSource, RawEdit};
 use std::hint::black_box;

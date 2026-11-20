@@ -327,7 +327,9 @@ fn block(
     }
     let body = match role {
         BlockRole::Heading => {
-            let heading = node.cast::<ast::Heading>().unwrap();
+            let heading = node
+                .cast::<ast::Heading>()
+                .expect("the heading role is given only to Heading nodes");
             let level = heading.depth().get();
             if level > 3 {
                 opaque(nodes, from, to);
@@ -342,10 +344,15 @@ fn block(
                 details.number = item.number();
                 item.body().to_untyped()
             } else {
-                node.cast::<ast::ListItem>().unwrap().body().to_untyped()
+                node.cast::<ast::ListItem>()
+                    .expect("the list item role is given only to list and enum items")
+                    .body()
+                    .to_untyped()
             }
         }
-        BlockRole::Quote => call_body(node, "quote").unwrap().to_untyped(),
+        BlockRole::Quote => call_body(node, "quote")
+            .expect("the quote role is given only when the quote call has a body")
+            .to_untyped(),
         BlockRole::Rule | BlockRole::Table | BlockRole::Media => unreachable!(),
     };
     let Some(content) = locate(node, to - node.len(), body).map(|from| ByteRange {
@@ -420,7 +427,11 @@ fn finish(
         && matches!(&builder.runs[0], InlineNode::Text { range, maps, marks, .. }
         if *range == content && marks.is_empty() && maps.len() == 1 && maps[0].kind == MapKind::Identity);
     let text = if compact {
-        let InlineNode::Text { text, .. } = builder.runs.pop().unwrap() else {
+        let InlineNode::Text { text, .. } = builder
+            .runs
+            .pop()
+            .expect("compact holds only when there is exactly one run")
+        else {
             unreachable!()
         };
         text
