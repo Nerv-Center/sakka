@@ -360,6 +360,10 @@ pub(crate) fn read_response(
         2 => 0,
         _ => return Err(invalid("Invalid compiler result type")),
     };
+    #[allow(
+        clippy::unwrap_in_result,
+        reason = "the header is 17 bytes, so bytes 9 to 16 are exactly 8"
+    )]
     let length = u64::from_be_bytes(header[9..].try_into().expect("fixed header"));
     if length > limit as u64 {
         return Err(CompileError::OutputLimit);

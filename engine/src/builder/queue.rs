@@ -94,6 +94,10 @@ impl BuildQueue {
     /// Capacity is checked before adding any work to the queue.
     pub fn start_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
         let mut requests = self.requests.lock().unwrap();
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a u64 counter that grows by one per build request cannot reach its maximum"
+        )]
         let ticket = requests
             .next
             .checked_add(1)
@@ -110,6 +114,10 @@ impl BuildQueue {
     /// requested either way; `None` means its result is not tracked.
     pub fn build_background_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
         let mut requests = self.requests.lock().unwrap();
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a u64 counter that grows by one per build request cannot reach its maximum"
+        )]
         let ticket = requests
             .next
             .checked_add(1)

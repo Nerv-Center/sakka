@@ -288,7 +288,7 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
     use std::process::Command;
 
     let check = Command::new("cjxl").arg("--version").output();
-    if check.is_err() || !check.unwrap().status.success() {
+    if !check.is_ok_and(|output| output.status.success()) {
         return Ok(None);
     }
 

@@ -1,3 +1,7 @@
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use super::*;
 use std::{
     collections::VecDeque,

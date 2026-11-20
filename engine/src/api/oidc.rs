@@ -232,7 +232,7 @@ fn validate_id_token(
     let exp = claims["exp"].as_u64().ok_or("id_token missing exp")?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .map_err(|e| format!("system clock is set before 1970: {e}"))?
         .as_secs();
     if exp + 60 < now {
         return Err(format!("id_token expired: exp={exp}, now={now}"));

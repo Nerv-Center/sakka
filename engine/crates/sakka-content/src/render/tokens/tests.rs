@@ -1,3 +1,7 @@
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use super::*;
 
 // The real vanilla-base token file, embedded at compile time.
