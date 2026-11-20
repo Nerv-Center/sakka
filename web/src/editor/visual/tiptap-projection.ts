@@ -85,6 +85,8 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
   const index = children.indexOf(selected)
   const before = children.slice(0, index).map(child), after = children.slice(index + 1).map(child)
   if (intent.kind === 'heading') {
+    // A heading made a paragraph may also gain an escape and a line break; its blocks come from the parse.
+    if (edits.length !== 1) return undefined
     const result = node(active), prefix = edits[0]!
     result.contentRange = { from: point((active.contentRange ?? active.range).from, 1), to: point((active.contentRange ?? active.range).to, 1) }
     if (intent.level) {

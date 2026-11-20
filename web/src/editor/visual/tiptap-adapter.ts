@@ -500,6 +500,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (destroyed || composition) return false
     const selected = editor.state.selection
     if (command.kind === 'inlineMark' && command.mark !== 'code') return format(command.mark, command.action, selected.from, selected.to)
+    if (command.kind === 'heading' && command.level === 0) {
+      const block = frame.blocks.find(entry => entry.from < selected.from && selected.to < entry.to), node = block && frame.projection.nodes[block.node]
+      if (node?.kind === 'editable' && node.role === 'heading') return unstyle(block!.node, selection())
+    }
     const item = findRun(frame, selected.from, selected.to)
     if (!item) { report('unsupported_edit'); return false }
     if (item.table && command.kind === 'paragraph') command = { kind: 'break' }
@@ -647,6 +651,16 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if ('kind' in planned) return transactOutside({ ...planned, revision: snapshot.revision })
     return transactOutside(closeTransaction(opened, planned) ?? { kind: 'rejected', revision: snapshot.revision, code: 'unsupported_edit' })
   }
+  /**
+   * Makes heading or quote `block` a plain paragraph, for Backspace at the start of the document and
+   * the Paragraph style. The writer's selection, when given, stays on the same text.
+   */
+  function unstyle(block: number, writer?: RawSelection): boolean {
+    if (destroyed || composition) return false
+    const plan = planUnstyle(frame.projection, block, session.snapshot(), `visual-command:${++sequence}`)
+    if (!('kind' in plan) && writer) plan.selectionAfter = { anchor: mapRawOffset(writer.anchor, plan.edits, 'after'), head: mapRawOffset(writer.head, plan.edits, 'after'), affinity: writer.affinity }
+    return transactOutside(plan)
+  }
   function transactOutside(plan: DocumentTransaction | EditRejected): boolean {
     if ('kind' in plan) { options.onRejected?.(plan); return false }
     session.closeHistoryGroup(); remember(session.snapshot().document.body, frame.projection)
@@ -741,7 +755,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
         event.preventDefault()
         if (edit === 'select') selectNeighbour(backward)
         else if (edit === 'none') return true
-        else if ('kind' in edit) transactOutside(planUnstyle(frame.projection, edit.block, session.snapshot(), `visual-range:${++sequence}`))
+        else if ('kind' in edit) unstyle(edit.block)
         else { sequence++; commitRange(edit) }
         return true
       }

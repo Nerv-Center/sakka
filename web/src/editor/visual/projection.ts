@@ -1,4 +1,5 @@
 import { paragraphEdit } from './paragraph-edit'
+import { unstyleEdits } from './block-unstyle'
 import { closeTransaction, emptyBlockAt, intoOpened, openBlock, openProjection } from './paragraph-opening'
 import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { editMapper, flattenTables, isTable } from './table-projection'
@@ -165,6 +166,10 @@ export function planVisualEdit(projection: Projection, intent: VisualIntent, ses
   }
   if (intent.kind === 'heading') {
     if (node.role !== undefined && node.role !== 'heading') return reject('unsupported_edit')
+    if (intent.level === 0 && node.role === 'heading') {
+      const unstyled = unstyleEdits(session.document.body, node)
+      return unstyled ? transaction(unstyled) : reject('unsupported_edit')
+    }
     const prefix = node.prefixRange ?? point(node.range.from)
     const original = decoder.decode(raw.subarray(prefix.from, prefix.to))
     const whitespace = node.role === 'heading' ? original.slice(node.level) : ' '

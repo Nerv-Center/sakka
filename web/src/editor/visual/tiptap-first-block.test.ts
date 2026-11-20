@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Selection } from '@tiptap/pm/state'
+import { Selection, TextSelection } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/core'
 import { destroyFixtures, fixture, key } from './tiptap-adapter-test-support'
 import { parseBody } from './syntax-test-parser'
@@ -69,5 +69,34 @@ describe('Backspace at the start of a styled first block', () => {
     backspaceAtStart(editor)
     expect(body()).toBe('plain')
     expect(rejected).not.toHaveBeenCalled()
+  })
+})
+
+describe('the Paragraph style on a heading', () => {
+  /** Paragraph from the style control with the caret after the heading's first character. */
+  function setParagraph(editor: Editor, bridge: ReturnType<typeof open>['bridge']) {
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 2)))
+    return bridge.run({ kind: 'heading', level: 0 })
+  }
+  it.each([
+    ['text that starts like a list item', '== - x', '\\- x', ['paragraph']],
+    ['text on the very next line', '== Intro\nSome text', 'Intro\n\nSome text', ['paragraph', 'paragraph']],
+    ['a heading after another paragraph', 'Lead\n\n= Intro\nSome text', 'Lead\n\nIntro\n\nSome text', ['paragraph', 'paragraph', 'paragraph']],
+  ])('keeps %s as written', (_, start, after, blocks) => {
+    const { editor, bridge, reparse, body, rejected } = open(start)
+    if (start.startsWith('Lead')) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 9)))
+    else editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 2)))
+    expect(bridge.run({ kind: 'heading', level: 0 })).toBe(true)
+    expect(body()).toBe(after)
+    reparse()
+    expect(drawn(editor)).toEqual(blocks)
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('keeps the caret where it was in the text', () => {
+    const { editor, bridge, reparse, body } = open('== Title')
+    expect(setParagraph(editor, bridge)).toBe(true)
+    reparse()
+    editor.view.dispatch(editor.state.tr.insertText('X'))
+    expect(body()).toBe('TXitle')
   })
 })
