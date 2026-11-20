@@ -148,7 +148,9 @@ fn creation_identity() -> Result<(u32, u32)> {
 
 fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
     ensure!(
-        bytes.len() >= 4 && (bytes.len() - 4) % 8 == 0 && bytes[..4] == 2_u32.to_le_bytes(),
+        bytes.len() >= 4
+            && (bytes.len() - 4).is_multiple_of(8)
+            && bytes[..4] == 2_u32.to_le_bytes(),
         "Invalid default ACL"
     );
     let has_mask = bytes[4..]
