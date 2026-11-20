@@ -1,5 +1,7 @@
 import { TYPST_INSERTIONS } from '../typstInsertions'
 import { createCoordinates } from './source-coordinates'
+import { afterBlock, breaksBefore } from './block-lines'
+import { rawBytes } from './raw-text'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession, SourceSnapshot } from './document-types'
 import type { RawEdit } from './types'
 
@@ -50,6 +52,17 @@ export function planSourceCommand(command: SourceCommand, selection: RawSelectio
       const at = coordinates.rawUtf16ToByte(lineStart)
       if (typeof at !== 'number') return reject('invalid_boundary')
       edits = [{ range: { from: at, to: at }, expected: '', insert: insertion.prefix }]; after = at + size(insertion.prefix)
+    } else if (insertion.snippet && insertion.atLineStart) {
+      // A block call such as a divider goes on lines of its own with a blank line on each side: text before the
+      // caret on its line keeps its paragraph, and text after it becomes the paragraph after the block.
+      const eol = coordinates.paragraphSeparator(from)
+      if (typeof eol !== 'string') return reject('invalid_boundary')
+      const raw = rawBytes(body), marker = insertion.snippet.indexOf('$0')
+      const block = insertion.snippet.replace('$0', '').replace(/(?:\r\n|\n|\r)+$/, '')
+      const lead = eol.repeat(2 - breaksBefore(raw, from)), { tail, skip } = afterBlock(raw, from, eol)
+      const insert = lead + block + tail
+      edits = [{ range: { from, to: from }, expected: '', insert }]
+      after = marker < 0 ? from + size(insert) + skip : from + size(lead + block.slice(0, marker))
     } else if (insertion.snippet) {
       const marker = insertion.snippet.indexOf('$0'), insert = insertion.snippet.replace('$0', '')
       edits = [{ range: { from, to: from }, expected: '', insert }]

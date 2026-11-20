@@ -28,15 +28,16 @@ describe('a block command with the caret in a list item ends the list there', ()
   })
   it('replaces a list holding only an empty item', () => {
     expect(run('- ', 'quote', 2)).toEqual({ body: '#quote[]', caret: 7 })
-    expect(run('- ', 'hr', 2)?.body).toBe(RULE)
+    expect(run('- ', 'hr', 2)).toEqual({ body: `${RULE}\n\n`, caret: 21 })
   })
   it('goes after an item with text in the middle of a list', () => {
     expect(run('- a\n- b\n- c', 'hr', 7)?.body).toBe(`- a\n- b\n\n${RULE}\n\n- c`)
     expect(run('- a\n- b\n- c', 'quote', 6)).toEqual({ body: '- a\n- b\n\n#quote[]\n\n- c', caret: 16 })
   })
-  it('goes after the last item', () => {
-    expect(run('- a\n- b', 'hr', 7)?.body).toBe(`- a\n- b\n\n${RULE}`)
-    expect(run('- a\n- b\n\nAfter', 'hr', 7)?.body).toBe(`- a\n- b\n\n${RULE}\n\nAfter`)
+  it('goes after the last item, with the caret at the start of what follows it', () => {
+    // At the end of the body an empty paragraph follows the divider to hold the caret.
+    expect(run('- a\n- b', 'hr', 7)).toEqual({ body: `- a\n- b\n\n${RULE}\n\n`, caret: 30 })
+    expect(run('- a\n- b\n\nAfter', 'hr', 7)).toEqual({ body: `- a\n- b\n\n${RULE}\n\nAfter`, caret: 30 })
   })
   it('writes a Typst block on lines of its own', () => {
     expect(run('- a\n- b', 'codeblock', 3)).toEqual({ body: '- a\n\n```\n\n```\n\n- b', caret: 8 })

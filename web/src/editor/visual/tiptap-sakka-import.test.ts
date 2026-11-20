@@ -246,7 +246,8 @@ describe('the sakka.typ import in the writing view', () => {
   it('a toolbar command goes through the import guard', () => {
     const start = `${IMPORT}\n\nText`, { bridge, body, rejected } = open(start)
     const end = bytes(IMPORT)
-    expect(bridge.sourceCommand({ kind: 'snippet', id: 'hr' }, { anchor: end, head: end, affinity: 'after' })).toBe(false)
+    // Quote writes at the caret, here on the import's line; Divider would go on lines of its own below it.
+    expect(bridge.sourceCommand({ kind: 'snippet', id: 'quote' }, { anchor: end, head: end, affinity: 'after' })).toBe(false)
     expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
     expect(body()).toBe(start)
   })

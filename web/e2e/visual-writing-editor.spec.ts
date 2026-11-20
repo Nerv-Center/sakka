@@ -357,6 +357,26 @@ test('Divider in the middle item of a list ends the list there and draws a divid
   await expect(body).toBeEditable()
 })
 
+for (const [name, enter] of [['at the end of a paragraph', false], ['in the empty paragraph Enter opens at the end of the body', true]] as const) {
+  test(`Divider ${name} draws a divider, and text typed after it goes in a paragraph after it`, async ({ page }) => {
+    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+    await observeSyntaxReplies(page)
+    await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('First')}`)
+    const body = page.getByRole('textbox', { name: 'Document body' })
+    const source = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+    await expect(body).toBeEditable(); await waitForSyntax(page)
+    await body.locator('p', { hasText: 'First' }).click(); await page.keyboard.press('End')
+    if (enter) { await page.keyboard.press('Enter'); await waitForSyntax(page) }
+    await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Divider', exact: true }).click()
+    await waitForSyntax(page)
+    await page.keyboard.insertText('Next')
+    await expect.poll(source).toBe('First\n\n#line(length: 100%)\n\nNext')
+    await expect.poll(() => body.evaluate(element => [...element.children].map(child => child.tagName))).toEqual(['P', 'HR', 'P'])
+    await expect(body.locator('[data-source-opaque]')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+}
+
 test('Divider and Quote in a list made with the toolbar keep one blank line on each side', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   await observeSyntaxReplies(page)
