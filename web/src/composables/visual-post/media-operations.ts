@@ -1,6 +1,6 @@
 import { listSpaceMedia } from '../../api/media'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from '../../api/media-upload'
-import { HttpError, SignedOutError } from '../../api/http-error'
+import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaKind, type MediaUpload } from '../../editor/visual/editor-host'
 import { MEDIA_TYPE_EXTENSIONS, UPLOAD_EXTENSIONS, VIDEO_EXTENSIONS } from '../../utils/media-extensions'
 import { byteSize } from '../../editor/visual/raw-text'
@@ -88,6 +88,7 @@ function fileStem(prefix: string): string {
 
 function uploadError(error: unknown): MediaUploadError {
   if (error instanceof MediaUploadError) return error
+  if (error instanceof UserChangedError) return new MediaUploadError('user_changed')
   if (error instanceof SignedOutError) return new MediaUploadError('signed_out')
   if (error instanceof HttpError) {
     if (error.status === 504) return new MediaUploadError('timed_out')

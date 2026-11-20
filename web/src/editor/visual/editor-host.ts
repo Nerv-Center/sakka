@@ -24,12 +24,13 @@ export type MediaUpload = { file: File; name?: string; onProgress?(loaded: numbe
  * Why an upload failed:
  * - `too_large`, `unsupported_type`: the host's own checks before any request, or a 413 or 415 from a host that sends them;
  * - `signed_out`: a 401;
+ * - `user_changed`: a 401 because another user is signed in;
  * - `name_taken`: a 409;
  * - `timed_out`: a 504;
  * - `no_response`: a network failure;
  * - `server`: any other refusal, with the host's message in `detail`.
  */
-export type MediaUploadErrorCode = 'too_large' | 'signed_out' | 'name_taken' | 'unsupported_type' | 'timed_out' | 'no_response' | 'server'
+export type MediaUploadErrorCode = 'too_large' | 'signed_out' | 'user_changed' | 'name_taken' | 'unsupported_type' | 'timed_out' | 'no_response' | 'server'
 /** Why an upload failed; `detail` is the server's message when the code alone does not say. */
 export class MediaUploadError extends Error {
   constructor(readonly code: MediaUploadErrorCode, readonly detail?: string) {
