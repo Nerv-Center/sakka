@@ -38,7 +38,7 @@ const BLOCKS = new Set([
   'HTML', 'LEGEND', 'LI', 'MAIN', 'MENU', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD',
   'TFOOT', 'TH', 'THEAD', 'TR', 'UL',
 ])
-const HTML_SPACE = /[ \t\n\r\f ]+/g
+const HTML_SPACE = /[ \t\n\r\f\u00a0]+/g
 
 /** Whether clipboard text or HTML is over the paste limit, and so must not be parsed. */
 export function overPasteLimit(value: string): boolean {

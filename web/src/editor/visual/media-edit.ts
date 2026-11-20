@@ -18,7 +18,7 @@ const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: t
 const size = (text: string) => encoder.encode(text).length
 const aligns: readonly string[] = ['left', 'center', 'right'], fits: readonly string[] = ['contain', 'cover', 'stretch'], scalings: readonly string[] = ['smooth', 'pixelated']
 // Every line break Typst's lexer knows; a caption is one line of content.
-const lineBreak = /[\n\r\u000b\u000c\u0085\u2028\u2029]/
+const lineBreak = /[\n\r\v\f\u0085\u2028\u2029]/
 // A list, enum or term marker at a line start, followed by a space, a tab or the line's end.
 const itemMarker = /^(?:[-+/]|[0-9]+\.)(?:[ \t]|$)/
 const whitespace = (byte: number | undefined) => byte === 32 || byte === 9 || byte === 10 || byte === 13

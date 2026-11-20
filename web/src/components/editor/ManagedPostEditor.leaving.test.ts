@@ -351,7 +351,7 @@ it('closing the editor during the sign-out question answers only once its last c
   hoisted.transport = vi.fn()
   vi.stubGlobal('confirm', vi.fn(() => true))
   const storage = memoryStorage()
-  let held: Promise<void> | undefined
+  let held = Promise.resolve()
   hoisted.storage = () => ({ ...storage, async write(key, value, update) { await held; return storage.write(key, value, update) } })
   const { wrapper, owner } = await mountEditor()
   owner.editMetadata({ summary: 'Stalls by the river' }); await owner.flushRecovery()

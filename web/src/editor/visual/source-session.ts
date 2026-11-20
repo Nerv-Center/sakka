@@ -222,7 +222,7 @@ function difference(before: string, after: string): RawEdit[] {
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
-const NON_ASCII = /[^\x00-\x7f]/
+const NON_ASCII = /[\u0080-\uffff]/
 /** Byte accounting also rejects lone surrogates, without building coordinate maps or encoded buffers. */
 function checkedBytes(value: string): number | undefined {
   if (!NON_ASCII.test(value)) return value.length

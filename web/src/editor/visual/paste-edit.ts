@@ -24,8 +24,9 @@ const same = (a: ByteRange, b: ByteRange) => a.from === b.from && a.to === b.to
 const contentOf = (node: EditableNode) => node.contentRange ?? node.range
 const LIST_CAPABILITIES: ProjectionCapability[] = ['replace', 'paragraph', 'break', 'inlineMark', 'link']
 /** Characters at which Typst ends a line: vertical tab, form feed, next line, line and paragraph separators. */
-const LINE_ENDS = /[\u000b\u000c\u0085\u{2028}\u{2029}]/u
+const LINE_ENDS = /[\v\f\u0085\u{2028}\u{2029}]/u
 /** Every other C0 control character except tab, line feed and carriage return. */
+// eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u0008\u000e-\u001f]/g
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
 class Refused extends Error {}
