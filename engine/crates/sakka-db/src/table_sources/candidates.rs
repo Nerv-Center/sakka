@@ -511,10 +511,10 @@ async fn check_bindings(
         if b.resolution == BindingResolution::Unresolved {
             continue;
         }
-        if let SourceTarget::Post { post_id } = target {
-            if retained(tx, post_id, b, &mut sources).await? {
-                continue;
-            }
+        if let SourceTarget::Post { post_id } = target
+            && retained(tx, post_id, b, &mut sources).await?
+        {
+            continue;
         }
         let row:Option<CandidateRow>=sqlx::query_as(sq("SELECT owner_id,space_slug,post_id,draft_session_id,binding_id,connection_id,connection_revision,starting_id,starting_hash,csv_utf8,sha256,fetched_at,expires_at FROM table_source_candidates WHERE id=$1 AND owner_id=$2 AND space_slug=$3")).bind(&b.snapshot.id).bind(actor).bind(space).fetch_optional(&mut **tx).await?;
         let row = row.ok_or(CandidateError::Denied)?;

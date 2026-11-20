@@ -535,30 +535,24 @@ pub async fn ingest_from_filesystem(
                 continue;
             }
 
-            let (cat_name, cat_desc, cat_icon, cat_color) = if let Some(read) = cat_config {
-                if let Some(content) = read {
-                    if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
-                        let t = cfg.as_table().cloned().unwrap_or_default();
-                        (
-                            t.get("name")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(&cat_slug)
-                                .to_string(),
-                            t.get("description")
-                                .and_then(|v| v.as_str())
-                                .map(String::from),
-                            t.get("icon")
-                                .and_then(|v| v.as_str())
-                                .filter(|s| s.contains('.') && s.is_ascii())
-                                .map(String::from),
-                            t.get("color").and_then(|v| v.as_str()).map(String::from),
-                        )
-                    } else {
-                        (cat_slug.clone(), None, None, None)
-                    }
-                } else {
-                    (cat_slug.clone(), None, None, None)
-                }
+            let (cat_name, cat_desc, cat_icon, cat_color) = if let Some(Some(content)) = cat_config
+                && let Ok(cfg) = toml::from_str::<toml::Value>(&content)
+            {
+                let t = cfg.as_table().cloned().unwrap_or_default();
+                (
+                    t.get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&cat_slug)
+                        .to_string(),
+                    t.get("description")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    t.get("icon")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| s.contains('.') && s.is_ascii())
+                        .map(String::from),
+                    t.get("color").and_then(|v| v.as_str()).map(String::from),
+                )
             } else {
                 (cat_slug.clone(), None, None, None)
             };
