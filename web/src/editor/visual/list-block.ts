@@ -9,6 +9,7 @@
 import { TYPST_INSERTIONS } from '../typstInsertions'
 import { createCoordinates } from './source-coordinates'
 import { byteSize, rawBytes } from './raw-text'
+import { breaksAfter, breaksBefore } from './block-lines'
 import type { DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { SourceCommand } from './source-commands'
 import type { EditableNode, Projection } from './types'
@@ -37,34 +38,11 @@ export function planListBlock(projection: Projection, command: SourceCommand, se
   if (typeof eol !== 'string') return reject('invalid_boundary')
   const marker = snippet.indexOf('$0'), block = snippet.replace('$0', '').replace(/(?:\r\n|\n|\r)+$/, '')
   const caretIn = marker < 0 ? block.length : marker
-  // The breaks already on each side of [from, to), counting spaces and tabs between them as blank.
-  const breaksBefore = (from: number) => {
-    let index = from, breaks = 0
-    while (index > 0 && breaks < 2) {
-      const byte = raw[index - 1]
-      if (byte === 32 || byte === 9) index--
-      else if (byte === 10) { index--; if (raw[index - 1] === 13) index--; breaks++ }
-      else if (byte === 13) { index--; breaks++ }
-      else break
-    }
-    return index === 0 ? 2 : breaks
-  }
-  const breaksAfter = (to: number) => {
-    let index = to, breaks = 0
-    while (index < raw.length && breaks < 2) {
-      const byte = raw[index]
-      if (byte === 32 || byte === 9) index++
-      else if (byte === 13) { index++; if (raw[index] === 10) index++; breaks++ }
-      else if (byte === 10) { index++; breaks++ }
-      else break
-    }
-    return index === raw.length ? 2 : breaks
-  }
   const empty = !item.text.trim()
   // An empty item gives its line to the block; an item with text keeps it and the block follows.
   const from = empty ? start : end, to = end
-  const lead = empty ? eol.repeat(2 - breaksBefore(from)) : eol.repeat(2)
-  const insert = lead + block + eol.repeat(2 - breaksAfter(to))
+  const lead = empty ? eol.repeat(2 - breaksBefore(raw, from)) : eol.repeat(2)
+  const insert = lead + block + eol.repeat(2 - breaksAfter(raw, to))
   const expected = decoder.decode(raw.subarray(from, to))
   const caret = from + byteSize(lead + block.slice(0, caretIn))
   return { baseRevision: snapshot.revision, origin: 'toolbar', edits: [{ range: { from, to }, expected, insert }], selection: { ...selection },
