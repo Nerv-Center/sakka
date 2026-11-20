@@ -113,4 +113,30 @@ mod tests {
         assert!(sort_key("2026-01-01T23:00:53-01:00") > sort_key("2026-01-02T02:00:00+09:00"));
         assert_eq!(sort_key("2026-10-09"), sort_key("2026-10-09T00:00:00Z"));
     }
+
+    /// posts::sync reindexes a row when index_value of its stored date
+    /// differs from the stored date, so the output must map to itself.
+    #[test]
+    fn index_value_returns_its_own_output_unchanged() {
+        for (input, _) in crate::dates::chrono_cases::PUBLICATION {
+            let once = index_value(input);
+            assert_eq!(index_value(&once), once, "{input:?}");
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn index_value_is_idempotent_on_any_text(text in r"\PC*") {
+            let once = index_value(&text);
+            proptest::prop_assert_eq!(index_value(&once), once);
+        }
+
+        #[test]
+        fn index_value_is_idempotent_on_timestamps(
+            text in r"[0-9]{4}-[01][0-9]-[0-3][0-9][Tt ][0-2][0-9]:[0-5][0-9]:[0-6][0-9](\.[0-9]{1,12})?(Z|z|[+-][0-2][0-9]:[0-5][0-9])"
+        ) {
+            let once = index_value(&text);
+            proptest::prop_assert_eq!(index_value(&once), once);
+        }
+    }
 }
