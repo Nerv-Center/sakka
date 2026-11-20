@@ -49,9 +49,19 @@ kill target="all":
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
 
-# Run the complete local Woodpecker release checks before creating a tag.
+# `just check release` (default) runs the complete local Woodpecker release
+# checks before creating a tag. `just check clippy` runs clippy with each
+# feature set CI builds; it lints only code that compiles on this OS.
+
+# Run local checks: release or clippy.
 check subject="release":
-    {{python}} scripts/_check_release.py "{{subject}}"
+    just _check-{{subject}}
+
+_check-release:
+    {{python}} scripts/_check_release.py release
+
+_check-clippy:
+    {{python}} scripts/_clippy.py
 
 # Criterion micro-benchmarks include graph loading and image work.
 # Args pass through to cargo, so selection and baselines
