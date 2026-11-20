@@ -577,3 +577,32 @@ fn landlock_jail_denies_reads_outside_granted_dirs() {
         }
     }
 }
+
+/// A failed landlock restriction reaches the parent as its errno; std's spawn
+/// carries only the raw OS error of a failed `pre_exec` hook.
+#[cfg(target_os = "linux")]
+#[test]
+fn os_error_finds_the_errno_in_a_nested_source() {
+    #[derive(Debug)]
+    struct Wrapped(io::Error);
+    impl std::fmt::Display for Wrapped {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("wrapped")
+        }
+    }
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    let error = os_error(&Wrapped(io::Error::from_raw_os_error(libc::E2BIG)));
+    assert_eq!(error.raw_os_error(), Some(libc::E2BIG));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn os_error_without_an_errno_is_einval() {
+    let error = os_error(&io::Error::other("no errno"));
+    assert_eq!(error.raw_os_error(), Some(libc::EINVAL));
+}
