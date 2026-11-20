@@ -1,9 +1,9 @@
 /**
  * Plans turning a heading or a quote into a plain paragraph that keeps its text, as Backspace at
- * the start of the document does: the heading's `=` prefix, or `#quote[` and its `]`, go and the
- * text stays where it was. Text that would start a list item, a term or a heading on a line of its
- * own gets the escape that keeps it text, and text on the very next line stays a paragraph of its
- * own. Any other block is refused. Nothing here applies an edit.
+ * the start of the document does: the heading's `=` prefix, or `#quote[` and its `]` (or `#quote([`
+ * and `])`), go and the text stays where it was. Text that would start a list item, a term or a
+ * heading on a line of its own gets the escape that keeps it text, and text on the very next line
+ * stays a paragraph of its own. Any other block is refused. Nothing here applies an edit.
  */
 import { createCoordinates } from './source-coordinates'
 import { rawBytes } from './raw-text'
@@ -11,6 +11,8 @@ import type { DocumentTransaction, EditRejected, SourceSnapshot } from './docume
 import type { EditableNode, Projection, RawEdit } from './types'
 
 const decoder = new TextDecoder()
+/** The quote spellings this removes: its body as a trailing content block, or in parentheses. */
+const QUOTE_DELIMITERS = [['#quote[', ']'], ['#quote([', '])']] as const
 const isSpace = (byte: number | undefined) => byte === 32 || byte === 9
 const ends = (byte: number | undefined) => byte === undefined || isSpace(byte) || byte === 10 || byte === 13
 const isDigit = (byte: number | undefined) => byte !== undefined && byte >= 48 && byte <= 57
@@ -42,7 +44,7 @@ export function unstyleEdits(body: string, node: EditableNode): RawEdit[] | unde
   const edits: RawEdit[] = []
   const add = (from: number, to: number, insert: string) => edits.push({ range: { from, to }, expected: text(from, to), insert })
   if (node.role === 'heading' && node.prefixRange && /^=+[ \t]*$/.test(text(node.prefixRange.from, node.prefixRange.to))) add(node.prefixRange.from, node.prefixRange.to, '')
-  else if (node.role === 'quote' && text(node.range.from, content.from) === '#quote[' && text(content.to, node.range.to) === ']') {
+  else if (node.role === 'quote' && QUOTE_DELIMITERS.some(([open, close]) => text(node.range.from, content.from) === open && text(content.to, node.range.to) === close)) {
     add(node.range.from, content.from, ''); add(content.to, node.range.to, '')
   } else return undefined
   const escape = markerEscape(raw, content.from, content.to)

@@ -24,6 +24,8 @@ describe('Backspace at the start of a styled first block', () => {
   it.each([
     ['a quote', '#quote[said]', 'said', 'Xsaid'],
     ['an empty quote', '#quote[]', '', 'X'],
+    ['a quote written with its body in parentheses', '#quote([said])', 'said', 'Xsaid'],
+    ['an empty quote written with its body in parentheses', '#quote([])', '', 'X'],
     ['a heading', '== Title', 'Title', 'XTitle'],
     ['an empty heading', '== ', '', 'X'],
     ['a quote after the hidden import', `${IMPORT}#quote[said]\n\n#media("a.png")`, `${IMPORT}said\n\n#media("a.png")`, `${IMPORT}Xsaid\n\n#media("a.png")`],
