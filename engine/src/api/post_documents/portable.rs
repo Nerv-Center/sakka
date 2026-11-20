@@ -90,18 +90,17 @@ impl PortableBundle {
         {
             return Err(invalid());
         }
-        if let Some(schedule) = &self.schedule {
-            if revision(&schedule.version).is_none()
+        if let Some(schedule) = &self.schedule
+            && (revision(&schedule.version).is_none()
                 || !seen.contains(schedule.saved_revision.as_str())
                 || chrono::DateTime::parse_from_rfc3339(&schedule.due_at).is_err()
                 || schedule.operation_id.as_ref().is_some_and(|s| {
                     uuid::Uuid::parse_str(s)
                         .ok()
                         .is_none_or(|id| id.to_string() != *s)
-                })
-            {
-                return Err(invalid());
-            }
+                }))
+        {
+            return Err(invalid());
         }
         Ok(())
     }

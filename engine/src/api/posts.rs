@@ -384,14 +384,12 @@ pub async fn get_one(
                 // Admin/editor role bypass is intentionally NOT present here — per the model,
                 // even admins must have an explicit access grant.
                 let mut allowed = false;
-                if let Some(ref u) = auth_user {
-                    if let Some(bit_idx) =
+                if let Some(ref u) = auth_user
+                    && let Some(bit_idx) =
                         sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
                             .await?
-                    {
-                        allowed =
-                            sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                    }
+                {
+                    allowed = sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
                 }
                 if !allowed {
                     return Err(ApiError::forbidden(

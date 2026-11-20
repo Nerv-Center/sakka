@@ -198,14 +198,15 @@ fn prepare(
         let key = path_key(&location)?;
         // The portable route key is conservative. Only the filesystem can
         // prove two spellings currently identify the same file.
-        if target.is_none() && existing.is_some() {
-            if let Some(destination) = desired_locations.get(&key) {
-                let destination = checked_path(project, destination, false)?;
-                if metadata(&destination)?.is_some()
-                    && fs::canonicalize(&path)? == fs::canonicalize(destination)?
-                {
-                    continue;
-                }
+        if target.is_none()
+            && existing.is_some()
+            && let Some(destination) = desired_locations.get(&key)
+        {
+            let destination = checked_path(project, destination, false)?;
+            if metadata(&destination)?.is_some()
+                && fs::canonicalize(&path)? == fs::canonicalize(destination)?
+            {
+                continue;
             }
         }
         if let Some(hash) = &existing {
