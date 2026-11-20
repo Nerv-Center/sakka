@@ -51,6 +51,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   // Set by the plain-paste shortcut for the paste the browser fires next.
   let plainPaste = false
   const waiters: (() => void)[] = [], cache: Cached[] = []
+  // Projections with an empty paragraph shown at a gap caret, which the body does not hold; they are never cached.
+  const openings = new WeakSet<Projection>()
   // Waiting for the installed view to reach the session's revision.
   const behind: (() => void)[] = []
   // Waiting for a parse to replace the blocks built locally.
@@ -73,6 +75,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     return session.transact(transaction)
   }
   function remember(body: string, projection: Projection) {
+    if (openings.has(projection)) return
     const existing = cache.findIndex(entry => entry.body === body)
     if (existing >= 0) cache.splice(existing, 1)
     cache.push({ body, projection })
@@ -321,12 +324,18 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (cleanPaste(parsed)?.length === 0) return
     synchronizeDOMSelection()
     const selected = editor.state.selection
-    // A caret maps as typing there would, so a link or mark edge keeps the side the editor shows.
-    const caret = selected.empty ? selection() : undefined
-    const from = caret ? caret.head : pointToRaw(frame, selected.from, 'start'), to = caret ? caret.head : pointToRaw(frame, selected.to, 'end')
+    let target = frame.projection, from: number | undefined, to: number | undefined
+    if (selected instanceof GapCursor) {
+      const opened = gapOpening(selected.from)
+      if (opened) { target = opened.frame.projection; from = to = opened.at }
+    } else {
+      // A caret maps as typing there would, so a link or mark edge keeps the side the editor shows.
+      const caret = selected.empty ? selection() : undefined
+      from = caret ? caret.head : pointToRaw(frame, selected.from, 'start'); to = caret ? caret.head : pointToRaw(frame, selected.to, 'end')
+    }
     if (from === undefined || to === undefined || from > to) { report('unsupported_edit'); return }
     const forward = selected.anchor <= selected.head
-    const plan = planPaste(frame.projection, { from, to }, parsed, session.snapshot(), { anchor: forward ? from : to, head: forward ? to : from, affinity: 'after' }, `visual-paste:${++sequence}`)
+    const plan = planPaste(target, { from, to }, parsed, session.snapshot(), { anchor: forward ? from : to, head: forward ? to : from, affinity: 'after' }, `visual-paste:${++sequence}`)
     if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return }
     commitPlan(plan)
   }
@@ -399,14 +408,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (!commit(intent, transaction)) view.updateState(view.state)
   }
   /**
-   * Text typed at a gap caret beside a picture, Typst block or rule starts a paragraph of its own: the
-   * edit is planned into an empty paragraph placed at the gap, before the next block's line or at the
-   * body's end, and the planner writes the paragraph breaks around it. False when the transaction is
-   * not plain text typed there, which leaves it to the other paths.
+   * The frame with an empty paragraph at the gap caret at `position` beside a picture, Typst block or rule, and
+   * the raw offset it stands at: before the next block's line, or at the body's end. The planners write the
+   * paragraph breaks around it once text goes into it; until then the body does not hold it.
    */
-  function typeAtGap(position: number, transaction: Transaction): boolean {
+  function gapOpening(position: number): { frame: VisualFrame; at: number } | undefined {
     const projection = frame.projection, snapshot = session.snapshot()
-    if (projection.mode !== 'visual' || projection.revision !== snapshot.revision) return false
+    if (projection.mode !== 'visual' || projection.revision !== snapshot.revision) return undefined
     const raw = rawBytes(snapshot.document.body), next = frame.blocks.find(block => block.from === position)
     let at: number, index: number
     if (next) {
@@ -415,18 +423,31 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if (at > 0 && raw[at - 1] !== 10 && raw[at - 1] !== 13) at = next.source.from
       index = next.node
     } else if (position === editor.state.doc.content.size) { at = raw.length; index = projection.nodes.length }
-    else return false
+    else return undefined
     const empty: EditableNode = { kind: 'editable', range: { from: at, to: at }, text: '' }
     const opened = present({ ...projection, nodes: [...projection.nodes.slice(0, index), empty, ...projection.nodes.slice(index)] },
       editor.schema, snapshot.document.body, snapshot.document.tableSources)
+    // The frame holds its own copy of the projection, which is the one the cache would be given.
+    openings.add(opened.projection)
+    return { frame: opened, at }
+  }
+  /** Text typed at a gap caret starts a paragraph of its own there. False when the transaction is not plain text typed there, which leaves it to the other paths. */
+  function typeAtGap(position: number, transaction: Transaction): boolean {
+    const opened = gapOpening(position)
+    if (!opened) return false
     const inserted = editor.state.tr.insert(position, editor.schema.nodes.paragraph!.create())
     const base = editor.state.apply(inserted.setSelection(TextSelection.create(inserted.doc, position + 1)))
-    const intent = literalTransaction(base, transaction.doc, opened)
+    const intent = literalTransaction(base, transaction.doc, opened.frame)
     if (intent?.kind !== 'replace' || !intent.text) return false
-    if (!commit(intent, transaction, opened)) { view.updateState(view.state); return true }
-    // Undo back to this body shows it as parsed, without the empty paragraph.
-    remember(snapshot.document.body, projection)
+    if (!commit(intent, transaction, opened.frame)) view.updateState(view.state)
     return true
+  }
+  /** Enter at a gap caret shows the empty paragraph typing there writes into, with the caret in it. */
+  function openGap(position: number): void {
+    const opened = gapOpening(position)
+    if (!opened) { report('unsupported_edit'); return }
+    install(opened.frame)
+    originalDispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, position + 1)).setMeta('addToHistory', false))
   }
   function synchronizeDOMSelection(): void {
     // Native navigation can precede the browser's deferred selectionchange event.
@@ -705,7 +726,12 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
         else { sequence++; commitRange(edit) }
         return true
       }
-      if (event.key === 'Enter') { synchronizeDOMSelection(); run({ kind: event.shiftKey ? 'break' : 'paragraph' }); event.preventDefault(); return true }
+      if (event.key === 'Enter') {
+        synchronizeDOMSelection()
+        if (editor.state.selection instanceof GapCursor) openGap(editor.state.selection.from)
+        else run({ kind: event.shiftKey ? 'break' : 'paragraph' })
+        event.preventDefault(); return true
+      }
       return originalKeydown?.(view, event) ?? false
     },
     // Text typed over a selection across blocks is inserted from the editor's selection, which must be current.

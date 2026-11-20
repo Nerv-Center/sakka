@@ -180,6 +180,26 @@ describe('the sakka.typ import in the writing view', () => {
     expect(rejected).not.toHaveBeenCalled()
     expect(body()).toBe(`${IMPORT}\n\n#media("cat.png")\n\nHi`)
   })
+  it('Enter at the start of a post holding only a picture opens a paragraph before it, and text typed there goes in it', () => {
+    const start = `${IMPORT}\n\n#media("cat.png")`, { editor, bridge, body, rejected, session } = open(start)
+    bridge.focus('start')
+    expect(editor.state.selection).toBeInstanceOf(GapCursor)
+    key(editor, 'Enter')
+    expect(drawn(editor)).toEqual(['paragraph', 'sourceMedia'])
+    expect(body()).toBe(start)
+    type(editor, 'Hi')
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\nHi\n\n#media("cat.png")`)
+    expect(session.undo()?.document.body).toBe(start)
+    expect(drawn(editor)).toEqual(['sourceMedia'])
+  })
+  it('paste at the start of a post holding only a picture pastes a paragraph before it', () => {
+    const start = `${IMPORT}\n\n#media("cat.png")`, { editor, bridge, body, rejected } = open(start)
+    bridge.focus('start')
+    paste(editor, 'Hi')
+    expect(rejected).not.toHaveBeenCalled()
+    expect(body()).toBe(`${IMPORT}\n\nHi\n\n#media("cat.png")`)
+  })
   it.each([
     ['one line', 'Hello', `${IMPORT}\n\nHello`],
     ['two paragraphs', 'One\n\nTwo', `${IMPORT}\n\nOne\n\nTwo`],
