@@ -1,5 +1,7 @@
 //! Runs the built `sakka` binary the way a user does, and reads what it prints.
 
+#![allow(clippy::unwrap_used, reason = "integration test helpers")]
+
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};

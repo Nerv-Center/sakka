@@ -121,7 +121,6 @@ async fn update_bypasses_space_write_permission() {
     )
     .await;
 
-    #[allow(clippy::err_expect)] // Ok type doesn't impl Debug
     let err = result.err().expect("should be rejected");
     assert_eq!(
         err.0,
@@ -184,7 +183,6 @@ async fn move_post_bypasses_target_space_write_permission() {
     )
     .await;
 
-    #[allow(clippy::err_expect)] // Ok type doesn't impl Debug
     let err = result.err().expect("should be rejected");
     assert_eq!(
         err.0,
@@ -236,8 +234,7 @@ async fn delete_bypasses_space_write_permission() {
     )
     .await;
 
-    #[allow(clippy::err_expect)] // Ok type doesn't impl Debug
-    let err = result.err().expect("should be rejected");
+    let err = result.expect_err("should be rejected");
     assert_eq!(
         err.0,
         axum::http::StatusCode::FORBIDDEN,

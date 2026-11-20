@@ -648,11 +648,11 @@ fn rewrite_numeric_index_access_once(line: &str) -> Option<String> {
         let mut span_out = String::with_capacity(span.len());
         let mut span_last = 0;
         for caps in RE.captures_iter(span) {
-            let whole = caps.get(0).unwrap();
+            let whole = caps.get_match();
             if in_quoted_range(&quoted, whole.start()) {
                 continue;
             }
-            let digits = caps.get(1).unwrap().as_str();
+            let (_, [digits]) = caps.extract();
             // Strip the trailing ".N" (a dot + the captured digits) off the
             // whole match; everything before that is the path prefix, kept
             // as-is (it may already contain earlier [N] segments from a

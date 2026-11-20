@@ -384,9 +384,11 @@ pub async fn log_block(
 ) -> Result<()> {
     #[cfg(feature = "sqlite")]
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    #[cfg(feature = "sqlite")]
+    let now = now.as_str();
     #[cfg(feature = "postgres")]
     let now = chrono::Utc::now().naive_utc();
-    let delta = hits_delta as i64;
+    let delta = i64::from(hits_delta);
     sqlx::query(crate::sq(
         "INSERT INTO connection_log (ip, reason, score, provider, country, hits, first_seen, last_seen) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
@@ -398,10 +400,10 @@ pub async fn log_block(
     ))
     .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
     .bind(delta)
-    .bind(&now)
-    .bind(&now)
+    .bind(now)
+    .bind(now)
     .bind(delta)
-    .bind(&now)
+    .bind(now)
     .execute(pool)
     .await?;
     Ok(())
@@ -412,13 +414,13 @@ pub async fn log_block(
 pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
     let cutoff = chrono::Utc::now()
         .checked_sub_signed(chrono::Duration::days(retention_days))
-        .unwrap();
+        .ok_or_else(|| anyhow::anyhow!("log retention of {retention_days} days is out of range"))?;
     #[cfg(feature = "sqlite")]
     let cutoff = cutoff.format("%Y-%m-%dT%H:%M:%SZ").to_string();
     #[cfg(feature = "postgres")]
     let cutoff = cutoff.naive_utc();
     let result = sqlx::query(crate::sq("DELETE FROM connection_log WHERE last_seen < $1"))
-        .bind(&cutoff)
+        .bind(cutoff)
         .execute(pool)
         .await?;
     Ok(result.rows_affected())

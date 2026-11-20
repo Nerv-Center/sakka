@@ -166,12 +166,12 @@ const MAX_PENDING_JOBS_PER_USER: i64 = 50;
 fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str, i64)> {
     let mut jobs = Vec::new();
     if config.avif_enabled {
-        jobs.push(("avif", config.avif_quality as i64));
+        jobs.push(("avif", i64::from(config.avif_quality)));
     }
     if config.jxl_enabled {
         // ConvertConfig has a single shared quality (avif_quality); JXL ignores quality in v1,
         // so this is a uniform placeholder.
-        jobs.push(("jxl", config.avif_quality as i64));
+        jobs.push(("jxl", i64::from(config.avif_quality)));
     }
     jobs
 }

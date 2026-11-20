@@ -83,8 +83,13 @@ pub(super) async fn reconcile(
                 .map_err(mutation_error)?;
             if let Some(post) = post {
                 post_exports::apply_plan(&operation, &source_project, post).await?;
-                sakka_db::post_exports::finish_in(&mut tx, source_active.as_deref().unwrap())
-                    .await?;
+                sakka_db::post_exports::finish_in(
+                    &mut tx,
+                    source_active
+                        .as_deref()
+                        .expect("a recovery plan exists only for an active export"),
+                )
+                .await?;
             }
             if let Some(owned) = owned {
                 owned_exports::apply_snapshot(&operation, &source_project, owned).await?;
@@ -161,7 +166,7 @@ pub(super) async fn build(
             match input.await {
                 Ok(input) => Some(input),
                 Err(error) => {
-                    publications::terminal(&pool, &op.as_ref().unwrap().id, "failed", "The requested document is unavailable. Check the document and publish again.").await?;
+                    publications::terminal(&pool, &op.as_ref().expect("input exists only for an operation").id, "failed", "The requested document is unavailable. Check the document and publish again.").await?;
                     return Err(error);
                 }
             }

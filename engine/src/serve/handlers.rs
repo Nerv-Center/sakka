@@ -390,7 +390,7 @@ pub(super) async fn tarpit_response(path: &str) -> axum::response::Response {
     // prevent bots from learning a fixed timeout pattern)
     let seed: u64 = path
         .bytes()
-        .fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
+        .fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(u64::from(b)));
     let delay_secs = 5 + (seed % 11); // 5–15 seconds
     tokio::time::sleep(Duration::from_secs(delay_secs)).await;
 

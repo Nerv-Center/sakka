@@ -111,7 +111,7 @@ impl CrawlerCache {
             Err(error) => {
                 tracing::warn!(
                     "Crawler cache refresh failed, keeping the current policy: {error:#}"
-                )
+                );
             }
         }
     }

@@ -161,7 +161,7 @@ fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
                         .unwrap_or_else(|| format!("ffmpeg transcode failed ({})", fmt));
                     Ok(EncodeOutcome::Failed {
                         stage: "transcode".into(),
-                        exit_code: exit_code.map(|c| c as i64),
+                        exit_code: exit_code.map(i64::from),
                         summary,
                         log: stderr,
                     })
@@ -197,7 +197,7 @@ fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
                         .unwrap_or_else(|| "blender render failed".into());
                     Ok(EncodeOutcome::Failed {
                         stage: "render".into(),
-                        exit_code: exit_code.map(|c| c as i64),
+                        exit_code: exit_code.map(i64::from),
                         summary,
                         log: stderr,
                     })

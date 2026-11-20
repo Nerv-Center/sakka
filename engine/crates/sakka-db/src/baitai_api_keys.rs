@@ -49,7 +49,6 @@ impl SubmitWrite {
     }
 
     /// Insert a job in the same transaction that holds the key's row lock.
-    #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_job(
         &mut self,
         media_filename: &str,

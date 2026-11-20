@@ -134,7 +134,7 @@ async fn a_view_claim_fences_updates_and_the_following_update_ends_access() {
         .unwrap();
     assert_eq!(row.end_reason.as_deref(), Some("changed"));
     assert_eq!(
-        sakka_db::investigations::view_counts(&f.state.pool, &[id.clone()])
+        sakka_db::investigations::view_counts(&f.state.pool, std::slice::from_ref(&id))
             .await
             .unwrap()[&id],
         1

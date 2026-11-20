@@ -222,11 +222,16 @@ fn open_child_file(
 }
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "opens a name relative to a directory with openat(2) and takes ownership of the descriptor"
+)]
 fn openat(parent: &File, name: &std::ffi::OsStr, kind: i32) -> Result<File, DocumentError> {
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| unsafe_path())?;
+    // SAFETY: parent is an open descriptor borrowed for the call and name is a
+    // NUL-terminated CString that outlives it.
     let fd = unsafe {
         libc::openat(
             parent.as_raw_fd(),
@@ -237,6 +242,8 @@ fn openat(parent: &File, name: &std::ffi::OsStr, kind: i32) -> Result<File, Docu
     if fd < 0 {
         return Err(io_error(std::io::Error::last_os_error()));
     }
+    // SAFETY: openat succeeded, so fd is a new open descriptor that nothing else
+    // owns; the File closes it exactly once.
     let file = unsafe { File::from_raw_fd(fd) };
     if kind == libc::O_DIRECTORY && !file.metadata().map_err(io_error)?.is_dir() {
         return Err(unsafe_path());

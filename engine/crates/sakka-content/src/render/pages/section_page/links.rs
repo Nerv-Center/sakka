@@ -44,7 +44,7 @@ pub(super) fn resolve(
             }
         }
         PageSectionProps::Text { body, .. } => {
-            data["body"] = resolve_rich_text(body, &section.links, index, owner)?.into()
+            data["body"] = resolve_rich_text(body, &section.links, index, owner)?.into();
         }
         PageSectionProps::Gallery { images, .. } => {
             for (i, image) in images.iter().enumerate() {

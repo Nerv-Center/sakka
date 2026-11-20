@@ -294,7 +294,6 @@ fn empty_paragraph(nodes: &mut Vec<ProjectionNode>, at: usize) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn block(
     source: &Source,
     node: &SyntaxNode,

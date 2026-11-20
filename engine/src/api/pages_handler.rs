@@ -305,7 +305,7 @@ pub async fn update(
                 "body must be a JSON array in block mode",
             ));
         }
-        serde_json::to_string(&body.body).unwrap()
+        serde_json::to_string(&body.body)?
     } else {
         body.body
             .as_str()

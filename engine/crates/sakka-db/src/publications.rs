@@ -101,10 +101,10 @@ pub enum Input {
 }
 
 pub async fn input(pool: &Pool, op: &Operation) -> Result<Input> {
-    if op.resource_kind == "post" {
-        if let Some(removal) = posts::removal_input(pool, op).await? {
-            return Ok(Input::PostRemoval(removal));
-        }
+    if op.resource_kind == "post"
+        && let Some(removal) = posts::removal_input(pool, op).await?
+    {
+        return Ok(Input::PostRemoval(removal));
     }
     if op.resource_kind == "post" {
         return Ok(Input::Post(posts::input(pool, op).await?));

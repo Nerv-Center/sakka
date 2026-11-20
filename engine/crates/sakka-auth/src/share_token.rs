@@ -138,6 +138,7 @@ pub fn validate_share_token(
     let signature_bytes = &wire[sep_pos + 1..];
 
     // 4. Verify HMAC
+    #[allow(clippy::unwrap_in_result, reason = "HMAC accepts keys of any length")]
     let mut mac = HmacSha256::new_from_slice(server_secret).expect("HMAC accepts any key length");
     mac.update(payload_bytes);
     mac.verify_slice(signature_bytes)

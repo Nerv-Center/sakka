@@ -402,7 +402,7 @@ async fn list_admin_clamps_negative_limit() {
                 content_type: "image/png".into(),
                 size: 100,
                 sha256: format!("sha{i}"),
-                uploaded_at: 1000 + i as i64,
+                uploaded_at: 1000 + i64::from(i),
                 uploaded_by: None,
                 backend: "local".into(),
                 is_private: false,

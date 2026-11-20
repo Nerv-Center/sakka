@@ -223,7 +223,7 @@ pub async fn verify(
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(build_auth_response(token, &user)),
     )
         .into_response())
@@ -264,9 +264,8 @@ pub async fn setup_start(
     rand::rng().fill(&mut secret_bytes);
 
     // Encode as base32 for storage and display
-    let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
-        Secret::Encoded(s) => s,
-        _ => unreachable!(),
+    let Secret::Encoded(base32) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
+        unreachable!()
     };
 
     // Load site title for the otpauth URI issuer field

@@ -1,5 +1,10 @@
 //! Measures article compilation and bounded protocol transfer separately.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "benchmark code; a failed setup should abort the run"
+)]
+
 use criterion::Criterion;
 use sakka_content::compiler::typst_compiler::{compile_typst, default_spoiler_labels_json};
 use std::hint::black_box;
@@ -7,7 +12,11 @@ use std::time::Duration;
 
 #[path = "../src/compiler_process/mod.rs"]
 // The benchmark intentionally uses the production compile path and SVG validation.
-#[allow(dead_code, unused_imports)]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the bench compiles the whole compiler_process module but uses only part of it"
+)]
 mod compiler_process;
 
 // Measure the production codec over real anonymous pipes, separately from
@@ -54,7 +63,7 @@ fn transport(c: &mut Criterion) {
                     drop(output);
                     assert_eq!(reader.join().unwrap(), request);
                 });
-            })
+            });
         });
     }
     group.finish();
@@ -95,7 +104,7 @@ fn compilation(c: &mut Criterion) {
                     compile_typst(black_box(source), &modules, &labels, "/media").unwrap()
                 };
                 black_box(html)
-            })
+            });
         });
     }
     group.finish();
@@ -120,7 +129,7 @@ fn compilation(c: &mut Criterion) {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 process.terminate_and_reap().unwrap();
-            })
+            });
         });
     }
 }
@@ -137,7 +146,7 @@ fn svg_validation(c: &mut Criterion) {
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(3));
     group.bench_function("in_process", |b| {
-        b.iter(|| black_box(sakka_content::svg::is_static_svg(black_box(svg))))
+        b.iter(|| black_box(sakka_content::svg::is_static_svg(black_box(svg))));
     });
     if std::env::var_os("SAKKA_BENCH_ISOLATED").is_some() {
         group.bench_function("worker", |b| {
@@ -150,7 +159,7 @@ fn svg_validation(c: &mut Criterion) {
                         )
                         .unwrap(),
                 )
-            })
+            });
         });
     }
     group.finish();

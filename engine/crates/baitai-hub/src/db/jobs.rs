@@ -69,7 +69,6 @@ async fn prune_terminal_for_creator(pool: &Pool, creator: i64) -> Result<()> {
 
 /// Enqueue a job carrying its submit-time capability refs. `created_by` is the
 /// submitting key's id (per-key accounting). Returns the new job id.
-#[allow(clippy::too_many_arguments)]
 pub async fn enqueue(
     pool: &Pool,
     media_filename: &str,
@@ -107,7 +106,6 @@ pub async fn enqueue(
 /// Admit one submit-key job in a single SQLite write statement. The key and
 /// pending count are checked by the same statement that inserts, so concurrent
 /// requests cannot both take the last available queue slot.
-#[allow(clippy::too_many_arguments)]
 pub async fn enqueue_authorized(
     pool: &Pool,
     media_filename: &str,
@@ -345,7 +343,6 @@ pub async fn mark_failed_detailed(
 }
 
 /// Record failure only for the worker that still owns the job and its key.
-#[allow(clippy::too_many_arguments)]
 pub async fn mark_failed_detailed_claimed(
     pool: &Pool,
     id: i64,
@@ -370,7 +367,6 @@ pub async fn mark_failed_detailed_claimed(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn mark_failed_detailed_inner(
     pool: &Pool,
     id: i64,

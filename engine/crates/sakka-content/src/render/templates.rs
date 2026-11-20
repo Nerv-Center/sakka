@@ -193,19 +193,33 @@ impl TemplateEngine {
     pub fn load_cached(themes_dir: &Path, theme: &str) -> Result<Arc<Self>> {
         let key = format!("{}\0{}", themes_dir.display(), theme);
         let sig = template_signature(themes_dir, theme)?;
-        if let Some(c) = ENGINE_CACHE.lock().unwrap().get(&key)
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a poisoned lock means another thread panicked mid-update"
+        )]
+        if let Some(c) = ENGINE_CACHE
+            .lock()
+            .expect("template cache lock poisoned")
+            .get(&key)
             && c.signature == sig
         {
             return Ok(Arc::clone(&c.engine));
         }
         let engine = Arc::new(Self::load(themes_dir, &[theme])?);
-        ENGINE_CACHE.lock().unwrap().insert(
-            key,
-            CachedEngine {
-                signature: sig,
-                engine: Arc::clone(&engine),
-            },
-        );
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a poisoned lock means another thread panicked mid-update"
+        )]
+        ENGINE_CACHE
+            .lock()
+            .expect("template cache lock poisoned")
+            .insert(
+                key,
+                CachedEngine {
+                    signature: sig,
+                    engine: Arc::clone(&engine),
+                },
+            );
         Ok(engine)
     }
 

@@ -2,6 +2,11 @@
 //! Fixtures and runtimes are prepared outside measurements; no files are written.
 //! The scheduler probe uses a single async worker and one admitted CPU job.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "benchmark code; a failed setup should abort the run"
+)]
+
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use sakka_media::convert::sanitize_image;
 use std::{

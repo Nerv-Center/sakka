@@ -141,9 +141,9 @@ fn source_envelope_expected_header_base_is_required() {
     for separator in [false, true] {
         let mut d = e.draft();
         if separator {
-            d.frontmatter.body_separator.push('\n')
+            d.frontmatter.body_separator.push('\n');
         } else {
-            d.frontmatter.raw.push_str("# injected")
+            d.frontmatter.raw.push_str("# injected");
         }
         assert!(e.apply(&d).is_err());
         assert_eq!(e.raw(), raw());

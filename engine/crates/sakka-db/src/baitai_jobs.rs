@@ -143,7 +143,6 @@ pub async fn enqueue(
 
 /// Enqueue a pending job attributed to `created_by` (the requesting user), so
 /// per-user quotas can bound queue/worker flooding. Returns the new job id.
-#[allow(clippy::too_many_arguments)]
 pub async fn enqueue_attributed(
     pool: &Pool,
     media_filename: &str,
@@ -178,7 +177,6 @@ pub async fn enqueue_attributed(
 /// `created_by` is a Sakka USER id (basis for the per-user upload quota);
 /// `created_by_key` is a baitai SUBMIT-KEY id (basis for the per-key control-plane
 /// ceiling). They index separate id spaces and must not be conflated.
-#[allow(clippy::too_many_arguments)]
 pub async fn enqueue_with_refs(
     pool: &Pool,
     media_filename: &str,
@@ -212,7 +210,6 @@ pub async fn enqueue_with_refs(
 }
 
 /// Insert a job under a caller-held write transaction.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn enqueue_with_refs_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     media_filename: &str,
@@ -497,7 +494,6 @@ pub async fn mark_failed_detailed(
 }
 
 /// Record failure only for the current claim held by an active worker token.
-#[allow(clippy::too_many_arguments)]
 pub async fn mark_failed_detailed_claimed(
     pool: &Pool,
     id: i64,
@@ -522,7 +518,6 @@ pub async fn mark_failed_detailed_claimed(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn mark_failed_detailed_inner(
     pool: &Pool,
     id: i64,

@@ -156,10 +156,7 @@ pub fn probe(source: &[u8], src_name: &str) -> Option<VideoProbe> {
 
     // Err (spawn failure / enforced-sandbox refusal) or None (timed out) → probe
     // unavailable; a probe failure must never fail the upload.
-    let out = match run {
-        Ok(Some(out)) => out,
-        _ => return None,
-    };
+    let Ok(Some(out)) = run else { return None };
     if !out.status.success() {
         return None;
     }
@@ -208,12 +205,9 @@ pub fn extract_thumbnail(source: &[u8], timestamp: f64) -> Result<Option<Vec<u8>
 
     // Err (spawn failure / enforced-sandbox refusal) surfaces to the caller; a
     // timeout (None) or non-zero exit means "no thumbnail" — it is optional.
-    let out = match run.context("Failed to run ffmpeg")? {
-        Some(out) => out,
-        None => {
-            let _ = std::fs::remove_file(&output);
-            return Ok(None);
-        }
+    let Some(out) = run.context("Failed to run ffmpeg")? else {
+        let _ = std::fs::remove_file(&output);
+        return Ok(None);
     };
 
     if !out.status.success() {
@@ -319,18 +313,15 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
     // Always remove the input + stderr temp regardless of outcome.
     let _ = std::fs::remove_file(&input);
     let _ = std::fs::remove_file(&stderr_path);
-    let out = match run_res.context("Failed to spawn ffmpeg transcode")? {
-        Some(out) => out,
-        None => {
-            let _ = std::fs::remove_file(&output);
-            return Ok(TranscodeOutcome::Failed {
-                exit_code: None,
-                stderr: format!(
-                    "ffmpeg timed out after {}s and was killed",
-                    super::VIDEO_ENCODE_TIMEOUT.as_secs()
-                ),
-            });
-        }
+    let Some(out) = run_res.context("Failed to spawn ffmpeg transcode")? else {
+        let _ = std::fs::remove_file(&output);
+        return Ok(TranscodeOutcome::Failed {
+            exit_code: None,
+            stderr: format!(
+                "ffmpeg timed out after {}s and was killed",
+                super::VIDEO_ENCODE_TIMEOUT.as_secs()
+            ),
+        });
     };
 
     if !out.status.success() {

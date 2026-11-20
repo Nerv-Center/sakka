@@ -55,7 +55,6 @@ pub mod actions {
     pub const SPACE_CUSTOMIZATION_POLICY_UPDATE: &str = "space.customization_policy_update";
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn log(
     pool: &Pool,
     user_id: Option<i64>,

@@ -33,7 +33,6 @@ pub async fn begin_operator_write(
 
 impl PageWrite {
     /// Insert a legacy block or code page while operator authority is held.
-    #[allow(clippy::too_many_arguments)]
     pub async fn create(
         &mut self,
         slug: &str,
@@ -70,7 +69,6 @@ impl PageWrite {
     }
 
     /// Update a legacy page while operator authority is held.
-    #[allow(clippy::too_many_arguments)]
     pub async fn update(
         &mut self,
         slug: &str,
@@ -224,7 +222,6 @@ pub async fn list_full(pool: &Pool) -> Result<Vec<Page>, sqlx::Error> {
     Ok(pages)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn create(
     pool: &Pool,
     slug: &str,
@@ -245,7 +242,6 @@ pub async fn create(
     Ok(id)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn create_in(
     tx: &mut sqlx::Transaction<'_, Db>,
     slug: &str,
@@ -294,7 +290,6 @@ pub async fn update(
     Ok(updated)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn update_in(
     tx: &mut sqlx::Transaction<'_, Db>,
     slug: &str,

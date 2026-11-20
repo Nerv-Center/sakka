@@ -151,9 +151,9 @@ async fn require_visible_space(
 ) -> Result<(), ApiError> {
     if let Some(row) = sakka_db::spaces::get(pool, space).await?
         && !row.visibility.is_readable_without_role()
-        && !sakka_db::permissions::get(pool, user.id, space)
+        && sakka_db::permissions::get(pool, user.id, space)
             .await?
-            .is_some_and(|permission| access::SpaceRole::from_str(&permission.role).is_some())
+            .is_none_or(|permission| access::SpaceRole::from_str(&permission.role).is_none())
     {
         return Err(ApiError::not_found("Space not found"));
     }

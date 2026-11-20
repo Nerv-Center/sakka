@@ -60,7 +60,7 @@ pub async fn list_retained_documents(
             post_id: head.post_id.clone(),
             location: head.location(),
             revision: head.draft_revision.to_string(),
-            deleted_at: head.deleted_at.unwrap(),
+            deleted_at: head.deleted_at.expect("query selects deleted heads only"),
             metadata,
         });
     }

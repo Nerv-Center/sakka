@@ -266,11 +266,10 @@ async fn populate_last_editor(
     slug: &str,
     info: &mut PostInfo,
 ) {
-    let rows = match sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug)
-        .await
-    {
-        Ok(r) => r,
-        Err(_) => return,
+    let Ok(rows) =
+        sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug).await
+    else {
+        return;
     };
     // Resolve opt-in status for every local contributor in one query, then walk
     // the rows in their existing order and take the first visible entry.
@@ -387,14 +386,12 @@ pub async fn get_one(
                 // Admin/editor role bypass is intentionally NOT present here — per the model,
                 // even admins must have an explicit access grant.
                 let mut allowed = false;
-                if let Some(ref u) = auth_user {
-                    if let Some(bit_idx) =
+                if let Some(ref u) = auth_user
+                    && let Some(bit_idx) =
                         sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
                             .await?
-                    {
-                        allowed =
-                            sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                    }
+                {
+                    allowed = sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
                 }
                 if !allowed {
                     return Err(ApiError::forbidden(
@@ -490,10 +487,15 @@ pub(super) async fn check_share_token(
     category: &str,
     slug: &str,
 ) -> Option<Result<(), ApiError>> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+    let now = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_secs(),
+        Err(error) => {
+            return Some(Err(ApiError::internal_logged(
+                "System clock is set before 1970",
+                error,
+            )));
+        }
+    };
 
     let secret = state.share_secret.as_bytes();
 
@@ -914,7 +916,8 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod byline_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod held_read_tests;
 #[cfg(test)]
 mod modified_tests;

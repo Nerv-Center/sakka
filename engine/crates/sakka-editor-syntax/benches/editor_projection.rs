@@ -23,7 +23,7 @@ fn parser_projection(criterion: &mut Criterion) {
         bench.iter(|| {
             let source = EditorSource::open(1, black_box(body.clone())).unwrap();
             black_box(source.project());
-        })
+        });
     });
     group.bench_function("incremental_100k", |bench| {
         bench.iter_batched(
@@ -32,14 +32,14 @@ fn parser_projection(criterion: &mut Criterion) {
                 black_box(source.apply(1, 2, black_box(&edits)).unwrap());
             },
             BatchSize::PerIteration,
-        )
+        );
     });
     let code = "#let f(x) = [#x]\n#f(42)\n\n".repeat(100 * 1024 / 25);
     let source = EditorSource::open(1, code).unwrap();
     group.bench_function("opaque_projection_100k", |bench| {
         bench.iter(|| {
             black_box(serde_json::to_vec(&source.project()).unwrap());
-        })
+        });
     });
     group.finish();
 }

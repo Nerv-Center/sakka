@@ -43,7 +43,7 @@ async fn enqueue_in(
     request: &str,
 ) -> Result<Option<Operation>> {
     let now = crate::sidebars::lock_queue(tx).await?;
-    crate::space_pages::require_blog(&mut **tx, space).await?;
+    crate::space_pages::require_blog(tx, space).await?;
     let resource: Option<(i64, i64, String)> = if kind == "space_page" {
         sqlx::query_as(crate::sq(
             "SELECT id,revision,draft_json FROM space_pages WHERE space_slug=$1 AND page_key=$2",
@@ -97,7 +97,7 @@ async fn enqueue_in(
             id,
             space,
             &dependencies::document_links(&draft.document)?,
-            Some((key.unwrap(), &draft.document)),
+            Some((key.expect("page key"), &draft.document)),
         )
         .await?;
     } else {

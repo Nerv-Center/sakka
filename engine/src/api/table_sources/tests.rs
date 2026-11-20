@@ -1,4 +1,8 @@
 //! Real-router checks for source configuration, disclosure and fetch admission.
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use crate::api::rbac_http_test::{
     create_test_user, get_request, grant_space_role, make_state, post_request, put_request,
     seed_space,

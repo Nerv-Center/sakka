@@ -37,7 +37,10 @@ impl Sections<'_> {
                 self.graph.published_destinations(),
                 self.owner_key,
             )?;
-            let kind = data["type"].as_str().unwrap().to_owned();
+            let kind = data["type"]
+                .as_str()
+                .expect("a serialized section has a type tag")
+                .to_owned();
             let mut navigation = None;
             match &section.props {
                 PageSectionProps::FeaturedPosts { feature } => {
@@ -52,8 +55,10 @@ impl Sections<'_> {
                 }
                 PageSectionProps::Masthead {} => {}
                 PageSectionProps::Posts { .. } | PageSectionProps::Spaces { .. } => {
-                    if data.get("space").and_then(|v| v.as_str()) == Some("") {
-                        data.as_object_mut().unwrap().remove("space");
+                    if let Some(fields) = data.as_object_mut()
+                        && fields.get("space").and_then(|v| v.as_str()) == Some("")
+                    {
+                        fields.remove("space");
                     }
                     // Resolve presentation fields without constructing a feed that
                     // would immediately be replaced by this archive page's slice.

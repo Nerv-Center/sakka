@@ -268,7 +268,6 @@ impl<'a> InlineBuilder<'a> {
             _ => self.opaque(from, to),
         }
     }
-    #[allow(clippy::too_many_arguments)]
     fn marked(
         &mut self,
         node: &SyntaxNode,

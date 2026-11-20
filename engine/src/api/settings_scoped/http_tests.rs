@@ -36,7 +36,7 @@ async fn patch_instance(
     pairs: &[(&str, serde_json::Value)],
 ) -> PatchResponse {
     patch_instance_settings(
-        crate::api::settings_scoped::test_headers_for(&state, 1).await,
+        crate::api::settings_scoped::test_headers_for(state, 1).await,
         State(state.clone()),
         Extension(admin_auth()),
         Json(patch_body(pairs)),

@@ -689,8 +689,7 @@ async fn post_trash_conflict_keeps_source_and_existing_trash() {
         headers,
     )
     .await
-    .err()
-    .expect("existing Trash filename must be rejected");
+    .expect_err("existing Trash filename must be rejected");
     assert_eq!(error.0, StatusCode::CONFLICT);
     assert_eq!(std::fs::read(source).unwrap(), original);
     assert_eq!(std::fs::read(trash).unwrap(), b"existing trash");
@@ -737,8 +736,7 @@ async fn removed_post_writer_cannot_trash_source() {
         headers,
     )
     .await
-    .err()
-    .expect("removed writer must be rejected");
+    .expect_err("removed writer must be rejected");
     assert_eq!(error.0, StatusCode::FORBIDDEN);
     assert!(source.is_file());
     assert!(

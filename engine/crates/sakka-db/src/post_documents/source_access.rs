@@ -56,13 +56,9 @@ pub async fn select_source(
     .await?;
     // Case-insensitive storage hosts can resolve another spelling to the same
     // managed file; return its saved source rather than reading the mirror.
-    if let Some(post) = crate::posts::managed_at_in(
-        &mut **tx,
-        &location.space,
-        &location.category,
-        &location.slug,
-    )
-    .await?
+    if let Some(post) =
+        crate::posts::managed_at_in(&mut tx, &location.space, &location.category, &location.slug)
+            .await?
     {
         let head = load_retained_head(&mut tx, &post).await?;
         // A deleted identity's exact old address can be reused by a new

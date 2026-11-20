@@ -1,5 +1,7 @@
 //! Exploit regressions for the standalone job hub's role and resource bounds.
 
+#![allow(clippy::unwrap_used, reason = "integration test helpers")]
+
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};

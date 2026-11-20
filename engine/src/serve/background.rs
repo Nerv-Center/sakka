@@ -100,7 +100,7 @@ pub(super) fn start(
                             ),
                             Ok(_) => {}
                             Err(e) => {
-                                tracing::warn!("Variant cache eviction error on '{name}': {e}")
+                                tracing::warn!("Variant cache eviction error on '{name}': {e}");
                             }
                         }
                     }
@@ -326,7 +326,7 @@ pub(super) fn start(
                             &flush_pool,
                             &pending.ip,
                             pending.reason.as_str(),
-                            pending.score.map(|s| s as i64),
+                            pending.score.map(i64::from),
                             pending.provider,
                             pending.country.as_deref(),
                             pending.occurrences,

@@ -32,8 +32,8 @@ pub(crate) async fn save_state_in(
     expected: i64,
 ) -> Result<Option<StoredNavigation>> {
     draft.validate()?;
-    crate::space_pages::require_blog(&mut **tx, space).await?;
-    content_references::ensure(&mut **tx, "space", "", "", space).await?;
+    crate::space_pages::require_blog(tx, space).await?;
+    content_references::ensure(tx, "space", "", "", space).await?;
     let json = serde_json::to_string(draft)?;
     let row: Option<(i64, i64, Option<i64>)> = if expected == 0 {
         sqlx::query_as(sq("INSERT INTO space_navigation(space_slug,draft_json) VALUES($1,$2) ON CONFLICT(space_slug) DO NOTHING RETURNING id,revision,published_revision"))

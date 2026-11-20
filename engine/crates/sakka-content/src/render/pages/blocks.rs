@@ -99,9 +99,8 @@ pub(super) fn render_block_image(out: &mut String, block: &serde_json::Value) {
 }
 
 pub(super) fn render_block_links(out: &mut String, block: &serde_json::Value) {
-    let items = match block["items"].as_array() {
-        Some(arr) => arr,
-        None => return,
+    let Some(items) = block["items"].as_array() else {
+        return;
     };
     if items.is_empty() {
         return;

@@ -452,21 +452,35 @@ impl ContentGraph {
             preloaded.is_some()
         );
         let sig = content_signature(&content_dir, project_dir);
-        if let Some(c) = GRAPH_CACHE.lock().unwrap().get(&key)
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a poisoned lock means another thread panicked mid-update"
+        )]
+        if let Some(c) = GRAPH_CACHE
+            .lock()
+            .expect("graph cache lock poisoned")
+            .get(&key)
             && c.signature == sig
             && c.preloaded.as_ref() == preloaded
         {
             return Ok(Arc::clone(&c.graph));
         }
         let graph = Arc::new(Self::load(&content_dir, config, include_drafts, preloaded)?);
-        GRAPH_CACHE.lock().unwrap().insert(
-            key,
-            CachedGraph {
-                signature: sig,
-                preloaded: preloaded.cloned(),
-                graph: Arc::clone(&graph),
-            },
-        );
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a poisoned lock means another thread panicked mid-update"
+        )]
+        GRAPH_CACHE
+            .lock()
+            .expect("graph cache lock poisoned")
+            .insert(
+                key,
+                CachedGraph {
+                    signature: sig,
+                    preloaded: preloaded.cloned(),
+                    graph: Arc::clone(&graph),
+                },
+            );
         Ok(graph)
     }
 

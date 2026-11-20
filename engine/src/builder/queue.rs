@@ -81,7 +81,11 @@ impl BuildQueue {
     }
 
     fn request(self: &Arc<Self>) -> oneshot::Receiver<Completion> {
-        let (rx, start) = self.requests.lock().unwrap().enqueue();
+        let (rx, start) = self
+            .requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .enqueue();
         self.start_worker(start);
         rx
     }
@@ -95,7 +99,10 @@ impl BuildQueue {
             let monitor = Arc::clone(self);
             tokio::spawn(async move {
                 if let Err(error) = handle.await {
-                    let mut requests = monitor.requests.lock().unwrap();
+                    let mut requests = monitor
+                        .requests
+                        .lock()
+                        .expect("build queue requests poisoned");
                     let through = requests.next;
                     requests.complete(through, Err(format!("Build worker failed: {error}")));
                 }
@@ -106,7 +113,11 @@ impl BuildQueue {
     /// Accept a manual rebuild without waiting for the writer or rendering.
     /// Capacity is checked before adding any work to the queue.
     pub fn start_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
-        let mut requests = self.requests.lock().unwrap();
+        let mut requests = self.requests.lock().expect("build queue requests poisoned");
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a u64 counter that grows by one per build request cannot reach its maximum"
+        )]
         let ticket = requests
             .next
             .checked_add(1)
@@ -122,7 +133,11 @@ impl BuildQueue {
     /// track its result for `operation` when there is room. The rebuild is
     /// requested either way; `None` means its result is not tracked.
     pub fn build_background_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
-        let mut requests = self.requests.lock().unwrap();
+        let mut requests = self.requests.lock().expect("build queue requests poisoned");
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a u64 counter that grows by one per build request cannot reach its maximum"
+        )]
         let ticket = requests
             .next
             .checked_add(1)
@@ -135,7 +150,11 @@ impl BuildQueue {
     }
 
     pub fn operation(&self, id: &str) -> Option<BuildOperation> {
-        self.requests.lock().unwrap().jobs.get(id)
+        self.requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .jobs
+            .get(id)
     }
 
     /// How many builds have been requested since the queue was created,
@@ -166,7 +185,7 @@ impl BuildQueue {
                     .ok()
                     .flatten();
                 let through = {
-                    let mut requests = self.requests.lock().unwrap();
+                    let mut requests = self.requests.lock().expect("build queue requests poisoned");
                     let through = requests.next;
                     requests.jobs.building(through);
                     through
@@ -217,7 +236,7 @@ impl BuildQueue {
             } else {
                 false
             };
-            let mut requests = self.requests.lock().unwrap();
+            let mut requests = self.requests.lock().expect("build queue requests poisoned");
             let more = requests.complete(through, result);
             requests.running = more || queued;
             if !requests.running {

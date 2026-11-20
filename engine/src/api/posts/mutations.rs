@@ -646,9 +646,9 @@ pub(super) fn apply_update(
     if let Some(draft) = payload.draft {
         if draft != fm.draft {
             if draft {
-                changes.push("unpublish")
+                changes.push("unpublish");
             } else {
-                changes.push("publish")
+                changes.push("publish");
             };
         }
         fm.draft = draft;
@@ -674,9 +674,9 @@ pub(super) fn apply_update(
         };
         if new_val != fm.publish_at {
             if new_val.is_some() {
-                changes.push("schedule")
+                changes.push("schedule");
             } else {
-                changes.push("unschedule")
+                changes.push("unschedule");
             };
         }
         fm.publish_at = new_val;
@@ -691,9 +691,9 @@ pub(super) fn apply_update(
     if let Some(sticky) = payload.sticky {
         if sticky != fm.sticky {
             if sticky {
-                changes.push("pin")
+                changes.push("pin");
             } else {
-                changes.push("unpin")
+                changes.push("unpin");
             };
         }
         fm.sticky = sticky;

@@ -65,7 +65,6 @@ impl SpaceRole {
     /// Awaiting consumers from the broader RBAC audit pass — the hierarchy
     /// encoded by `SpaceRole`'s ordering is the canonical "do I have enough
     /// privilege?" check that role-blind sites should converge on.
-    #[allow(dead_code)]
     pub fn at_least(self, required: SpaceRole) -> bool {
         self >= required
     }
@@ -84,7 +83,6 @@ impl SpaceRole {
 /// Awaiting consumers from the broader RBAC audit pass — call sites that
 /// currently inline `auth_user.role == "admin"` should converge on this
 /// helper so the system-admin definition lives in one place.
-#[allow(dead_code)]
 pub fn is_system_admin(auth_user: &AuthUser) -> bool {
     auth_user.role == "admin"
 }
@@ -202,13 +200,12 @@ pub(crate) async fn can_view_private_media(
             (Some(u), Some(uid)) if u.id == uid,
         );
     };
-    let space = match sakka_db::spaces::get(&state.pool, space_slug)
+    let Some(space) = sakka_db::spaces::get(&state.pool, space_slug)
         .await
         .ok()
         .flatten()
-    {
-        Some(space) => space,
-        None => return false,
+    else {
+        return false;
     };
     let Some(user) = auth_user else {
         return false;
@@ -300,9 +297,8 @@ pub async fn can_read_post(
     }
 
     // Draft or private post: author-only unless explicitly shared.
-    let user = match auth_user {
-        Some(u) => u,
-        None => return Ok(false),
+    let Some(user) = auth_user else {
+        return Ok(false);
     };
 
     // Author check.
@@ -432,7 +428,7 @@ pub async fn discoverable_post_keys_in_space(
     let mut restricted: Vec<(&String, &String)> = Vec::new();
     for (category, slug, visibility, draft) in posts {
         if *draft
-            || (!visibility.is_listed() && !(*visibility == PostVisibility::Unlisted && member))
+            || !(visibility.is_listed() || (*visibility == PostVisibility::Unlisted && member))
         {
             restricted.push((category, slug));
         } else {
@@ -445,9 +441,8 @@ pub async fn discoverable_post_keys_in_space(
     }
 
     // Anonymous callers can never read restricted posts (mirrors can_read_post).
-    let user = match auth_user {
-        Some(u) => u,
-        None => return Ok(readable),
+    let Some(user) = auth_user else {
+        return Ok(readable);
     };
 
     // Two batched lookups replace the per-post author + share queries.

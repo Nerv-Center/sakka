@@ -281,7 +281,6 @@ async fn private_post_denied_without_auth() {
     // The 404-masking rule applies to private *spaces* (don't reveal space exists);
     // for published private posts within accessible spaces, 403 is correct (post exists,
     // caller needs access). Draft posts return 404 (don't reveal the draft's existence).
-    #[allow(clippy::err_expect)]
     let err = result
         .err()
         .expect("private post without auth should be rejected");
@@ -479,7 +478,6 @@ async fn bitfield_revoke_denies_access() {
     )
     .await;
 
-    #[allow(clippy::err_expect)]
     let err = result.err().expect("revoked bitfield should deny access");
     assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
 }
@@ -543,7 +541,6 @@ async fn expired_share_token_denied() {
     )
     .await;
 
-    #[allow(clippy::err_expect)]
     let err = result.err().expect("expired share token should be denied");
     assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
 }
@@ -578,7 +575,6 @@ async fn rotated_nonce_revokes_share_token() {
     )
     .await;
 
-    #[allow(clippy::err_expect)]
     let err = result
         .err()
         .expect("rotated nonce should revoke share token");

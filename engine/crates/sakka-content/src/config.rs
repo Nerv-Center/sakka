@@ -265,9 +265,10 @@ pub enum SandboxMode {
     Off,
 }
 
-// NOT derivable: the default is platform-conditional (a `#[derive(Default)]`
-// would pick one variant for every target, losing the Linux-closed default).
-#[allow(clippy::derivable_impls)]
+#[allow(
+    clippy::derivable_impls,
+    reason = "the default is platform-conditional; a derived Default would pick one variant for every target, losing the Linux-closed default"
+)]
 impl Default for SandboxMode {
     fn default() -> Self {
         // Linux is the only platform with a confinement mechanism wired up in

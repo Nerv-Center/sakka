@@ -211,9 +211,8 @@ pub(crate) async fn build_ip_reputation_checker_with_carried(
     pool: &db::Pool,
     carried: mamori::ip_reputation::CarriedState,
 ) -> Result<Option<mamori::ip_reputation::IpReputationChecker>> {
-    let config = match build_ip_reputation_config(pool).await? {
-        Some(config) => config,
-        None => return Ok(None),
+    let Some(config) = build_ip_reputation_config(pool).await? else {
+        return Ok(None);
     };
     tokio::task::spawn_blocking(move || {
         mamori::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)

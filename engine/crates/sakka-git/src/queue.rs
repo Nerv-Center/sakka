@@ -161,10 +161,7 @@ impl CommitQueue {
         G: Send + 'static,
     {
         loop {
-            let first = match rx.recv().await {
-                Some(r) => r,
-                None => return,
-            };
+            let Some(first) = rx.recv().await else { return };
 
             tokio::time::sleep(delay).await;
             let mut requests = vec![first];
@@ -224,7 +221,7 @@ impl CommitQueue {
                 // Root repo: regular commits
                 if !root_regular.is_empty() {
                     let combined = if root_regular.len() == 1 {
-                        root_regular.into_iter().next().unwrap()
+                        root_regular.into_iter().next().expect("one message")
                     } else {
                         root_regular.join("\n")
                     };

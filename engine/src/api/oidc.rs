@@ -144,7 +144,7 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
         if val == 0xFF {
             return None;
         }
-        buf = (buf << 6) | val as u32;
+        buf = (buf << 6) | u32::from(val);
         bits += 6;
         if bits >= 8 {
             bits -= 8;
@@ -232,9 +232,9 @@ fn validate_id_token(
     let exp = claims["exp"].as_u64().ok_or("id_token missing exp")?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .map_err(|e| format!("system clock is set before 1970: {e}"))?
         .as_secs();
-    if exp + 60 < now {
+    if exp.saturating_add(60) < now {
         return Err(format!("id_token expired: exp={exp}, now={now}"));
     }
 
@@ -450,10 +450,8 @@ pub async fn start(
         OIDC_FLOW_TTL + OIDC_EXCHANGE_TTL,
     );
     let mut resp = Redirect::to(auth_url.as_str()).into_response();
-    resp.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&bind_cookie).unwrap(),
-    );
+    resp.headers_mut()
+        .insert(header::SET_COOKIE, HeaderValue::from_str(&bind_cookie)?);
     Ok(resp)
 }
 
@@ -516,7 +514,7 @@ pub async fn callback(
     response.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_str(&oidc_bind_cookie(&browser_bind, state.is_https, cookie_ttl))
-            .unwrap(),
+            .expect("OIDC bind cookie is a valid header value"),
     );
     response
 }
@@ -542,14 +540,13 @@ async fn complete_callback(
     flow: OidcFlowState,
 ) -> Result<String, Redirect> {
     // --- find provider metadata ---
-    let meta = match state
+    let Some(meta) = state
         .oidc_providers
         .iter()
         .find(|p| p.name == flow.provider_name)
         .cloned()
-    {
-        Some(m) => m,
-        None => return Err(Redirect::to("/_kanri/login?oidc_error=unknown_provider")),
+    else {
+        return Err(Redirect::to("/_kanri/login?oidc_error=unknown_provider"));
     };
 
     // --- exchange code for tokens (blocking HTTP) ---
@@ -734,9 +731,8 @@ async fn complete_callback(
         };
 
     // --- MAC enforcement ---
-    let user_row = match sakka_db::users::find_by_id(&state.pool, user_id).await {
-        Ok(Some(u)) => u,
-        _ => return Err(Redirect::to("/_kanri/login?oidc_error=user_error")),
+    let Ok(Some(user_row)) = sakka_db::users::find_by_id(&state.pool, user_id).await else {
+        return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
     };
     // Apply the same admin-WAN MFA floor the password path enforces: an admin on
     // a non-local zone with an Optional policy is upgraded to Required. Without
@@ -888,15 +884,14 @@ pub async fn exchange(
     // entry, so the second `Set-Cookie` would replace the session cookie.
     Ok((
         axum::response::AppendHeaders([
-            (header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap()),
+            (header::SET_COOKIE, HeaderValue::from_str(&cookie)?),
             (
                 header::SET_COOKIE,
                 HeaderValue::from_str(&oidc_bind_cookie(
                     &browser_bind,
                     state.is_https,
                     Duration::ZERO,
-                ))
-                .unwrap(),
+                ))?,
             ),
         ]),
         Json(AuthResponse {

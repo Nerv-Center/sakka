@@ -496,7 +496,7 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
 /// Render both homepage previews of `sections` and return their HTML: the
 /// Portal editor's live frame and the server preview it opens in a tab.
 async fn home_previews(state: &Arc<AppState>, sections: Vec<serde_json::Value>) -> [String; 2] {
-    let (actor, headers) = operator_actor(&state).await;
+    let (actor, headers) = operator_actor(state).await;
     let Json(server) = preview_home(
         State(state.clone()),
         actor.clone(),

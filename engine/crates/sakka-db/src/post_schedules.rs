@@ -193,19 +193,19 @@ pub async fn schedule_post(
     if current.as_ref().map(|r| r.version) != expected {
         return Err(DocumentError::Conflict);
     }
-    if let Some(previous) = &current {
-        if previous.state == "admitted" {
-            let status: Option<String> =
-                sqlx::query_scalar(sq("SELECT status FROM publication_operations WHERE id=$1"))
-                    .bind(previous.operation_id.as_deref())
-                    .fetch_optional(&mut **tx)
-                    .await?;
-            if status
-                .as_deref()
-                .is_some_and(|s| matches!(s, "queued" | "building"))
-            {
-                return Err(DocumentError::Conflict);
-            }
+    if let Some(previous) = &current
+        && previous.state == "admitted"
+    {
+        let status: Option<String> =
+            sqlx::query_scalar(sq("SELECT status FROM publication_operations WHERE id=$1"))
+                .bind(previous.operation_id.as_deref())
+                .fetch_optional(&mut **tx)
+                .await?;
+        if status
+            .as_deref()
+            .is_some_and(|s| matches!(s, "queued" | "building"))
+        {
+            return Err(DocumentError::Conflict);
         }
     }
     let next = current

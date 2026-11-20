@@ -88,7 +88,8 @@ pub mod post_documents;
 pub mod post_exports;
 pub mod post_schedules;
 pub mod post_shares;
-#[cfg(all(test, feature = "postgres"))]
+#[cfg(test)]
+#[cfg(feature = "postgres")]
 mod postgres_tests;
 pub mod posts;
 pub mod publications;

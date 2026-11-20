@@ -1,6 +1,12 @@
 //! Isolated, migrated database fixtures for both supported backends.
 //! PostgreSQL tests require a disposable database; its owner removes any
 //! schemas left by a panic or tests that rely on database teardown.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "test fixtures; a failed setup should fail the test"
+)]
+
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {

@@ -674,8 +674,11 @@ pub struct RenderHome {
     pub header: serde_json::Value,
     #[serde(default)]
     pub footer: serde_json::Value,
-    #[allow(dead_code)]
     #[serde(default)]
+    #[allow(
+        dead_code,
+        reason = "accepted in the request body but not used for rendering"
+    )]
     pub theme: String,
     #[serde(default = "default_mode")]
     pub mode: String,

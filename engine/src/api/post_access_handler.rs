@@ -240,7 +240,7 @@ pub async fn create_share_link(
     let ttl = body.ttl_hours.unwrap_or(24);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .map_err(|error| ApiError::internal_logged("System clock is set before 1970", error))?
         .as_secs();
     let expires_at = now + ttl * 3600;
 
@@ -475,8 +475,7 @@ mod tests {
             Json(GrantRequest { user_id: reader }),
         )
         .await
-        .err()
-        .expect("a missing post must not receive a grant");
+        .expect_err("a missing post must not receive a grant");
         assert_eq!(error.0, StatusCode::NOT_FOUND);
         assert!(
             sakka_db::post_access::get_user_mask(&state.pool, reader)
