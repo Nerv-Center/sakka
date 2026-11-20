@@ -53,8 +53,9 @@ async function postWithTable() {
     snapshot: { id: ids.snapshot, csvUtf8: 'A\n', sha256: await hash('A\n'), fetchedAt: '2020-10-27T10:00:00Z' } }]
   return markRaw(postFixture(document))
 }
-const status = (wrapper: VueWrapper) => wrapper.find('.save-status').text()
-const signedOutStatus = 'You are signed out. Sign in again to save.'
+/** The header's save state, or its signed-out state when the page is signed out. */
+const status = (wrapper: VueWrapper) => (wrapper.find('.signed-out-state').exists() ? wrapper.get('.signed-out-state') : wrapper.get('.save-status')).text()
+const signedOutStatus = 'Signed out', otherUserStatus = 'Another user signed in'
 const writing = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'WritingEditor' })
 const mediaOf = (wrapper: VueWrapper) => writing(wrapper).vm.$attrs.media as EditorMediaOperations
 /** Uploads, lists and refreshes once, and says which of them sent a request. */
@@ -99,11 +100,11 @@ it('signs the page out when another user is signed in, sends nothing for it, and
   signInAs(null); await flushPromises()
   expect(status(wrapper)).toBe('Saved')
   signInAs('8'); await flushPromises()
-  expect(status(wrapper)).toBe(signedOutStatus)
+  expect(status(wrapper)).toBe(otherUserStatus)
   owner.editMetadata({ summary: 'Typed while someone else is signed in' })
   await waitForAutomaticSave()
   expect(flights).toHaveLength(0)
-  expect(status(wrapper)).toBe(signedOutStatus)
+  expect(status(wrapper)).toBe(otherUserStatus)
   signInAs('7'); await flushPromises()
   await waitForAutomaticSave()
   expect(flights).toHaveLength(1)
@@ -117,13 +118,13 @@ it('takes only the newest answer to who is signed in', async () => {
   vi.useFakeTimers()
   let answerFirst!: (id: string) => void
   const lookups = [new Promise<string>(resolve => { answerFirst = resolve }), Promise.resolve('8')]
-  auth.currentUserId = vi.fn(() => lookups.shift()!)
+  auth.currentUser = vi.fn(async () => ({ id: await lookups.shift()!, name: 'Someone', username: 'someone' }))
   window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('focus'))
   await flushPromises()
-  expect(status(wrapper)).toBe(signedOutStatus)
+  expect(status(wrapper)).toBe(otherUserStatus)
   // The older lookup answers last, with the author: someone else is still signed in.
   answerFirst('7'); await flushPromises()
-  expect(status(wrapper)).toBe(signedOutStatus)
+  expect(status(wrapper)).toBe(otherUserStatus)
   owner.editMetadata({ summary: 'Typed while someone else is signed in' })
   await waitForAutomaticSave()
   expect(flights).toHaveLength(0)
@@ -139,7 +140,7 @@ it('sends no publish and no preview while another user is signed in, and sends t
   // The publish dialog is open when someone else signs in.
   await openPublish()
   signInAs('8'); await flushPromises()
-  expect(status(wrapper)).toBe(signedOutStatus)
+  expect(status(wrapper)).toBe(otherUserStatus)
   await confirmPublish()
   await preview.compile()
   expect(api.publishPostDocument).not.toHaveBeenCalled()

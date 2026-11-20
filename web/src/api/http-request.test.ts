@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { expectSignedInUser, keepPageOpenWhenSignedOut, requestResponse } from './http-request'
-import { SignedOutError } from './http-error'
+import { SignedOutError, UserChangedError } from './http-error'
 import { removeToken } from '@/utils/auth'
 
 const routing = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }))
@@ -40,6 +40,22 @@ it('keeps the page open after a 401 while a page keeps itself open, and only the
   other()
   router = await signedOutSave()
   expect(router.push).toHaveBeenCalledExactlyOnceWith('/login')
+})
+
+it('tells another user signed in apart from an ended session on a 401', async () => {
+  const release = keepPageOpenWhenSignedOut()
+  try {
+    const answer = (body: string) => { vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 401 }))); return requestResponse('/post-documents/post', { method: 'PUT' }) }
+    const changed = await answer(JSON.stringify({ error: 'A different user is signed in.', code: 'user_changed' })).catch((error: unknown) => error)
+    expect(changed).toBeInstanceOf(UserChangedError)
+    expect(changed).toBeInstanceOf(SignedOutError)
+    for (const body of [JSON.stringify({ error: 'Unauthorized' }), JSON.stringify({ error: 'Unauthorized', code: 'session_expired' }), 'not json', '']) {
+      const ended = await answer(body).catch((error: unknown) => error)
+      expect(ended).toBeInstanceOf(SignedOutError)
+      expect(ended).not.toBeInstanceOf(UserChangedError)
+    }
+    expect(removeToken).toHaveBeenCalledTimes(5)
+  } finally { release() }
 })
 
 it('names the expected user on every request while a page registers one, the latest of two, and none after the release', async () => {

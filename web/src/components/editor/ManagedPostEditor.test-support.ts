@@ -12,12 +12,13 @@ import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-fli
 import type { VisualPostDocument } from '../../composables/useVisualPostDocument'
 import { createRecoveryStore, type RecoveryStorage } from '../../editor/visual/recovery'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
-import { SignedOutError } from '../../api/http-error'
+import { SignedOutError, UserChangedError } from '../../api/http-error'
+import type { SignedInUser } from '../../composables/useAuth'
 
 export const hoisted = { transport: undefined as unknown as (flight: SaveFlight) => Promise<PostDocumentState>, storage: undefined as undefined | (() => RecoveryStorage) }
 /** `composing`: whether the stub writing editor reports an open input-method composition. */
 export const editorStub = { composing: false }
-export const auth = { loadUser: (() => {}) as () => Promise<void>, currentUserId: (() => {}) as () => Promise<string | null> }
+export const auth = { loadUser: (() => {}) as () => Promise<void>, currentUser: (() => {}) as () => Promise<SignedInUser | null> }
 /** The post-documents calls the page makes, as the mocked module returns them. */
 export const api = {
   getPostDocument: vi.fn(async () => postFixture(documentFixture('Saved on the server'), '2')),
@@ -49,7 +50,7 @@ const writing = defineComponent({ name: 'WritingEditor', inheritAttrs: false, se
   return () => h('div', [slots.notices?.(), slots.head?.()])
 } })
 const dialog = defineComponent({ name: 'ManagedEditorDialog', props: { title: String, closeLabel: String }, emits: ['close'], setup(props, { slots, emit }) {
-  return () => h('div', { class: 'stub-dialog' }, [h('h2', props.title), h('button', { class: 'close-button', 'aria-label': props.closeLabel, onClick: () => emit('close') }), slots.default?.()])
+  return () => h('div', { class: 'stub-dialog' }, [slots.heading?.({ titleId: 'dialog-title' }) ?? h('h2', props.title), h('button', { class: 'close-button', 'aria-label': props.closeLabel, onClick: () => emit('close') }), slots.default?.()])
 } })
 const stubs = { WritingEditor: writing, ManagedEditorDialog: dialog, ManagedEditorNotice: false, PostPageHeader: false, PublishDialog: false }
 export const wrappers: VueWrapper[] = []
@@ -59,7 +60,7 @@ export async function mountEditor(initial?: PostDocumentState, file?: { location
   // Not imported at the top: the mock factories load this module, and what it imports from there skips the mocks.
   // Each test file imports the component itself first, so this returns that mocked copy.
   const { default: ManagedPostEditor } = await import('./ManagedPostEditor.vue')
-  const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Blog', category: 'journal',
+  const wrapper = shallowMount(ManagedPostEditor, { props: { userId: '7', author: 'Ada', username: 'ada', space: 'blog', spaceName: 'Blog', category: 'journal',
     categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft, ...(initial ? { initial } : {}), ...(file ? { file } : {}) }, global: { stubs: { ...stubs, ...Object.fromEntries(real.map(name => [name, false])) }, plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   wrappers.push(wrapper)
   await flushPromises()
@@ -87,13 +88,14 @@ export async function waitForAutomaticSave() {
 }
 export const named = (wrapper: VueWrapper, name: string) => wrapper.findAll('.document-actions button').find(button => button.text() === name)
 export const located = (flight: SaveFlight) => ({ ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'night-market' } })
-/** Answers each save in turn: `lost` is no answer, `signed_out` a 401, anything else a confirmed save. */
-export function answers(...replies: ('lost' | 'signed_out' | 'saved')[]) {
+/** Answers each save in turn: `lost` is no answer, `signed_out` a 401, `user_changed` a 401 naming another user, anything else a confirmed save. */
+export function answers(...replies: ('lost' | 'signed_out' | 'user_changed' | 'saved')[]) {
   const flights: SaveFlight[] = []
   hoisted.transport = async flight => {
     const reply = replies[flights.push(flight) - 1] ?? 'saved'
     if (reply === 'lost') throw new TypeError('Failed to fetch')
     if (reply === 'signed_out') throw new SignedOutError()
+    if (reply === 'user_changed') throw new UserChangedError()
     return located(flight)
   }
   return flights
@@ -105,14 +107,16 @@ export async function signedOut(flights: SaveFlight[], until: (wrapper: VueWrapp
   mounted.owner.editMetadata({ title: 'Night market' })
   await waitForAutomaticSave()
   await until(mounted.wrapper)
-  expect(mounted.wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(mounted.wrapper.get('.signed-out-state').text()).toBe('Signed out')
   return { ...mounted, flights }
 }
 /** The first automatic save gets no response; its automatic retry finds the session ended. */
 export const signedOutAfterRetry = () => signedOut(answers('lost', 'signed_out'), async () => { await vi.advanceTimersByTimeAsync(10_000); await flushPromises() })
+/** Who signs in as each user id: the page's author is 7. */
+export const people: Record<string, SignedInUser> = { 7: { id: '7', name: 'Ada', username: 'ada' }, 8: { id: '8', name: 'Jonas Berg', username: 'jberg' } }
 export function signInAs(id: string | null) {
   auth.loadUser = vi.fn(async () => {})
-  auth.currentUserId = vi.fn(async () => id)
+  auth.currentUser = vi.fn(async () => id === null ? null : people[id] ?? { id, name: `User ${id}`, username: `user${id}` })
   window.dispatchEvent(new Event('focus'))
 }
 export const draftKey = JSON.stringify(['7', 'blog', 'draft', ids.draft]), postKey = JSON.stringify(['7', 'blog', 'post', ids.post])

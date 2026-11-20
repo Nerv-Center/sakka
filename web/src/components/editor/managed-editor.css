@@ -9,6 +9,11 @@
 .managed-rail .rail-rule { width: 24px; margin: 12px 0; border-top: 1px solid rgb(140 176 232 / .25); }
 .managed-rail .rail-spacer { flex: 1; }
 .managed-rail .author-avatar { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--admin-rail-fg); border-radius: 50%; font: 600 14px/1 var(--admin-font-display); }
+/* Signed out: a red ring and a lock badge on the author's avatar, and a red frame round the writing area. */
+.managed-rail .author-avatar.signed-out { position: relative; border: 2px solid var(--admin-danger); }
+.managed-rail .author-badge { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 16px; height: 16px; border: 2px solid var(--admin-rail-bg); border-radius: 50%; background: var(--admin-danger); color: #fff; }
+.managed-rail .author-badge > span { width: 9px; height: 9px; }
+.managed-editor.signed-out .editor-scroll { outline: 2px solid var(--admin-danger); outline-offset: -2px; background: color-mix(in srgb, var(--admin-danger) 3%, var(--admin-bg)); }
 .managed-shell { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .managed-editor .document-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 14px; min-height: 60px; padding: 12px 26px; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); }
 .managed-editor .document-path { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--admin-muted); font: 10px/1.5 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .1em; }
@@ -18,6 +23,10 @@
 .managed-editor .save-status { display: inline-flex; align-items: center; gap: 6px; margin-right: 7px; color: var(--admin-muted); font-size: 10px; }
 .managed-editor .save-status.err { color: var(--admin-danger); font-size: 12px; }
 .managed-editor .save-status > [class^="i-carbon-"] { flex: none; width: 14px; height: 14px; }
+/* Signed out on the post page: a short state that opens the signed-out dialog again. */
+.managed-editor .document-actions button.signed-out-state { gap: 7px; min-height: 30px; margin-right: 4px; padding: 3px 10px 3px 8px; border-color: color-mix(in srgb, var(--admin-danger) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--admin-danger) 10%, transparent); white-space: nowrap; }
+.managed-editor .document-actions button.signed-out-state > span:first-child { color: var(--admin-danger); }
+.managed-editor .document-actions button.signed-out-state > span:last-child { color: var(--admin-muted); }
 .managed-editor .spinner { flex: none; width: 11px; height: 11px; border: 1.5px solid var(--admin-border); border-top-color: var(--admin-accent); border-radius: 50%; animation: managed-spin .8s linear infinite; }
 @keyframes managed-spin { to { transform: rotate(360deg); } }
 .managed-editor .editor-status .applying-edits { display: inline-flex; align-items: center; gap: 6px; color: var(--admin-fg); white-space: nowrap; }
@@ -31,6 +40,10 @@
 .managed-editor .editor-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .managed-editor .manuscript { min-width: 0; }
 .managed-editor .editor-status { display: flex; flex-shrink: 0; align-items: center; gap: 22px; min-height: 29px; padding: 5px 25px; padding-bottom: max(5px, env(safe-area-inset-bottom)); border-top: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-muted); font-size: 10px; }
+/* The danger red is too dark for text on the dark surfaces, so the unsaved state uses a lighter red there. */
+.managed-editor .editor-status .signed-out-unsaved { display: inline-flex; align-items: center; gap: 6px; color: var(--admin-danger); font-weight: 600; }
+[data-admin-theme='dark'] .managed-editor .editor-status .signed-out-unsaved { color: #fca5a5; }
+.managed-editor .editor-status .signed-out-unsaved > span { width: 12px; height: 12px; }
 .managed-editor .editor-status button { margin-left: auto; border: 0; padding: 0 5px; min-height: 24px; background: transparent; color: var(--admin-accent); font: inherit; cursor: pointer; }
 .managed-editor .editor-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 26px; border-bottom: 1px solid var(--admin-border); background: var(--admin-accent-soft); font-size: 12px; }
 .managed-editor .editor-notice details { flex-basis: 100%; }
@@ -53,8 +66,8 @@
   .managed-editor .document-actions { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; gap: 8px; }
   .managed-editor .save-status:not(.err) { display: none; }
   .managed-editor .document-actions button, .managed-editor .editor-notice button, .managed-editor .projection-status button, .managed-editor .editor-status button { min-height: 44px; }
-  .managed-editor .editor-status { gap: 14px; padding-inline: 16px; min-height: 44px; }
-  .managed-editor .editor-status .format { display: none; }
+  .managed-editor .editor-status { flex-wrap: wrap; gap: 4px 14px; padding-inline: 16px; min-height: 44px; }
+  .managed-editor .editor-format, .managed-editor.signed-out .editor-status button { display: none; }
   .managed-editor .editor-notice { padding: 8px 16px; }
   .managed-editor .loading-document { padding: 30px 20px; }
 }

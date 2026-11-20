@@ -52,6 +52,7 @@ import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse,
 } from './types'
 import { removeToken } from '@/utils/auth'
+import { downloadBlob } from '@/utils/download'
 import { Type, type Static } from '@sinclair/typebox'
 import { validateResponse, noContent, unvalidated } from './validate'
 import {
@@ -547,18 +548,7 @@ export async function exportTheme(name: string): Promise<void> {
     throw new Error(body.error)
   }
 
-  const blob = await res.blob()
-  const url = URL.createObjectURL(blob)
-  try {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${name}.zip`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  downloadBlob(await res.blob(), `${name}.zip`)
 }
 
 export function listThemeFiles(theme: string): Promise<ThemeFile[]> {

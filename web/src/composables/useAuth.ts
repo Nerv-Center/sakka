@@ -9,6 +9,9 @@ import { removeToken } from '@/utils/auth'
 // Uses raw fetch() instead of request() to avoid circular dependency with
 // router and to prevent infinite redirect loops (request() redirects to
 // /login on 401, but useAuth is called from the login flow itself).
+/** Who is signed in, as `currentUser` gives it. */
+export type SignedInUser = { id: string; name: string; username: string }
+
 const user = ref<UserInfo | null>(null)
 let loaded = false
 const logoutGuards = new Set<() => boolean | Promise<boolean>>()
@@ -58,11 +61,16 @@ export function useAuth() {
    * is signed in, the answer does not match the contract, or the request fails.
    */
   async function currentUserId(): Promise<string | null> {
+    return (await currentUser())?.id ?? null
+  }
+
+  /** `currentUserId` with the name to show: the display name, or the username when there is none. */
+  async function currentUser(): Promise<SignedInUser | null> {
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' })
       if (!res.ok) return null
       const json: unknown = await res.json()
-      return Value.Check(UserInfoSchema, json) ? String(json.id) : null
+      return Value.Check(UserInfoSchema, json) ? { id: String(json.id), name: json.display_name || json.username, username: json.username } : null
     } catch {
       return null
     }
@@ -115,5 +123,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, loadUser, currentUserId, ensureLoaded, logout, onBeforeLogout, onLogout }
+  return { user, isAdmin, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
 }

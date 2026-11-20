@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { countWords } from './word-count'
+import { changedWords, countWords } from './word-count'
 
 describe('countWords', () => {
   it('returns 0 for empty / whitespace input', () => {
@@ -110,5 +110,24 @@ A line with $a = b + c$ math and a #link("u")[hyperlink].
     expect(countWords('#import "sakka.typ": media\n\nHello world')).toBe(2)
     expect(countWords('Intro\n\n#import "sakka.typ": media, youtube\n\nHello world')).toBe(3)
     expect(countWords('#import "@preview/cetz:0.3.1": (\n  canvas,\n  draw,\n)\n\nHello world')).toBe(2)
+  })
+})
+
+describe('changedWords', () => {
+  it('counts the words added and removed between two texts', () => {
+    expect(changedWords('By seven the hall was full.', 'By seven the auction hall was full. Cod went first.')).toEqual({ added: 4, removed: 0 })
+    expect(changedWords('The boats came in before six.', 'The ships came in at six.')).toEqual({ added: 2, removed: 2 })
+  })
+
+  it('counts every word of a text that was never saved as added', () => {
+    expect(changedWords('', 'The boats came in before six.')).toEqual({ added: 6, removed: 0 })
+  })
+
+  it('counts words as the word count does, so Typst markup and line breaks are not words', () => {
+    expect(changedWords('= Harbour\n\nCod went first', '= Harbour\nCod   went\nfirst #strike[today]')).toEqual({ added: 1, removed: 0 })
+  })
+
+  it('finds no change between equal texts', () => {
+    expect(changedWords('Hello world', 'Hello world')).toEqual({ added: 0, removed: 0 })
   })
 })

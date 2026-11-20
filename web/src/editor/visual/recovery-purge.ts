@@ -1,9 +1,13 @@
 /**
  * Removes the browser copies of unsaved post text, for sign-out: every record in the recovery store, and the
  * salts that file post copies are found by. It imports nothing, so the sign-out path loads no editor code.
+ * Once the store is cleared it says so on `RECOVERY_PURGE_CHANNEL`, so a post page open in another tab can write
+ * the copy of its unsaved text again.
  */
 export const RECOVERY_DATABASE = 'sakka-document-recovery'
 export const RECOVERY_STORE = 'documents'
+/** The BroadcastChannel name a purge announces itself on. */
+export const RECOVERY_PURGE_CHANNEL = 'sakka-document-recovery-purge'
 /** Prefix of the localStorage keys holding each user's file draft salt (`fileDraftSession`); the user id follows it. */
 export const FILE_DRAFT_SALT_PREFIX = 'sakka:file-draft-salt:'
 
@@ -15,7 +19,14 @@ export async function purgeRecoveryStorage(factory: IDBFactory | undefined = glo
   let saltFailure: unknown
   try { removeSalts() } catch (error) { saltFailure = error }
   if (factory) await clearStore(factory)
+  announcePurge()
   if (saltFailure !== undefined) throw saltFailure
+}
+
+function announcePurge() {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel(RECOVERY_PURGE_CHANNEL)
+  try { channel.postMessage('purged') } finally { channel.close() }
 }
 
 function removeSalts() {

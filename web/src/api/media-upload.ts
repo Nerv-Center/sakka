@@ -1,7 +1,7 @@
 // One media file upload with progress. XMLHttpRequest is used because it reports upload progress.
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
-import { API_BASE, expectedUserHeaders, signedOut } from './http-request'
+import { API_BASE, expectedUserHeaders, signedOutBy } from './http-request'
 import { HttpError } from './http-error'
 import { validateResponse } from './validate'
 import { MediaEntry as MediaEntrySchema } from './generated'
@@ -22,6 +22,10 @@ export class NetworkError extends TypeError {
 
 function abortReason(signal?: AbortSignal): unknown {
   return signal?.reason ?? new DOMException('Upload aborted', 'AbortError')
+}
+
+function jsonBody(text: string): unknown {
+  try { return JSON.parse(text) } catch { return null }
 }
 
 /** The JSON error body as `requestResponse` reads it. */
@@ -63,7 +67,7 @@ export function uploadMediaFile(request: MediaFileUpload, signal?: AbortSignal):
       request.onProgress?.(total, total)
     }
     xhr.onload = () => settle(() => {
-      if (xhr.status === 401) reject(signedOut())
+      if (xhr.status === 401) reject(signedOutBy(jsonBody(xhr.responseText)))
       else if (xhr.status < 200 || xhr.status > 299) reject(httpError(xhr.status, xhr.responseText))
       else {
         try { resolve(storedEntry(xhr.status, xhr.responseText)) } catch (error) { reject(error) }

@@ -231,6 +231,7 @@
     "reason": {
       "too_large": "the file is too large",
       "signed_out": "you are signed out",
+      "user_changed": "another user is signed in",
       "name_taken": "a file with this name already exists",
       "unsupported_type": "this file type is not supported",
       "timed_out": "the upload took too long",

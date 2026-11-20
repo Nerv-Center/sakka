@@ -273,3 +273,33 @@ describe('useAuth.currentUserId — who is signed in, without changing the app-w
     expect(auth.user.value).toMatchObject({ id: 7, username: 'alice' })
   })
 })
+
+describe('useAuth.currentUser — who is signed in, with the name to show', () => {
+  it('gives the id as a string, the display name and the username, and leaves the user unchanged', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(okUser({ id: 7, username: 'alice' }))
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 8, username: 'jberg', role: 'user', display_name: 'Jonas Berg', default_bundle: null, public_contributions: false }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 9, username: 'kim', role: 'user', display_name: null, default_bundle: null, public_contributions: false }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const { useAuth } = await import('./useAuth')
+    const auth = useAuth()
+    await auth.loadUser()
+    expect(await auth.currentUser()).toEqual({ id: '8', name: 'Jonas Berg', username: 'jberg' })
+    // A user with no display name is shown by username.
+    expect(await auth.currentUser()).toEqual({ id: '9', name: 'kim', username: 'kim' })
+    expect(auth.user.value).toMatchObject({ id: 7, username: 'alice' })
+  })
+
+  it('gives null on a 401, a drifted 200 or a network error', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 7, username: 'alice' }) })
+      .mockRejectedValueOnce(new Error('network down'))
+    vi.stubGlobal('fetch', fetchMock)
+    const { useAuth } = await import('./useAuth')
+    const auth = useAuth()
+    expect(await auth.currentUser()).toBeNull()
+    expect(await auth.currentUser()).toBeNull()
+    expect(await auth.currentUser()).toBeNull()
+  })
+})

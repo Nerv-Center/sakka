@@ -142,6 +142,7 @@ describe('exportTheme', () => {
   let clickSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
+    vi.useFakeTimers()
     fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     createObjectURL = vi.fn(() => 'blob:fake-url')
@@ -152,6 +153,7 @@ describe('exportTheme', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     clickSpy.mockRestore()
+    vi.useRealTimers()
   })
 
   it('GETs the export URL and triggers a blob download', async () => {
@@ -171,6 +173,8 @@ describe('exportTheme', () => {
 
     expect(createObjectURL).toHaveBeenCalledWith(blob)
     expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe('my-theme.zip')
+    vi.runAllTimers()
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:fake-url')
   })
 

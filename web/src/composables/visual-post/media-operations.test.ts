@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { openGate } from './session-gate'
 import { listSpaceMedia } from '../../api/media'
 import { NetworkError, uploadMediaFile } from '../../api/media-upload'
-import { HttpError, SignedOutError } from '../../api/http-error'
+import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
 import { MediaUploadError } from '../../editor/visual/editor-host'
 import { createPostMediaOperations, nextMediaName } from './media-operations'
 import { deferred } from './test-fixtures'
@@ -136,6 +136,7 @@ it('maps a 413 to too_large', async () => {
 it('maps the other failures to codes', async () => {
   const cases: [unknown, string, string | undefined][] = [
     [new SignedOutError(), 'signed_out', undefined],
+    [new UserChangedError(), 'user_changed', undefined],
     [new HttpError('Name taken', 409), 'name_taken', undefined],
     [new HttpError('Wrong type', 415), 'unsupported_type', undefined],
     [new HttpError("File type 'exe' is not allowed", 400), 'server', "File type 'exe' is not allowed"],

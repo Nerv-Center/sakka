@@ -2,6 +2,7 @@
 import { Type } from '@sinclair/typebox'
 import { API_BASE, request } from './http-request'
 import { removeToken } from '@/utils/auth'
+import { downloadBlob } from '@/utils/download'
 import { validateResponse } from './validate'
 import {
   DeletedName as DeletedNameSchema,
@@ -115,15 +116,7 @@ export async function downloadMediaZip(filenames: string[]): Promise<void> {
     const err = await res.json().catch(() => ({ error: 'Could not download the file. Try again.' }))
     throw new Error(err.error || 'Could not download the file. Try again.')
   }
-  const blob = await res.blob()
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'media.zip'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
+  downloadBlob(await res.blob(), 'media.zip')
 }
 
 export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry }> {

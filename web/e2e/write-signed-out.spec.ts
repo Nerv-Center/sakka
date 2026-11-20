@@ -1,20 +1,25 @@
 import type { Browser, Page } from '@playwright/test'
 import { test, expect, workerServer } from './fixtures'
-import { purgePost } from './_helpers'
+import { apiBase, apiFetch, purgePost, seedSpaceRole } from './_helpers'
 import { createRecordPost, deleteRecordPost } from './support/post-documents-api'
 import type { PostDocumentState } from '../src/editor/visual/save-flight'
 
-// A session that ends while a post is open on /write: the page stays, says the author is signed out and
-// keeps the text; once the same author signs in again, saving resumes and the server holds every word.
+// A post open on /write whose author is no longer the signed-in user, because the session ended or another user signed
+// in in the same browser: the page stays, opens a dialog naming the account to sign in as and the text the server does
+// not have, and keeps the text; once the same author signs in again, saving resumes and the server holds every word.
 
 const SPACE = 'example'
 const CATEGORY = 'general'
-const SIGNED_OUT = 'You are signed out. Sign in again to save.'
+const AUTHOR = { username: 'e2e_admin', password: 'e2e_password_123' }
+type Account = typeof AUTHOR
+/** The dialog title and the short header state for each way the page loses its author. */
+const SIGNED_OUT = { dialog: 'You are signed out', state: 'Signed out' }
+const USER_CHANGED = { dialog: 'Another user is signed in', state: 'Another user signed in' }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, account: Account = AUTHOR) {
   await page.goto('/_kanri/login')
-  await page.getByLabel('Username').fill('e2e_admin')
-  await page.getByLabel('Password').fill('e2e_password_123')
+  await page.getByLabel('Username').fill(account.username)
+  await page.getByLabel('Password').fill(account.password)
   await page.getByRole('button', { name: /^sign in$/i }).click()
   await expect(page).toHaveURL(/\/_kanri\/admin\/dashboard/, { timeout: 8_000 })
 }
@@ -26,18 +31,24 @@ async function signOut(page: Page) {
   await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
 }
 
+/** Two pages of one fresh browser context, so they share its cookies; the writer page is signed in as the author. */
+async function twoTabs(browser: Browser) {
+  const context = await browser.newContext({ baseURL: workerServer().baseURL, storageState: { cookies: [], origins: [] } })
+  const writer = await context.newPage(), other = await context.newPage()
+  await signIn(writer)
+  return { context, writer, other }
+}
+
 /**
- * Two pages of one fresh browser context, both signed in as the author. The writer page's saves wait until
- * `signedOut()`, so a save typed before the sign-out reaches the server only after it.
+ * Two tabs where the other page signs the author out. The writer page's saves wait until `signedOut()`, so a save typed
+ * before the sign-out reaches the server only after it.
  *
  * The test server runs without an API token, so it serves a request without a valid session as its development
  * admin rather than answering 401. Between `signedOut()` and `signedIn()` the writer's saves are therefore answered
  * with the 401 a server with a token sends; every other request, and every save after `signedIn()`, goes to the server.
  */
 async function author(browser: Browser) {
-  const context = await browser.newContext({ baseURL: workerServer().baseURL, storageState: { cookies: [], origins: [] } })
-  const writer = await context.newPage(), other = await context.newPage()
-  await signIn(writer)
+  const { context, writer, other } = await twoTabs(browser)
   let ended!: () => void, sessionEnded = false
   const signOutDone = new Promise<void>(resolve => { ended = resolve })
   await writer.route('**/api/**', async route => {
@@ -53,26 +64,60 @@ async function author(browser: Browser) {
   }
 }
 
-/** Types more while signed out, checks the page kept it, signs in on the other page and waits for the save. */
-async function resumeAfterSignIn(writer: Page, signedIn: () => Promise<void>, typedWhileSignedOut: string) {
+/**
+ * Registers an instance admin through an invitation and gives it the editor role in the space. Its session could save
+ * the author's post, so only the page naming its author keeps that session from saving it.
+ */
+async function addEditor(account: Account): Promise<number> {
+  const invite = await apiFetch('/admin/invitations', { method: 'POST', body: JSON.stringify({ role: 'admin' }) })
+  if (!invite.ok) throw new Error(`Invitation failed: ${invite.status} ${await invite.text()}`)
+  const { token } = await invite.json() as { token: string }
+  const registered = await fetch(`${apiBase()}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...account, invitation_token: token }) })
+  if (!registered.ok) throw new Error(`Registration failed: ${registered.status} ${await registered.text()}`)
+  const { user } = await registered.json() as { user: { id: number } }
+  const granted = await seedSpaceRole(user.id, 'editor', SPACE)
+  if (!granted.ok) throw new Error(`Grant failed: ${granted.status} ${await granted.text()}`)
+  return user.id
+}
+
+/**
+ * Checks the dialog names the author's account and shows the text typed before the refusal, closes it with Keep
+ * writing, checks the short header state, types more, checks the page kept it, and opens the dialog again from the
+ * header to see the new text.
+ */
+async function keepWriting(writer: Page, shown: typeof SIGNED_OUT, typed: { before?: string; whileSignedOut: string }) {
   const body = writer.getByRole('textbox', { name: 'Document body' })
-  const status = writer.locator('.save-status')
-  await expect(status).toHaveText(SIGNED_OUT, { timeout: 20_000 })
+  const state = writer.locator('.signed-out-state'), dialog = writer.getByRole('dialog', { name: shown.dialog })
+  await expect(dialog).toBeVisible({ timeout: 20_000 })
+  await expect(dialog.locator('.signed-out-account:not(.now)')).toContainText(`@${AUTHOR.username}`)
+  if (typed.before) await expect(dialog.locator('.diff-unified')).toContainText(typed.before)
+  await dialog.getByRole('button', { name: 'Keep writing' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(state).toHaveText(shown.state)
   await body.click()
   await writer.keyboard.press('Control+End')
-  await writer.keyboard.type(` ${typedWhileSignedOut}`)
-  await expect(body).toContainText(typedWhileSignedOut)
+  await writer.keyboard.type(` ${typed.whileSignedOut}`)
+  await expect(body).toContainText(typed.whileSignedOut)
   // Nothing sends the author away: the page, its header and the text stay.
   await writer.waitForTimeout(4_000)
   await expect(writer).toHaveURL(/\/_kanri\/write\//)
-  await expect(status).toHaveText(SIGNED_OUT)
+  await expect(state).toHaveText(shown.state)
+  await expect(dialog).toBeHidden()
   await expect(writer.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-  await expect(body).toContainText(typedWhileSignedOut)
+  await expect(body).toContainText(typed.whileSignedOut)
+  await state.click()
+  await expect(dialog.locator('.diff-unified')).toContainText(typed.whileSignedOut)
+}
 
+/** Signs the author in again on the other page, returns to the writer page and waits for its save. */
+async function resumeAfterSignIn(writer: Page, signedIn: () => Promise<void>) {
   await signedIn()
   await writer.bringToFront()
   await writer.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(status).toHaveText('Saved', { timeout: 20_000 })
+  await expect(writer.getByRole('dialog')).toBeHidden({ timeout: 20_000 })
+  await expect(writer.locator('.save-status')).toHaveText('Saved', { timeout: 20_000 })
+  await expect(writer.locator('.managed-editor.signed-out')).toHaveCount(0)
 }
 
 test('a new post keeps its text through a sign-out elsewhere and saves after signing in again', async ({ browser }) => {
@@ -90,7 +135,8 @@ test('a new post keeps its text through a sign-out elsewhere and saves after sig
     await expect(body).toContainText('Typed before the sign-out.')
 
     await signedOut()
-    await resumeAfterSignIn(writer, signedIn, 'Typed while signed out.')
+    await keepWriting(writer, SIGNED_OUT, { before: 'Typed before the sign-out.', whileSignedOut: 'Typed while signed out.' })
+    await resumeAfterSignIn(writer, signedIn)
 
     await expect(writer).toHaveURL(new RegExp(`/_kanri/write/${SPACE}/${CATEGORY}/[^/?]+$`))
     slug = decodeURIComponent(new URL(writer.url()).pathname.split('/').pop()!)
@@ -120,7 +166,8 @@ test('a saved post keeps its changes through a sign-out elsewhere and saves afte
     await expect(body).toContainText('Typed before the sign-out.')
 
     await signedOut()
-    await resumeAfterSignIn(writer, signedIn, 'Typed while signed out.')
+    await keepWriting(writer, SIGNED_OUT, { before: 'Typed before the sign-out.', whileSignedOut: 'Typed while signed out.' })
+    await resumeAfterSignIn(writer, signedIn)
 
     const response = await other.request.get(`/api/post-documents/${encodeURIComponent(created.postId)}`)
     expect(response.ok()).toBe(true)
@@ -131,5 +178,68 @@ test('a saved post keeps its changes through a sign-out elsewhere and saves afte
     await context.close()
     const latest = await adminPage.request.get(`/api/post-documents/${encodeURIComponent(created.postId)}`)
     await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
+  }
+})
+
+test('a saved post keeps its changes when another user signs in in the same browser and saves after the author signs in again', async ({ page: adminPage, browser }) => {
+  test.setTimeout(90_000)
+  const stamp = Date.now(), summary = `Summary typed after another user signed in ${stamp}`
+  const second = { username: `e2e_second_${stamp}`, password: 'e2e_second_password_123' }
+  const secondId = await addEditor(second)
+  const created = await createRecordPost(adminPage, { space: SPACE, category: CATEGORY, title: `Other user ${stamp}`, body: 'Saved text.' })
+  const postPath = `/api/post-documents/${encodeURIComponent(created.postId)}`
+  const { context, writer, other } = await twoTabs(browser)
+  const signedInNow = async () => (await (await context.request.get('/api/auth/me')).json() as { username: string }).username
+  try {
+    await writer.goto(`/_kanri/write/${SPACE}/${CATEGORY}/${created.location.slug}`)
+    await expect(writer.getByRole('textbox', { name: 'Document body' })).toContainText('Saved text.', { timeout: 15_000 })
+    await expect(writer.locator('.save-status')).toHaveText('Saved')
+
+    await signIn(other, second)
+    expect(await signedInNow()).toBe(second.username)
+
+    // The summary changes without the writer page getting focus, so the page does not ask who is signed in first and
+    // its automatic save goes out with the second user's session.
+    const sent: string[] = []
+    writer.on('request', request => { if (request.method() !== 'GET' && request.url().includes('post-documents')) sent.push(`${request.method()} ${request.url()}`) })
+    const answered = writer.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === postPath)
+    await writer.getByRole('textbox', { name: 'Article summary' }).evaluate((field: HTMLTextAreaElement, text) => {
+      field.value = text
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }, summary)
+    const refused = await answered
+    expect(refused.request().headers()['x-sakka-expected-user']).toBe(String(workerServer().adminId))
+    expect(refused.status()).toBe(401)
+    expect(await refused.json()).toMatchObject({ code: 'user_changed' })
+
+    const dialog = writer.getByRole('dialog', { name: USER_CHANGED.dialog })
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+    await expect(dialog.locator('.signed-out-account.now')).toContainText(`@${second.username}`)
+    await expect(writer.locator('.signed-out-unsaved')).toContainText('Not saved since')
+    // The refusal leaves the second user signed in and the stored draft as it was.
+    expect(await signedInNow()).toBe(second.username)
+    const kept = await adminPage.request.get(postPath)
+    expect(kept.ok()).toBe(true)
+    const draft = await kept.json() as PostDocumentState
+    expect(draft.draftRevision).toBe(created.draftRevision)
+    expect(draft.document.metadata.summary).toBe('')
+
+    await keepWriting(writer, USER_CHANGED, { whileSignedOut: 'Typed while another user is signed in.' })
+    // Only the refused save reached the server.
+    expect(sent).toHaveLength(1)
+    await resumeAfterSignIn(writer, () => signIn(other))
+
+    const response = await adminPage.request.get(postPath)
+    expect(response.ok()).toBe(true)
+    const stored = await response.json() as PostDocumentState
+    expect(stored.document.metadata.summary).toBe(summary)
+    expect(stored.document.body).toContain('Saved text.')
+    expect(stored.document.body).toContain('Typed while another user is signed in.')
+  } finally {
+    await context.close()
+    const latest = await adminPage.request.get(postPath)
+    await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
+    await apiFetch(`/admin/spaces/${SPACE}/permissions/${secondId}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/admin/users/${secondId}`, { method: 'DELETE' }).catch(() => {})
   }
 })

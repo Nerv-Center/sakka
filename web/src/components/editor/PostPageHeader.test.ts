@@ -7,7 +7,7 @@ import type { SaveState } from '../../composables/visual-post/header-state'
 
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
-function mountHeader(saveState: SaveState, overrides: { blocked?: boolean; primaryDisabled?: boolean } = {}) {
+function mountHeader(saveState: SaveState, overrides: { blocked?: boolean; primaryDisabled?: boolean; opensSignedOutDialog?: boolean } = {}) {
   const wrapper = mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel: 'publish_now', primaryDisabled: false, blocked: false, ...overrides },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
   wrappers.push(wrapper)
@@ -31,6 +31,20 @@ it('turns Save draft into Retry after a save with no response', async () => {
   await named(wrapper, 'Retry')!.trigger('click')
   expect(wrapper.emitted('retry')).toHaveLength(1)
   expect(wrapper.emitted('save')).toHaveLength(1)
+})
+
+it.each([['signed_out', 'Signed out'], ['user_changed', 'Another user signed in']] as const)('on the post page shows %s as a short state that opens the signed-out dialog', async (state, text) => {
+  const wrapper = mountHeader(state, { opensSignedOutDialog: true })
+  expect(wrapper.find('.save-status').exists()).toBe(false)
+  const chip = wrapper.get('button.signed-out-state')
+  expect(chip.text()).toBe(text)
+  expect(chip.attributes('aria-haspopup')).toBe('dialog')
+  await chip.trigger('click')
+  expect(wrapper.emitted('showSignedOut')).toHaveLength(1)
+  expect(named(wrapper, 'Save draft')!.attributes('disabled')).toBeDefined()
+  expect(wrapper.get('button.primary').attributes('disabled')).toBeDefined()
+  await named(wrapper, 'Sign in')!.trigger('click')
+  expect(wrapper.emitted('signIn')).toHaveLength(1)
 })
 
 it('disables saving and publishing while signed out and offers Sign in', async () => {

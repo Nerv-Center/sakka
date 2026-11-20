@@ -1,4 +1,4 @@
-import { HttpError, SignedOutError } from './http-error'
+import { HttpError, SignedOutError, UserChangedError } from './http-error'
 import type { ApiError } from './types'
 import { removeToken } from '@/utils/auth'
 import { type TSchema, type Static } from '@sinclair/typebox'
@@ -58,7 +58,7 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
   })
 
   if (!res.ok) {
-    if (res.status === 401) throw signedOut()
+    if (res.status === 401) throw signedOutBy(await res.json().catch(() => null))
 
     const body: ApiError & { code?: unknown } = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
@@ -110,8 +110,14 @@ export function expectedUserHeaders(): Record<string, string> {
  * Ends the stale session after a 401: clears the stored token, opens sign-in and returns the error to throw.
  * While a page keeps itself open (`keepPageOpenWhenSignedOut`), sign-in is left to that page.
  */
-export function signedOut(): SignedOutError {
+export function signedOut(error: SignedOutError = new SignedOutError()): SignedOutError {
   removeToken() // clean up stale localStorage entries
   if (pagesKeptOpen === 0) import('../router').then(m => m.router.push('/login')).catch(() => {})
-  return new SignedOutError()
+  return error
+}
+
+/** `signedOut` for a 401 answer whose JSON body is `body`: `UserChangedError` when the server says `user_changed`. */
+export function signedOutBy(body: unknown): SignedOutError {
+  const changed = typeof body === 'object' && body !== null && 'code' in body && body.code === 'user_changed'
+  return signedOut(changed ? new UserChangedError() : new SignedOutError())
 }
