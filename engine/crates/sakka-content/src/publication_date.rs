@@ -25,7 +25,9 @@ fn date_only(value: &str) -> Option<Date> {
     };
     let number = |digits: &[u8]| {
         digits.iter().try_fold(0i16, |total, &digit| {
-            digit.is_ascii_digit().then(|| total * 10 + i16::from(digit - b'0'))
+            digit
+                .is_ascii_digit()
+                .then(|| total * 10 + i16::from(digit - b'0'))
         })
     };
     let year = number(&[y0, y1, y2, y3])?;
@@ -91,7 +93,11 @@ mod tests {
     fn publication_functions_match_chrono() {
         for (input, expected) in crate::dates::chrono_cases::PUBLICATION {
             assert_eq!(sort_key(input), expected.sort_key, "{input:?} sort_key");
-            assert_eq!(index_value(input), expected.index_value, "{input:?} index_value");
+            assert_eq!(
+                index_value(input),
+                expected.index_value,
+                "{input:?} index_value"
+            );
             let calendar = serialize_calendar(input, serde_json::value::Serializer).unwrap();
             assert_eq!(calendar, expected.calendar, "{input:?} calendar");
         }

@@ -44,9 +44,13 @@ pub(super) fn start(
             interval.tick().await; // skip immediate first tick
             loop {
                 interval.tick().await;
-                if let Err(error) =
-                    crate::post_schedules::run_tick(&proj, &sched_pool, &queue, sakka_content::dates::now())
-                        .await
+                if let Err(error) = crate::post_schedules::run_tick(
+                    &proj,
+                    &sched_pool,
+                    &queue,
+                    sakka_content::dates::now(),
+                )
+                .await
                 {
                     tracing::error!("Scheduled publication failed: {error:#}");
                 }

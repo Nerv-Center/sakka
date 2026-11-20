@@ -116,10 +116,15 @@ fn snapshot_time_accepts_minus_zero_offset() {
         },
         ..good.clone()
     };
-    assert_eq!(validate_table_sources(&[fetched_at("2026-11-20T10:00:00-00:00")]), Ok(()));
+    assert_eq!(
+        validate_table_sources(&[fetched_at("2026-11-20T10:00:00-00:00")]),
+        Ok(())
+    );
     assert_eq!(
         validate_table_sources(&[fetched_at("2026-11-20T10:00:00+01:00")]),
-        Err(SourceError::Invalid("Snapshot timestamp must use UTC".into()))
+        Err(SourceError::Invalid(
+            "Snapshot timestamp must use UTC".into()
+        ))
     );
     assert_eq!(
         validate_table_sources(&[fetched_at("2026-11-20T10:00:00")]),

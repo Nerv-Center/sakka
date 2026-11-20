@@ -11,16 +11,27 @@ fn rfc3339_matches_chrono() {
     for (input, expected) in RFC3339 {
         let parsed = parse_rfc3339(input);
         let Some(expected) = expected else {
-            assert!(parsed.is_err(), "{input:?} should be rejected, got {parsed:?}");
+            assert!(
+                parsed.is_err(),
+                "{input:?} should be rejected, got {parsed:?}"
+            );
             continue;
         };
         let parsed = parsed.unwrap_or_else(|_| panic!("{input:?} should parse"));
         assert_eq!(parsed.unix_parts(), expected.unix, "{input:?} unix_parts");
         assert_eq!(parsed.offset_seconds(), expected.offset, "{input:?} offset");
         assert_eq!(parsed.utc_year(), expected.utc_year, "{input:?} utc_year");
-        assert_eq!(parsed.to_utc_nanos(), expected.utc_nanos, "{input:?} to_utc_nanos");
+        assert_eq!(
+            parsed.to_utc_nanos(),
+            expected.utc_nanos,
+            "{input:?} to_utc_nanos"
+        );
         assert_eq!(parsed.to_rss(), expected.rss, "{input:?} to_rss");
-        assert_eq!(parsed.local_date(), expected.local_date, "{input:?} local_date");
+        assert_eq!(
+            parsed.local_date(),
+            expected.local_date,
+            "{input:?} local_date"
+        );
     }
 }
 
@@ -28,7 +39,8 @@ fn rfc3339_matches_chrono() {
 fn lenient_matches_chrono() {
     for (input, expected) in LENIENT {
         // Dates outside jiff's civil range read as unavailable.
-        let expected = expected.filter(|s| (FIRST_CIVIL_SECOND..PAST_LAST_CIVIL_SECOND).contains(s));
+        let expected =
+            expected.filter(|s| (FIRST_CIVIL_SECOND..PAST_LAST_CIVIL_SECOND).contains(s));
         assert_eq!(midnight_utc_lenient(input), expected, "{input:?}");
     }
 }
@@ -43,7 +55,10 @@ fn instant_printers_match_chrono() {
                 assert_eq!(utc_nanos(time), expected.nanos, "{seconds}.{nanos}");
                 if *nanos == 0 {
                     assert_eq!(utc_seconds_z(*seconds).as_deref(), Some(expected.seconds_z));
-                    assert_eq!(utc_seconds_rfc3339(*seconds).as_deref(), Some(expected.rfc3339));
+                    assert_eq!(
+                        utc_seconds_rfc3339(*seconds).as_deref(),
+                        Some(expected.rfc3339)
+                    );
                 }
             }
             // Instants outside jiff's range print as unavailable.
@@ -59,8 +74,16 @@ fn instant_printers_match_chrono() {
 
 #[test]
 fn far_future_is_after_now() {
-    assert!(parse_rfc3339("9999-12-31T00:00:00Z").unwrap().is_after(now()));
-    assert!(!parse_rfc3339("1970-01-01T00:00:00Z").unwrap().is_after(now()));
+    assert!(
+        parse_rfc3339("9999-12-31T00:00:00Z")
+            .unwrap()
+            .is_after(now())
+    );
+    assert!(
+        !parse_rfc3339("1970-01-01T00:00:00Z")
+            .unwrap()
+            .is_after(now())
+    );
 }
 
 #[test]
@@ -81,17 +104,25 @@ fn now_helpers_agree() {
 fn local_today_is_iso_date() {
     let today = local_today();
     assert_eq!(today.len(), 10, "{today}");
-    assert!(parse_rfc3339(&format!("{today}T00:00:00Z")).is_ok(), "{today}");
+    assert!(
+        parse_rfc3339(&format!("{today}T00:00:00Z")).is_ok(),
+        "{today}"
+    );
 }
 
 const MUTATION_CHARS: &[char] = &[
-    '0', '9', '-', ':', '.', '+', 'T', 't', 'Z', 'z', ' ', '\u{2212}', '\u{a0}', '\u{3000}', '\u{e9}',
+    '0', '9', '-', ':', '.', '+', 'T', 't', 'Z', 'z', ' ', '\u{2212}', '\u{a0}', '\u{3000}',
+    '\u{e9}',
 ];
 
 /// Replace, insert or delete one character of a table input.
 fn mutate(input: &str, position: usize, replacement: char, operation: u8) -> String {
     let mut chars: Vec<char> = input.chars().collect();
-    let at = if chars.is_empty() { 0 } else { position % (chars.len() + 1) };
+    let at = if chars.is_empty() {
+        0
+    } else {
+        position % (chars.len() + 1)
+    };
     match operation {
         0 if at < chars.len() => chars[at] = replacement,
         1 => chars.insert(at, replacement),

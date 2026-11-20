@@ -116,13 +116,20 @@ fn expect_byte(bytes: &[u8], at: usize, expected: u8) -> Result<(), ParseError> 
 
 /// The digits after `.`: at least one, the first nine count, the rest are skipped.
 fn parse_fraction(bytes: &[u8]) -> Result<(i32, &[u8]), ParseError> {
-    let count = bytes.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let count = bytes
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
     if count == 0 {
         return Err(ParseError);
     }
     let mut nanos = 0;
     for position in 0..9 {
-        let value = if position < count { bytes[position] - b'0' } else { 0 };
+        let value = if position < count {
+            bytes[position] - b'0'
+        } else {
+            0
+        };
         nanos = nanos * 10 + i32::from(value);
     }
     Ok((nanos, &bytes[count..]))
@@ -142,7 +149,11 @@ fn parse_offset(bytes: &[u8]) -> Result<i32, ParseError> {
     let [h1, h2, b':', m1, m2] = *rest else {
         return Err(ParseError);
     };
-    if !(h1.is_ascii_digit() && h2.is_ascii_digit() && (b'0'..=b'5').contains(&m1) && m2.is_ascii_digit()) {
+    if !(h1.is_ascii_digit()
+        && h2.is_ascii_digit()
+        && (b'0'..=b'5').contains(&m1)
+        && m2.is_ascii_digit())
+    {
         return Err(ParseError);
     }
     let hours = i32::from(h1 - b'0') * 10 + i32::from(h2 - b'0');
@@ -176,7 +187,11 @@ impl Rfc3339 {
         let since = self.local.duration_since(UNIX_EPOCH)
             - SignedDuration::from_secs(i64::from(self.offset_seconds));
         let (seconds, nanos) = floor_parts(since.as_secs(), since.subsec_nanos());
-        let leap = if self.leap_second { NANOS_PER_SECOND } else { 0 };
+        let leap = if self.leap_second {
+            NANOS_PER_SECOND
+        } else {
+            0
+        };
         (seconds, nanos + leap)
     }
 
@@ -287,7 +302,10 @@ pub fn utc_rfc3339(time: Timestamp) -> String {
 /// `2026-10-09T07:00:53Z`. `None` outside jiff's `Timestamp` range.
 pub fn utc_seconds_z(seconds: i64) -> Option<String> {
     let time = Timestamp::from_second(seconds).ok()?;
-    Some(format!("{}Z", Fields::from(TimeZone::UTC.to_datetime(time)).date_time_text()))
+    Some(format!(
+        "{}Z",
+        Fields::from(TimeZone::UTC.to_datetime(time)).date_time_text()
+    ))
 }
 
 /// chrono's `DateTime::from_timestamp(seconds, 0)?.to_rfc3339()`:
@@ -320,7 +338,11 @@ pub fn midnight_utc_lenient(text: &str) -> Option<i64> {
         i8::try_from(day).ok()?,
     )
     .ok()?;
-    Some(date.to_datetime(Time::midnight()).duration_since(UNIX_EPOCH).as_secs())
+    Some(
+        date.to_datetime(Time::midnight())
+            .duration_since(UNIX_EPOCH)
+            .as_secs(),
+    )
 }
 
 fn lenient_year(text: &str) -> Option<(i64, &str)> {
@@ -335,7 +357,11 @@ fn lenient_year(text: &str) -> Option<(i64, &str)> {
 
 /// One to `max` ASCII digits at the start of `text`. `None` if they overflow.
 fn lenient_digits(text: &str, max: usize) -> Option<(i64, &str)> {
-    let count = text.bytes().take(max).take_while(u8::is_ascii_digit).count();
+    let count = text
+        .bytes()
+        .take(max)
+        .take_while(u8::is_ascii_digit)
+        .count();
     if count == 0 {
         return None;
     }
@@ -410,7 +436,12 @@ impl Fields {
 }
 
 fn date_text(date: Date) -> String {
-    format!("{}-{:02}-{:02}", year_text(i32::from(date.year())), date.month(), date.day())
+    format!(
+        "{}-{:02}-{:02}",
+        year_text(i32::from(date.year())),
+        date.month(),
+        date.day()
+    )
 }
 
 /// chrono's year text: four digits for 0-9999, otherwise a sign and at least

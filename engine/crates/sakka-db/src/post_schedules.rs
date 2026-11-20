@@ -268,10 +268,7 @@ pub async fn cancel_schedule(
     Ok(result)
 }
 /// Admit each due captured revision once. Blocked rows require explicit rescheduling.
-pub async fn dispatch_due_posts(
-    pool: &Pool,
-    now: jiff::Timestamp,
-) -> Result<usize, DocumentError> {
+pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usize, DocumentError> {
     let deadline = dates::utc_nanos(now);
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;

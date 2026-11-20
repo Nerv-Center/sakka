@@ -129,7 +129,9 @@ mod tests {
         std::fs::create_dir_all(&content).unwrap();
         let legacy = content.join("legacy.typ");
         std::fs::write(&legacy, RAW).unwrap();
-        let due = collect_due(dir.path(), &p, sakka_content::dates::now()).await.unwrap();
+        let due = collect_due(dir.path(), &p, sakka_content::dates::now())
+            .await
+            .unwrap();
         assert_eq!(
             due,
             DuePosts {
@@ -192,7 +194,9 @@ mod tests {
         std::fs::hard_link(&managed, &alias).unwrap();
         let legacy = content.join("legacy.typ");
         std::fs::write(&legacy, RAW).unwrap();
-        let due = collect_due(dir.path(), &p, sakka_content::dates::now()).await.unwrap();
+        let due = collect_due(dir.path(), &p, sakka_content::dates::now())
+            .await
+            .unwrap();
         assert_eq!(std::fs::read_to_string(&managed).unwrap(), RAW);
         assert_eq!(std::fs::read_to_string(&alias).unwrap(), RAW);
         assert_eq!(
@@ -206,7 +210,9 @@ mod tests {
         let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
         assert_eq!(fm.publish_at, None);
         assert_eq!(
-            collect_due(dir.path(), &p, sakka_content::dates::now()).await.unwrap(),
+            collect_due(dir.path(), &p, sakka_content::dates::now())
+                .await
+                .unwrap(),
             DuePosts::default()
         );
         db::test_support::cleanup(p).await;
