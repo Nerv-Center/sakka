@@ -11,6 +11,7 @@ import editorHost from '../../editor/visual/editor-host.ts?raw'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { projectionFixture } from '../../editor/visual/test-projections'
+import { parseBody } from '../../editor/visual/syntax-test-parser'
 import type { EditorMediaOperations, EditorPreview } from '../../editor/visual/editor-host'
 import type { Projection } from '../../editor/visual/types'
 import type { PreviewState } from '../../editor/visual/tiptap-presentation'
@@ -32,7 +33,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
 const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads'], setup(_, { expose }) {
-  expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
+  expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
 const stubs = { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor') }
@@ -493,7 +494,7 @@ it('keeps the Typst caret when an upload lands while the Typst view is open', as
     { kind: 'editable', range: range(19, 25), text: 'Second' }] }
   // The Typst view's caret is inside `#let`.
   const typst = defineComponent({ name: 'ManagedSourceEditor', inheritAttrs: false, emits: ['save', 'rejected', 'selection'], setup(_, { expose }) {
-    expose({ settled: async () => {}, composing: () => false, selection: () => caret(12), restoreSelection: () => true, caretLine: () => '', focus() {} })
+    expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => caret(12), restoreSelection: () => true, caretLine: () => '', focus() {} })
     return () => h('div')
   } })
   let finish: (item: { name: string; url: string; size: number; kind: 'image' }) => void = () => {}
@@ -611,7 +612,7 @@ describe('focus after Insert video', () => {
     const calls: string[] = []
     let accepted = true
     const visual = defineComponent({ name: 'VisualDocument', inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection'], setup(_, { expose }) {
-      expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus: () => { calls.push('focus') },
+      expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus: () => { calls.push('focus') },
         insertMedia: () => { calls.push('insert'); return accepted }, uploadAfterCaret: () => { calls.push('upload'); return accepted } })
       return () => h('div')
     } })
@@ -716,8 +717,8 @@ describe('link dialog in the writing view', () => {
     await text.setValue('C# guide')
     await url.setValue('https://example.test/guide')
     await confirm(wrapper)
-    // The new text is linked once its parse has arrived.
-    expect(wrapper.find('form').exists()).toBe(true)
+    // The dialog closes at once; the new text is linked once its parse has arrived.
+    expect(wrapper.find('form').exists()).toBe(false)
     await parse(session, 'escaped-hash-replacing-address')
     expect(session.snapshot().document.body).toBe('Mail #link("https://example.test/guide")[C\\# guide] today')
   })
@@ -751,7 +752,7 @@ it('reads the Typst caret line for the paragraph style only while the Typst view
   let line = '== Harbour', reads = 0
   const caret = (at: number) => ({ anchor: at, head: at, affinity: 'after' as const })
   const source = defineComponent({ name: 'ManagedSourceEditor', inheritAttrs: false, emits: ['save', 'rejected', 'selection'], setup(_, { expose }) {
-    expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {}, caretLine: () => { reads++; return line } })
+    expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, focus() {}, caretLine: () => { reads++; return line } })
     return () => h('div')
   } })
   const wrapper = mount(WritingEditor, { props: { session: createSourceSession(documentFixture('a')), preview: markRaw({ state: ref({ status: 'idle' as const }), html: ref(''), compile() {}, setEnabled() {} }), media: testMedia },
@@ -783,5 +784,28 @@ describe('toolbar commands next to the hidden sakka.typ import', () => {
     const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
     toolbar.vm.$emit('remember'); toolbar.vm.$emit('command', id); await flushPromises()
     expect((wrapper.props('session') as SourceSession).snapshot().document.body).toBe(expected)
+  })
+})
+
+describe('a toolbar command sent while the writing view waits for a parse', () => {
+  it('runs before the text typed after it', async () => {
+    const body = 'First\n\nSecond'
+    parsed.projection = parseBody(body)
+    const wrapper = mountEditor({}, { body, visual: true })
+    await flushPromises()
+    const session = wrapper.props('session') as SourceSession
+    expect(wrapper.findComponent(VisualDocument).vm.restoreSelection({ anchor: 7, head: 7, affinity: 'after' })).toBe(true)
+    // A change from the Typst view, which the writing view waits for the parse of.
+    expect(session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: { from: 13, to: 13 }, expected: '', insert: '!' }],
+      selection: { anchor: 7, head: 7, affinity: 'after' }, historyGroup: 'outside' }).kind).toBe('applied')
+    const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+    toolbar.vm.$emit('remember'); toolbar.vm.$emit('command', 'hr'); await flushPromises()
+    wrapper.get('[contenteditable]').element.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'x', bubbles: true, cancelable: true }))
+    for (let round = 0; round < 8; round++) {
+      const snapshot = session.snapshot()
+      parsed.current!.value = parseBody(snapshot.document.body, snapshot.revision)
+      await flushPromises()
+    }
+    expect(session.snapshot().document.body).toBe('First\n\n#line(length: 100%)\nxSecond!')
   })
 })

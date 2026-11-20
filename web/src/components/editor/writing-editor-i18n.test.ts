@@ -42,7 +42,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
 }))
 
 const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'notice'], setup(_, { expose }) {
-  expose({ settled: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
+  expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })], stubs: { VisualDocument: surface('VisualDocument'), ManagedSourceEditor: surface('ManagedSourceEditor') } }
