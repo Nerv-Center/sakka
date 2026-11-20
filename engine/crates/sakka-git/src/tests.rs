@@ -727,6 +727,24 @@ fn log_for_path_returns_empty_for_untracked_file() {
     assert_eq!(commits.len(), 0);
 }
 
+#[test]
+fn file_history_prints_commit_time_as_rfc3339() {
+    let td = tempfile::tempdir().unwrap();
+    let repo = Repository::init(td.path()).unwrap();
+    std::fs::write(td.path().join("a.txt"), "x").unwrap();
+    let mut idx = repo.index().unwrap();
+    idx.add_path(Path::new("a.txt")).unwrap();
+    idx.write().unwrap();
+    let tree = repo.find_tree(idx.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::new("X", "x@x", &git2::Time::new(1000, 0)).unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
+        .unwrap();
+
+    let history = file_history(td.path(), "a.txt", 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].timestamp, "1970-01-01T00:16:40+00:00");
+}
+
 /// BUG: root repo's commit_content_impl still stages content/* alongside
 /// themes/* and lib/*. After the per-space-git migration, content should
 /// ONLY be tracked in codename repos, not in the root repo. Any content

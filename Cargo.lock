@@ -5598,7 +5598,6 @@ name = "sakka-git"
 version = "1.0.0-rc.27"
 dependencies = [
  "anyhow",
- "chrono",
  "git2",
  "sakka-content",
  "schemars",
