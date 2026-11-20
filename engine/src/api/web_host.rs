@@ -13,6 +13,7 @@ use kiban::{
     policy::{AccessRequirement, RequestTarget},
 };
 use std::net::{IpAddr, Ipv4Addr};
+mod expected_user;
 mod source_reads;
 
 pub(crate) struct SakkaWebHost {
@@ -105,37 +106,13 @@ impl SakkaWebHost {
         }
         Ok(None)
     }
-}
 
-/// Only personal user tokens authenticate the human/session route family.
-pub(super) fn token_authenticates_user_routes(scope: &str) -> bool {
-    scope == "user"
-}
-
-impl RequestHost for SakkaWebHost {
-    type Principal = auth::AuthUser;
-    fn check_browser_request(&self, input: &AuthenticationInput<'_>) -> Result<(), AccessFailure> {
-        if csrf::reject_unsafe_cookie_request(&input.target.method, input.headers, &self.state) {
-            Err(AccessFailure::new(
-                ApiError::forbidden("Cross-origin session write is forbidden").into_response(),
-            ))
-        } else {
-            Ok(())
-        }
-    }
-    async fn check_network(
-        &self,
-        input: NetworkInput<'_>,
-    ) -> Result<axum::http::Extensions, AccessFailure> {
-        crate::api::network_boundary::check(&self.state, input).await
-    }
-    fn unclassified(&self) -> AuthFailure {
-        AuthFailure::new(unauthorized_response())
-    }
-    async fn authenticate(
+    /// Resolves the request's credential to a principal; `authenticate`
+    /// adds the expected-user check on top.
+    async fn authenticate_credential(
         &self,
         input: AuthenticationInput<'_>,
-    ) -> Result<Authentication<Self::Principal>, AuthFailure> {
+    ) -> Result<Authentication<auth::AuthUser>, AuthFailure> {
         let state = &self.state;
         let token = input
             .credential
@@ -197,6 +174,42 @@ impl RequestHost for SakkaWebHost {
             }
         }
         Err(AuthFailure::new(unauthorized_response()))
+    }
+}
+
+/// Only personal user tokens authenticate the human/session route family.
+pub(super) fn token_authenticates_user_routes(scope: &str) -> bool {
+    scope == "user"
+}
+
+impl RequestHost for SakkaWebHost {
+    type Principal = auth::AuthUser;
+    fn check_browser_request(&self, input: &AuthenticationInput<'_>) -> Result<(), AccessFailure> {
+        if csrf::reject_unsafe_cookie_request(&input.target.method, input.headers, &self.state) {
+            Err(AccessFailure::new(
+                ApiError::forbidden("Cross-origin session write is forbidden").into_response(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+    async fn check_network(
+        &self,
+        input: NetworkInput<'_>,
+    ) -> Result<axum::http::Extensions, AccessFailure> {
+        crate::api::network_boundary::check(&self.state, input).await
+    }
+    fn unclassified(&self) -> AuthFailure {
+        AuthFailure::new(unauthorized_response())
+    }
+    async fn authenticate(
+        &self,
+        input: AuthenticationInput<'_>,
+    ) -> Result<Authentication<Self::Principal>, AuthFailure> {
+        let headers = input.headers;
+        let authentication = self.authenticate_credential(input).await?;
+        expected_user::check(headers, &authentication.principal)?;
+        Ok(authentication)
     }
     async fn authorize(
         &self,
