@@ -59,7 +59,7 @@ impl std::fmt::Display for Role {
 /// Insert a new user. Returns the auto-assigned id.
 /// `password_hash` must be an argon2id hash — never store plaintext.
 pub async fn create(pool: &Pool, username: &str, password_hash: &str, role: Role) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO users (username, password_hash, role, created_at, updated_at)
@@ -94,7 +94,7 @@ pub async fn create_first_admin(
         .execute(&mut *tx)
         .await?;
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let claimed = sqlx::query_scalar::<_, i32>(crate::sq(
         "INSERT INTO bootstrap_claim (id, claimed_at)
          VALUES (1, $1)
@@ -184,7 +184,7 @@ pub async fn count_admins(pool: &Pool) -> Result<i64> {
 /// false when the target is the last administrator.
 pub async fn delete_preserving_admin(pool: &Pool, id: i64) -> Result<bool> {
     let mut tx = pool.begin().await?;
-    lock_admin_changes(&mut tx, chrono::Utc::now().timestamp()).await?;
+    lock_admin_changes(&mut tx, sakka_content::dates::now_seconds()).await?;
     if is_last_admin(&mut tx, id).await? {
         tx.rollback().await?;
         return Ok(false);
@@ -269,7 +269,7 @@ async fn replace_password(
     expected_hash: Option<&str>,
     new_hash: &str,
 ) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
     let rows = sqlx::query(crate::sq(
         "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3
@@ -309,7 +309,7 @@ pub(crate) async fn lock_active_credential(
     if !crate::grant_authority::lock_user(tx, user_id).await? {
         return Ok(false);
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let active = sqlx::query_scalar::<_, i64>(crate::sq(
         "SELECT CAST(1 AS BIGINT) FROM sessions WHERE token = $1 AND user_id = $2 AND expires_at > $3
          UNION ALL
@@ -329,7 +329,7 @@ pub(crate) async fn lock_active_credential(
 /// Long-lived read connections use this to stop when their issuing credential
 /// is revoked, without holding a write transaction for their lifetime.
 pub async fn credential_active(pool: &Pool, user_id: i64, presenting_hash: &str) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let active = sqlx::query_scalar::<_, i64>(crate::sq(
         "SELECT CAST(1 AS BIGINT) FROM sessions WHERE token = $1 AND user_id = $2 AND expires_at > $3
          UNION ALL
@@ -674,9 +674,9 @@ mod tests {
     #[tokio::test]
     async fn test_timestamps() {
         let pool = test_database().await;
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         let id = make_user(&pool, "frank").await;
-        let after = chrono::Utc::now().timestamp();
+        let after = sakka_content::dates::now_seconds();
 
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert!(user.created_at >= before && user.created_at <= after);
@@ -698,7 +698,7 @@ mod tests {
         let pool = test_database().await;
 
         // Attempt to bypass the Role enum and INSERT a legacy role string directly.
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         for legacy_role in &["author", "editor", "moderator", "viewer"] {
             let result = sqlx::query(crate::sq(
                 "INSERT INTO users (username, password_hash, role, created_at, updated_at)

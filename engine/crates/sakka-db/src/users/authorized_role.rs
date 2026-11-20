@@ -21,7 +21,7 @@ pub enum AuthorizedRoleUpdate {
 /// when this would demote the last administrator. Trusted internal callers use
 /// this API; HTTP requests use `update_role_authorized`.
 pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
     lock_admin_changes(&mut tx, now).await?;
     if !apply_role_update(&mut tx, id, role, now).await? {
@@ -40,7 +40,7 @@ pub async fn update_role_authorized(
     role: Role,
     actor: GrantActor<'_>,
 ) -> Result<AuthorizedRoleUpdate> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
     lock_admin_changes(&mut tx, now).await?;
     match crate::grant_authority::current(&mut tx, actor, None).await? {

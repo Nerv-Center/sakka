@@ -22,7 +22,7 @@ pub async fn discard_draft(
     let expected = revision(expected)?;
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let actor = WriteActor::hold(&mut tx, actor).await?;
     let mut h = lock_writable_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if h.draft_revision != expected {
@@ -119,7 +119,7 @@ pub async fn restore_version(
         &mut h,
         expected,
         &text,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
         true,
     )
     .await?;

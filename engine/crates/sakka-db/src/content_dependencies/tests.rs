@@ -195,6 +195,72 @@ async fn supporting_content_keeps_its_owner_a_blog_space() {
     cleanup(pool).await;
 }
 
+/// Publishes a header menu that links an article with the given
+/// `publish_at` and returns the error the publication request fails with.
+async fn menu_link_error(publish_at: &str) -> anyhow::Error {
+    let pool = pool().await;
+    seed(&pool).await;
+    sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,content_type,file_mtime,publish_at) VALUES('game','news','first','First','2026-01-01','blog',0,$1)"))
+        .bind(publish_at)
+        .execute(&pool)
+        .await
+        .unwrap();
+    references::backfill(&pool).await.unwrap();
+    let reference = references::owned(
+        &pool,
+        "post",
+        "game",
+        "news",
+        "first",
+        references::ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let nav = NavigationDraft {
+        menus: [(
+            "header".into(),
+            vec![NavigationItem {
+                id: "article".into(),
+                label: "Article".into(),
+                target: Destination::Post {
+                    scope: SpaceSelector::ThisSpace {},
+                    key: reference.key.try_into().unwrap(),
+                },
+                section_id: None,
+                new_tab: false,
+                icon: None,
+            }],
+        )]
+        .into(),
+        ..Default::default()
+    };
+    space_write(&pool, "game")
+        .await
+        .save_navigation(&nav, 0)
+        .await
+        .unwrap();
+    let error = space_write(&pool, "game")
+        .await
+        .enqueue_navigation_publication(1, "menu")
+        .await
+        .expect_err("published a menu linking an article that is not live");
+    cleanup(pool).await;
+    error
+}
+
+#[tokio::test]
+async fn far_future_publish_at_is_a_scheduled_destination() {
+    let error = menu_link_error("9999-12-31T23:59:59-23:59").await;
+    assert_eq!(error.to_string(), "Destination article is scheduled");
+}
+
+#[tokio::test]
+async fn unreadable_publish_at_is_a_parse_error() {
+    let error = menu_link_error("garbage").await;
+    assert!(error.is::<sakka_content::dates::ParseError>(), "{error:?}");
+}
+
 #[tokio::test]
 async fn referenced_articles_cannot_be_hidden_or_moved_to_another_owner() {
     let pool = pool().await;

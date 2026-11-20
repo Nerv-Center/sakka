@@ -142,9 +142,7 @@ fn source_error(e: sakka_content::source_error::SourceError) -> CandidateError {
     }
 }
 fn timestamp(now: i64) -> Result<String, CandidateError> {
-    Ok(chrono::DateTime::from_timestamp(now, 0)
-        .ok_or(CandidateError::Invalid("Invalid timestamp"))?
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    sakka_content::dates::utc_seconds_z(now).ok_or(CandidateError::Invalid("Invalid timestamp"))
 }
 async fn lock(tx: &mut Tx<'_>, key: &str) -> Result<(), CandidateError> {
     #[cfg(feature = "postgres")]

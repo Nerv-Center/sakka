@@ -98,7 +98,7 @@ pub async fn enqueue_unpublish(
         revision,
         &envelope,
         actor.user_id(),
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await?;
     let (operation, _) = admit_in(

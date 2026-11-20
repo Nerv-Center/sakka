@@ -212,7 +212,7 @@ pub(crate) async fn insert_baseline_fixture(
 ) -> String {
     let envelope = SourceEnvelope::parse(raw.into()).unwrap();
     proofs::validate_legacy_bindings(&envelope.draft()).unwrap();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let source_hash = source_hash(raw);
     let head = Head {
         post_id: uuid::Uuid::new_v4().to_string(),

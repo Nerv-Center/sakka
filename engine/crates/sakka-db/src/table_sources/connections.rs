@@ -204,7 +204,7 @@ pub async fn create(
     authorize(&mut tx, actor.user_id(), space, true).await?;
     sqlx::query(sq("INSERT INTO table_source_connections(id,space_slug,label,current_revision,disabled,created_by) VALUES($1,$2,$3,1,FALSE,$4)"))
         .bind(id).bind(space).bind(&config.label).bind(actor.user_id()).execute(&mut **tx).await.map_err(write_error)?;
-    let created_at = chrono::Utc::now().timestamp();
+    let created_at = sakka_content::dates::now_seconds();
     insert_revision(
         &mut tx,
         id,
@@ -333,7 +333,7 @@ async fn change(
         row.endpoint = config.endpoint;
         row.mapping_json = config.mapping_json;
     }
-    row.created_at = chrono::Utc::now().timestamp();
+    row.created_at = sakka_content::dates::now_seconds();
     insert_revision(
         &mut tx,
         id,

@@ -51,7 +51,7 @@ pub async fn create_if_registration_open(
         return Ok(reason);
     }
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)

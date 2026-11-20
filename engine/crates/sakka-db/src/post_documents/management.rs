@@ -36,7 +36,7 @@ pub async fn list_management_posts(
         .bind(offset)
         .fetch_all(pool)
         .await?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     rows.into_iter()
         .map(|row| {
             let managed: i32 = row.try_get("is_managed")?;

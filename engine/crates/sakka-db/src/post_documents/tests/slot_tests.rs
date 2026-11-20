@@ -13,7 +13,7 @@ async fn a_session_less_explicit_save_never_rewrites_a_server_slot() {
         1,
         false,
         None,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await
     .unwrap();
@@ -148,7 +148,7 @@ async fn age_creation(p: &Pool, post: &str) {
     let row: storage::StoredRevision = sqlx::query_as(crate::sq("DELETE FROM post_document_revisions WHERE post_id=$1 AND revision=$2 RETURNING revision,space,category,slug,raw_post,source_hash,created_by,created_at"))
         .bind(post).bind(receipt.4).fetch_one(&mut **tx).await.unwrap();
     sqlx::query(crate::sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)"))
-        .bind(post).bind(row.revision).bind(row.space).bind(row.category).bind(row.slug).bind(row.raw_post).bind(row.source_hash).bind(row.created_by).bind(chrono::Utc::now().timestamp()-90_000).execute(&mut **tx).await.unwrap();
+        .bind(post).bind(row.revision).bind(row.space).bind(row.category).bind(row.slug).bind(row.raw_post).bind(row.source_hash).bind(row.created_by).bind(sakka_content::dates::now_seconds()-90_000).execute(&mut **tx).await.unwrap();
     sqlx::query(crate::sq("INSERT INTO post_document_creation_receipts(actor_id,space,request_id,request_hash,post_id,revision) VALUES($1,$2,$3,$4,$5,$6)"))
         .bind(receipt.0).bind(receipt.1).bind(receipt.2).bind(receipt.3).bind(post).bind(receipt.4).execute(&mut **tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -360,7 +360,7 @@ async fn old_receipts_are_removed_on_save() {
         .await
         .unwrap();
         sqlx::query(crate::sq("UPDATE post_document_save_receipts SET created_at=$1 WHERE post_id=$2 AND request_id=$3"))
-            .bind(chrono::Utc::now().timestamp()-age).bind(&first.post_id).bind(id).execute(&p).await.unwrap();
+            .bind(sakka_content::dates::now_seconds()-age).bind(&first.post_id).bind(id).execute(&p).await.unwrap();
     }
     save(&p, &a, &first, SaveKind::Automatic, "b", "later").await;
     let ids: Vec<String> = sqlx::query_scalar(crate::sq(

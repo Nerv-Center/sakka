@@ -227,7 +227,7 @@ pub(crate) async fn keep_slot_in(
             revision,
             true,
             Some(actor),
-            chrono::Utc::now().timestamp(),
+            sakka_content::dates::now_seconds(),
         )
         .await?;
     }

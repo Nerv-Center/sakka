@@ -216,7 +216,7 @@ pub async fn seed_site_settings(
     date_format: Option<&str>,
     posts_per_page: Option<usize>,
 ) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let ppp = posts_per_page.map(|n| n.to_string()).unwrap_or_default();
     let str_entries: &[(&str, &str)] = &[
         (SITE_TITLE, title),
@@ -249,7 +249,7 @@ pub async fn get(pool: &Pool, key: &str) -> Result<Option<String>> {
 }
 
 pub async fn set(pool: &Pool, key: &str, value: &str) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -272,7 +272,7 @@ pub async fn delete(pool: &Pool, key: &str) -> Result<()> {
 
 /// Upsert multiple settings in a single transaction.
 pub async fn set_batch(pool: &Pool, entries: &[(&str, &str)]) -> Result<usize> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
     let mut count = 0usize;
     for (key, value) in entries {

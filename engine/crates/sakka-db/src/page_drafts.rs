@@ -55,7 +55,7 @@ pub(crate) async fn create_in(
     template: &str,
 ) -> Result<i64> {
     let json = serde_json::to_string(draft)?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO pages (slug,title,mode,body,layout,in_nav,nav_order,template,created_at,updated_at) VALUES ($1,$2,'sections','{}','default',$3,$4,$5,$6,$7) RETURNING id"))
         .bind(slug).bind(&draft.title).bind(draft.in_nav).bind(draft.nav_order).bind(template).bind(now).bind(now)
@@ -105,7 +105,7 @@ pub(crate) async fn save_state_in(
         // with the published snapshot in list_full.
         sqlx::query(crate::sq("UPDATE pages SET title=$1,in_nav=$2,nav_order=$3,updated_at=$4 WHERE slug=$5 AND mode='sections'"))
             .bind(&draft.title).bind(draft.in_nav).bind(draft.nav_order)
-            .bind(chrono::Utc::now().timestamp()).bind(slug).execute(&mut **tx).await?;
+            .bind(sakka_content::dates::now_seconds()).bind(slug).execute(&mut **tx).await?;
     }
     Ok(row.map(|(revision, published_revision)| PageEditorState {
         slug: slug.into(),

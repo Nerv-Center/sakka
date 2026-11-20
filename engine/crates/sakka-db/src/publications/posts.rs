@@ -128,7 +128,7 @@ pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool
 /// the post withdrawn. Call last in the transaction: the gate takes the revision
 /// that this transaction's public changes end on.
 async fn withdraw_public_source(tx: &mut Tx<'_>, post: &str) -> Result<(), DocumentError> {
-    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(sakka_content::dates::now_millis()).execute(&mut **tx).await?;
     crate::build_revision::mark_privacy_change_in(tx).await?;
     Ok(())
 }
@@ -589,7 +589,7 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<S
             draft,
             note: note.as_deref(),
             by: Some(by),
-            now: chrono::Utc::now().timestamp(),
+            now: sakka_content::dates::now_seconds(),
             moves_base: true,
         },
     )

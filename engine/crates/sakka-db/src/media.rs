@@ -321,7 +321,7 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
     let Some(files) = tokio::task::spawn_blocking(move || read_manifest(&manifest)).await?? else {
         return Ok(());
     };
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     for (filename, sha256, size) in &files {
         let content_type = mime_guess::from_path(filename)
@@ -395,7 +395,7 @@ mod tests {
             content_type: "image/png".to_string(),
             size: 1024,
             sha256: "abcdef1234567890".to_string(),
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by: None,
             backend: "local".into(),
             is_private: false,
@@ -581,7 +581,7 @@ mod tests {
     #[tokio::test]
     async fn test_list_ordered_by_uploaded_at_desc() {
         let pool = test_database().await;
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         for i in 0..3_u32 {
             let row = MediaRow {
                 filename: format!("img{i}.png"),
@@ -742,7 +742,7 @@ mod tests {
     #[tokio::test]
     async fn test_list_pagination() {
         let pool = test_database().await;
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         for i in 0..5_u32 {
             let row = MediaRow {
                 filename: format!("page{i}.png"),

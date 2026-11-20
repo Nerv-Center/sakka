@@ -53,7 +53,7 @@ pub async fn grant(pool: &Pool, user_id: i64) -> Result<()> {
          RETURNING user_id",
     ))
     .bind(user_id)
-    .bind(chrono::Utc::now().timestamp())
+    .bind(sakka_content::dates::now_seconds())
     .bind(user_id)
     .fetch_optional(&mut **tx)
     .await?;

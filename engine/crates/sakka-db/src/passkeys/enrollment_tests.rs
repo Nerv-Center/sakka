@@ -84,7 +84,7 @@ async fn machine_expired_and_unknown_credentials_cannot_enroll_keys() {
         "Expired",
         &expired_hash,
         "user",
-        Some(chrono::Utc::now().timestamp() - 1),
+        Some(sakka_content::dates::now_seconds() - 1),
     )
     .await
     .unwrap();

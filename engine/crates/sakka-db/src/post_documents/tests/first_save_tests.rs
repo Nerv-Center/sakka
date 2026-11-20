@@ -228,7 +228,9 @@ async fn first_save_keeps_a_draft_file_off_the_public_site() {
 #[tokio::test]
 async fn first_save_keeps_the_date_of_a_future_dated_file() {
     let (p, a) = fixture().await;
-    let due = (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339();
+    let due = sakka_content::dates::utc_rfc3339(
+        sakka_content::dates::now() + jiff::SignedDuration::from_hours(24),
+    );
     let raw = RAW.replace(
         "custom = 17",
         &format!("publish_at = \"{due}\"\ncustom = 17"),

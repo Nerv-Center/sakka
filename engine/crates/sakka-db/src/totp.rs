@@ -26,7 +26,7 @@ pub async fn enroll_secret_if_credential_active(
         tx.rollback().await?;
         return Ok(TotpEnrollmentOutcome::CredentialRevoked);
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let inserted = sqlx::query(crate::sq(
         "INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
          ON CONFLICT(user_id) DO NOTHING",
@@ -49,7 +49,7 @@ pub async fn enroll_secret_if_credential_active(
 /// Enrol a new authenticator without replacing an existing second factor.
 /// Returns false when another setup has already enrolled this account.
 pub async fn enroll_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let result = sqlx::query(crate::sq(
         "INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
          ON CONFLICT(user_id) DO NOTHING",
@@ -74,7 +74,7 @@ pub async fn get_secret(pool: &Pool, user_id: i64) -> Result<Option<String>> {
 
 /// Enrol or update the TOTP secret for a user (upsert).
 pub async fn set_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(
         crate::sq("INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
          ON CONFLICT(user_id) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at"),
@@ -222,9 +222,9 @@ mod tests {
     async fn test_enrolled_at_matches_created_at_after_setup() {
         let pool = test_database().await;
         let uid = make_user(&pool).await;
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
-        let after = chrono::Utc::now().timestamp();
+        let after = sakka_content::dates::now_seconds();
 
         let ts = enrolled_at(&pool, uid)
             .await

@@ -429,8 +429,8 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
         .as_deref()
         .filter(|date| !date.is_empty())
         .is_some_and(|date| {
-            chrono::DateTime::parse_from_rfc3339(date)
-                .map_or(true, |date| date > chrono::Utc::now())
+            sakka_content::dates::parse_rfc3339(date)
+                .map_or(true, |date| date.is_after(sakka_content::dates::now()))
         });
     if (row.draft || !row.visibility.is_readable_without_grant() || scheduled)
         && let Some(reference) = references::owned(

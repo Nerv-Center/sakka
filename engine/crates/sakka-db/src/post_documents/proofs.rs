@@ -16,7 +16,7 @@ pub(super) async fn validate_bindings(
         post,
         session,
         &document.table_sources,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await
     .map_err(Into::into)

@@ -37,7 +37,7 @@ pub async fn insert(
     name: &str,
     cred_id_hex: &str,
 ) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
          VALUES ($1, $2, $3, $4, $5) RETURNING id",
@@ -68,7 +68,7 @@ pub async fn insert_if_credential_active(
         tx.rollback().await?;
         return Ok(None);
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
          VALUES ($1, $2, $3, $4, $5) RETURNING id",
@@ -128,7 +128,7 @@ pub async fn delete_if_credential_active(
 /// Update `last_used_at` for a credential after a successful authentication.
 /// Enforces ownership: the passkey must belong to `user_id`.
 pub async fn update_last_used(pool: &Pool, id: i64, user_id: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "UPDATE passkeys SET last_used_at = $1 WHERE id = $2 AND user_id = $3",
     ))
