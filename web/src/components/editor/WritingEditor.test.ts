@@ -716,8 +716,8 @@ describe('link dialog in the writing view', () => {
     await text.setValue('C# guide')
     await url.setValue('https://example.test/guide')
     await confirm(wrapper)
-    // The new text is linked once its parse has arrived.
-    expect(wrapper.find('form').exists()).toBe(true)
+    // The dialog closes at once; the new text is linked once its parse has arrived.
+    expect(wrapper.find('form').exists()).toBe(false)
     await parse(session, 'escaped-hash-replacing-address')
     expect(session.snapshot().document.body).toBe('Mail #link("https://example.test/guide")[C\\# guide] today')
   })

@@ -41,13 +41,13 @@ describe('the text box tells assistive technology whether it can be edited', () 
     expect(editor.isEditable).toBe(true)
     expect(dom.hasAttribute('aria-readonly')).toBe(false)
   })
-  it('is read-only while a change waits for its parse, and editable after it', async () => {
+  it('stays editable while a change waits for its parse', async () => {
     const { wrapper, dom, editor, session } = await mounted('Hello', prose('Hello', 0))
     const result = session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }],
       selection: { anchor: 5, head: 5, affinity: 'after' }, historyGroup: 'external' })
     expect(result.kind).toBe('applied')
-    expect(editor.isEditable).toBe(false)
-    expect(dom.getAttribute('aria-readonly')).toBe('true')
+    expect(editor.isEditable).toBe(true)
+    expect(dom.hasAttribute('aria-readonly')).toBe(false)
     await wrapper.setProps({ projection: prose('Hello!', 1) }); await flushPromises()
     expect(editor.isEditable).toBe(true)
     expect(dom.hasAttribute('aria-readonly')).toBe(false)

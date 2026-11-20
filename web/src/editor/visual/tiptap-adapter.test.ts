@@ -40,7 +40,6 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe('Hello\\#😀\\*')
     expect(editor.getText()).toBe('Hello#😀*')
     expect(editor.state.selection.head).toBe(10)
-    expect(bridge.run({ kind: 'heading', level: 1 })).toBe(false)
     expect(parse(prose('Hello', 0))).toBe(false)
     expect(editor.getText()).toBe('Hello#😀*')
     expect(editor.state.selection.head).toBe(10)
@@ -360,14 +359,6 @@ describe('canonical-source visual editor bridge', () => {
       expect(session.snapshot().document.body).toBe('*one* two')
     } finally { platform.mockRestore() }
   })
-  it('drops a mark edit on a locally built block without a message', () => {
-    const { editor, session, bridge, rejected } = fixture('one two')
-    select(editor, 1, 4)
-    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(true)
-    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(false)
-    expect(session.snapshot().document.body).toBe('*one* two')
-    expect(rejected).not.toHaveBeenCalled()
-  })
   it('reports a mark edit refused inside a word', () => {
     const { editor, session, bridge, rejected } = fixture('abc')
     select(editor, 2, 3)
@@ -516,7 +507,7 @@ describe('native composition boundary', () => {
     expect(bridge.undo()).toBe(true)
     expect(session.snapshot().document.body).toBe('a')
   })
-  it('defers an external source update until composition ends and rejects its stale buffer', async () => {
+  it('defers an external source update until composition ends and writes the composition after it', async () => {
     vi.useFakeTimers()
     const { editor, session, bridge, parse, rejected } = fixture('a')
     select(editor, 2)
@@ -528,12 +519,12 @@ describe('native composition boundary', () => {
     expect(editor.getText()).toBe('aに')
     editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
     await vi.advanceTimersByTimeAsync(100)
-    expect(editor.getText()).toBe('b')
-    expect(session.snapshot().document.body).toBe('b')
+    expect(editor.getText()).toBe('bに')
+    expect(session.snapshot().document.body).toBe('bに')
     expect(bridge.composing).toBe(false)
-    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'stale_revision' }))
+    expect(rejected).not.toHaveBeenCalled()
   })
-  it('discards a stale composition buffer while awaiting the new source projection', async () => {
+  it('keeps a composition that ends while an outside change waits for its parse, and writes it once the parse arrives', async () => {
     vi.useFakeTimers()
     const { editor, session, parse } = fixture('a')
     select(editor, 2)
@@ -543,12 +534,11 @@ describe('native composition boundary', () => {
       selection: { anchor: 0, head: 1, affinity: 'after' }, historyGroup: 'external' })
     editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
     await vi.advanceTimersByTimeAsync(100)
-    expect(editor.getText()).toBe('a')
-    expect(editor.isEditable).toBe(false)
+    expect(editor.isEditable).toBe(true)
     expect(session.snapshot().document.body).toBe('b')
     expect(parse(prose('b', 1))).toBe(true)
-    expect(editor.getText()).toBe('b')
-    expect(editor.isEditable).toBe(true)
+    expect(session.snapshot().document.body).toBe('bに')
+    expect(editor.getText()).toBe('bに')
   })
   it('keeps a restarted native composition buffered until its final end', async () => {
     vi.useFakeTimers()

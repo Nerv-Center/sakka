@@ -103,3 +103,7 @@ export function startOf(doc: PMNode): Selection | undefined {
   if (text) return text
   return doc.firstChild?.isAtom ? new GapCursor(doc.resolve(0)) : undefined
 }
+/** The text of inline runs, with a line break for each break. */
+export function runText(runs: readonly InlineRun[]): string {
+  return runs.map(run => run.kind === 'text' ? run.text : run.kind === 'break' ? '\n' : runText(run.children)).join('')
+}

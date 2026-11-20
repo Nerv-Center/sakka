@@ -8,14 +8,14 @@ import { isTable } from './table-projection'
 import type { Editor } from '@tiptap/core'
 import { modKey } from './shortcut-keys'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
 import { present, presentMarks, samePresentation, type VisualBlock, type VisualFrame } from './tiptap-presentation'
 import { advanceCommandProjection, applyPlannedEdits } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
-import { boundaryEdit, findRun, mappedRaw, matchingMarks, pointToRaw, selectionEdit, startOf, target } from './tiptap-range'
+import { boundaryEdit, findRun, mappedRaw, matchingMarks, pointToRaw, runText, selectionEdit, startOf, target } from './tiptap-range'
 import { planUnstyle } from './block-unstyle'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { overPasteLimit, parseClipboardContent } from './clipboard-content'
@@ -27,6 +27,8 @@ import { planSourceCommand, type SourceCommand } from './source-commands'
 import { planListBlock } from './list-block'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
 import { rawBytes } from './raw-text'
+import { createHeldInput, type HeldStep, type Placed } from './held-input'
+import { heldKey, inputEventStep, plainStroke, replayKey, strokeOf } from './key-replay'
 import type { MediaItem } from './editor-host'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
 import type { ByteRange, EditableNode, ImportProvenance, MediaNode, Projection, RawEdit, TableSelection, VisualIntent } from './types'
@@ -34,7 +36,9 @@ import type { VisualCommand, VisualEditorAdapter, VisualEditorOptions } from './
 
 export type { VisualCommand, VisualEditorAdapter, VisualEditorOptions } from './tiptap-adapter-types'
 
-type Composition = { state: EditorState; frame: VisualFrame; revision: number }
+// `held`: the composition started while input was held.
+type Composition = { state: EditorState; frame: VisualFrame; revision: number; held: boolean }
+type Clip = { text: string; html: string; files: File[] }
 type Cached = { body: string; projection: Projection }
 type SelectionHint = { raw: RawSelection; anchor: number; head: number; revision: number }
 
@@ -46,24 +50,67 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   let destroyed = false, committing = false, sequence = 0, composition: Composition | undefined
   let endTimer: ReturnType<typeof setTimeout> | undefined, pendingSelection: RawSelection | undefined, deferredChange: AppliedTransaction | undefined
   let selectionHint: SelectionHint | undefined
-  // Set while editing is off to wait for a parse and the view had, or was asked for, the focus.
+  // Set while editing is off before the first parse and the view was asked for the focus.
   let refocus = false
   // Set by the plain-paste shortcut for the paste the browser fires next.
   let plainPaste = false
   const waiters: (() => void)[] = [], cache: Cached[] = []
+  // Waiting for the installed view to reach the session's revision; waiting for held input to be applied.
+  const behind: (() => void)[] = [], flushers: (() => void)[] = []
+  // The session's revision, read from its changes, and the revision of the last parse installed: a parse is to come while they differ.
+  let revision = session.snapshot().revision, parsedRevision = frame.projection.revision
+  // The caret the session's last change left.
+  let lastSelection: RawSelection | undefined
+  // Input that waits for a parse; the step that runs now; whether that step was held again; whether held steps run.
+  const held = createHeldInput()
+  let running: HeldStep | undefined, deferred = false, replaying = false
   // Projections with an empty paragraph shown at a gap caret, which the body does not hold; they are never cached.
   const openings = new WeakSet<Projection>()
-  // Waiting for the installed view to reach the session's revision.
-  const behind: (() => void)[] = []
-  // Waiting for a parse to replace the blocks built locally.
-  const parses: (() => void)[] = []
-  const builtLocally = () => frame.projection.nodes.some(node => node.kind === 'editable' && node.structuralRevision !== undefined)
-  function parsed(): Promise<void> { return destroyed || !builtLocally() ? Promise.resolve() : new Promise(resolve => parses.push(resolve)) }
   // The edits of the session's changes after the installed frame's revision, in order.
   let unshown: { revision: number; edits: readonly RawEdit[] }[] = []
-  const isCurrent = (revision = session.snapshot().revision) => !composition && frame.projection.revision === revision
-  function releaseCurrent(revision?: number) { if (isCurrent(revision)) for (const resolve of behind.splice(0)) resolve() }
-  const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision: session.snapshot().revision, code })
+  const holding = () => held.size > 0 || frame.projection.revision !== revision
+  const isCurrent = () => !composition && frame.projection.revision === revision && !held.size
+  function release() {
+    if (isCurrent()) for (const resolve of behind.splice(0)) resolve()
+    if (!composition && !held.size) for (const resolve of flushers.splice(0)) resolve()
+  }
+  const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision, code })
+  /**
+   * A refusal of an edit. Refused as stale while a parse is still to come, the step that made it is held until that
+   * parse arrives instead. Any other refusal is reported, unless `silent` and stale: the next key retries then.
+   */
+  function refuse(error: EditRejected, silent = false): void {
+    if (error.code === 'stale_revision' && running && parsedRevision !== revision) {
+      // A step that runs again stays first in the queue.
+      if (!deferred && !replaying) held.push(running)
+      deferred = true
+      return
+    }
+    if (!silent || error.code !== 'stale_revision') options.onRejected?.(error)
+  }
+  /** Holds `step` until the view can take it; past the queue's limits it is refused and reported. */
+  function hold(step: HeldStep): boolean {
+    if (held.push(step)) return true
+    report('limit')
+    return false
+  }
+  /** Runs `action` as `step`: its result, or `'held'` when it was refused as stale and `step` waits for the parse. */
+  function perform(step: HeldStep, action: () => boolean): boolean | 'held' {
+    const outer = running, outerDeferred = deferred
+    running = step; deferred = false
+    try { const applied = action(); return deferred ? 'held' : applied } finally { running = outer; deferred = outerDeferred }
+  }
+  /**
+   * A command from the host: run now when the view can take it, otherwise held behind the input before it.
+   * `planned` is false for Undo and Redo, which change the source and not the view: they wait for held
+   * input, not for a parse.
+   */
+  function input(action: () => boolean, planned = true): boolean {
+    if (destroyed) return false
+    if (replaying) return action()
+    const step: HeldStep = { kind: 'call', run: action }
+    return composition || (planned ? holding() : held.size > 0) ? hold(step) : perform(step, action) !== false
+  }
   /**
    * Every transaction planned from the view goes to the session here, with the projection it was
    * planned against. One that would leave a kept bold or emphasis marker between two word
@@ -93,7 +140,6 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   function install(next: VisualFrame, selected?: RawSelection): void {
     frame = next
-    const revision = session.snapshot().revision
     if (next.projection.revision === revision) unshown = []
     const anchor = selected ? mappedPosition(selected.anchor) : undefined, head = selected ? mappedPosition(selected.head) : undefined
     let transaction = editor.state.tr
@@ -121,7 +167,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       const active = view.dom.ownerDocument.activeElement
       if (!active || active === view.dom.ownerDocument.body || view.dom.contains(active)) view.focus()
     }
-    releaseCurrent(revision)
+    // Held input cannot run on a body this view cannot edit, and would surprise the writer once it could.
+    if (!editable && held.size) options.onDiscarded?.(held.discard())
+    release()
   }
   /**
    * Selects an atom block whole when a raw selection spans exactly its source, in either direction,
@@ -184,28 +232,91 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const snapshot = session.snapshot(), projection = getProjection()
     if (projection.revision !== snapshot.revision || projection.revision < frame.projection.revision) return false
     const selected = pendingSelection ?? selection(); pendingSelection = undefined
+    parsedRevision = projection.revision
     install(present(projection, editor.schema, snapshot.document.body, snapshot.document.tableSources), selected)
     remember(snapshot.document.body, frame.projection)
-    for (const resolve of parses.splice(0)) resolve()
+    drain()
     return true
   }
+  /** A change the view did not make: drawn from the parse, or from the cache when it returns to a body seen before. Until then input is held. */
   function synchronize(change: AppliedTransaction): void {
     pendingSelection = change.selectionAfter
     if (composition) { deferredChange = change; return }
     if (updateProjection()) return
     const cached = cache.find(entry => entry.body === change.document.body)
-    if (cached) {
-      const projection = { ...cached.projection, revision: change.revision }
-      install(present(projection, editor.schema, change.document.body, change.document.tableSources), pendingSelection)
-      pendingSelection = undefined
-      for (const resolve of parses.splice(0)) resolve()
-    } else if (editor.isEditable) { refocus = editor.view.hasFocus(); editor.setEditable(false, false) }
+    if (!cached) return
+    install(present({ ...cached.projection, revision: change.revision }, editor.schema, change.document.body, change.document.tableSources), pendingSelection)
+    pendingSelection = undefined
+    drain()
   }
   const unsubscribe = session.subscribe(change => {
     if (destroyed) return
+    revision = change.revision; lastSelection = change.selectionAfter
     unshown.push({ revision: change.revision, edits: change.edits })
+    held.changed(change.revision, change.edits)
     if (!committing) synchronize(change)
   })
+  /** Runs held steps in order while the view can take them: its frame is at the session's revision and no composition runs. */
+  function drain(): void {
+    if (replaying) return
+    replaying = true
+    try {
+      while (held.size && !destroyed && !composition && frame.projection.revision === revision) {
+        const step = held.peek()!
+        running = step; deferred = false
+        try { replay(step) } catch (error) { held.shift(); throw error }
+        // Refused as stale again: it stays first until the next parse.
+        if (deferred) break
+        held.shift()
+      }
+    } finally { replaying = false; running = undefined; deferred = false }
+    release()
+  }
+  function replay(step: HeldStep): void {
+    if (step.kind === 'text') view.dispatch(editor.state.tr.insertText(step.text))
+    else if (step.kind === 'key') replayKey(view, step.stroke)
+    else if (step.kind === 'paste') pasteClip(step, step.plain)
+    else if (step.kind === 'select') restoreRaw(held.place(step.at))
+    else step.run()
+  }
+  /** Selects raw `selected` of the installed frame: an atom block whole when it spans exactly its source, else its text, else the caret beside the nearest block. */
+  function restoreRaw(selected: RawSelection): boolean {
+    const transaction = editor.state.tr
+    if (selectBlock(transaction, frame, selected)) { originalDispatch(transaction); return true }
+    const anchor = mappedPosition(selected.anchor), head = mappedPosition(selected.head)
+    if (anchor !== undefined && head !== undefined) { originalDispatch(selectRaw(transaction, selected, anchor, head)); return true }
+    if (selected.anchor !== selected.head || !caretBeside(transaction, frame, selected.head)) return false
+    originalDispatch(transaction)
+    return true
+  }
+  /** The view's selection as offsets in the session's body: a top-level block selected whole is its source. */
+  function placedSelection(): Placed | undefined {
+    const selected = editor.state.selection
+    let raw: RawSelection | undefined
+    if (selected instanceof NodeSelection && selected.$from.depth === 0) {
+      const block = frame.blocks.find(entry => entry.from === selected.from)
+      raw = block && { anchor: block.source.from, head: block.source.to, affinity: 'after' }
+    } else raw = selection()
+    return raw && { anchor: rawFromFrame(raw.anchor), head: rawFromFrame(raw.head), revision }
+  }
+  /**
+   * A transaction the view makes while input is held. A selection, such as a click, is shown and held; a cut is
+   * held as the selection and a Delete, after the browser has copied what the view shows. Any other change to the
+   * text is not applied: the view leaves only typing, keys and pastes to the browser then, and holds those.
+   */
+  function holdTransaction(transaction: Transaction): void {
+    if (transaction.getMeta('uiEvent') === 'cut') {
+      const at = placedSelection()
+      if (at) hold({ kind: 'select', at })
+      hold({ kind: 'key', stroke: plainStroke('Delete'), edits: true })
+      return
+    }
+    if (transaction.docChanged) { report('unsupported_edit'); view.updateState(view.state); return }
+    selectionHint = undefined
+    originalDispatch(transaction.setMeta('addToHistory', false))
+    const at = placedSelection()
+    if (at) hold({ kind: 'select', at })
+  }
   function rawFromFrame(offset: number): number {
     const revision = frame.projection.revision
     unshown = unshown.filter(change => change.revision > revision)
@@ -215,7 +326,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function commit(intent: VisualIntent, transaction: Transaction | undefined, before = frame): boolean {
     const snapshot = session.snapshot()
     const planned = planVisualEdit(before.projection, intent, snapshot)
-    if ('kind' in planned) { options.onRejected?.(planned); return false }
+    if ('kind' in planned) { refuse(planned); return false }
     const commandProjection = intent.kind === 'replace' ? undefined : advanceCommandProjection(before.projection, intent, planned.edits, snapshot.revision + 1, snapshot.document.body)
     if (intent.kind !== 'replace' && !commandProjection) { report('unsupported_edit'); return false }
     const commandFrame = commandProjection ? present(commandProjection, editor.schema, applyPlannedEdits(snapshot.document.body, planned.edits), snapshot.document.tableSources) : undefined
@@ -225,13 +336,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     let change: AppliedTransaction
     try {
       const result = transact(planned, before.projection)
-      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      if (result.kind === 'rejected') { refuse(result); return false }
       change = result
     } finally { committing = false }
     const advanced = commandProjection ? { ...commandProjection, revision: change.revision } : advanceLiteralProjection(before.projection, change)
     if (!('kind' in advanced)) {
       frame = commandFrame ? { ...commandFrame, projection: { ...commandFrame.projection, revision: change.revision } } : present(advanced, editor.schema, change.document.body, change.document.tableSources)
-      releaseCurrent()
+      release()
       remember(change.document.body, frame.projection)
       if (transaction) {
         if (!transaction.doc.eq(frame.doc)) {
@@ -241,9 +352,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
         }
         originalDispatch(transaction.setMeta('addToHistory', false))
       } else install(frame, change.selectionAfter)
-    } else if (transaction) {
-      originalDispatch(transaction.setMeta('addToHistory', false))
-      if (editor.isEditable) editor.setEditable(false, false)
+    } else {
+      // The parse draws this edit; the view keeps the frame until then and holds the input that follows.
+      pendingSelection = change.selectionAfter
+      if (transaction) view.updateState(view.state)
     }
     return true
   }
@@ -280,20 +392,20 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     let change: AppliedTransaction
     try {
       const result = transact(plan.transaction, frame.projection)
-      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      if (result.kind === 'rejected') { refuse(result); return false }
       change = result
     } finally { committing = false; session.closeHistoryGroup() }
     install(present({ ...plan.projection, revision: change.revision }, editor.schema, change.document.body, change.document.tableSources), change.selectionAfter)
     remember(change.document.body, frame.projection)
     return true
   }
-  /** A block built locally is stale until its parse arrives; that refusal stays silent so the next key can retry. */
+  /** A block built locally is stale until its parse arrives: the step is held until then, or the next key retries. */
   function commitRange(edit: RangeEdit): boolean {
     const plan = planRangeEdit(frame.projection, edit, session.snapshot())
-    if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
+    if ('kind' in plan) { refuse(plan, true); return false }
     return commitPlan(plan)
   }
-  /** Bold or italic over PM positions [from, to), which may cross runs and blocks; a stale refusal stays silent as for range edits. */
+  /** Bold or italic over PM positions [from, to), which may cross runs and blocks; a stale refusal is handled as for range edits. */
   function format(mark: MarkEdit['mark'], action: MarkEdit['action'], from: number, to: number): boolean {
     // Selected spaces alone have nothing to format: no edit and no message. A collapsed caret is refused below.
     if (from < to && !editor.state.doc.textBetween(from, to, ' ', '\ufffc').trim()) return false
@@ -302,17 +414,24 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const forward = editor.state.selection.anchor <= editor.state.selection.head
     const plan = planMarkEdit(frame.projection, { from: rawFrom, to: rawTo, mark, action, historyGroup: `visual-command:${++sequence}`,
       selection: { anchor: forward ? rawFrom : rawTo, head: forward ? rawTo : rawFrom, affinity: 'after' } }, session.snapshot())
-    if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return false }
+    if ('kind' in plan) { refuse(plan, true); return false }
     return commitPlan(plan)
   }
+  /** Pastes into a table cell as table content when the selection is in a table, otherwise as text. */
+  function pasteClip(clip: Clip, plain: boolean): void {
+    if (!tableSelection()) { paste(clip, plain); return }
+    const parsed = parseClipboardTable({ text: clip.text, html: clip.html }, TABLE_LIMITS)
+    if ('kind' in parsed) report(parsed.code === 'limit' ? 'limit' : 'unsupported_edit')
+    else applyTable({ kind: 'paste', input: parsed })
+  }
   /**
-   * Paste clipboard text or HTML over the selection as one undo step; a stale refusal stays silent as for range edits.
+   * Paste clipboard text or HTML over the selection as one undo step; a stale refusal is handled as for range edits.
    * Files go to `onPasteFiles` instead, unless the paste is plain or they come with text: with no text, or with a
    * copied image whose HTML holds no text, such as the address a browser adds. Word and Excel put a picture of the
-   * copied selection next to its text and HTML, which may hold pictures of its own; that pastes as text.
+   * copied selection next to its text and HTML, which may hold pictures of its own; that pastes as text. At a gap
+   * caret the text goes into a paragraph of its own there, as typed text does.
    */
-  function paste(data: DataTransfer, plain: boolean): void {
-    const files = Array.from(data.files ?? []), text = data.getData('text/plain'), html = data.getData('text/html')
+  function paste({ files, text, html }: Clip, plain: boolean): void {
     if (!plain && files.length && (!text.trim() || copiedImage(html))) {
       pasteFiles(files, html)
       return
@@ -336,7 +455,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     if (from === undefined || to === undefined || from > to) { report('unsupported_edit'); return }
     const forward = selected.anchor <= selected.head
     const plan = planPaste(target, { from, to }, parsed, session.snapshot(), { anchor: forward ? from : to, head: forward ? to : from, affinity: 'after' }, `visual-paste:${++sequence}`)
-    if ('kind' in plan) { if (plan.code !== 'stale_revision') options.onRejected?.(plan); return }
+    if ('kind' in plan) { refuse(plan, true); return }
     commitPlan(plan)
   }
   /** Whether clipboard HTML is an image and nothing else: it holds an `<img>` and its body has no text. */
@@ -378,11 +497,18 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function dispatch(transaction: Transaction): void {
     if (destroyed) return
     if (!transaction.before.eq(editor.state.doc)) { report('stale_revision'); return }
+    if (!replaying && !composition && holding() && (transaction.docChanged || transaction.selectionSet)) { holdTransaction(transaction); return }
     if (transaction.selectionSet) selectionHint = undefined
     if (!composition && transaction.docChanged && editor.state.selection instanceof GapCursor && typeAtGap(editor.state.selection.from, transaction)) return
     // Deleting a selection can set stored marks; a selection across runs or blocks goes to the range planner first.
     const range =!composition && transaction.docChanged ? selectionEdit(frame, editor.state, transaction, `visual-range:${sequence + 1}`) : undefined
-    if (range) { sequence++; if (!commitRange(range)) view.updateState(view.state); return }
+    if (range) {
+      sequence++
+      // Text typed over the selection is held as that text when it must wait; a key's edit is held as the key.
+      const typed = replaying ? '' : runText(range.content)
+      if ((typed ? perform({ kind: 'text', text: typed }, () => commitRange(range)) : commitRange(range)) !== true) view.updateState(view.state)
+      return
+    }
     if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { report('unsupported_edit'); return }
     if (composition || !transaction.docChanged) { originalDispatch(transaction.setMeta('addToHistory', false)); return }
     const steps = transaction.steps, adding = steps.every(step => step instanceof AddMarkStep)
@@ -413,9 +539,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
    * paragraph breaks around it once text goes into it; until then the body does not hold it.
    */
   function gapOpening(position: number): { frame: VisualFrame; at: number } | undefined {
-    const projection = frame.projection, snapshot = session.snapshot()
-    if (projection.mode !== 'visual' || projection.revision !== snapshot.revision) return undefined
-    const raw = rawBytes(snapshot.document.body), next = frame.blocks.find(block => block.from === position)
+    const projection = frame.projection
+    if (projection.mode !== 'visual' || projection.revision !== revision) return undefined
+    const snapshot = session.snapshot(), raw = rawBytes(snapshot.document.body), next = frame.blocks.find(block => block.from === position)
     let at: number, index: number
     if (next) {
       at = next.source.from
@@ -450,6 +576,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     originalDispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, position + 1)).setMeta('addToHistory', false))
   }
   function synchronizeDOMSelection(): void {
+    // A held step runs at the editor's selection, which the steps before it set.
+    if (replaying) return
     // Native navigation can precede the browser's deferred selectionchange event.
     const selected = view.dom.ownerDocument.getSelection()
     if (!view.hasFocus() || !selected?.anchorNode || !selected.focusNode
@@ -492,21 +620,23 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const selected = editor.state.selection
     return editor.state.doc.textBetween(selected.from, selected.to, '\n')
   }
-  async function link(href: string, text: string): Promise<boolean> {
-    if (destroyed || composition || !text) return false
-    if (text !== selectedText()) {
-      const { from, to } = editor.state.selection, before = editor.state.doc
-      view.dispatch(editor.state.tr.insertText(text, from, to))
-      if (editor.state.doc.eq(before)) return false
-      // The link is planned against the parse of the new text, which then stands at the same place.
-      const revision = session.snapshot().revision
-      await parsed()
-      if (destroyed || session.snapshot().revision !== revision) return false
-      const end = from + text.length
-      if (end > editor.state.doc.content.size || editor.state.doc.textBetween(from, end, '\n') !== text) { report('unsupported_edit'); return false }
-      originalDispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, end)).setMeta('addToHistory', false))
+  /**
+   * Replaces the selection with `text` when that differs from the selected text, then links it. The link is
+   * planned against the parse of the new text, so it is held right after this step and runs once that parse arrives.
+   */
+  function link(href: string, text: string): boolean {
+    if (text === selectedText()) return run({ kind: 'link', href })
+    const selected = selection(), changed = revision
+    if (!selected) { report('unsupported_edit'); return false }
+    view.dispatch(editor.state.tr.insertText(text))
+    if (revision === changed || !lastSelection) return false
+    const at: Placed = { anchor: Math.min(selected.anchor, selected.head), head: lastSelection.head, revision }
+    const linkText = () => {
+      if (!restoreRaw(held.place(at))) { report('unsupported_edit'); return false }
+      return run({ kind: 'link', href })
     }
-    return run({ kind: 'link', href })
+    held.insert(replaying ? 1 : 0, { kind: 'call', run: linkText })
+    return true
   }
   function tableSelection(block?: number): TableSelection | undefined {
     const selected = editor.state.selection
@@ -524,7 +654,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const selected = tableSelection(block)
     if (!selected) { report('unsupported_edit'); return false }
     const snapshot = session.snapshot(), prepared = prepareTableEdit(frame.projection, selected, operation, snapshot)
-    if ('kind' in prepared) { options.onRejected?.(prepared); return false }
+    if ('kind' in prepared) { refuse(prepared); return false }
     const priorSelection = selection()
     if (priorSelection) prepared.transaction.selection = priorSelection
     if (operation.kind === 'command' && ['style', 'header'].includes(operation.command.kind)) delete prepared.transaction.selectionAfter
@@ -533,7 +663,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     let change: AppliedTransaction
     try {
       const result = transact(prepared.transaction, frame.projection)
-      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      if (result.kind === 'rejected') { refuse(result); return false }
       change = result
     } finally { committing = false; session.closeHistoryGroup() }
     const projection = { ...prepared.projection, revision: change.revision }
@@ -546,13 +676,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const priorSelection = selection()
     if (!priorSelection) { report('unsupported_edit'); return false }
     const snapshot = session.snapshot(), prepared = prepareTableImport(frame.projection, input, provenance, snapshot, priorSelection)
-    if ('kind' in prepared) { options.onRejected?.(prepared); return false }
+    if ('kind' in prepared) { refuse(prepared); return false }
     session.closeHistoryGroup(); remember(snapshot.document.body, frame.projection)
     committing = true
     let change: AppliedTransaction
     try {
       const result = transact(prepared.transaction, frame.projection)
-      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      if (result.kind === 'rejected') { refuse(result); return false }
       change = result
     } finally { committing = false; session.closeHistoryGroup() }
     install(present({ ...prepared.projection, revision: change.revision }, editor.schema, change.document.body, change.document.tableSources), change.selectionAfter)
@@ -581,7 +711,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   function insertMediaBefore(item: MediaItem, at: number, given?: RawSelection): InsertResult {
     if (destroyed) return 'refused'
-    if (composition) return 'retry'
+    if (composition || holding()) return 'retry'
     const snapshot = session.snapshot(), block = insertionBlock(frame.projection, rawBytes(snapshot.document.body), at)
     const plan = planMediaInsert(frame.projection, { call: 'media', name: item.name }, { kind: 'before', block }, snapshot)
     if ('kind' in plan) { if (plan.code === 'stale_revision') return 'retry'; options.onRejected?.(plan); return 'refused' }
@@ -605,7 +735,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function sourceCommand(command: SourceCommand, selected: RawSelection): boolean {
     if (destroyed || composition) return false
     const snapshot = session.snapshot(), projection = frame.projection
-    if (projection.revision !== snapshot.revision) { report('stale_revision'); return false }
+    if (projection.revision !== snapshot.revision) { refuse({ kind: 'rejected', revision, code: 'stale_revision' }); return false }
     // Divider, Quote and Typst block in a list item end the list there rather than write the call into the item.
     const listed = planListBlock(projection, command, selected, snapshot)
     if (listed) return transactOutside(listed)
@@ -619,21 +749,21 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   /**
    * Makes heading or quote `block` a plain paragraph, for Backspace at the start of the document and
    * the Paragraph style. The writer's selection, when given, stays on the same text. A stale refusal
-   * stays silent as for range edits, so the next key can retry.
+   * is handled as for range edits.
    */
   function unstyle(block: number, writer?: RawSelection): boolean {
     if (destroyed || composition) return false
     const plan = planUnstyle(frame.projection, block, session.snapshot(), `visual-command:${++sequence}`)
-    if ('kind' in plan && plan.code === 'stale_revision') return false
+    if ('kind' in plan && plan.code === 'stale_revision') { refuse(plan, true); return false }
     if (!('kind' in plan) && writer) plan.selectionAfter = { anchor: mapRawOffset(writer.anchor, plan.edits, 'after'), head: mapRawOffset(writer.head, plan.edits, 'after'), affinity: writer.affinity }
     return transactOutside(plan)
   }
   function transactOutside(plan: DocumentTransaction | EditRejected): boolean {
-    if ('kind' in plan) { options.onRejected?.(plan); return false }
+    if ('kind' in plan) { refuse(plan); return false }
     session.closeHistoryGroup(); remember(session.snapshot().document.body, frame.projection)
     try {
       const result = transact(plan, frame.projection)
-      if (result.kind === 'rejected') { options.onRejected?.(result); return false }
+      if (result.kind === 'rejected') { refuse(result); return false }
     } finally { session.closeHistoryGroup() }
     return true
   }
@@ -666,8 +796,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     const pending = composition
     if (!pending || destroyed) return
     composition = undefined; endTimer = undefined
-    if (pending.revision !== session.snapshot().revision) {
-      report('stale_revision'); install(pending.frame)
+    if (pending.held || pending.revision !== revision) {
+      keepComposition(pending)
       if (deferredChange) synchronize(deferredChange)
     }
     else if (!pending.state.doc.eq(editor.state.doc)) {
@@ -681,16 +811,41 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     session.closeHistoryGroup(); options.onCompositionChange?.(false)
     updateProjection()
     for (const resolve of waiters.splice(0)) resolve()
-    releaseCurrent()
+    drain()
+  }
+  /**
+   * Holds what a composition typed when it cannot be applied as it ends: it started while input was held, or the
+   * session changed during it. Text that replaced the selection a held composition started on is typed at the
+   * caret when it runs, as held typing is; otherwise the replaced range is held as offsets in the body first.
+   * The view goes back to the frame and the selection the composition started on.
+   */
+  function keepComposition(pending: Composition): void {
+    const before = pending.state.doc, after = editor.state.doc, from = before.content.findDiffStart(after.content)
+    install(pending.frame)
+    if (editor.state.doc.eq(before)) originalDispatch(editor.state.tr.setSelection(Selection.fromJSON(editor.state.doc, pending.state.selection.toJSON())))
+    if (from === null) return
+    const ends = before.content.findDiffEnd(after.content)!
+    let to = ends.a, newTo = ends.b
+    const overlap = from - Math.min(to, newTo)
+    if (overlap > 0) { to += overlap; newTo += overlap }
+    const text = after.textBetween(from, newTo, '\n'), selected = pending.state.selection
+    if (!pending.held || from !== selected.from || to !== selected.to) {
+      const start = pointToRaw(pending.frame, from, 'start'), end = pointToRaw(pending.frame, to, 'end')
+      if (start === undefined || end === undefined) { report('unsupported_edit'); return }
+      hold({ kind: 'select', at: { anchor: rawFromFrame(start), head: rawFromFrame(Math.max(start, end)), revision } })
+    }
+    if (text) hold({ kind: 'text', text })
+    else hold({ kind: 'key', stroke: plainStroke('Delete'), edits: true })
   }
   function startComposition(): void {
     if (endTimer) { clearTimeout(endTimer); endTimer = undefined }
     if (composition || destroyed) return
+    const waiting = holding()
     // Composition text replaces one run only, so a selection across runs or blocks goes first.
-    const range = selectionEdit(frame, editor.state, editor.state.tr.deleteSelection(), `visual-range:${sequence + 1}`)
+    const range = waiting ? undefined : selectionEdit(frame, editor.state, editor.state.tr.deleteSelection(), `visual-range:${sequence + 1}`)
     if (range) { sequence++; commitRange(range) }
     session.closeHistoryGroup()
-    composition = { state: editor.state, frame, revision: session.snapshot().revision }
+    composition = { state: editor.state, frame, revision, held: waiting }
     options.onCompositionChange?.(true)
   }
   const undo = () => !composition && !!session.undo(), redo = () => !composition && !!session.redo()
@@ -700,6 +855,16 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       plainPaste = modKey(event) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'v'
       if (plainPaste) return false
       if (event.isComposing || composition) return false
+      if (!replaying) {
+        const kind = heldKey(event, () => !!tableSelection())
+        if (kind) {
+          const step: HeldStep = { kind: 'key', stroke: strokeOf(event), edits: kind.edits }
+          if (kind.history ? held.size > 0 : holding()) { hold(step); event.preventDefault(); return true }
+          // The editor's keymaps run after this handler, within this keydown; a stale refusal in them holds the key.
+          running = step; deferred = false
+          queueMicrotask(() => { if (running === step) { running = undefined; deferred = false } })
+        }
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { if (event.shiftKey) redo(); else undo(); event.preventDefault(); return true }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { redo(); event.preventDefault(); return true }
       if (event.key === 'Tab' && tabCell(event.shiftKey)) { event.preventDefault(); return true }
@@ -735,8 +900,28 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       return originalKeydown?.(view, event) ?? false
     },
     // Text typed over a selection across blocks is inserted from the editor's selection, which must be current.
-    handleKeyPress(view, event) { if (!composition) synchronizeDOMSelection(); return originalKeypress?.(view, event) ?? false },
+    handleKeyPress(view, event) {
+      if (!replaying && !composition && holding()) {
+        // ProseMirror cancels the key's own input when this returns true.
+        const text = String.fromCodePoint(event.charCode)
+        if (text !== '\r' && text !== '\n') hold({ kind: 'text', text })
+        return true
+      }
+      if (!composition) synchronizeDOMSelection(); return originalKeypress?.(view, event) ?? false
+    },
     handleDOMEvents: { ...originalEvents,
+      // Input with no keypress, such as an emoji picker, dictation or a phone keyboard, while input is held.
+      beforeinput(view, event) {
+        if (replaying || composition || !holding() || !event.cancelable) return originalEvents?.beforeinput?.(view, event) ?? false
+        const step = inputEventStep(event as InputEvent, undo, redo)
+        if (!step) return originalEvents?.beforeinput?.(view, event) ?? false
+        event.preventDefault()
+        if (step === 'refused') report('unsupported_edit')
+        // Undo and Redo wait only for held input.
+        else if (step.kind === 'call' && !held.size) step.run()
+        else hold(step)
+        return true
+      },
       paste(view, event) {
         const plain = plainPaste
         plainPaste = false
@@ -744,10 +929,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
         if (composition) { report('unsupported_edit'); return true }
         const data = event.clipboardData
         if (!data) { report('unsupported_edit'); return true }
-        if (!tableSelection()) { paste(data, plain); return true }
-        const parsed = parseClipboardTable({ text: data.getData('text/plain'), html: data.getData('text/html') }, TABLE_LIMITS)
-        if ('kind' in parsed) report(parsed.code === 'limit' ? 'limit' : 'unsupported_edit')
-        else applyTable({ kind: 'paste', input: parsed })
+        const step: HeldStep = { kind: 'paste', text: data.getData('text/plain'), html: data.getData('text/html'), files: Array.from(data.files ?? []), plain }
+        if (!replaying && holding()) hold(step)
+        else perform(step, () => { pasteClip(step, plain); return true })
         return true
       },
       // Ctrl+Shift+V that fired no paste must not make a later mouse or menu paste plain.
@@ -758,13 +942,18 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
   })
   install(frame); remember(session.snapshot().document.body, frame.projection)
-  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, run, selectedText, link, undo, redo, selection, tableSelection, importTable, insertMedia, insertMediaBefore, afterCaret, changeMedia, removeMedia, sourceCommand,
+  return { get composing() { return !!composition }, get frame() { return frame }, rawFromFrame, updateProjection, selectedText, selection, tableSelection, insertMediaBefore, afterCaret,
+    run: command => input(() => run(command)), undo: () => input(undo, false), redo: () => input(redo, false), link: (href, text) => Promise.resolve(!!text && input(() => link(href, text))),
+    importTable: (table, provenance) => input(() => importTable(table, provenance)), insertMedia: insert => input(() => insertMedia(insert)),
+    changeMedia: (block, change) => input(() => changeMedia(block, change)), removeMedia: block => input(() => removeMedia(block)),
+    sourceCommand: (command, selected) => input(() => sourceCommand(command, replaying ? selection() ?? selected : selected)),
     mediaState(block) {
       const node = frame.projection.nodes[block]
       return node?.kind === 'editable' && node.role === 'media' && node.media?.call === 'media' && node.media.kind === 'image' ? mediaControls(node as MediaNode) : undefined
     },
     current: () => destroyed || isCurrent() ? Promise.resolve() : new Promise(resolve => behind.push(resolve)),
-    table: (command, block) => applyTable({ kind: 'command', command }, block), pasteTable: input => applyTable({ kind: 'paste', input }),
+    flushed: () => destroyed || (!composition && !held.size) ? Promise.resolve() : new Promise(resolve => flushers.push(resolve)),
+    table: (command, block) => input(() => applyTable({ kind: 'command', command }, block)), pasteTable: table => input(() => applyTable({ kind: 'paste', input: table })),
     settled: () => composition ? new Promise(resolve => waiters.push(resolve)) : Promise.resolve(),
     focus(at) {
       const start = at === 'start' && !composition ? startOf(editor.state.doc) : undefined
@@ -773,6 +962,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     },
     restoreSelection(selected) {
       if (composition) return false
+      if (holding()) return hold({ kind: 'select', at: { anchor: selected.anchor, head: selected.head, revision } })
       const transaction = editor.state.tr
       if (selectBlock(transaction, frame, selected)) { originalDispatch(transaction); return true }
       const anchor = mappedPosition(selected.anchor), head = mappedPosition(selected.head)
@@ -792,7 +982,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       destroyed = true; if (endTimer) clearTimeout(endTimer)
       composition = undefined; unsubscribe(); cache.length = 0
       view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown, handleKeyPress: originalKeypress })
-      for (const resolve of [...waiters.splice(0), ...behind.splice(0), ...parses.splice(0)]) resolve()
+      held.discard()
+      for (const resolve of [...waiters.splice(0), ...behind.splice(0), ...flushers.splice(0)]) resolve()
       session.closeHistoryGroup()
     },
   }

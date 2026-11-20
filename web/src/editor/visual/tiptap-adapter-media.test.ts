@@ -69,15 +69,12 @@ describe('media insert at the caret', () => {
     expect(bridge.selection()).toEqual(after)
     expect(editor.view.dom.querySelector('figure.visual-media')).not.toBeNull()
   })
-  it('gives the focus back once the parse arrives', () => {
+  it('stays editable and keeps the focus while a parse is pending', () => {
     const { editor, session, parse } = fixture('Hello')
     editor.view.focus()
     expect(editor.view.hasFocus()).toBe(true)
     session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: range(5, 5), expected: '', insert: '!' }], selection: caretAt(5), historyGroup: 'external' })
-    expect(editor.isEditable).toBe(false)
-    // A browser drops the focus of an element that stops being editable; jsdom does not.
-    ;(editor.view.dom as HTMLElement).blur()
-    expect(editor.view.hasFocus()).toBe(false)
+    expect(editor.isEditable).toBe(true)
     expect(parse(prose('Hello!', 1))).toBe(true)
     expect(editor.isEditable).toBe(true)
     expect(editor.view.hasFocus()).toBe(true)
@@ -348,9 +345,7 @@ describe('upload inserts', () => {
     const fixed = twoParagraphs()
     fixed.editor.view.focus()
     expect(fixed.bridge.insertMediaBefore(cat, 7)).toBe('inserted')
-    expect(fixed.editor.isEditable).toBe(false)
-    // A browser drops the focus of an element that stops being editable; jsdom does not.
-    ;(fixed.editor.view.dom as HTMLElement).blur()
+    expect(fixed.editor.isEditable).toBe(true)
     parsedOne(fixed)
     expect(fixed.editor.view.hasFocus()).toBe(true)
   })
