@@ -199,21 +199,6 @@ pub(crate) fn prepare(directory: &Path, id: &str, manifest: &Manifest) -> Result
     file_digest(&path)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_cleanup_file_removed_during_inventory_returns_an_error() {
-        let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("backup");
-        fs::write(&file, b"original").unwrap();
-        assert!(ordinary(&file).unwrap().unwrap().is_file());
-        fs::remove_file(&file).unwrap();
-        assert!(file_digest(&file).is_err());
-    }
-}
-
 pub(crate) fn finish(directory: &Path, id: &str, digest: &str, manifest: &Manifest) -> Result<()> {
     let inventory = directory.join(NAME);
     ensure!(
@@ -275,4 +260,19 @@ pub(crate) fn finish(directory: &Path, id: &str, digest: &str, manifest: &Manife
     fs::remove_file(inventory)?;
     fs::remove_dir(directory)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cleanup_file_removed_during_inventory_returns_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("backup");
+        fs::write(&file, b"original").unwrap();
+        assert!(ordinary(&file).unwrap().unwrap().is_file());
+        fs::remove_file(&file).unwrap();
+        assert!(file_digest(&file).is_err());
+    }
 }
