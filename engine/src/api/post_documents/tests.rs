@@ -9,6 +9,7 @@ use axum::{
 use tempfile::TempDir;
 mod addresses;
 mod draft_actions;
+mod expected_user;
 mod proposals_gone;
 mod resolve;
 mod versions;

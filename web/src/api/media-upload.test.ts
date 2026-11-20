@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HttpError, SignedOutError } from './http-error'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from './media-upload'
+import { expectSignedInUser } from './http-request'
 import { UPLOAD_EXTENSIONS } from '@/utils/media-extensions'
 import { contractMode } from './validate'
 import { removeToken } from '@/utils/auth'
@@ -14,11 +15,14 @@ type Listener = ((event: { lengthComputable: boolean; loaded: number; total: num
 class FakeXhr {
   static last: FakeXhr
   method = ''; url = ''; body: FormData | undefined; withCredentials = false; aborted = false
+  headers: Record<string, string> = {}
   status = 0; responseText = ''
   onload: (() => void) | null = null; onerror: (() => void) | null = null; ontimeout: (() => void) | null = null; onabort: (() => void) | null = null
   upload: { onprogress: Listener; onload: Listener } = { onprogress: null, onload: null }
   constructor() { FakeXhr.last = this }
   open(method: string, url: string) { this.method = method; this.url = url }
+  /** Like the browser's, it throws before `open`. */
+  setRequestHeader(name: string, value: string) { if (!this.method) throw new DOMException('The object is not opened', 'InvalidStateError'); this.headers[name] = value }
   send(body: FormData) { this.body = body }
   abort() { this.aborted = true; this.onabort?.() }
   progress(loaded: number, total: number, lengthComputable = true) { this.upload.onprogress?.({ lengthComputable, loaded, total }) }
@@ -46,6 +50,19 @@ it('sends the file under the chosen name with the space', async () => {
   expect(sent.size).toBe(3)
   xhr.respond(200, [{ name: 'blog/my-trip-1.png', size: 3, url: '/media/blog/my-trip-1.png' }])
   await pending
+})
+
+it('names the user a page expects while one is registered, and none after the release', async () => {
+  const release = expectSignedInUser('7')
+  const named = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
+  expect(FakeXhr.last.headers).toEqual({ 'X-Sakka-Expected-User': '7' })
+  FakeXhr.last.respond(200, [{ name: 'blog/a.png', size: 3, url: '/media/blog/a.png' }])
+  await named
+  release()
+  const unnamed = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
+  expect(FakeXhr.last.headers).toEqual({})
+  FakeXhr.last.respond(200, [{ name: 'blog/a.png', size: 3, url: '/media/blog/a.png' }])
+  await unnamed
 })
 
 it('reports upload progress', async () => {

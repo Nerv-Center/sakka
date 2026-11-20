@@ -1,7 +1,7 @@
 // One media file upload with progress. XMLHttpRequest is used because it reports upload progress.
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
-import { API_BASE, signedOut } from './http-request'
+import { API_BASE, expectedUserHeaders, signedOut } from './http-request'
 import { HttpError } from './http-error'
 import { validateResponse } from './validate'
 import { MediaEntry as MediaEntrySchema } from './generated'
@@ -51,6 +51,7 @@ export function uploadMediaFile(request: MediaFileUpload, signal?: AbortSignal):
     const settle = (finish: () => void) => { signal?.removeEventListener('abort', abort); finish() }
     let total = request.file.size
     xhr.open('POST', `${API_BASE}/media`)
+    for (const [name, value] of Object.entries(expectedUserHeaders())) xhr.setRequestHeader(name, value)
     xhr.withCredentials = true
     xhr.upload.onprogress = event => {
       if (!event.lengthComputable) return

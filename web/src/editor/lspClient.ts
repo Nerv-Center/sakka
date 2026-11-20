@@ -1,5 +1,6 @@
 import { languageServer } from 'codemirror-languageserver'
 import { EditorState, type Extension } from '@codemirror/state'
+import { expectedUserHeaders } from '@/api/http-request'
 
 /**
  * Strip LSP snippet placeholders from inserted text.
@@ -72,7 +73,8 @@ export async function typstLspExtension(
     const res = await fetch('/api/auth/lsp-ticket', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      // A post page names its user, so the server issues no ticket to another user signed in since the page opened.
+      headers: { 'Content-Type': 'application/json', ...expectedUserHeaders() },
       body: JSON.stringify({ space }),
     })
     if (res.ok) {

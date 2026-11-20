@@ -53,6 +53,7 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
     headers: {
       'Content-Type': 'application/json',
       ...options.headers,
+      ...expectedUserHeaders(),
     },
   })
 
@@ -79,6 +80,30 @@ export function keepPageOpenWhenSignedOut(): () => void {
   pagesKeptOpen++
   let released = false
   return () => { if (!released) { released = true; pagesKeptOpen-- } }
+}
+
+/** The users that pages now shown expect their requests to run as, oldest first. */
+const expectedUsers: { id: string }[] = []
+
+/**
+ * Until the returned release is called, every request names `userId` in `X-Sakka-Expected-User`. The server refuses
+ * a request whose session belongs to anyone else with a 401, so a page holding work for one user is signed out
+ * instead of sending it as another. When two pages register, the latest one is named. Calling the release again
+ * does nothing.
+ */
+export function expectSignedInUser(userId: string): () => void {
+  const entry = { id: userId }
+  expectedUsers.push(entry)
+  return () => {
+    const at = expectedUsers.indexOf(entry)
+    if (at >= 0) expectedUsers.splice(at, 1)
+  }
+}
+
+/** The `X-Sakka-Expected-User` header while a page registers a user (`expectSignedInUser`), else nothing. */
+export function expectedUserHeaders(): Record<string, string> {
+  const latest = expectedUsers.at(-1)
+  return latest ? { 'X-Sakka-Expected-User': latest.id } : {}
 }
 
 /**

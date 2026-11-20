@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { keepPageOpenWhenSignedOut, requestResponse } from './http-request'
+import { expectSignedInUser, keepPageOpenWhenSignedOut, requestResponse } from './http-request'
 import { SignedOutError } from './http-error'
 import { removeToken } from '@/utils/auth'
 
@@ -40,4 +40,22 @@ it('keeps the page open after a 401 while a page keeps itself open, and only the
   other()
   router = await signedOutSave()
   expect(router.push).toHaveBeenCalledExactlyOnceWith('/login')
+})
+
+it('names the expected user on every request while a page registers one, the latest of two, and none after the release', async () => {
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) => new Response('{}', { status: 200 }))
+  vi.stubGlobal('fetch', fetch)
+  const named = async () => {
+    await requestResponse('/post-documents/post', { method: 'PUT', headers: { 'Content-Type': 'application/json' } })
+    return new Headers(fetch.mock.calls.at(-1)![1].headers).get('X-Sakka-Expected-User')
+  }
+  expect(await named()).toBeNull()
+  const release = expectSignedInUser('7')
+  expect(await named()).toBe('7')
+  const other = expectSignedInUser('9')
+  expect(await named()).toBe('9')
+  other(); other()
+  expect(await named()).toBe('7')
+  release()
+  expect(await named()).toBeNull()
 })
