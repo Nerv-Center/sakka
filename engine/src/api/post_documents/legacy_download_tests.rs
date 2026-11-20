@@ -1,3 +1,7 @@
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use super::*;
 use crate::api::rbac_http_test::{
     create_test_user, get_request, grant_space_role, make_state, seed_space,

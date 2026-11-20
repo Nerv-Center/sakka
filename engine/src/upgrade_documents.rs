@@ -259,9 +259,8 @@ fn unsupported_reason(path: &Path) -> Option<String> {
             len,
         ));
     }
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(_) => return Some("This post is not UTF-8 text".into()),
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Some("This post is not UTF-8 text".into());
     };
     SourceEnvelope::parse(text)
         .err()

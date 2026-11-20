@@ -1,5 +1,9 @@
 //! Real file observations and public builds preserve outside edits and deletions.
 //! All project files and output belong to temporary directories.
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use crate::builder::BuildQueue;
 use crate::builder::publications::tests::posts;
 use crate::builder::publications::{file_edits::record_changed_files, post_exports};

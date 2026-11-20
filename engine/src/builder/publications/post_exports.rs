@@ -209,14 +209,13 @@ fn prepare(
                 continue;
             }
         }
-        if let Some(hash) = &existing {
-            if target_hash.as_ref() != Some(hash)
-                && !known.get(&key).is_some_and(|old| old.contains(hash))
-            {
-                tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
-                    "Post export skipped: its file has changes that were not recorded");
-                continue;
-            }
+        if let Some(hash) = &existing
+            && target_hash.as_ref() != Some(hash)
+            && !known.get(&key).is_some_and(|old| old.contains(hash))
+        {
+            tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
+                "Post export skipped: its file has changes that were not recorded");
+            continue;
         }
         if existing != target_hash {
             mutations.push(Mutation {
