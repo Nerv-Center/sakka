@@ -106,7 +106,7 @@ async fn list_jobs(
 ) -> Result<Json<HubAdminJobsResponse>, HubError> {
     let rows = crate::db::jobs::list_recent(&state.pool, 100).await?;
     let jobs = rows.into_iter().map(admin_job).collect();
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let encoder_online = crate::db::keys::latest_worker_used_at(&state.pool)
         .await?
         .is_some_and(|ts| now - ts <= ENCODER_ONLINE_WINDOW_SECS);
