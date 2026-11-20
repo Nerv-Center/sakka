@@ -2,6 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import http from 'node:http'
 import { languageServer } from 'codemirror-languageserver'
 import { cleanSnippet, hasSnippetSyntax, postDocumentPath, typstLspExtension } from './lspClient'
+import { expectSignedInUser } from '../api/http-request'
 
 // Ticket and URI construction are local contracts. The language-server adapter
 // opens a WebSocket immediately, so keep its transport outside this unit test.
@@ -28,6 +29,16 @@ describe('typstLspExtension', () => {
     expect(httpRequest).not.toHaveBeenCalled()
     httpRequest.mockRestore()
     fetchMock.mockRestore()
+  })
+
+  it('names the user a page expects on the ticket request, so the ticket is not issued to another signed-in user', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ ticket: 't' }), { status: 200 }))
+    const release = expectSignedInUser('7')
+    await typstLspExtension('file:///D:/site', 'alpha', 'content/alpha/blog/my-post.typ')
+    release()
+    await typstLspExtension('file:///D:/site', 'alpha', 'content/alpha/blog/my-post.typ')
+    const named = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get('X-Sakka-Expected-User'))
+    expect(named).toEqual(['7', null])
   })
 })
 
