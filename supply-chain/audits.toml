@@ -578,6 +578,38 @@ LZMA, PPMd, Zstd or BSD/macOS behavior. The exempted 8.6.0 baseline remains
 historical; it is not certified by this delta review.
 """
 
+[[audits.zip]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "9.0.4 -> 9.0.5"
+notes = """
+Reviewed manifests and the complete published source delta for Sakka's
+deflate-only Windows/Linux configuration. Both archive hashes match their
+locked checksums; all 65 old and 65 new packaged regular files match the
+unpacked source, and 18 files differ. No unsafe code added or changed, no
+build script, and no new process, network or filesystem behavior. The only
+manifest change is a new dev-dependency (count_instructions); normal
+dependencies and features are unchanged.
+The RUSTSEC-2026-0548 fix is present and off by default:
+ZipStreamReader::enforce_header_consistency(true),
+ZipReadOptions::enforce_header_consistency(true) and
+ZipArchive::validate_header_consistency() compare local headers with the
+central directory (name, Unicode path, method, flags, time, CRC, sizes,
+offsets, duplicates). Its buffers are bounded by u16 header lengths and its
+offset arithmetic is checked. Sakka reads uploads only with ZipArchive::new,
+by_index and its own bounded extraction, rejecting symlinks and traversal
+paths, and does not call the streaming or high-level extract APIs. Changes on
+that path: ZIP64 extra fields now read only sentinel-marked values and reject
+truncated blocks, and Unicode path/comment CRCs are computed once. Other
+changes are AES-only (constant-time password check, stricter AES extra
+field), a BSD/macOS mode_t cast, and documentation. Stream extract writes
+files before the opt-in check runs, although its documentation says they are
+rolled back; Sakka does not use it. No blocking issue found in the inspected
+configuration. Included inline tests were read; upstream tests and fuzzing
+were not run. This does not certify optional AES/legacy codecs, LZMA, PPMd,
+Zstd or BSD/macOS behavior.
+"""
+
 [[trusted.tokio]]
 criteria = "safe-to-deploy"
 user-id = 6741 # Alice Ryhl (Darksonn)
