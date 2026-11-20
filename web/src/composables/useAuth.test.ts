@@ -3,6 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // useAuth keeps a module-level singleton (a `user` ref + a `loaded` flag).
 // Reset the module between tests so each starts from a clean, unloaded state,
 // and stub `fetch` per test.
+//
+// The first import of useAuth transforms its module graph, the generated API
+// contracts among it, which takes seconds on a busy machine. Do it once while
+// the file is collected, so it does not count against the 5 s timeout of the
+// first test; the imports after vi.resetModules() only run the modules again.
+await import('./useAuth')
 beforeEach(() => {
   vi.resetModules()
 })

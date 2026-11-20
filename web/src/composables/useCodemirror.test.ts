@@ -13,6 +13,12 @@ vi.mock('./useEditorTheme', () => ({ useEditorTheme: () => ({ editorMode: ref('l
 const lsp = { enabled: false, projectRootUri: '', space: '', category: '', slug: '' }
 const cleanups: (() => void)[] = []
 
+// Each test imports useCodemirror again after vi.resetModules(). The first
+// import transforms its module graph, which takes seconds on a busy machine;
+// do it once while the file is collected, so it does not count against the
+// 5 s timeout of the first test.
+await import('./useCodemirror')
+
 async function createEditor() {
   const { useCodemirror } = await import('./useCodemirror')
   const scope = effectScope()
