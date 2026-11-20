@@ -208,7 +208,7 @@ it('sends nothing on Save draft or Ctrl+S while signed out', async () => {
   await wrapper.find('main').trigger('keydown', { key: 's', ctrlKey: true })
   await flushPromises()
   expect(flights).toHaveLength(2)
-  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(wrapper.get('.signed-out-state').text()).toBe('Signed out')
 })
 
 it('retries the pending save when the same user signs in again', async () => {
@@ -251,17 +251,17 @@ it('saves the text when the same user signs in after a manual Retry found the se
   expect(wrapper.find('.save-status').text()).toBe('Saved')
 })
 
-it.each([['a different user', '8'], ['nobody', null]])('stays signed out when %s signs in', async (_, id) => {
+it.each([['a different user', '8', 'Another user signed in'], ['nobody', null, 'Signed out']])('stays signed out when %s signs in', async (_, id, state) => {
   const { wrapper, owner, flights } = await signedOutAfterRetry()
   signInAs(id)
   await flushPromises()
-  expect(auth.currentUserId).toHaveBeenCalledTimes(1)
+  expect(auth.currentUser).toHaveBeenCalledTimes(1)
   expect(auth.loadUser).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(120_000)
   await flushPromises()
   expect(flights).toHaveLength(2)
   expect(owner.failure.value?.code).toBe('signed_out')
-  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(wrapper.get('.signed-out-state').text()).toBe(state)
   expect(named(wrapper, 'Save draft')!.attributes('disabled')).toBeDefined()
   expect(named(wrapper, 'Sign in')).toBeDefined()
 })
@@ -271,7 +271,7 @@ it('stops listening for sign-in after the page closes', async () => {
   wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1)
   signInAs('7')
   await flushPromises()
-  expect(auth.currentUserId).not.toHaveBeenCalled()
+  expect(auth.currentUser).not.toHaveBeenCalled()
 })
 
 it('loads no versions while signed out, nor after someone else signs in, and loads them once the same author is back', async () => {
@@ -283,7 +283,7 @@ it('loads no versions while signed out, nor after someone else signs in, and loa
   owner.editMetadata({ title: 'Night market' })
   await waitForAutomaticSave()
   expect(flights).toHaveLength(1)
-  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(wrapper.get('.signed-out-state').text()).toBe('Signed out')
   const versions = () => wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!
   /** Opens Versions, then Article settings, which loads the version counts. */
   async function openEverything() {

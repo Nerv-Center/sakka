@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+/** The `heading` slot replaces the title; it gets `titleId`, the id its own title must carry. */
 defineProps<{ title: string; closeLabel: string; wide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>(), titleId = useId()
@@ -9,7 +10,7 @@ onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) ret
 </script>
 <template>
   <dialog ref="dialog" class="managed-dialog" :class="{ wide }" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
-    <div class="dialog-heading"><h2 :id="titleId">{{ title }}</h2><button type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
+    <div class="dialog-heading"><slot name="heading" :title-id="titleId"><h2 :id="titleId">{{ title }}</h2></slot><button type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
     <slot></slot>
   </dialog>
 </template>

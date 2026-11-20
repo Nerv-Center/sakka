@@ -224,7 +224,7 @@ it('Unpublish cannot be confirmed or opened while signed out', async () => {
   vi.useFakeTimers()
   owner.editMetadata({ summary: 'Typed before the session ended' })
   await waitForAutomaticSave()
-  expect(wrapper.find('.save-status').text()).toBe('You are signed out. Sign in again to save.')
+  expect(wrapper.get('.signed-out-state').text()).toBe('Signed out')
   expect(confirm().props('loading')).toBe(true)
   confirm().vm.$emit('confirm'); await flushPromises()
   expect(unpublishPostDocument).not.toHaveBeenCalled()

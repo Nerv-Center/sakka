@@ -1,0 +1,147 @@
+/** ManagedPostEditor: the signed-out dialog, and how the page shows it is signed out once the dialog is closed. */
+import { expect, it, vi } from 'vitest'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { markRaw } from 'vue'
+import { SignedOutError } from '../../api/http-error'
+import { answers, api, auth, hoisted, mountEditor, people, signInAs, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+import { deferred, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
+import type { SignedInUser } from '../../composables/useAuth'
+import { formatTime } from '../../utils/time-format'
+// Loaded here, where the mocks below apply, before the helpers mount it.
+import './ManagedPostEditor.vue'
+
+vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}) } }))
+vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
+vi.mock('../../composables/useVisualPostDocument', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.visualDocument(await importOriginal()))
+vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
+vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
+
+const savedBody = 'The boats came in before six.'
+const saved = () => markRaw(postFixture({ ...postFixture().document, body: savedBody }))
+/** Mounts a saved post with the signed-out dialog drawn, and a browser copy kept in memory the test can read. */
+async function mountPost() {
+  const storage = memoryStorage()
+  hoisted.storage = () => storage
+  vi.stubGlobal('open', vi.fn())
+  const mounted = await mountEditor(saved(), undefined, ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  return { ...mounted, storage }
+}
+/** Types into the body and lets the automatic save run with the answers already set up. */
+async function type(owner: Awaited<ReturnType<typeof mountPost>>['owner'], body: string) {
+  const { revision, document } = owner.session.snapshot()
+  const applied = owner.session.transact({ baseRevision: revision, origin: 'source', historyGroup: 'typing', selection: { anchor: 0, head: 0, affinity: 'after' },
+    edits: [{ range: { from: 0, to: new TextEncoder().encode(document.body).length }, expected: document.body, insert: body }] })
+  expect(applied).not.toMatchObject({ kind: 'rejected' })
+  await waitForAutomaticSave()
+}
+const dialog = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'SignedOutDialog' })
+const dialogText = (wrapper: VueWrapper, selector: string) => dialog(wrapper).findAll(selector).map(found => found.text())
+const click = async (wrapper: VueWrapper, selector: string, label: string) => { await wrapper.findAll(selector).find(found => found.text() === label)!.trigger('click'); await flushPromises() }
+/** Answers who is signed in with each lookup in turn. */
+function lookups(...users: (Promise<SignedInUser | null> | SignedInUser | null)[]) { auth.currentUser = vi.fn(async () => users.shift() ?? null) }
+
+it('opens the dialog when a save finds another user signed in, names them, and keeps the text and its browser copy', async () => {
+  const flights = answers('user_changed')
+  lookups(people[8]!)
+  const { wrapper, owner, storage } = await mountPost()
+  await type(owner, 'The boats came in before six. Cod went first.')
+  expect(flights).toHaveLength(1)
+  expect(dialog(wrapper).get('h2').text()).toBe('Another user is signed in')
+  expect(dialogText(wrapper, '.signed-out-account .who')).toEqual(['Signed in nowJonas Berg@jberg', 'Sign in asAda@ada'])
+  expect(dialogText(wrapper, '.signed-out-figures dd')).toEqual(['+3words', formatTime(owner.copiedAt.value! / 1000, 'en')])
+  expect(dialogText(wrapper, '.diff-line.added .diff-text')).toEqual(['The boats came in before six. Cod went first.'])
+  expect(owner.snapshot.value.document.body).toBe('The boats came in before six. Cod went first.')
+  expect(storage.records().map(record => record.snapshot.document.body)).toEqual(['The boats came in before six. Cod went first.'])
+  expect(wrapper.get('.signed-out-state').text()).toBe('Another user signed in')
+})
+
+it('closes once the author signs in again and sends the save it held', async () => {
+  const flights = answers('signed_out')
+  const { wrapper, owner } = await mountPost()
+  await type(owner, 'Held while signed out')
+  expect(dialog(wrapper).get('h2').text()).toBe('You are signed out')
+  expect(dialogText(wrapper, '.signed-out-account .caption')).toEqual(['Sign in as'])
+  await click(wrapper, '.signed-out-dialog button', 'Sign in')
+  expect(window.open).toHaveBeenCalledExactlyOnceWith('/login', '_blank', 'noopener')
+  signInAs('7'); await flushPromises(); await waitForAutomaticSave()
+  expect(dialog(wrapper).exists()).toBe(false)
+  expect(flights.map(flight => flight.requested.document.body)).toEqual(['Held while signed out', 'Held while signed out'])
+  expect(wrapper.get('.save-status').text()).toBe('Saved')
+  expect(wrapper.find('.managed-editor.signed-out').exists()).toBe(false)
+})
+
+it('opens no dialog while the check on returning to the tab waits or after it fails, and opens it when it finds another user', async () => {
+  answers()
+  const waiting = deferred<SignedInUser | null>()
+  lookups(waiting.promise, people[8]!)
+  const { wrapper } = await mountPost()
+  window.dispatchEvent(new Event('focus')); await flushPromises()
+  expect(dialog(wrapper).exists()).toBe(false)
+  waiting.resolve(null); await flushPromises()
+  expect(dialog(wrapper).exists()).toBe(false)
+  expect(wrapper.get('.save-status').text()).toBe('Saved')
+  window.dispatchEvent(new Event('focus')); await flushPromises()
+  expect(dialog(wrapper).get('h2').text()).toBe('Another user is signed in')
+  expect(dialogText(wrapper, '.signed-out-account .caption')).toEqual(['Signed in now', 'Sign in as'])
+  expect(auth.currentUser).toHaveBeenCalledTimes(2)
+  // Nothing on the page is unsaved.
+  expect(dialog(wrapper).get('.signed-out-saved').text()).toBe('All changes are saved.')
+})
+
+it('after Keep writing marks the page signed out, and the header state opens the dialog again', async () => {
+  answers('signed_out')
+  const { wrapper, owner } = await mountPost()
+  await type(owner, 'Typed after the session ended')
+  await click(wrapper, '.signed-out-dialog button', 'Keep writing')
+  expect(dialog(wrapper).exists()).toBe(false)
+  expect(wrapper.find('.managed-editor.signed-out').exists()).toBe(true)
+  const avatar = wrapper.get('.author-avatar')
+  expect(avatar.classes()).toContain('signed-out')
+  expect(avatar.attributes('title')).toBe('Signed out')
+  expect(avatar.find('.author-badge').exists()).toBe(true)
+  const savedAt = formatTime(owner.saved.value!.status.draftSavedAt!, 'en')
+  expect(wrapper.findAll('.editor-status > span').map(found => found.text()).slice(0, 2)).toEqual([`Not saved since ${savedAt}`, `Copy in this browser ${formatTime(owner.copiedAt.value! / 1000, 'en')}`])
+  // Typing goes on; the dialog stays closed.
+  await type(owner, 'Typed after the session ended, and more')
+  expect(dialog(wrapper).exists()).toBe(false)
+  await wrapper.get('button.signed-out-state').trigger('click'); await flushPromises()
+  expect(dialog(wrapper).get('h2').text()).toBe('You are signed out')
+  expect(dialogText(wrapper, '.diff-line.added .diff-text')).toEqual(['Typed after the session ended, and more'])
+})
+
+it('opens again when the page finds another user after it was signed out, and not on a second refusal', async () => {
+  answers('signed_out')
+  api.getPostVersions.mockRejectedValue(new SignedOutError())
+  const { wrapper, owner } = await mountPost()
+  await type(owner, 'Typed after the session ended')
+  await click(wrapper, '.signed-out-dialog button', 'Keep writing')
+  // Article settings loads the version counts, which the gate refuses while signed out.
+  await wrapper.get('button[aria-label="Article settings"]').trigger('click'); await flushPromises()
+  expect(dialog(wrapper).exists()).toBe(false)
+  wrapper.findComponent({ name: 'ManagedArticleSettings' }).vm.$emit('close'); await flushPromises()
+  signInAs('8'); await flushPromises()
+  expect(dialog(wrapper).get('h2').text()).toBe('Another user is signed in')
+  expect(dialogText(wrapper, '.signed-out-account .who')[0]).toBe('Signed in nowJonas Berg@jberg')
+  expect(wrapper.get('.author-avatar').attributes('title')).toBe('Another user signed in')
+})
+
+it('says when only this tab holds the copy of the text', async () => {
+  answers('signed_out')
+  const { wrapper, owner, storage } = await mountPost()
+  await type(owner, 'Typed after the session ended')
+  storage.write = async () => { throw new Error('Quota exceeded') }
+  await type(owner, 'Typed with storage full')
+  expect(dialogText(wrapper, '.signed-out-figures dd')[1]).toBe('Only in this tab')
+  expect(wrapper.findAll('.editor-status > span')[1]!.text()).toBe('Copy only in this tab')
+})
+
+it('opens no dialog for the sign-out the author asked for', async () => {
+  answers()
+  api.getPostVersions.mockRejectedValue(new SignedOutError())
+  const { wrapper } = await mountPost()
+  ;(wrapper.vm as unknown as { stopForSignOut(): void }).stopForSignOut()
+  await wrapper.get('button[aria-label="Article settings"]').trigger('click'); await flushPromises()
+  expect(api.getPostVersions).toHaveBeenCalledTimes(1)
+  expect(dialog(wrapper).exists()).toBe(false)
+})

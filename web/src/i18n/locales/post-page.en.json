@@ -36,7 +36,14 @@
     "loading": "Loading draft…",
     "wordCount": "{n} word | {n} words",
     "format": "Typst document",
-    "versions": "Versions"
+    "versions": "Versions",
+    "signedOutShort": "Signed out",
+    "userChanged": "Another user signed in",
+    "notSavedSince": "Not saved since {time}",
+    "notSavedYet": "Not saved yet",
+    "copyAt": "Copy in this browser {time}",
+    "copyTabOnly": "Copy only in this tab",
+    "copyNone": "No copy in this browser"
   },
   "save": {
     "conflict": "A newer saved version exists. Review it before saving.",
@@ -264,5 +271,29 @@
     "publishDraft": "Publish my draft",
     "published": "Published now",
     "draft": "Your draft"
+  },
+  "signedOutDialog": {
+    "name": "signed-out message",
+    "signedOut": "You are signed out",
+    "userChanged": "Another user is signed in",
+    "notSaved": "Not saved",
+    "signedInNow": "Signed in now",
+    "signInAs": "Sign in as",
+    "username": "{'@'}{username}",
+    "added": "+{n}",
+    "removed": "−{n}",
+    "words": "word | words",
+    "copy": "Copy in this browser",
+    "copyNone": "None",
+    "copyTabOnly": "Only in this tab",
+    "changes": "Changes",
+    "since": "since {time}",
+    "notSavedYet": "Not saved yet",
+    "allSaved": "All changes are saved.",
+    "download": "Download",
+    "copyText": "Copy text",
+    "copied": "Copied",
+    "notCopied": "Not copied",
+    "keepWriting": "Keep writing"
   }
 }

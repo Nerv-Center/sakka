@@ -10,8 +10,8 @@ import { createPostMediaOperations } from '../../composables/visual-post/media-o
 import { createAutomaticSave } from '../../composables/visual-post/automatic-save'
 import { createSessionGate, sessionGateKey } from '../../composables/visual-post/session-gate'
 import { changedLocation, titleSlug, type AddressInput } from '../../composables/visual-post/address'
-import { saveState } from '../../composables/visual-post/header-state'
-import { useAuth } from '../../composables/useAuth'
+import { saveState, type BrowserCopy } from '../../composables/visual-post/header-state'
+import { useAuth, type SignedInUser } from '../../composables/useAuth'
 import { useEditorPrefs } from '../../composables/useEditorPrefs'
 import { discardPostDraft, getLiveComparison, getPostDocument, getPostVersions, movePostDocument, restorePostVersion, type LiveComparison } from '../../api/post-documents'
 import type { PostStatus } from '../../api/generated'
@@ -31,6 +31,7 @@ import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import ManagedEditorNotice from './ManagedEditorNotice.vue'
+import SignedOutDialog from './SignedOutDialog.vue'
 import ManagedArticleSettings from './ManagedArticleSettings.vue'
 import ManagedVersionsDialog from './ManagedVersionsDialog.vue'
 import PostPageHeader from './PostPageHeader.vue'
@@ -38,8 +39,11 @@ import LiveComparisonDialog from './LiveComparisonDialog.vue'
 import PublishDialog from './PublishDialog.vue'
 import ConfirmModal from '../ui/ConfirmModal.vue'
 
-/** `defaultLicense`: the name of the licence a post without one gets, from the space or the site. */
-const props = defineProps<{ userId: string; author: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[]; defaultLicense: string;
+/**
+ * `author` is the name shown for the user the page was opened for, `username` their username.
+ * `defaultLicense`: the name of the licence a post without one gets, from the space or the site.
+ */
+const props = defineProps<{ userId: string; author: string; username: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[]; defaultLicense: string;
   draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
 const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
@@ -95,6 +99,26 @@ const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.val
 const publishHeld = computed(() => blocked.value || uploading.value > 0)
 /** The session ended or another user signed in: the gate sends nothing until this page's author is back. */
 const signedOut = computed(() => gate.signedOut.value)
+const signedOutReason = computed(() => gate.reason.value)
+/** Who is signed in now, once the page found another user. */
+const otherUser = shallowRef<SignedInUser | null>(null)
+/** Whether the signed-out dialog is open. It opens when the page signs out, and again when it then finds another user signed in. */
+const signedOutDialog = ref(false)
+/** The server lacks some of the text in this tab: a change not saved, or a save that got no answer. */
+const unsaved = computed(() => !!owner.value && (owner.value.dirty.value || !!owner.value.pendingSave.value))
+/** When the draft was last saved, in Unix seconds; null for a post never saved, or opened from its file and not saved since. */
+const savedAt = computed(() => owner.value?.saved.value?.status.draftSavedAt ?? null)
+const browserCopy = computed<BrowserCopy>(() => {
+  const state = owner.value?.storageState.value, at = owner.value?.copiedAt.value
+  return state === 'tab_only' ? 'tab_only' : state !== 'not_saved' && at != null ? { at } : 'none'
+})
+const signedOutState = computed(() => t(signedOutReason.value === 'user_changed' ? 'status.userChanged' : 'status.signedOutShort'))
+const unsavedSince = computed(() => savedAt.value !== null ? t('status.notSavedSince', { time: formatTime(savedAt.value, dateLocale.value) })
+  : neverSaved.value ? t('status.notSavedYet') : t('status.notSaved'))
+const copyStatus = computed(() => {
+  const copy = browserCopy.value
+  return copy === 'tab_only' ? t('status.copyTabOnly') : copy === 'none' ? t('status.copyNone') : t('status.copyAt', { time: formatTime(copy.at / 1000, dateLocale.value) })
+})
 function openVersions() { if (!signedOut.value) modal.value = 'versions' }
 /** Failures the header shows itself, with Retry or Sign in, stay out of the notice. */
 type HeaderFailure = 'unconfirmed' | 'transport' | 'signed_out'
@@ -120,7 +144,7 @@ function noticeText(value: ActionNotice) {
 }
 const error = computed(() => (owner.value?.failure.value ? failureText(owner.value.failure.value) : '') || (actions.value?.failure.value ? actionFailureText(actions.value.failure.value) : '')
   || (feedback.value ? say(feedback.value.key, feedback.value.detail) : ''))
-const headerState = computed(() => !owner.value ? 'none' : signedOut.value ? 'signed_out' : saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
+const headerState = computed(() => !owner.value ? 'none' : signedOutReason.value ?? saveState({ saved: !!owner.value.saved.value, dirty: owner.value.dirty.value, busy: owner.value.busy.value,
   pending: !!owner.value.pendingSave.value, failure: owner.value.failure.value }))
 /** Restored changes with no save pending can be discarded. A pending save shows Retry in the header instead, because it may have reached the server. */
 const restoredChanges = computed(() => !!owner.value?.recovered.value && !owner.value.pendingSave.value)
@@ -186,10 +210,10 @@ function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'n
 let userLookups = 0
 async function signedIn() {
   const lookup = ++userLookups
-  const id = await auth.currentUserId()
+  const user = await auth.currentUser()
   const current = owner.value
-  if (!active || !current || !id || lookup !== userLookups) return
-  if (id !== props.userId) { gate.signOut(); return }
+  if (!active || !current || !user || lookup !== userLookups) return
+  if (user.id !== props.userId) { otherUser.value = user; gate.signOut('user_changed'); return }
   if (!signedOut.value) return
   gate.signIn()
   if (current.failure.value?.code === 'signed_out') current.clearFailure()
@@ -198,6 +222,15 @@ async function signedIn() {
   if (current.pendingSave.value) await save(true)
   else if (current.dirty.value) await automatic.value?.flush()
 }
+watch(signedOutReason, (reason, before) => {
+  if (!reason) { signedOutDialog.value = false; otherUser.value = null; return }
+  // A sign-out the author asked for closes the page; a later refusal while signed out changes nothing on screen.
+  if (signingOut.value || (before && !(before === 'signed_out' && reason === 'user_changed'))) return
+  signedOutDialog.value = true
+  // The dialog shows the time of the newest browser copy, and who is signed in when a request found another user.
+  void owner.value?.flushRecovery()
+  if (reason === 'user_changed' && !otherUser.value) void signedIn()
+})
 function closeModal() { modal.value = null; pendingMove.value = undefined }
 /** The category Article settings shows: the saved post's, which another tab may have changed, else the one chosen here. */
 const settingsCategory = computed(() => owner.value?.saved.value?.location.category ?? category.value)
@@ -594,7 +627,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
 </script>
 
 <template>
-  <main class="managed-editor" @keydown="keyboard">
+  <main class="managed-editor" :class="{ 'signed-out': signedOut }" @keydown="keyboard">
     <aside class="managed-rail" :aria-label="t('header.navigation')">
       <span class="rail-logo" aria-label="Sakka">S</span>
       <button :aria-label="t('header.posts')" :title="t('header.posts')" @click="emit('back')"><span class="i-carbon-document" aria-hidden="true"></span></button>
@@ -602,11 +635,11 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
       <span class="rail-rule"></span>
       <button :aria-label="t('header.articleSettings')" :title="t('header.articleSettings')" :disabled="!owner" @click="openSettings"><span class="i-carbon-settings-adjust" aria-hidden="true"></span></button>
       <button :aria-label="t('header.changeTheme')" :title="t('header.changeTheme')" @click="theme.setMode(theme.resolvedMode.value === 'dark' ? 'light' : 'dark')"><span class="i-carbon-contrast" aria-hidden="true"></span></button>
-      <span class="rail-spacer"></span><span class="author-avatar" :aria-label="author">{{ author.charAt(0).toUpperCase() }}</span>
+      <span class="rail-spacer"></span><span class="author-avatar" :class="{ 'signed-out': signedOut }" :aria-label="author" :title="signedOut ? signedOutState : author">{{ author.charAt(0).toUpperCase() }}<span v-if="signedOut" class="author-badge" aria-hidden="true"><span class="i-carbon-locked"></span></span></span>
     </aside>
     <section class="managed-shell">
       <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || publishHeld || nothingToPublish" :blocked="!owner || blocked"
-        :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
+        :status="postStatus" :status-busy="operationBlocked" opens-signed-out-dialog @show-signed-out="signedOutDialog = true" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
       <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
@@ -624,7 +657,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
         <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">{{ t('status.loading') }}</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
         <p v-else-if="loadError" class="loading-document" role="alert">{{ say(loadError.key, loadError.detail) }}</p>
       </template>
-      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" :disabled="signedOut" @click="openVersions">{{ t('status.versions') }}</button></footer>
+      <footer class="editor-status"><template v-if="signedOut && unsaved"><span class="signed-out-unsaved"><span class="i-carbon-warning" aria-hidden="true"></span>{{ unsavedSince }}</span><span>{{ copyStatus }}</span></template><span>{{ t('status.wordCount', words) }}</span><span class="editor-format">{{ t('status.format') }}</span><button v-if="owner?.saved.value" :disabled="signedOut" @click="openVersions">{{ t('status.versions') }}</button></footer>
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
       :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"
@@ -645,6 +678,9 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <ConfirmModal v-if="modal === 'unpublish'" :title="t('unpublish.title')" :message="t('unpublish.message')" :confirm-label="t('unpublish.confirm')" :cancel-label="t('publish.cancel')" variant="danger" :loading="blocked" @cancel="closeModal" @confirm="unpublish" />
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ formatDateTime(binding.snapshot.fetchedAt, dateLocale) }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
     <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" :mode="comparisonMode" :busy="blocked" :publish-busy="publishHeld" @close="closeModal" @discard="discardChanges" @publish="publishFromComparison" />
+    <SignedOutDialog v-if="signedOutDialog && signedOutReason && owner && document" :reason="signedOutReason" :account="{ name: author, username }" :other="otherUser"
+      :before="owner.saved.value?.document.body ?? file?.document.body ?? ''" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
+      :file-name="`${addressSlug || 'post'}.typ`" @close="signedOutDialog = false" @sign-in="signIn" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>
       <div class="modal-actions"><button @click="answer(true)">{{ t(questionKeys[question.kind].go) }}</button><button class="primary" @click="answer(false)">{{ t('leave.stay') }}</button></div>

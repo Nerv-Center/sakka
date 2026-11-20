@@ -7,7 +7,7 @@ import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-fli
 import type { RecoveryOutcome, RecoveryStorage } from '../../editor/visual/recovery'
 import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import { getDraftSlotSource, getPostVersions, getPublishedVersionSource } from '../../api/post-documents'
-import { formatDateTime } from '../../utils/time-format'
+import { formatDateTime, formatTime } from '../../utils/time-format'
 import { listTableSources } from '../../api/table-sources'
 import ManagedPostEditor from './ManagedPostEditor.vue'
 import ManagedArticleSettings from './ManagedArticleSettings.vue'
@@ -17,6 +17,7 @@ import ManagedEditorNotice from './ManagedEditorNotice.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
 import PostPageHeader from './PostPageHeader.vue'
+import SignedOutDialog from './SignedOutDialog.vue'
 import LiveComparisonDialog from './LiveComparisonDialog.vue'
 import PostStatusPill from '../content/PostStatusPill.vue'
 import type { PostStatus } from '../../api/generated'
@@ -78,11 +79,11 @@ afterEach(() => { hoisted.storage = undefined; wrappers.splice(0).forEach(wrappe
 function keep<T extends VueWrapper>(wrapper: T) { wrappers.push(wrapper); return wrapper }
 
 // Values the page shows but does not own: names, dates, file names and the server's own wording.
-const dates = [100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en'))
+const dates = [100_000, 200_000, 300_000, '2026-11-01T12:00:00Z'].map(value => formatDateTime(value, 'en')), times = [100_000, 200_000].map(value => formatTime(value, 'en'))
 const data = ['A', 'S', 'Sakka', 'Notes', 'Ada', 'Journal', 'journal', 'Title', 'Untitled', 'a-story', 'a-story', 'Exact source 7', 'Exact source 6', 'Saved', 'offline', 'Quota exceeded',
-  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png', 'The first winter', 'journal / first-winter']
+  'save', 'Ada Lovelace', 'Notes', '2', '7', '6', '1', ...dates, 'alpha', 'beta', 'gamma', 'delta', ...times, 'J', 'Jonas Berg', '/journal/', '/journal/a-story', '/journal/moved', 'cat.png', 'blog/cat.png', 'The first winter', 'journal / first-winter']
 
-const props = { userId: '7', author: 'Ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft }
+const props = { userId: '7', author: 'Ada', username: 'ada', space: 'blog', spaceName: 'Notes', category: 'journal', categories: [{ slug: 'journal', name: 'Journal' }], defaultLicense: 'CC BY 4.0', draftSessionId: ids.draft }
 async function mountEditor(options: { initial?: PostDocumentState; space?: string; settle?: boolean } = {}) {
   hoisted.transport = async flight => ({ ...postFixture(flight.requested.document), location: { space: 'blog', category: 'journal', slug: 'a-story' } })
   const wrapper = keep(mount(ManagedPostEditor, { props: { ...props, ...(options.space ? { space: options.space } : {}), ...(options.initial ? { initial: markRaw(options.initial) } : {}) },
@@ -120,8 +121,11 @@ const mountSettings = (saved: boolean, scheduled?: ReturnType<typeof schedule>, 
 // Eight unchanged lines on each side of one changed line, so each run folds.
 const sourceLines = (changed: string) => [...Array(8).fill('alpha'), changed, ...Array(8).fill('delta')].join(String.fromCharCode(10))
 
-const header = (saveState: SaveState, primaryLabel: 'publish_now' | 'publish_changes' = 'publish_now') => async () =>
-  keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, primaryDisabled: false, blocked: false }, global })).element
+const header = (saveState: SaveState, primaryLabel: 'publish_now' | 'publish_changes' = 'publish_now', opensSignedOutDialog = false) => async () =>
+  keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, primaryDisabled: false, blocked: false, opensSignedOutDialog }, global })).element
+const signedOutDialog = (props: Partial<InstanceType<typeof SignedOutDialog>['$props']> = {}) => async () =>
+  keep(mount(SignedOutDialog, { props: { reason: 'user_changed', account: { name: 'Ada', username: 'ada' }, other: { name: 'Jonas Berg', username: 'jberg' }, before: sourceLines('beta'), after: sourceLines('gamma'),
+    unsaved: true, savedAt: 100_000, neverSaved: false, copy: { at: 200_000_000 }, fileName: 'a-story.typ', ...props } as InstanceType<typeof SignedOutDialog>['$props'], global, attachTo: document.body })).element
 
 const postStatus = (overrides: Partial<PostStatus> = {}): PostStatus => ({ state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100,
   live: { version: 3, publishedAt: 100, publishedBy: { id: 7, name: 'Ada Lovelace' } }, ...overrides })
@@ -144,6 +148,11 @@ const components: [string, () => Promise<Element>][] = [
   ['PostPageHeader with a published status', async () => keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState: 'saved', primaryLabel: 'publish_changes', primaryDisabled: false, blocked: false, status: postStatus() }, global })).element],
   ...(['not_saved', 'saving', 'saved', 'failed', 'signed_out'] as const).map((state): [string, () => Promise<Element>] => [`PostPageHeader ${state}`, header(state)]),
   ['PostPageHeader with published changes to publish', header('saved', 'publish_changes')],
+  ...(['signed_out', 'user_changed'] as const).map((state): [string, () => Promise<Element>] => [`PostPageHeader ${state} on the post page`, header(state, 'publish_now', true)]),
+  ['SignedOutDialog for another user with unsaved changes', signedOutDialog()],
+  ['SignedOutDialog signed out with a post never saved and no browser copy', signedOutDialog({ reason: 'signed_out', before: '', savedAt: null, neverSaved: true, copy: 'none' })],
+  ['SignedOutDialog with a copy only in this tab', signedOutDialog({ copy: 'tab_only' })],
+  ['SignedOutDialog with every change saved', signedOutDialog({ unsaved: false })],
   ['ManagedPostEditor with a saved article', async () => (await mountEditor({ initial: postFixture() })).element],
   ['ManagedPostEditor with an unsaved article', async () => (await mountEditor()).element],
   ['ManagedPostEditor while the draft loads', async () => (await mountEditor({ settle: false })).element],
