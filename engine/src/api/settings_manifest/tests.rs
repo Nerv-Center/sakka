@@ -510,7 +510,7 @@ fn manifest_meta_json_roundtrips() {
         .iter()
         .find(|e| e["key"] == "media.convert.video.max_height")
         .expect("max_height present");
-    assert_eq!(max_height["type"]["max"], u32::MAX as u64);
+    assert_eq!(max_height["type"]["max"], u64::from(u32::MAX));
 
     // Float bounds are always both present (no sentinel-omission rule for Float).
     let split_ratio = entries

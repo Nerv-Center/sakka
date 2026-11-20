@@ -356,11 +356,11 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
         let name = &data.cStreamName[..end];
         if name != unnamed {
             ensure!(
-                name.first() == Some(&(b':' as u16))
+                name.first() == Some(&u16::from(b':'))
                     && name.ends_with(&data_suffix)
                     && !name
                         .iter()
-                        .any(|value| *value == b'/' as u16 || *value == b'\\' as u16)
+                        .any(|value| *value == u16::from(b'/') || *value == u16::from(b'\\'))
                     && data.StreamSize >= 0,
                 "Invalid named data stream"
             );

@@ -379,7 +379,7 @@ async fn progress(
 ) -> Result<StatusCode, ApiError> {
     let token = request_claim_token(&headers)?;
     claimed_job(&state, id, tid, token).await?;
-    let pct = body.percent.min(100) as i64;
+    let pct = i64::from(body.percent.min(100));
     if !sakka_db::baitai_jobs::set_progress_claimed(&state.pool, id, tid, token, pct).await? {
         return Err(ApiError::forbidden("claim is no longer current"));
     }

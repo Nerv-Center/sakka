@@ -214,7 +214,7 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
 
     // --min/--max control quality range (0=lossless, 63=worst).
     // Map our 0-100 quality scale: q80 → min=18, max=28 (good default).
-    let min_q = ((100 - quality) as f32 * 0.63).round() as u8;
+    let min_q = (f32::from(100 - quality) * 0.63).round() as u8;
     let max_q = (min_q + 10).min(63);
 
     let mut cmd = Command::new("avifenc");

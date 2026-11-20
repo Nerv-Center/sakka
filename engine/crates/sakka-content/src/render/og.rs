@@ -314,17 +314,17 @@ fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
         // src_over blend: overlay (0,0,0,overlay_a) over existing pixel
         let da = data[i + 3];
         let inv = 255 - overlay_a;
-        data[i] = (data[i] as u16 * inv as u16 / 255) as u8;
-        data[i + 1] = (data[i + 1] as u16 * inv as u16 / 255) as u8;
-        data[i + 2] = (data[i + 2] as u16 * inv as u16 / 255) as u8;
-        data[i + 3] = overlay_a + (da as u16 * inv as u16 / 255) as u8;
+        data[i] = (u16::from(data[i]) * u16::from(inv) / 255) as u8;
+        data[i + 1] = (u16::from(data[i + 1]) * u16::from(inv) / 255) as u8;
+        data[i + 2] = (u16::from(data[i + 2]) * u16::from(inv) / 255) as u8;
+        data[i + 3] = overlay_a + (u16::from(da) * u16::from(inv) / 255) as u8;
     }
 
     Ok(pixmap)
 }
 
 fn premultiply(c: u8, a: u8) -> u8 {
-    ((c as u16 * a as u16 + 127) / 255) as u8
+    ((u16::from(c) * u16::from(a) + 127) / 255) as u8
 }
 
 /// Word-wrap text to `max_chars` per line, up to `max_lines` lines.
@@ -399,9 +399,17 @@ fn base64_encode(data: &[u8]) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut result = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
         let triple = (b0 << 16) | (b1 << 8) | b2;
         result.push(CHARS[((triple >> 18) & 0x3F) as usize] as char);
         result.push(CHARS[((triple >> 12) & 0x3F) as usize] as char);

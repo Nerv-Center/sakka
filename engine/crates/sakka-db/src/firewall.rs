@@ -388,7 +388,7 @@ pub async fn log_block(
     let now = now.as_str();
     #[cfg(feature = "postgres")]
     let now = chrono::Utc::now().naive_utc();
-    let delta = hits_delta as i64;
+    let delta = i64::from(hits_delta);
     sqlx::query(crate::sq(
         "INSERT INTO connection_log (ip, reason, score, provider, country, hits, first_seen, last_seen) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \

@@ -170,7 +170,7 @@ fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
             let permissions =
                 u16::from_le_bytes([entry[2], entry[3]]) & ((mode & mask) >> shift) as u16;
             entry[2..4].copy_from_slice(&permissions.to_le_bytes());
-            effective |= (permissions as u32) << shift;
+            effective |= u32::from(permissions) << shift;
         }
     }
     Ok((bytes, effective))

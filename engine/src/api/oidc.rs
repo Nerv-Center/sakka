@@ -144,7 +144,7 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
         if val == 0xFF {
             return None;
         }
-        buf = (buf << 6) | val as u32;
+        buf = (buf << 6) | u32::from(val);
         bits += 6;
         if bits >= 8 {
             bits -= 8;

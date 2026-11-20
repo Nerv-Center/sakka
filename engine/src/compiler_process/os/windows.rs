@@ -215,9 +215,9 @@ fn command_line(image: &OsStr, args: &[OsString]) -> Result<Vec<u16>, CompileErr
     let mut result = Vec::new();
     for argument in std::iter::once(image).chain(args.iter().map(OsString::as_os_str)) {
         if !result.is_empty() {
-            result.push(b' ' as u16);
+            result.push(u16::from(b' '));
         }
-        result.push(b'"' as u16);
+        result.push(u16::from(b'"'));
         let mut slashes = 0;
         for unit in argument.encode_wide() {
             if unit == 0 {
@@ -225,21 +225,21 @@ fn command_line(image: &OsStr, args: &[OsString]) -> Result<Vec<u16>, CompileErr
                     "NUL in compiler argument".into(),
                 ));
             }
-            if unit == b'\\' as u16 {
+            if unit == u16::from(b'\\') {
                 slashes += 1;
                 continue;
             }
-            let count = if unit == b'"' as u16 {
+            let count = if unit == u16::from(b'"') {
                 slashes * 2 + 1
             } else {
                 slashes
             };
-            result.extend(std::iter::repeat_n(b'\\' as u16, count));
+            result.extend(std::iter::repeat_n(u16::from(b'\\'), count));
             slashes = 0;
             result.push(unit);
         }
-        result.extend(std::iter::repeat_n(b'\\' as u16, slashes * 2));
-        result.push(b'"' as u16);
+        result.extend(std::iter::repeat_n(u16::from(b'\\'), slashes * 2));
+        result.push(u16::from(b'"'));
     }
     result.push(0);
     Ok(result)
