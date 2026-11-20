@@ -348,13 +348,14 @@ async fn quick_edit_publish_of_a_draft_only_record_queues_a_publication() {
     let head = document(&state, owner, &first.post_id).await;
     assert_ne!(head.draft_revision, first.draft_revision);
     assert!(!head.document.metadata.draft);
-    let operations: Vec<(i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT o.revision,o.status,c.note FROM publication_operations o JOIN post_publication_claims c ON c.operation_id=o.id WHERE c.post_id=$1",
+    // The edit wakes the build worker, which can claim the operation before
+    // this read, so its status is not checked here.
+    let operations: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "SELECT o.revision,c.note FROM publication_operations o JOIN post_publication_claims c ON c.operation_id=o.id WHERE c.post_id=$1",
     ).bind(&first.post_id).fetch_all(&state.pool).await.unwrap();
     assert_eq!(operations.len(), 1);
     assert_eq!(operations[0].0.to_string(), head.draft_revision);
-    assert_eq!(operations[0].1, "queued");
-    assert_eq!(operations[0].2.as_deref(), Some("From the list"));
+    assert_eq!(operations[0].1.as_deref(), Some("From the list"));
 }
 
 #[tokio::test]
