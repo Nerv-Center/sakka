@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build cargo-vet from pinned source and the reviewed dependency lockfile.
-# The tool's own audit has no exceptions; Sakka's audit policy is separate.
+# The tool's own audit uses only audit.toml here; Sakka's policy is separate.
 set -eu
 
 config_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

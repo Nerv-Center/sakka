@@ -1,7 +1,8 @@
 #!/bin/sh
-# Audit cargo-vet's own lockfile with no advisory exceptions. CI runs this on
-# every pipeline, also when it installs a cargo-vet build it did not compile,
-# because the advisory database changes every day.
+# Audit cargo-vet's own lockfile with only the exceptions in audit.toml next to
+# this script. CI runs this on every pipeline, also when it installs a
+# cargo-vet build it did not compile, because the advisory database changes
+# every day.
 set -eu
 
 config_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
