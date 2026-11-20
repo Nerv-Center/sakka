@@ -71,7 +71,8 @@ test('table dialog inserts a literal table and remains contained at phone width 
   await page.screenshot({ path: resolve(output, 'managed-phone-dark.png') })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
-test('100 KiB visual typing stays immediate on desktop and at four times CPU throttling', async ({ page, browserName }) => {
+// Tagged @timing: scripts/_editor_browser.py runs these budgets after the other tests, with one worker.
+test('100 KiB visual typing stays immediate on desktop and at four times CPU throttling', { tag: '@timing' }, async ({ page, browserName }) => {
   test.setTimeout(120_000)
   const cdp = await page.context().newCDPSession(page)
   const results: { rate: number; bytes: number; samples: number[]; p95: number; sourceImmediate: boolean; browser: string }[] = []

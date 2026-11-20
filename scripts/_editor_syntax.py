@@ -44,6 +44,16 @@ def bindgen_version(root: Path = ROOT) -> str:
     """The wasm-bindgen version that the parser crate pins."""
     config = tomllib.loads((root / CRATE / "Cargo.toml").read_text(encoding="utf-8"))
     return config["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
+def assets_current(output: Path, root: Path = ROOT) -> bool:
+    """True when output holds both parser files, built from the current sources with the pinned bridge."""
+    try:
+        manifest = json.loads((output / "build.json").read_text(encoding="utf-8"))
+        files = {"bridgeSha256": "sakka_editor_syntax.js", "wasmSha256": "sakka_editor_syntax_bg.wasm"}
+        return (manifest["sourceSha256"] == fingerprint(root, source_paths(root))
+            and manifest["bindgenVersion"] == bindgen_version(root)
+            and all(manifest[key] == hashlib.sha256((output / name).read_bytes()).hexdigest() for key, name in files.items()))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 def main() -> None:
     version = bindgen_version()
     bridge = os.environ.get("SAKKA_WASM_BINDGEN") or shutil.which("wasm-bindgen")

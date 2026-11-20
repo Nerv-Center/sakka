@@ -63,7 +63,7 @@ class ReleaseOrderTests(unittest.TestCase):
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
         for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
-                      'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins'):
+                      'test-editor-browser', 'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
                 self.assertNotEqual('ignore', self.steps[check].get('failure'))
@@ -71,8 +71,8 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
         self.assertEqual([{'build-editor-syntax'}, {'build-web'},
-                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64',
-                           'build-sbom'},
+                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-editor-browser', 'build-amd64',
+                           'build-tinymist', 'build-arm64', 'build-sbom'},
                           {'test-browser', 'test-engine-bins', 'test-engine-postgres-bins'},
                           {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
                          stages(self.config, 'tag'))
@@ -131,8 +131,19 @@ class ReleaseOrderTests(unittest.TestCase):
                                      self.steps[second].get('environment', {}).get(name))
 
     def test_frontend_steps_wait_for_the_parser_assets(self):
-        for step in ('build-web', 'test-web'):
+        for step in ('build-web', 'test-web', 'test-editor-browser'):
             self.assertIn('build-editor-syntax', required_steps(self.steps, step))
+
+    def test_tags_run_the_editor_browser_specs_on_built_dependencies(self):
+        # The step uses build-web's node_modules; test-web installs into the
+        # same directory in the same stage. Time budgets would measure the
+        # runner's load from the release builds, so the @timing tests stay local.
+        step = self.steps['test-editor-browser']
+        self.assertEqual([{'event': 'tag'}], step['when'])
+        self.assertIn('build-web', required_steps(self.steps, 'test-editor-browser'))
+        self.assertEqual(['python3 ../scripts/_tests.py editor-browser --no-timing'],
+                         [command for command in step['commands'] if '_tests.py' in command])
+        self.assertFalse([command for command in step['commands'] if 'pnpm install' in command])
 
     def test_binaries_embed_a_finished_frontend(self):
         for build in ('build-amd64', 'build-arm64'):

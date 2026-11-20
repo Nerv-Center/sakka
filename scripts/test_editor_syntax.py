@@ -42,5 +42,29 @@ class ParserAssets(unittest.TestCase):
             self.assertEqual(manifest["sourceSha256"], "source")
             self.assertEqual(manifest["wasmSha256"], hashlib.sha256(b"\x00asm\x01\x00\x00\x00").hexdigest())
 
+    def test_current_assets_match_the_sources_the_pin_and_both_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, output = Path(d), Path(d) / "out"
+            crate = root / syntax.CRATE
+            (crate / "src").mkdir(parents=True); output.mkdir()
+            for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", f"{syntax.CRATE}/build.rs"):
+                (root / name).write_text("x")
+            pin = '[dependencies]\nwasm-bindgen = { version = "=0.2.126" }\n'
+            (crate / "Cargo.toml").write_text(pin); (crate / "src/lib.rs").write_text("fn a() {}")
+            (output / "sakka_editor_syntax.js").write_bytes(b"bridge")
+            (output / "sakka_editor_syntax_bg.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+            self.assertFalse(syntax.assets_current(output, root))
+            syntax.write_manifest(output, syntax.fingerprint(root, syntax.source_paths(root)), "0.2.126")
+            self.assertTrue(syntax.assets_current(output, root))
+            (crate / "src/lib.rs").write_text("fn b() {}")
+            self.assertFalse(syntax.assets_current(output, root))
+            (crate / "src/lib.rs").write_text("fn a() {}")
+            (output / "sakka_editor_syntax_bg.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00\x00")
+            self.assertFalse(syntax.assets_current(output, root))
+            (output / "sakka_editor_syntax_bg.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+            self.assertTrue(syntax.assets_current(output, root))
+            (crate / "Cargo.toml").write_text(pin.replace("0.2.126", "0.2.127"))
+            self.assertFalse(syntax.assets_current(output, root))
+
 if __name__ == "__main__":
     unittest.main()

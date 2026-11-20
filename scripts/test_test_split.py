@@ -65,7 +65,7 @@ class TestSplit(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix="sakka-test-split-")
         fixture = self.fixture = Path(self.directory.name)
         (fixture / "scripts").mkdir()
-        for name in ("_tests.py", "_test_workers.py"):
+        for name in ("_tests.py", "_test_workers.py", "_editor_browser.py", "_editor_syntax.py"):
             shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
         for folder in ("src", "tests", "examples"):
             (fixture / folder).mkdir()

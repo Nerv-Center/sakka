@@ -43,7 +43,9 @@ kill target="all":
     {{python}} scripts/_processes.py kill {{target}}
 
 # `just test` (all), `just test engine` (Rust), `just test web` (Vitest),
-# `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL).
+# `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL),
+# `just test editor-browser` (editor specs in Chromium on fixture pages built
+# for the run; needs web/node_modules and Playwright's Chromium).
 
 # Run test suites.
 test scope="all":
