@@ -72,16 +72,10 @@ unsafe_code       = "deny"
 unused_must_use   = "warn"
 
 [workspace.lints.clippy]
-# Style — enforced
-collapsible_if         = "warn"
-single_match           = "warn"
-manual_clamp           = "warn"
-redundant_closure      = "warn"
-# Complexity — advisory (allow where needed)
+# Lints clippy warns on by default that this workspace turns off.
 too_many_arguments     = "allow"
 large_enum_variant     = "allow"
 type_complexity        = "allow"
-needless_pass_by_value = "allow"
 only_used_in_recursion = "allow"
 
 # Dev/test debug info. `line-tables-only` keeps full-quality backtraces
