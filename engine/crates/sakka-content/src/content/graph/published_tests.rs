@@ -270,10 +270,7 @@ fn managed_graph_tolerates_a_suppressed_name_the_filesystem_rejects() {
     for slug in ["s".repeat(255), "a?b".to_string()] {
         Arc::make_mut(pre.post_inputs.as_mut().unwrap())
             .suppressed
-            .insert(PostLocation {
-                slug,
-                ..location()
-            });
+            .insert(PostLocation { slug, ..location() });
     }
     let graph = ContentGraph::load(&tmp.path().join("content"), config, false, Some(&pre)).unwrap();
     assert_eq!(graph.all_content().len(), 1);
