@@ -90,7 +90,6 @@ pub(super) fn render_into(
     .map(|(report, _)| report)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_with_portals(
     project_dir: &Path,
     output_dir: &Path,

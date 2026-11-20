@@ -219,7 +219,6 @@ impl AdminWrite {
     }
 
     /// Queue an encoding job while current administrator authority is held.
-    #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_encoding_job(
         &mut self,
         media_filename: &str,
