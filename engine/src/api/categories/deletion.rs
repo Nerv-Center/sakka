@@ -276,7 +276,7 @@ async fn ensure_general_in(
         .is_none()
     {
         sakka_db::categories::insert_in(
-            &mut **tx,
+            tx,
             &CategoryRow {
                 space: space.into(),
                 slug: "general".into(),

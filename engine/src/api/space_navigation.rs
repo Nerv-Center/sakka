@@ -106,7 +106,7 @@ async fn begin_current_write(
         None
     } else {
         Some(
-            crate::api::presented_credential_hash(&headers, state.is_https)
+            crate::api::presented_credential_hash(headers, state.is_https)
                 .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
         )
     };

@@ -494,7 +494,7 @@ async fn finish_verified_passkey_login(
                 .unwrap_or(false);
             if has_totp {
                 let mfa_token = crate::api::auth::issue_mfa_challenge(
-                    &state,
+                    state,
                     user.id,
                     user.password_hash.clone(),
                 )
