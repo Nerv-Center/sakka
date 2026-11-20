@@ -321,9 +321,15 @@ async fn referenced_articles_cannot_be_hidden_or_moved_to_another_owner() {
     let mut row = original.clone();
     row.draft = true;
     assert!(crate::posts::upsert(&pool, &row).await.is_err());
-    let mut row = original;
+    let mut row = original.clone();
     row.publish_at = Some("2999-01-01T00:00:00Z".into());
     assert!(crate::posts::upsert(&pool, &row).await.is_err());
+    let mut row = original.clone();
+    row.publish_at = Some("9999-12-31T23:59:59-23:59".into());
+    assert!(crate::posts::upsert(&pool, &row).await.is_err());
+    let mut row = original;
+    row.publish_at = Some("2000-01-01T00:00:00Z".into());
+    crate::posts::upsert(&pool, &row).await.unwrap();
     assert!(
         crate::posts::move_category_posts(&pool, "game", "news", "other", "news")
             .await
