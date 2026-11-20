@@ -234,7 +234,7 @@ fn validate_id_token(
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| format!("system clock is set before 1970: {e}"))?
         .as_secs();
-    if exp + 60 < now {
+    if exp.saturating_add(60) < now {
         return Err(format!("id_token expired: exp={exp}, now={now}"));
     }
 
