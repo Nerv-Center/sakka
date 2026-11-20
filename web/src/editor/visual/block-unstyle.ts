@@ -2,11 +2,13 @@
  * Plans turning a heading or a quote into a plain paragraph that keeps its text, as Backspace at
  * the start of the document does: the heading's `=` prefix, or `#quote[` and its `]`, go and the
  * text stays where it was. Text that would start a list item, a term or a heading on a line of its
- * own gets the escape that keeps it text. Any other block is refused. Nothing here applies an edit.
+ * own gets the escape that keeps it text, and text on the very next line stays a paragraph of its
+ * own. Any other block is refused. Nothing here applies an edit.
  */
+import { createCoordinates } from './source-coordinates'
 import { rawBytes } from './raw-text'
 import type { DocumentTransaction, EditRejected, SourceSnapshot } from './document-types'
-import type { Projection, RawEdit } from './types'
+import type { EditableNode, Projection, RawEdit } from './types'
 
 const decoder = new TextDecoder()
 const isSpace = (byte: number | undefined) => byte === 32 || byte === 9
@@ -17,29 +19,61 @@ const isDigit = (byte: number | undefined) => byte !== undefined && byte >= 48 &
 export function planUnstyle(projection: Projection, block: number, snapshot: SourceSnapshot, historyGroup: string): DocumentTransaction | EditRejected {
   const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: snapshot.revision, code })
   if (projection.revision !== snapshot.revision) return reject('stale_revision')
-  const node = projection.nodes[block], raw = rawBytes(snapshot.document.body)
-  if (projection.mode !== 'visual' || raw.length !== projection.byteLength) return reject('source_mismatch')
-  if (node?.kind !== 'editable' || !node.contentRange) return reject('unsupported_edit')
-  const text = (from: number, to: number) => decoder.decode(raw.subarray(from, to))
-  const content = node.contentRange
-  let removed: { from: number; to: number }[]
-  if (node.role === 'heading' && node.prefixRange && /^=+[ \t]*$/.test(text(node.prefixRange.from, node.prefixRange.to))) removed = [node.prefixRange]
-  else if (node.role === 'quote' && text(node.range.from, content.from) === '#quote[' && text(content.to, node.range.to) === ']')
-    removed = [{ from: node.range.from, to: content.from }, { from: content.to, to: node.range.to }]
-  else return reject('unsupported_edit')
-  const edits: RawEdit[] = removed.filter(range => range.from < range.to).map(range => ({ range: { ...range }, expected: text(range.from, range.to), insert: '' }))
-  // An empty quote's two delimiters touch: they go as one edit.
-  if (edits.length === 2 && edits[0]!.range.to === edits[1]!.range.from) edits.splice(0, 2, { range: { from: edits[0]!.range.from, to: edits[1]!.range.to }, expected: edits[0]!.expected + edits[1]!.expected, insert: '' })
-  const escape = markerEscape(raw, content.from, content.to)
-  if (escape !== undefined) {
-    const touching = edits.find(edit => edit.range.to === escape)
-    if (touching) touching.insert = '\\'
-    else edits.push({ range: { from: escape, to: escape }, expected: '', insert: '\\' })
-    edits.sort((a, b) => a.range.from - b.range.from)
-  }
-  const caret = node.range.from
+  const node = projection.nodes[block], body = snapshot.document.body
+  if (projection.mode !== 'visual' || rawBytes(body).length !== projection.byteLength) return reject('source_mismatch')
+  if (node?.kind !== 'editable') return reject('unsupported_edit')
+  const edits = unstyleEdits(body, node)
+  if (!edits) return reject('unsupported_edit')
+  const content = node.contentRange!, caret = node.range.from
   return { baseRevision: snapshot.revision, origin: 'visual', edits, selection: { anchor: content.from, head: content.from, affinity: 'after' },
     selectionAfter: { anchor: caret, head: caret, affinity: 'after' }, historyGroup }
+}
+
+/**
+ * The edits that make heading or quote `node` of `body` a plain paragraph, ascending and not
+ * touching; undefined for any other block or markup this does not recognise. When more text
+ * follows the block with fewer than two line breaks between, a break is added so that text stays
+ * a paragraph of its own.
+ */
+export function unstyleEdits(body: string, node: EditableNode): RawEdit[] | undefined {
+  const raw = rawBytes(body), content = node.contentRange
+  if (!content) return undefined
+  const text = (from: number, to: number) => decoder.decode(raw.subarray(from, to))
+  const edits: RawEdit[] = []
+  const add = (from: number, to: number, insert: string) => edits.push({ range: { from, to }, expected: text(from, to), insert })
+  if (node.role === 'heading' && node.prefixRange && /^=+[ \t]*$/.test(text(node.prefixRange.from, node.prefixRange.to))) add(node.prefixRange.from, node.prefixRange.to, '')
+  else if (node.role === 'quote' && text(node.range.from, content.from) === '#quote[' && text(content.to, node.range.to) === ']') {
+    add(node.range.from, content.from, ''); add(content.to, node.range.to, '')
+  } else return undefined
+  const escape = markerEscape(raw, content.from, content.to)
+  if (escape !== undefined) add(escape, escape, '\\')
+  const breaks = breaksAfter(raw, node.range.to)
+  if (breaks !== undefined && breaks < 2) {
+    const eol = createCoordinates(body).paragraphSeparator(node.range.to)
+    if (typeof eol !== 'string') return undefined
+    add(node.range.to, node.range.to, eol.repeat(2 - breaks))
+  }
+  edits.sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to)
+  // Edits that touch go as one, so an empty quote's delimiters and the escape or break beside them are one edit.
+  return edits.reduce<RawEdit[]>((joined, edit) => {
+    const last = joined.at(-1)
+    if (last && last.range.to === edit.range.from) joined[joined.length - 1] = { range: { from: last.range.from, to: edit.range.to }, expected: last.expected + edit.expected, insert: last.insert + edit.insert }
+    else joined.push(edit)
+    return joined
+  }, [])
+}
+
+/** The line breaks between `at` and the next text, counting spaces and tabs as blank; undefined when only blank bytes follow. */
+function breaksAfter(raw: Uint8Array, at: number): number | undefined {
+  let breaks = 0
+  while (at < raw.length) {
+    const byte = raw[at]
+    if (isSpace(byte)) at++
+    else if (byte === 13) { at += raw[at + 1] === 10 ? 2 : 1; breaks++ }
+    else if (byte === 10) { at++; breaks++ }
+    else return breaks
+  }
+  return undefined
 }
 
 /**

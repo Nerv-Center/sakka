@@ -49,6 +49,19 @@ describe('Backspace at the start of a styled first block', () => {
     editor.view.dispatch(editor.state.tr.insertText('X'))
     expect(body()).toBe('X\n\nnext')
   })
+  it.each([
+    ['a heading', '= Intro\nSome text here.', 'Intro\n\nSome text here.'],
+    ['a quote', '#quote[said]\nnext', 'said\n\nnext'],
+    ['a heading in a body with CRLF breaks', '= Intro\r\nSome text', 'Intro\r\n\r\nSome text'],
+    ['an empty heading', '= \nnext', '\n\nnext'],
+  ])('keeps %s with text on the very next line its own paragraph', (_, start, after) => {
+    const { editor, reparse, body, rejected } = open(start)
+    backspaceAtStart(editor)
+    expect(body()).toBe(after)
+    reparse()
+    expect(drawn(editor)).toEqual(['paragraph', 'paragraph'])
+    expect(rejected).not.toHaveBeenCalled()
+  })
   it('leaves a plain first paragraph as it is', () => {
     const { editor, body, rejected } = open('plain')
     backspaceAtStart(editor)
