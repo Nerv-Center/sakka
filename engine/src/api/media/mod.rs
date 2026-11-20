@@ -681,18 +681,16 @@ pub async fn usage(
                 continue;
             }
 
-            let content = match std::fs::read_to_string(path) {
-                Ok(c) => c,
-                Err(_) => continue,
+            let Ok(content) = std::fs::read_to_string(path) else {
+                continue;
             };
 
             if !content.contains(&needle) {
                 continue;
             }
 
-            let rel = match path.strip_prefix(&content_dir) {
-                Ok(r) => r,
-                Err(_) => continue,
+            let Ok(rel) = path.strip_prefix(&content_dir) else {
+                continue;
             };
             let components: Vec<_> = rel.components().collect();
             if components.len() != 3 {

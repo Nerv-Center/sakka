@@ -225,36 +225,33 @@ pub async fn login(
     .await
     .unwrap_or(false);
 
-    let user = match (user, password_ok) {
-        (Some(u), true) => u,
-        _ => {
-            state.login_backoff.record_failure(&body.username);
-            if !failure_delay.is_zero() {
-                tokio::time::sleep(failure_delay).await;
-            }
-
-            // Fire-and-forget audit event: failed login (user_id unknown)
-            let pool = state.pool.clone();
-            let ip_clone = ip.clone();
-            let username = body.username.clone();
-            tokio::spawn(async move {
-                let _ = sakka_db::audit::log(
-                    &pool,
-                    None,
-                    sakka_db::audit::actions::USER_LOGIN_FAIL,
-                    Some("auth"),
-                    Some(&username),
-                    None,
-                    ip_clone.as_deref(),
-                )
-                .await;
-            });
-
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "invalid username or password".to_string(),
-            ));
+    let (Some(user), true) = (user, password_ok) else {
+        state.login_backoff.record_failure(&body.username);
+        if !failure_delay.is_zero() {
+            tokio::time::sleep(failure_delay).await;
         }
+
+        // Fire-and-forget audit event: failed login (user_id unknown)
+        let pool = state.pool.clone();
+        let ip_clone = ip.clone();
+        let username = body.username.clone();
+        tokio::spawn(async move {
+            let _ = sakka_db::audit::log(
+                &pool,
+                None,
+                sakka_db::audit::actions::USER_LOGIN_FAIL,
+                Some("auth"),
+                Some(&username),
+                None,
+                ip_clone.as_deref(),
+            )
+            .await;
+        });
+
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "invalid username or password".to_string(),
+        ));
     };
 
     #[cfg(test)]
@@ -438,9 +435,8 @@ pub async fn bootstrap_status(
         return Json(BootstrapStatus { needs_setup: false });
     }
 
-    let config = match crate::site_config::load(&state.project_dir).await {
-        Ok(config) => config,
-        Err(_) => return Json(BootstrapStatus { needs_setup: false }),
+    let Ok(config) = crate::site_config::load(&state.project_dir).await else {
+        return Json(BootstrapStatus { needs_setup: false });
     };
 
     let dev_local = config.server.dev_mode && is_loopback_ip(ip.0.as_deref());

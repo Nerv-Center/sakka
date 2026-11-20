@@ -263,11 +263,10 @@ async fn populate_last_editor(
     slug: &str,
     info: &mut PostInfo,
 ) {
-    let rows = match sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug)
-        .await
-    {
-        Ok(r) => r,
-        Err(_) => return,
+    let Ok(rows) =
+        sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug).await
+    else {
+        return;
     };
     // Resolve opt-in status for every local contributor in one query, then walk
     // the rows in their existing order and take the first visible entry.

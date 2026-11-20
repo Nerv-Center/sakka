@@ -542,14 +542,13 @@ async fn complete_callback(
     flow: OidcFlowState,
 ) -> Result<String, Redirect> {
     // --- find provider metadata ---
-    let meta = match state
+    let Some(meta) = state
         .oidc_providers
         .iter()
         .find(|p| p.name == flow.provider_name)
         .cloned()
-    {
-        Some(m) => m,
-        None => return Err(Redirect::to("/_kanri/login?oidc_error=unknown_provider")),
+    else {
+        return Err(Redirect::to("/_kanri/login?oidc_error=unknown_provider"));
     };
 
     // --- exchange code for tokens (blocking HTTP) ---
@@ -734,9 +733,8 @@ async fn complete_callback(
         };
 
     // --- MAC enforcement ---
-    let user_row = match sakka_db::users::find_by_id(&state.pool, user_id).await {
-        Ok(Some(u)) => u,
-        _ => return Err(Redirect::to("/_kanri/login?oidc_error=user_error")),
+    let Ok(Some(user_row)) = sakka_db::users::find_by_id(&state.pool, user_id).await else {
+        return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
     };
     // Apply the same admin-WAN MFA floor the password path enforces: an admin on
     // a non-local zone with an Optional policy is upgraded to Required. Without

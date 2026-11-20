@@ -81,6 +81,7 @@ only_used_in_recursion = "allow"
 semicolon_if_nothing_returned = "warn"
 cast_lossless                 = "warn"
 borrow_as_ptr                 = "warn"
+manual_let_else               = "warn"
 
 # Dev/test debug info. `line-tables-only` keeps full-quality backtraces
 # (function + file:line) but drops heavy variable/type info — that info is

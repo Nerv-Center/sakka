@@ -138,10 +138,7 @@ impl CommitQueue {
         G: Send + 'static,
     {
         loop {
-            let first = match rx.recv().await {
-                Some(r) => r,
-                None => return,
-            };
+            let Some(first) = rx.recv().await else { return };
 
             tokio::time::sleep(delay).await;
             let mut requests = vec![first];

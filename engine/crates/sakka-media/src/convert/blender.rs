@@ -223,18 +223,15 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
     let _ = fs::remove_file(&stderr_path);
     let _ = fs::remove_dir_all(&cache_dir);
 
-    let out = match run_res.context("failed to spawn blender")? {
-        Some(out) => out,
-        None => {
-            let _ = fs::remove_dir_all(&outdir);
-            return Ok(RenderOutcome::Failed {
-                exit_code: None,
-                stderr: format!(
-                    "blender timed out after {}s and was killed",
-                    super::BLENDER_RENDER_TIMEOUT.as_secs()
-                ),
-            });
-        }
+    let Some(out) = run_res.context("failed to spawn blender")? else {
+        let _ = fs::remove_dir_all(&outdir);
+        return Ok(RenderOutcome::Failed {
+            exit_code: None,
+            stderr: format!(
+                "blender timed out after {}s and was killed",
+                super::BLENDER_RENDER_TIMEOUT.as_secs()
+            ),
+        });
     };
 
     if !out.status.success() {

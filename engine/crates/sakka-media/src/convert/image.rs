@@ -232,17 +232,14 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     }
     let _ = std::fs::remove_file(&stderr_path);
 
-    let out = match run.context("failed to spawn avifenc")? {
-        Some(out) => out,
-        None => {
-            if let Err(e) = std::fs::remove_file(&output) {
-                eprintln!("temp cleanup failed for {}: {e}", &output.display());
-            }
-            anyhow::bail!(
-                "avifenc timed out after {}s and was killed",
-                super::IMAGE_ENCODE_TIMEOUT.as_secs()
-            );
+    let Some(out) = run.context("failed to spawn avifenc")? else {
+        if let Err(e) = std::fs::remove_file(&output) {
+            eprintln!("temp cleanup failed for {}: {e}", &output.display());
         }
+        anyhow::bail!(
+            "avifenc timed out after {}s and was killed",
+            super::IMAGE_ENCODE_TIMEOUT.as_secs()
+        );
     };
     if !out.status.success() {
         if let Err(e) = std::fs::remove_file(&output) {
@@ -318,12 +315,9 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
 
     // cjxl timed out (killed) or failed to spawn → fall back to the pure-Rust
     // builtin (keeps JXL best-effort; a hung cjxl never blocks the worker).
-    let out = match run {
-        Ok(Some(out)) => out,
-        Ok(None) | Err(_) => {
-            let _ = std::fs::remove_file(&output);
-            return Ok(None);
-        }
+    let Ok(Some(out)) = run else {
+        let _ = std::fs::remove_file(&output);
+        return Ok(None);
     };
     if !out.status.success() {
         if let Err(e) = std::fs::remove_file(&output) {

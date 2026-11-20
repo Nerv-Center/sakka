@@ -448,16 +448,13 @@ fn confined_blender_renders_factory_scene_and_jail_still_denies_outside() {
         .expect("ruleset build must succeed when landlock is available");
     let mut child = cmd.spawn().expect("confined blender must spawn");
     use wait_timeout::ChildExt;
-    let status = match child
+    let Some(status) = child
         .wait_timeout(std::time::Duration::from_secs(600))
         .unwrap()
-    {
-        Some(s) => s,
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("confined blender render timed out (jail too tight or machine too slow)");
-        }
+    else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("confined blender render timed out (jail too tight or machine too slow)");
     };
     // Capture the produced frame's size BEFORE cleanup.
     let frame_len: u64 = std::fs::read_dir(&outdir)

@@ -130,9 +130,8 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             // Unchanged since the last sync, or unreadable.
             _ => continue,
         };
-        let (fm, _) = match parse_frontmatter_file(&raw, path) {
-            Ok(r) => r,
-            Err(_) => continue,
+        let Ok((fm, _)) = parse_frontmatter_file(&raw, path) else {
+            continue;
         };
 
         let row = PostRow {

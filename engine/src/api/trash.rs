@@ -133,13 +133,11 @@ fn legacy_trash(
                     .unwrap_or("")
                     .to_string();
 
-                let raw = match std::fs::read_to_string(&file_path) {
-                    Ok(r) => r,
-                    Err(_) => continue,
+                let Ok(raw) = std::fs::read_to_string(&file_path) else {
+                    continue;
                 };
-                let (fm, _) = match parse_frontmatter(&raw) {
-                    Ok(r) => r,
-                    Err(_) => continue,
+                let Ok((fm, _)) = parse_frontmatter(&raw) else {
+                    continue;
                 };
 
                 legacy.push(TrashedPost {

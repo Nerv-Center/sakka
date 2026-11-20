@@ -263,9 +263,8 @@ fn flatten_tokens(json: &str) -> Result<BTreeMap<String, RawToken>> {
         if group_name.starts_with('$') {
             continue;
         }
-        let group_obj = match group_val.as_object() {
-            Some(o) => o,
-            None => continue,
+        let Some(group_obj) = group_val.as_object() else {
+            continue;
         };
 
         for (token_name, token_val) in group_obj {

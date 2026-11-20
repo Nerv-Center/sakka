@@ -264,9 +264,8 @@ pub async fn setup_start(
     rand::rng().fill(&mut secret_bytes);
 
     // Encode as base32 for storage and display
-    let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
-        Secret::Encoded(s) => s,
-        _ => unreachable!(),
+    let Secret::Encoded(base32) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
+        unreachable!()
     };
 
     // Load site title for the otpauth URI issuer field
