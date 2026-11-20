@@ -140,7 +140,7 @@ pub async fn enqueue_post_removal(
         retire_earlier_trash_in(&mut tx, &space, &category, &slug)
             .await
             .map_err(removal_error)?;
-        crate::posts::remove_row_in(&mut **tx, &space, &category, &slug, ReferenceState::Trashed)
+        crate::posts::remove_row_in(&mut tx, &space, &category, &slug, ReferenceState::Trashed)
             .await
             .map_err(removal_error)?;
     }
@@ -148,7 +148,7 @@ pub async fn enqueue_post_removal(
         .await
         .map_err(removal_error)?;
     crate::posts::remove_row_in(
-        &mut **tx,
+        &mut tx,
         &head.space,
         &head.category,
         &head.slug,
@@ -189,7 +189,7 @@ async fn retire_earlier_trash_in(
     )
     .await?
     {
-        content_references::set_state(&mut **tx, &reference.key, ReferenceState::Deleted).await?;
+        content_references::set_state(tx, &reference.key, ReferenceState::Deleted).await?;
     }
     Ok(())
 }

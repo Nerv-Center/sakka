@@ -102,7 +102,7 @@ pub(crate) async fn allocate_revision_in(
     tx: &mut Tx<'_>,
     post: &str,
 ) -> Result<i64, DocumentError> {
-    allocate_revision_on(&mut **tx, post).await
+    allocate_revision_on(tx, post).await
 }
 
 pub(crate) async fn allocate_revision_on(

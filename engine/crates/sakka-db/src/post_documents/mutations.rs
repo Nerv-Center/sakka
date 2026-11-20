@@ -317,7 +317,7 @@ pub async fn restore_revision(
         let private = restored.apply(&draft)?;
         advance(&mut tx, &mut h, expected, &private, &actor).await?;
         crate::posts::restore_row_in(
-            &mut **tx,
+            &mut tx,
             &crate::post_documents::addresses::draft_row(&h, &private)?,
         )
         .await

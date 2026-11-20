@@ -126,7 +126,7 @@ pub async fn release_untouched_record(
 ) -> Result<bool, DocumentError> {
     let mut tx = crate::begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    match storage::read_head(&mut **tx, post, true).await {
+    match storage::read_head(&mut tx, post, true).await {
         Ok(_) => {}
         Err(DocumentError::Missing) => return Ok(false),
         Err(error) => return Err(error),
@@ -198,7 +198,7 @@ pub async fn upgrade_documents(pool: &Pool) -> anyhow::Result<UpgradeReport> {
 async fn upgrade_head(pool: &Pool, post: &str) -> Result<bool, DocumentError> {
     let mut tx = crate::begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let mut head = match storage::read_head(&mut **tx, post, true).await {
+    let mut head = match storage::read_head(&mut tx, post, true).await {
         Ok(head) => head,
         Err(DocumentError::Missing) => return Ok(false),
         Err(error) => return Err(error),

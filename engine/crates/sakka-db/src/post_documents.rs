@@ -199,6 +199,10 @@ pub async fn history_page(
 mod tests;
 
 #[cfg(any(test, feature = "test-support"))]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test fixture; a failed setup should fail the test"
+)]
 pub(crate) async fn insert_baseline_fixture(
     pool: &Pool,
     location: &PostLocation,

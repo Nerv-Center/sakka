@@ -61,7 +61,7 @@ pub(crate) fn draft_row(
     envelope: &SourceEnvelope,
 ) -> Result<posts::PostRow, DocumentError> {
     let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(envelope.raw())
-        .map_err(|error| DocumentError::Storage(error.into()))?;
+        .map_err(DocumentError::Storage)?;
     let mut row = posts::row_from_fm(
         &head.space,
         &head.category,

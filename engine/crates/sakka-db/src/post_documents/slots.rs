@@ -34,15 +34,14 @@ impl SaveMode {
                 "Automatic saves require an edit session".into(),
             ));
         }
-        if let Some(session) = &self.edit_session {
-            if session.is_empty()
+        if let Some(session) = &self.edit_session
+            && (session.is_empty()
                 || session.len() > 64
                 || !session
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-            {
-                return Err(DocumentError::Invalid("Invalid edit session".into()));
-            }
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+        {
+            return Err(DocumentError::Invalid("Invalid edit session".into()));
         }
         Ok(())
     }

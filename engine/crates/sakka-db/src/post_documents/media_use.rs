@@ -44,10 +44,10 @@ async fn openable(
             };
             grants.insert(space.clone(), grant);
         }
-        if let Some(Some(grant)) = grants.get(space) {
-            if check_grant(grant, reader.user_id, Some(owner)).is_ok() {
-                result.push((location, text));
-            }
+        if let Some(Some(grant)) = grants.get(space)
+            && check_grant(grant, reader.user_id, Some(owner)).is_ok()
+        {
+            result.push((location, text));
         }
     }
     Ok(result)

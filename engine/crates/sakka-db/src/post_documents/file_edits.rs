@@ -158,7 +158,7 @@ pub async fn record_file_edit_in(
         }
     }
     if source == FileEditSource::Watcher
-        && crate::post_exports::contains_source_in(&mut **tx, post, raw)
+        && crate::post_exports::contains_source_in(tx, post, raw)
             .await
             .map_err(DocumentError::Storage)?
     {
