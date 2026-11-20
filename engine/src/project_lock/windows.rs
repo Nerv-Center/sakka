@@ -136,7 +136,7 @@ impl Descriptor {
         }
         let descriptor = Self::copy(pointer);
         unsafe {
-            DestroyPrivateObjectSecurity(&mut pointer);
+            DestroyPrivateObjectSecurity(&pointer);
         }
         descriptor
     }
