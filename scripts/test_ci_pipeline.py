@@ -62,7 +62,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
+        for check in ('build-editor-syntax', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
                       'test-editor-browser', 'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
@@ -71,7 +71,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
         self.assertEqual([{'build-editor-syntax'}, {'build-web'},
-                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-editor-browser', 'build-amd64',
+                          {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-editor-browser', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
                           {'test-browser', 'test-engine-bins', 'test-engine-postgres-bins'},
                           {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
@@ -111,7 +111,7 @@ class ReleaseOrderTests(unittest.TestCase):
                       self.steps['publish-prebuilt']['commands'])
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
+        self.assertEqual([{'build-editor-syntax'}, {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
                           {'test-engine-bins', 'test-engine-postgres-bins'}],
                          stages(self.config, 'push'))
 
@@ -259,7 +259,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.config)['steps']
-        cargo_steps = {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres',
+        cargo_steps = {'build-editor-syntax', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-postgres-bins',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         # The one Rust image step that runs no Cargo command.

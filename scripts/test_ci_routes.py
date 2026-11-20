@@ -26,12 +26,13 @@ class RoutingTests(unittest.TestCase):
         if not cli or not Path(cli).is_file():
             self.skipTest('Configure the local Woodpecker CLI to run event routing probes')
         original = yaml.safe_load((ROOT/'.woodpecker.yml').read_text())
-        normal = {'build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist',
+        normal = {'build-editor-syntax', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web',
+                  'test-editor-browser', 'build-amd64', 'build-tinymist',
                   'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins', 'test-browser', 'sign', 'release',
                   'publish-prebuilt', 'publish-image'}
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
         cases = [('tag', 'main', '', normal, True),
-                 ('push', 'main', '', {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web',
+                 ('push', 'main', '', {'build-editor-syntax', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web',
                                        'test-engine-bins', 'test-engine-postgres-bins'}, True),
                  ('manual', 'main', '1.0.0-rc.26', repair, True),
                  ('manual', 'main', 'invalid', set(), False),

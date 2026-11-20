@@ -31,8 +31,8 @@ when:
     branch: main
 
 variables:
-  # The Rust steps (audit-deps, test-engine) run on a push only when it changes
-  # one of these paths. The only file under web/ they read is
+  # The Rust steps (check-format, audit-deps, test-engine) run on a push only
+  # when it changes one of these paths. The only file under web/ they read is
   # web/e2e/data/css-standard.json, which a sakka-css test compares with the
   # generated standard. Tags ignore path conditions and run every step. test-web has no path filter, because it
   # reads engine/schema, engine/scaffold and engine/src/api/components.rs.
@@ -111,11 +111,22 @@ steps:
     depends_on: [build-editor-syntax]
 
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
-  # Only test-web reads the parser assets. audit-deps and test-engine wait for
-  # them as well so that all three share a stage: a check in an earlier stage
-  # would delay everything after it until the check had finished. On a tag the
-  # same applies to build-web and the binary builds. build-web does not exist on
-  # a push, so that dependency is optional and drops away there.
+  # Only test-web reads the parser assets. check-format, audit-deps and
+  # test-engine wait for them as well so that they all share a stage: a check
+  # in an earlier stage would delay everything after it until the check had
+  # finished. On a tag the same applies to build-web and the binary builds.
+  # build-web does not exist on a push, so that dependency is optional and
+  # drops away there.
+
+  check-format:
+    image: rust:1.94-bookworm
+    when: *rust_changes
+    environment: *cargo_network
+    commands:
+      # The image installs the minimal rustup profile, which has no rustfmt.
+      - rustup component add rustfmt
+      - cargo fmt --all --check
+    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
   audit-deps:
     image: rust:1.94-bookworm
@@ -370,7 +381,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [audit-deps, test-engine, test-engine-postgres, test-engine-bins, test-engine-postgres-bins, test-web,
+    depends_on: [check-format, audit-deps, test-engine, test-engine-postgres, test-engine-bins, test-engine-postgres-bins, test-web,
                  test-editor-browser, build-amd64, build-arm64, build-sbom, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────

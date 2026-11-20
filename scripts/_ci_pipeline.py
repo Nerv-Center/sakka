@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shlex
 
-CHECKS = ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-bins', 'test-engine-postgres',
+CHECKS = ('build-editor-syntax', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-bins', 'test-engine-postgres',
           'test-engine-postgres-bins', 'test-web', 'test-editor-browser', 'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'test-browser',
           'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-prebuilt', 'publish-image'}
