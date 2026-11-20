@@ -40,9 +40,13 @@ function shownSelection() { return mode.value === 'source' ? source.value?.selec
 function selection() { return shownSelection() ?? remembered }
 function remember() { remembered = selection() }
 async function settled() { await Promise.all([source.value?.settled(), visual.value?.settled()]) }
+/** Settled, and the input the writing view held while it waited for a parse is in the source. */
+async function flushed() { await Promise.all([source.value?.settled(), visual.value?.flushed()]) }
 function composing() { return !!source.value?.composing() || !!visual.value?.composing }
 async function switchMode(next?: 'visual' | 'source', range?: ByteRange) {
   await settled(); if (!active) return
+  // The caret is read from the writing view once it shows the source.
+  if (mode.value === 'visual') { await visual.value?.current(); if (!active) return }
   remember(); props.session.closeHistoryGroup()
   if (range) remembered = { anchor: range.from, head: range.to, affinity: 'after' }
   mode.value = next ?? (mode.value === 'visual' ? 'source' : 'visual')
@@ -78,7 +82,8 @@ async function command(id: string) {
   if (id === 'paragraph') { sourceParagraph(); return }
   const sourceCommand: SourceCommand = id === 'linebreak' ? { kind: 'linebreak' } : { kind: 'snippet', id }
   // The writing view applies its commands itself, so they pass its guards; a refusal is reported by the view.
-  if (mode.value === 'visual') { await visual.value?.current(); if (active) visual.value?.sourceCommand(sourceCommand, remembered); return }
+  // While it waits for a parse it holds the command behind the input sent before it.
+  if (mode.value === 'visual') { visual.value?.sourceCommand(sourceCommand, remembered); return }
   const result = runSourceCommand(sourceCommand, remembered, session)
   if (result.kind === 'rejected') editRejected(result)
   else { remembered = result.selectionAfter; source.value?.focus() }
@@ -226,7 +231,7 @@ function replaceImage(item: MediaItem) {
   modal.value = null
   changeImage({ name: 'source', value: item.name })
 }
-async function openPreview() { await settled(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
+async function openPreview() { await flushed(); if (!active) return; modal.value = 'preview'; props.preview.setEnabled(true) }
 function closeModal() { if (modal.value === 'preview') props.preview.setEnabled(false); modal.value = null }
 /** Focuses the active view; `'start'` puts the caret at the start of the body. */
 function focus(at?: 'start') {
@@ -235,7 +240,7 @@ function focus(at?: 'start') {
   source.value?.focus()
 }
 onBeforeUnmount(() => { active = false; stopSession(); parser.dispose(); trackImage(undefined) })
-defineExpose({ selection, settled, composing, undo: () => { void command('undo') }, redo: () => { void command('redo') }, focus })
+defineExpose({ selection, settled: flushed, composing, undo: () => { void command('undo') }, redo: () => { void command('redo') }, focus })
 </script>
 
 <template>
