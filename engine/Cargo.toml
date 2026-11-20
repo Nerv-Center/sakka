@@ -77,7 +77,7 @@ url                = { workspace = true, optional = true }
 ureq               = { workspace = true, optional = true, features = ["json"] }
 totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 qrcode             = { version = "0.14", optional = true }
-zip                = { version = "9.0.4", default-features = false, features = ["deflate"], optional = true }
+zip                = { version = "9.0.5", default-features = false, features = ["deflate"], optional = true }
 rquickjs           = { version = "0.12", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
 tempfile           = { workspace = true }

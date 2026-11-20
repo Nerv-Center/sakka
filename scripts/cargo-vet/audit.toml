@@ -1,4 +1,10 @@
 # Audit the build tool independently of application-specific exceptions.
+# Every ignored ID needs a reason and the condition for removing it.
 [advisories]
-ignore = []
+ignore = [
+    # chrono is unmaintained; every version is affected and there is no fixed
+    # release. cargo-vet depends on it directly, not optionally, up to v0.10.4
+    # (2026-11-18). No vulnerability. Remove when cargo-vet drops chrono.
+    "RUSTSEC-2026-0543",
+]
 informational_warnings = ["unmaintained", "unsound", "notice"]

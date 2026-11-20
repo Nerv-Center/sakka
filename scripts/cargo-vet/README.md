@@ -22,16 +22,21 @@ isolated installation. `sh scripts/cargo-vet/audit.sh` runs only the audit of
 the tool's lockfile; CI runs it on every pipeline, also when it installs a
 cargo-vet build it did not compile, because the advisory database changes. Build files are created in a private temporary directory
 and removed on exit. The installer checks the exact source revision, rejects a
-patch that no longer applies, audits the tool with no advisory exceptions, and
-runs upstream tests with warnings treated as errors before installation.
-Tests and installation use the same release build cache and locked dependencies.
+patch that no longer applies, audits the tool with only the exceptions in
+`audit.toml`, and runs upstream tests with warnings treated as errors before
+installation. Tests and installation use the same release build cache and
+locked dependencies.
 
 This does not change Sakka's advisory policy or its YAML exception. The tool's
 `cargo audit --deny warnings` is also a regression gate against reintroducing
-known vulnerable or unmaintained dependencies into the installer.
+known vulnerable or unmaintained dependencies into the installer. Sakka's own
+exceptions never apply to it. `audit.toml` lists the tool's exceptions, each
+with its reason and the condition for removing it; the only one is
+RUSTSEC-2026-0543 (chrono is unmaintained, has no fixed release, and cargo-vet
+requires it).
 
 Lockfile SHA-256:
-`8b56e1cc473c4d705aa359b7ec6e6f4e7eb0e8b46981d7ca84fbda347d53759a`.
+`a9e49f8cee0a98956558a6f86f48e264a8a6a65b3ca14ad2509c925e97c1c52e`.
 
 When a supported cargo-vet release includes maintained dependencies, test that
 release on Linux and Windows, audit its own lockfile without exceptions, then
