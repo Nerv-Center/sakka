@@ -147,7 +147,7 @@ impl Journal {
             {
                 match serde_json::from_slice::<Entry>(line).map_err(failed)? {
                     Entry::Profile(name) if profile.is_none() && grants.is_empty() => {
-                        profile = Some(name)
+                        profile = Some(name);
                     }
                     Entry::Grant(grant) if profile.is_some() => grants.push(grant),
                     _ => return Err(failed("invalid recovery record order")),

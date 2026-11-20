@@ -100,7 +100,7 @@ pub(super) fn start(
                             ),
                             Ok(_) => {}
                             Err(e) => {
-                                tracing::warn!("Variant cache eviction error on '{name}': {e}")
+                                tracing::warn!("Variant cache eviction error on '{name}': {e}");
                             }
                         }
                     }

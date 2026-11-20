@@ -25,7 +25,7 @@ impl ManagedRenames {
             match event.kind {
                 EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if event.paths.len() == 2 => {
                     self.capture(pool, project, &event.paths[0], &event.paths[1])
-                        .await?
+                        .await?;
                 }
                 EventKind::Modify(ModifyKind::Name(RenameMode::From)) if event.paths.len() == 1 => {
                     self.remember_start(event.attrs.tracker(), event.paths[0].clone());

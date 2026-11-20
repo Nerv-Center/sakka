@@ -358,7 +358,7 @@ impl PageDocument {
             }
             match &section.props {
                 PageSectionProps::Text { body, .. } | PageSectionProps::Buttons { body, .. } => {
-                    crate::navigation::resolve::validate_rich_text_markers(body, &section.links)?
+                    crate::navigation::resolve::validate_rich_text_markers(body, &section.links)?;
                 }
                 PageSectionProps::Carousel { slides, .. } => {
                     for slide in slides {

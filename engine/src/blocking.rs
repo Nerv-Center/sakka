@@ -25,7 +25,7 @@ mod tests {
     #[tokio::test]
     #[should_panic(expected = "blocking work failed")]
     async fn a_panic_resumes_in_the_caller() {
-        super::run(|| panic!("blocking work failed")).await
+        super::run(|| panic!("blocking work failed")).await;
     }
 
     #[tokio::test]

@@ -130,7 +130,7 @@ fn windows_denies_loopback_tcp_udp_and_children() {
             Err(error)
                 if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
             {
-                std::thread::sleep(Duration::from_millis(10))
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => panic!("Positive TCP control did not reach listener: {error}"),
         }

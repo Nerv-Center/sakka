@@ -43,7 +43,7 @@ pub(super) fn apply_space_fields(
             "name" => {
                 row.name = value
                     .clone()
-                    .ok_or_else(|| ApiError::bad_request("Enter a name."))?
+                    .ok_or_else(|| ApiError::bad_request("Enter a name."))?;
             }
             "visibility" => {
                 row.visibility = value

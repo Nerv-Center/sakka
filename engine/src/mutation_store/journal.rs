@@ -229,7 +229,7 @@ impl Journal {
             let name = relative(&current)?;
             match ordinary(&checked(&self.project, &name)?)? {
                 Some(metadata) => {
-                    ensure!(metadata.is_dir(), "Directory path is occupied by a file")
+                    ensure!(metadata.is_dir(), "Directory path is occupied by a file");
                 }
                 None => {
                     // Publish a previously fingerprinted empty object so undo

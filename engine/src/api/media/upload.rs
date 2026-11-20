@@ -237,7 +237,7 @@ pub async fn upload(
                     .await
                     {
                         Ok(job_id) => {
-                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0)
+                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
                         }
                         Err(e) => eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}"),
                     }
@@ -279,7 +279,7 @@ pub async fn upload(
                     .await
                     {
                         Ok(job_id) => {
-                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0)
+                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
                         }
                         Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
                     }

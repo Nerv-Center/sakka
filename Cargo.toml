@@ -77,6 +77,8 @@ too_many_arguments     = "allow"
 large_enum_variant     = "allow"
 type_complexity        = "allow"
 only_used_in_recursion = "allow"
+# Lints clippy leaves off by default that this workspace turns on.
+semicolon_if_nothing_returned = "warn"
 
 # Dev/test debug info. `line-tables-only` keeps full-quality backtraces
 # (function + file:line) but drops heavy variable/type info — that info is

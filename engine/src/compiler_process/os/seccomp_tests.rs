@@ -42,7 +42,7 @@ fn decision_with_policy(
                     instruction.jt
                 } else {
                     instruction.jf
-                } as usize
+                } as usize;
             }
             RET => return instruction.k,
             other => panic!("Unexpected BPF instruction {other}"),

@@ -524,7 +524,7 @@ impl<'i> Visitor<'i> for SecurityVisitor {
                     "string-keyframes",
                     "string-named @keyframes (`@keyframes \"name\"`) are not allowed; they are \
                      document-global and cannot be namespaced per addon — use an identifier name",
-                ))
+                ));
             }
             _ => {}
         }
