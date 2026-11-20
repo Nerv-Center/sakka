@@ -40,8 +40,15 @@ fn succeeded(value: i32) -> Result<()> {
 struct Descriptor(Vec<u32>);
 
 impl Descriptor {
+    /// Pointer for calls that only read the descriptor. Win32 declares
+    /// `PSECURITY_DESCRIPTOR` mutable even where it does not write through it.
     fn pointer(&self) -> PSECURITY_DESCRIPTOR {
         self.0.as_ptr().cast_mut().cast()
+    }
+
+    /// Pointer for calls that write the descriptor into this buffer.
+    fn pointer_mut(&mut self) -> PSECURITY_DESCRIPTOR {
+        self.0.as_mut_ptr().cast()
     }
 
     fn read(path: &Path) -> Result<Self> {
@@ -56,7 +63,7 @@ impl Descriptor {
             length > 0 && length <= 1024 * 1024,
             "Invalid file security descriptor size"
         );
-        let descriptor = Self(vec![0; (length as usize).div_ceil(4)]);
+        let mut descriptor = Self(vec![0; (length as usize).div_ceil(4)]);
         // SAFETY: the u32 buffer holds at least `length` bytes at DWORD alignment
         // and nothing else borrows it; the call fails rather than overflowing if
         // the descriptor grew since the size query.
@@ -64,7 +71,7 @@ impl Descriptor {
             succeeded(GetFileSecurityW(
                 path.as_ptr(),
                 7,
-                descriptor.pointer(),
+                descriptor.pointer_mut(),
                 length,
                 &raw mut length,
             ))?;
@@ -80,13 +87,13 @@ impl Descriptor {
             length > 0 && length <= 1024 * 1024,
             "Invalid security descriptor size"
         );
-        let descriptor = Self(vec![0; length.div_ceil(4)]);
+        let mut descriptor = Self(vec![0; length.div_ceil(4)]);
         // SAFETY: the source descriptor is `length` bytes long, the new buffer
         // holds at least `length` bytes, and the two allocations are distinct.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 pointer.cast::<u8>(),
-                descriptor.pointer().cast(),
+                descriptor.pointer_mut().cast(),
                 length,
             );
         }
