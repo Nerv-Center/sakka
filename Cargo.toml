@@ -82,6 +82,7 @@ semicolon_if_nothing_returned = "warn"
 cast_lossless                 = "warn"
 borrow_as_ptr                 = "warn"
 manual_let_else               = "warn"
+allow_attributes_without_reason = "warn"
 
 # Dev/test debug info. `line-tables-only` keeps full-quality backtraces
 # (function + file:line) but drops heavy variable/type info — that info is

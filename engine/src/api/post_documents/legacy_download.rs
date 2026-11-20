@@ -220,7 +220,10 @@ fn open_child_file(
 }
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "opens a name relative to a directory with openat(2) and takes ownership of the descriptor"
+)]
 fn openat(parent: &File, name: &std::ffi::OsStr, kind: i32) -> Result<File, DocumentError> {
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::ffi::OsStrExt;

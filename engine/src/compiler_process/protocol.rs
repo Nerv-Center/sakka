@@ -215,7 +215,10 @@ pub(crate) fn read_worker_request(input: &mut impl Read) -> Result<WorkerRequest
 
 /// The production worker uses [`read_worker_request`]. This stays for fixtures
 /// that handle only compile requests.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "used only by the protocol tests, the compiler isolation bench and the compiler probe"
+)]
 pub(crate) fn read_request(input: &mut impl Read) -> Result<CompileRequest, CompileError> {
     match read_worker_request(input)? {
         WorkerRequest::Compile(request) => Ok(request),

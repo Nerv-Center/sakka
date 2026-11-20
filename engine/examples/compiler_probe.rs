@@ -6,7 +6,11 @@ mod build_hook;
 mod compiler_probe_lsp;
 #[path = "../src/compiler_process/mod.rs"]
 // This non-shipped harness exercises only selected parts of the production module.
-#[allow(dead_code, unused_imports)]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the probe compiles the whole compiler_process module but uses only part of it"
+)]
 mod compiler_process;
 #[cfg(target_os = "linux")]
 #[path = "../src/sandbox.rs"]
@@ -150,7 +154,10 @@ fn fault_worker(operation: &str) {
 }
 
 // The frame stays live across the call, so this cannot become a loop.
-#[allow(unconditional_recursion)]
+#[allow(
+    unconditional_recursion,
+    reason = "overflows the stack on purpose for the stack fault probe"
+)]
 fn recurse(depth: u64) -> u64 {
     let frame = std::hint::black_box([depth; 64]);
     recurse(frame[0] + 1) + std::hint::black_box(frame[63])
@@ -257,7 +264,10 @@ fn probe() {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "reads an inherited Win32 file handle through windows-sys"
+)]
 fn read_inherited_handle(handle: u64) -> bool {
     use std::io::{Read, Seek};
     use std::os::windows::io::FromRawHandle;
@@ -282,7 +292,10 @@ fn read_inherited_handle(handle: u64) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "walks this process's handle table with the Win32 process snapshot API"
+)]
 fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
     use windows_sys::Win32::{
         Foundation::ERROR_NO_MORE_ITEMS,
@@ -330,14 +343,20 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
     }
 }
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "reads an inherited file descriptor with pread(2)"
+)]
 fn read_inherited_handle(handle: u64) -> bool {
     let mut bytes = [0; 128];
     let count = unsafe { libc::pread(handle as i32, bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     count == 16 && &bytes[..16] == b"inherited canary"
 }
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "opens another process with OpenProcess and closes the handle"
+)]
 fn open_other_process(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
     unsafe {
@@ -351,7 +370,6 @@ fn open_other_process(pid: u32) -> bool {
     }
 }
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
 fn open_other_process(pid: u32) -> bool {
     // Reading proc memory requires authority over the target. No ptrace
     // attachment or signal is used, so the positive control cannot stop it.
@@ -359,7 +377,10 @@ fn open_other_process(pid: u32) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "queries this process's token with OpenProcessToken and GetTokenInformation"
+)]
 fn appcontainer() -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, Security::*, System::Threading::*};
     let mut token = std::ptr::null_mut();
@@ -388,7 +409,10 @@ fn appcontainer() -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "calls WSAStartup to record a native network denial"
+)]
 fn network_init() -> i32 {
     use windows_sys::Win32::Networking::WinSock::*;
     let mut data = WSADATA::default();
@@ -403,7 +427,10 @@ fn network_init() -> i32 {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "commits and releases memory with VirtualAlloc and VirtualFree"
+)]
 fn allocate_memory(bytes: usize) -> bool {
     use windows_sys::Win32::System::Memory::*;
     // Reserve committed address space without touching a gigabyte of RAM.
@@ -424,7 +451,10 @@ fn allocate_memory(bytes: usize) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "creates and writes a volatile registry key through the Win32 registry API"
+)]
 fn registry_write(path: &str) -> bool {
     use windows_sys::Win32::System::Registry::*;
     assert!(path.starts_with("Software\\SakkaIsolationTest-"));
@@ -461,7 +491,10 @@ fn registry_write(path: &str) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "maps and unmaps anonymous memory with mmap(2) and munmap(2)"
+)]
 fn allocate_memory(bytes: usize) -> bool {
     unsafe {
         let memory = libc::mmap(

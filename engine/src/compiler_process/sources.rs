@@ -121,7 +121,10 @@ fn open_directory(path: &Path) -> std::io::Result<File> {
 }
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "opens a module relative to a directory with openat(2) and takes ownership of the descriptor"
+)]
 fn open_module(directory: &File, _path: &Path, name: &str) -> std::io::Result<File> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let name = std::ffi::CString::new(name)?;
@@ -179,7 +182,10 @@ fn open_module(_directory: &File, path: &Path, name: &str) -> std::io::Result<Fi
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "reads the directory's final path with GetFinalPathNameByHandleW"
+)]
 fn verify_directory(directory: &File, path: &Path) -> Result<(), CompileError> {
     use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::*;

@@ -1,6 +1,9 @@
 //! Unique AppContainer identity and exact, temporary file ACL grants.
 //! File handles pin granted objects; cleanup removes only this identity's ACEs.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "manages AppContainer profiles and file ACLs through the Win32 API in windows-sys"
+)]
 
 use crate::compiler_process::CompileError;
 use crate::compiler_process::os::{

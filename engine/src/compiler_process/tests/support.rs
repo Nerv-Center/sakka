@@ -1,5 +1,8 @@
 //! Real-process fixtures shared by platform and supervisor regressions.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "fixtures check processes and handles with libc and Win32 calls"
+)]
 
 use crate::compiler_process::{
     ProcessLimits, ProcessPolicy,

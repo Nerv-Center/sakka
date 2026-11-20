@@ -543,7 +543,10 @@ where
 
 /// Whether the running kernel supports landlock (ABI >= 1). On non-Linux, false.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)] // FFI: non-destructive landlock_create_ruleset probe.
+#[allow(
+    unsafe_code,
+    reason = "FFI: non-destructive landlock_create_ruleset probe"
+)]
 pub(crate) fn landlock_available() -> bool {
     // Ask the kernel which landlock ABI it supports WITHOUT creating a ruleset
     // or restricting this process: landlock_create_ruleset(NULL, 0,
@@ -615,7 +618,10 @@ fn warn_running_unconfined() {
 /// `want_landlock` requests the jail; `fail_closed` (Enforced) turns a
 /// ruleset-build failure into an `Err` instead of a best-effort downgrade.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)] // FFI: CommandExt::pre_exec (no safe wrapper) + setrlimit(2).
+#[allow(
+    unsafe_code,
+    reason = "FFI: CommandExt::pre_exec (no safe wrapper) + setrlimit(2)"
+)]
 fn apply_os_confinement(
     cmd: &mut Command,
     spec: &ConfineSpec,
@@ -751,7 +757,7 @@ fn try_build_ruleset(
 /// Apply the spec's rlimits to the current (child) process. Child-side: only
 /// `setrlimit(2)` syscalls, no allocation.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)] // FFI: setrlimit(2).
+#[allow(unsafe_code, reason = "FFI: setrlimit(2)")]
 fn apply_rlimits(r: &Rlimits) -> io::Result<()> {
     // Each RLIMIT_* constant already has the exact integer type this platform's
     // `setrlimit` expects (gnu vs musl differ), so no cast on the resource arg.

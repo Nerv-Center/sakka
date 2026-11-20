@@ -3,7 +3,10 @@
 //! the same on a fast machine and on a slow or busy one, where timings are not.
 //!
 //! Every call goes on to the system allocator unchanged.
-#![allow(unsafe_code)] // GlobalAlloc is an unsafe trait; each method forwards its arguments.
+#![allow(
+    unsafe_code,
+    reason = "GlobalAlloc is an unsafe trait; each method forwards its arguments"
+)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

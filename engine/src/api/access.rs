@@ -65,7 +65,6 @@ impl SpaceRole {
     /// Awaiting consumers from the broader RBAC audit pass — the hierarchy
     /// encoded by `SpaceRole`'s ordering is the canonical "do I have enough
     /// privilege?" check that role-blind sites should converge on.
-    #[allow(dead_code)]
     pub fn at_least(self, required: SpaceRole) -> bool {
         self >= required
     }
@@ -84,7 +83,6 @@ impl SpaceRole {
 /// Awaiting consumers from the broader RBAC audit pass — call sites that
 /// currently inline `auth_user.role == "admin"` should converge on this
 /// helper so the system-admin definition lives in one place.
-#[allow(dead_code)]
 pub fn is_system_admin(auth_user: &AuthUser) -> bool {
     auth_user.role == "admin"
 }

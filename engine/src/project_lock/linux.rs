@@ -1,6 +1,9 @@
 //! Preserve Linux source ownership and ACLs while preparing private replacements.
 //! Extended attributes are bounded and included in recovery fingerprints.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "reads and writes extended attributes with the f*xattr calls in libc"
+)]
 
 use anyhow::{Result, ensure};
 use std::ffi::CString;

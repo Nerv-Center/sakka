@@ -1,6 +1,9 @@
 //! Serializes exact ACL edits and journal creation across Sakka processes.
 //! Waiting is bounded; failure never falls back to an unlocked ACL update.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "creates and waits on a named Win32 mutex through windows-sys"
+)]
 
 use crate::compiler_process::{
     CompileError,

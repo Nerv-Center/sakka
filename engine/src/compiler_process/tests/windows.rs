@@ -1,7 +1,10 @@
 use super::*;
 
 #[test]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "deletes and reopens the test's registry key through the Win32 registry API"
+)]
 fn windows_denies_registry_writes_with_a_real_positive_control() {
     use windows_sys::Win32::System::Registry::*;
     let unique = tempfile::tempdir().unwrap();
@@ -379,7 +382,10 @@ fn windows_enforces_cpu_limits_and_recovers_after_termination() {
 }
 
 #[test]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "grants ALL APPLICATION PACKAGES access to a file through the Win32 security API"
+)]
 fn windows_lpac_rejects_an_all_application_packages_grant() {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{

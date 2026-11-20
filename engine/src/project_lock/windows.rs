@@ -1,6 +1,9 @@
 //! Creates private metadata and source staging objects with security at creation.
 //! The original ACL and owner/group are supplied before any payload is written.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "builds security descriptors and creates files with them through the Win32 security API"
+)]
 
 use anyhow::{Result, ensure};
 #[cfg(feature = "serve")]

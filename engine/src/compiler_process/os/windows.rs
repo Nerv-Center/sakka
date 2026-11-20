@@ -1,6 +1,9 @@
 //! LPAC workers start suspended, join a bounded job, then resume.
 //! Only their three pipe handles are inherited; dropping the job kills the child.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "creates pipes, job objects and suspended processes through the Win32 API in windows-sys"
+)]
 
 use crate::compiler_process::os::{
     windows_journal,

@@ -78,7 +78,6 @@ impl Finding {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn warn(rule: &'static str, message: impl Into<String>) -> Self {
         Self {
             severity: Severity::Warn,

@@ -7,7 +7,11 @@ use std::time::Duration;
 
 #[path = "../src/compiler_process/mod.rs"]
 // The benchmark intentionally uses the production compile path and SVG validation.
-#[allow(dead_code, unused_imports)]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the bench compiles the whole compiler_process module but uses only part of it"
+)]
 mod compiler_process;
 
 // Measure the production codec over real anonymous pipes, separately from

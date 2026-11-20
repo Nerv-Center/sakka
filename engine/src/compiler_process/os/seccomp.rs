@@ -1,6 +1,9 @@
 //! Allowlisted Linux syscalls for a virtual-source compiler or stdio LSP.
 //! Unknown ABIs/syscalls, network sockets and cross-process access fail.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "installs the seccomp filter with the seccomp syscall through libc"
+)]
 
 use libc::{sock_filter, sock_fprog};
 

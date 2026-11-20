@@ -1,6 +1,9 @@
 //! Strict Linux child confinement before exec and before any document input.
 //! The parent prepares rules and buffers; the fork child performs syscalls only.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "confines the child with prctl, setrlimit and other syscalls through libc between fork and exec"
+)]
 
 use crate::compiler_process::{
     CompileError,

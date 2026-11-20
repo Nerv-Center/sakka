@@ -484,7 +484,10 @@ pub(super) fn strip_js_comments(input: &str) -> String {
 
     // Safety: input was valid UTF-8 and we only removed/replaced ASCII chars.
     // The minifier only strips/replaces ASCII bytes, preserving multi-byte sequences.
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "builds the String without checking UTF-8 again; only ASCII bytes were removed or replaced"
+    )]
     unsafe {
         String::from_utf8_unchecked(out)
     }
