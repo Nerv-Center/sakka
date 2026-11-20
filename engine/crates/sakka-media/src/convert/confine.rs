@@ -669,22 +669,41 @@ fn apply_os_confinement(
     let rlimits = spec.rlimits;
     let mut ruleset = ruleset; // moved into the FnMut; `.take()`n once in the child
     // SAFETY: `pre_exec` runs this closure in the forked child, between fork()
-    // and execve(). It performs ONLY async-signal-safe work on the success path:
-    // a handful of setrlimit(2) calls and one landlock_restrict_self(2) via a
-    // ruleset FD that was fully constructed in the parent (no allocation after
-    // fork). It touches no shared lock and calls no non-reentrant libc, so the
-    // classic malloc-after-fork deadlock cannot occur.
+    // and execve(). It performs ONLY async-signal-safe work: a handful of
+    // setrlimit(2) calls, prctl(2) and one landlock_restrict_self(2) via a
+    // ruleset FD that was fully constructed in the parent. Failures travel as
+    // raw OS error codes, so neither path allocates; it touches no shared lock
+    // and calls no non-reentrant libc, so the malloc-after-fork deadlock cannot
+    // occur.
     unsafe {
         cmd.pre_exec(move || {
             apply_rlimits(&rlimits)?;
             if let Some(rs) = ruleset.take() {
-                rs.restrict_self()
-                    .map_err(|e| io::Error::other(e.to_string()))?;
+                rs.restrict_self().map_err(|e| os_error(&e))?;
             }
             Ok(())
         });
     }
     Ok(())
+}
+
+/// The OS error behind a failed landlock call, found without allocating: it
+/// runs in the forked child, and std's spawn passes only the raw OS error of a
+/// failed `pre_exec` hook back to the parent. `EINVAL` when there is none,
+/// which is what std reports for an error without one.
+#[cfg(target_os = "linux")]
+fn os_error(error: &(dyn std::error::Error + 'static)) -> io::Error {
+    let mut current = Some(error);
+    while let Some(error) = current {
+        if let Some(code) = error
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::raw_os_error)
+        {
+            return io::Error::from_raw_os_error(code);
+        }
+        current = error.source();
+    }
+    io::Error::from_raw_os_error(libc::EINVAL)
 }
 
 /// Non-Linux: deliberately unconfined. Sakka runs in production on Linux, where

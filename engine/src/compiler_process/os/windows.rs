@@ -152,13 +152,19 @@ impl Drop for OwnedProcess {
     }
 }
 
-fn owned(handle: HANDLE, operation: &str) -> Result<OwnedHandle, CompileError> {
+/// Take ownership of a handle a Win32 call returned, or fail with `operation`
+/// when it is null or `INVALID_HANDLE_VALUE`.
+///
+/// # Safety
+///
+/// `handle` must be null, `INVALID_HANDLE_VALUE`, or an open handle that
+/// nothing else owns or closes.
+unsafe fn owned(handle: HANDLE, operation: &str) -> Result<OwnedHandle, CompileError> {
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         return Err(failure(operation));
     }
-    // SAFETY: every caller passes a handle that a successful Win32 creation call
-    // (CreatePipe, CreateJobObjectW, CreateProcessW) just returned and nothing
-    // else owns, so ownership transfers here exactly once; null/invalid is rejected.
+    // SAFETY: null and INVALID_HANDLE_VALUE were rejected above, so by this
+    // function's contract `handle` is open and owned by nothing else.
     Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
 }
 
@@ -174,8 +180,11 @@ fn pipe(parent_reads: bool) -> Result<(File, OwnedHandle), CompileError> {
     if unsafe { CreatePipe(&raw mut read, &raw mut write, &raw const security, 0) } == 0 {
         return Err(failure("Cannot create compiler pipe"));
     }
-    let read = owned(read, "Invalid read pipe")?;
-    let write = owned(write, "Invalid write pipe")?;
+    // SAFETY: CreatePipe succeeded, so `read` and `write` are two new pipe
+    // handles that nothing else owns.
+    let read = unsafe { owned(read, "Invalid read pipe") }?;
+    // SAFETY: as above.
+    let write = unsafe { owned(write, "Invalid write pipe") }?;
     let (parent, child) = if parent_reads {
         (read, write)
     } else {
@@ -382,12 +391,12 @@ pub(super) fn spawn_with_journal(
         &opt_out,
     )?;
     attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, &handles)?;
-    let job = owned(
-        // SAFETY: null attributes and a null name create an unnamed job object
-        // with the default security descriptor.
-        unsafe { CreateJobObjectW(null(), null()) },
-        "Cannot create compiler job",
-    )?;
+    // SAFETY: null attributes and a null name create an unnamed job object
+    // with the default security descriptor.
+    let job = unsafe { CreateJobObjectW(null(), null()) };
+    // SAFETY: CreateJobObjectW returns null on failure, otherwise a new job
+    // handle that nothing else owns.
+    let job = unsafe { owned(job, "Cannot create compiler job") }?;
     let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
         BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
             LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -463,8 +472,11 @@ pub(super) fn spawn_with_journal(
     {
         return Err(failure("Cannot create isolated compiler"));
     }
-    let process = owned(information.hProcess, "Invalid process handle")?;
-    let thread = owned(information.hThread, "Invalid thread handle")?;
+    // SAFETY: CreateProcessW succeeded, so `information` holds new process and
+    // thread handles that nothing else owns.
+    let process = unsafe { owned(information.hProcess, "Invalid process handle") }?;
+    // SAFETY: as above.
+    let thread = unsafe { owned(information.hThread, "Invalid thread handle") }?;
     // SAFETY: `job` and `process` own open job and process handles.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()) } == 0 {
         let error = failure("Cannot assign compiler job");
