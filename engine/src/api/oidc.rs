@@ -450,10 +450,8 @@ pub async fn start(
         OIDC_FLOW_TTL + OIDC_EXCHANGE_TTL,
     );
     let mut resp = Redirect::to(auth_url.as_str()).into_response();
-    resp.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&bind_cookie).unwrap(),
-    );
+    resp.headers_mut()
+        .insert(header::SET_COOKIE, HeaderValue::from_str(&bind_cookie)?);
     Ok(resp)
 }
 
@@ -516,7 +514,7 @@ pub async fn callback(
     response.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_str(&oidc_bind_cookie(&browser_bind, state.is_https, cookie_ttl))
-            .unwrap(),
+            .expect("OIDC bind cookie is a valid header value"),
     );
     response
 }
@@ -886,15 +884,14 @@ pub async fn exchange(
     // entry, so the second `Set-Cookie` would replace the session cookie.
     Ok((
         axum::response::AppendHeaders([
-            (header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap()),
+            (header::SET_COOKIE, HeaderValue::from_str(&cookie)?),
             (
                 header::SET_COOKIE,
                 HeaderValue::from_str(&oidc_bind_cookie(
                     &browser_bind,
                     state.is_https,
                     Duration::ZERO,
-                ))
-                .unwrap(),
+                ))?,
             ),
         ]),
         Json(AuthResponse {

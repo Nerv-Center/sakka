@@ -37,7 +37,8 @@ mod source_git;
 mod source_paths;
 #[cfg(feature = "serve")]
 mod table_sources;
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod test_fifo;
 
 #[cfg(feature = "serve")]

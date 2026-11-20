@@ -119,7 +119,11 @@ impl Action {
                     "Staged replacement changed"
                 );
                 if before.is_some() {
-                    let backup = artifacts.join(backup.as_ref().unwrap());
+                    let backup = artifacts.join(
+                        backup
+                            .as_ref()
+                            .expect("valid_states pairs a before state with a backup"),
+                    );
                     ensure!(
                         ordinary(&backup)?.is_none(),
                         "Replacement backup already occupied"
@@ -182,7 +186,11 @@ impl Action {
                     "Unexpected source during replacement recovery"
                 );
                 if let Some(before) = before {
-                    let backup = artifacts.join(backup.as_ref().unwrap());
+                    let backup = artifacts.join(
+                        backup
+                            .as_ref()
+                            .expect("valid_states pairs a before state with a backup"),
+                    );
                     ensure!(
                         state(&backup)?.as_ref() == Some(before),
                         "Replacement backup changed or is missing"

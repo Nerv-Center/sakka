@@ -497,7 +497,12 @@ fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
                 format!(
                     "  {}: {};",
                     t.css_var,
-                    decl_value(t.dark.as_deref().unwrap(), t.css_string)
+                    decl_value(
+                        t.dark
+                            .as_deref()
+                            .expect("filtered to tokens with a dark value"),
+                        t.css_string
+                    )
                 )
             })
             .collect();

@@ -671,7 +671,7 @@ pub async fn update_invitation(
     };
     match sakka_db::invitations::update_authorized(&state.pool, token_hash, &params, actor).await? {
         sakka_db::invitations::AuthorizedUpdate::Updated(row) => {
-            Ok(Json(serde_json::to_value(row).unwrap()))
+            Ok(Json(serde_json::to_value(row)?))
         }
         sakka_db::invitations::AuthorizedUpdate::Missing => {
             Err(ApiError::not_found("invitation not found"))

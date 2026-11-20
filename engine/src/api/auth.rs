@@ -351,7 +351,7 @@ pub async fn login(
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(LoginResult::Success(build_auth_response(token, &user))),
     )
         .into_response())
@@ -411,7 +411,10 @@ pub async fn logout(
     let cookie = clear_session_cookie(state.is_https);
     (
         StatusCode::NO_CONTENT,
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [(
+            header::SET_COOKIE,
+            HeaderValue::from_str(&cookie).expect("cleared session cookie is a valid header value"),
+        )],
     )
         .into_response()
 }

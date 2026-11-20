@@ -215,3 +215,12 @@ fn windows_fingerprint_separates_default_data_from_named_streams() {
         crate::mutation_store::paths::state(&other).unwrap()
     );
 }
+
+#[test]
+fn staging_for_a_destination_without_a_parent_is_an_error() {
+    let scratch = tempfile::tempdir().unwrap();
+    let error =
+        crate::project_lock::windows::stage_file(&scratch.path().join("staged"), Path::new(""))
+            .unwrap_err();
+    assert!(error.to_string().contains("parent"), "{error}");
+}

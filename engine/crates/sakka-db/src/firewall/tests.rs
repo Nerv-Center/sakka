@@ -355,6 +355,13 @@ async fn connection_log_wide_counters_and_historical_retention() {
 }
 
 #[tokio::test]
+async fn connection_log_retention_past_the_calendar_is_an_error() {
+    let pool = crate::test_support::firewall_pool().await;
+    let error = delete_log_older_than(&pool, 100_000_000).await.unwrap_err();
+    assert!(error.to_string().contains("retention"), "{error}");
+}
+
+#[tokio::test]
 async fn connection_log_count() {
     let pool = crate::test_support::firewall_pool().await;
 

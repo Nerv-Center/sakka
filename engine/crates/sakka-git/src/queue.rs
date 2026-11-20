@@ -192,7 +192,7 @@ impl CommitQueue {
                 // Root repo: regular commits
                 if !root_regular.is_empty() {
                     let combined = if root_regular.len() == 1 {
-                        root_regular.into_iter().next().unwrap()
+                        root_regular.into_iter().next().expect("one message")
                     } else {
                         root_regular.join("\n")
                     };

@@ -68,12 +68,12 @@ pub fn section_page_count(graph: &ContentGraph, document: &PageDocument) -> Resu
             ..
         } = section.props
         {
-            if count.is_none_or(|n| n == 0) {
+            let Some(count) = count.filter(|n| *n > 0) else {
                 bail!("Posts per page must be positive");
-            }
+            };
             return Ok(collection_posts(graph, &section.props)
                 .len()
-                .div_ceil(count.unwrap() as usize)
+                .div_ceil(count as usize)
                 .max(1));
         }
     }

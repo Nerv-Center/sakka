@@ -223,7 +223,7 @@ pub async fn verify(
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(build_auth_response(token, &user)),
     )
         .into_response())

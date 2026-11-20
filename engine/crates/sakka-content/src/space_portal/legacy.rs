@@ -77,7 +77,9 @@ fn convert(section: &crate::content::space::Section, index: usize) -> Result<Val
     let style = fields.remove("style").unwrap_or(json!(""));
     let mut result =
         json!({"id":format!("section-{}",index+1),"name":"Posts","style":style,"band":band});
-    let output = result.as_object_mut().unwrap();
+    let output = result
+        .as_object_mut()
+        .expect("json! object literal is an object");
     match section.section_type.as_str() {
         "masthead" => {
             output.insert("type".into(), json!("masthead"));

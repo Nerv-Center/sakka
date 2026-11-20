@@ -71,7 +71,11 @@ fn valid_entry(entry: &Entry, manifest: Option<&Manifest>) -> Result<()> {
         relative(Path::new(&entry.path))? == entry.path,
         "Invalid cleanup path"
     );
-    let root = entry.path.split('/').next().unwrap();
+    let root = entry
+        .path
+        .split('/')
+        .next()
+        .expect("split yields at least one piece");
     ensure!(
         crate::mutation_store::manifest::artifact_name(root)
             && manifest.is_none_or(|m| m.owns(root)),

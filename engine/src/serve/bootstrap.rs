@@ -289,16 +289,14 @@ pub fn run(
                          as RP (development mode). Set base_url to a hostname for \
                          production deployments."
                     );
-                    let origin = url::Url::parse(&format!("http://localhost:{port}")).unwrap();
-                    let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+                    let origin = url::Url::parse(&format!("http://localhost:{port}"))?;
+                    let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}"))?;
                     // Dev mode: accept both localhost and 127.0.0.1, on any port
-                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
-                        .unwrap()
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)?
                         .allow_any_port(true)
                         .append_allowed_origin(&loopback)
                         .rp_name(&config.title)
-                        .build()
-                        .unwrap()
+                        .build()?
                 }
                 None => {
                     bail!(

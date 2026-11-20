@@ -252,7 +252,10 @@ fn apply_metadata(file: &File, destination: &Path, parent: &Path, directory: boo
 }
 
 pub(crate) fn finish_file(file: &File, destination: &Path) -> Result<()> {
-    apply_metadata(file, destination, destination.parent().unwrap(), false)
+    let parent = destination
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Staged destination has no parent directory"))?;
+    apply_metadata(file, destination, parent, false)
 }
 
 pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -> Result<()> {
@@ -267,9 +270,13 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
         let target = destination.join(relative);
         let stage = prepared.join(relative);
         let parent = if relative.as_os_str().is_empty() {
-            destination.parent().unwrap()
+            destination
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("Prepared destination has no parent directory"))?
         } else {
-            stage.parent().unwrap()
+            stage
+                .parent()
+                .expect("a path joined with a non-empty relative path has a parent")
         };
         if metadata.is_dir() {
             fs::create_dir(&stage)?;

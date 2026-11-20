@@ -484,10 +484,15 @@ pub(super) async fn check_share_token(
     category: &str,
     slug: &str,
 ) -> Option<Result<(), ApiError>> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+    let now = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_secs(),
+        Err(error) => {
+            return Some(Err(ApiError::internal_logged(
+                "System clock is set before 1970",
+                error,
+            )));
+        }
+    };
 
     let secret = state.share_secret.as_bytes();
 
@@ -908,7 +913,8 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod byline_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod held_read_tests;
 #[cfg(test)]
 mod modified_tests;

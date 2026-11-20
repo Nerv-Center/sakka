@@ -1,5 +1,10 @@
 //! Measures article compilation and bounded protocol transfer separately.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "benchmark code; a failed setup should abort the run"
+)]
+
 use criterion::Criterion;
 use sakka_content::compiler::typst_compiler::{compile_typst, default_spoiler_labels_json};
 use std::hint::black_box;

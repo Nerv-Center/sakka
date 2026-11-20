@@ -240,7 +240,7 @@ pub async fn create_share_link(
     let ttl = body.ttl_hours.unwrap_or(24);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .map_err(|error| ApiError::internal_logged("System clock is set before 1970", error))?
         .as_secs();
     let expires_at = now + ttl * 3600;
 

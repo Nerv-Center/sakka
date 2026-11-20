@@ -535,7 +535,8 @@ mod retry_authority_tests;
 /// The admin queue, proxied from a standalone hub. With a hub configured,
 /// `list_jobs`/`cancel_job` act on the HUB's queue (not Sakka's in-tree DB),
 /// and Sakka re-enriches the hub's rows with its byte-plane derivations.
-#[cfg(all(test, feature = "serve"))]
+#[cfg(test)]
+#[cfg(feature = "serve")]
 mod hub_proxy_tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};

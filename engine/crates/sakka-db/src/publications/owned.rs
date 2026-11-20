@@ -97,7 +97,7 @@ async fn enqueue_in(
             id,
             space,
             &dependencies::document_links(&draft.document)?,
-            Some((key.unwrap(), &draft.document)),
+            Some((key.expect("page key"), &draft.document)),
         )
         .await?;
     } else {

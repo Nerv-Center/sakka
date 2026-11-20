@@ -110,7 +110,8 @@ impl Manifest {
             return Ok(Self::empty());
         }
         let mut records = bytes[..end - 1].split(|byte| *byte == b'\n');
-        let header: Record = serde_json::from_slice(records.next().unwrap())?;
+        let header: Record =
+            serde_json::from_slice(records.next().expect("split yields at least one record"))?;
         ensure!(
             matches!(header, Record::Header { version: 1, operation_id } if operation_id == id),
             "Unrecognized filesystem journal header"

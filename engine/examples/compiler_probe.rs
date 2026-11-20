@@ -1,5 +1,10 @@
 //! Non-shipped process fixtures for compiler isolation and build hooks.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "probe code; a failed setup should abort the probe"
+)]
+
 #[path = "compiler_probe/build_hook.rs"]
 mod build_hook;
 #[path = "compiler_probe/lsp.rs"]

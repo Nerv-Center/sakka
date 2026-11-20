@@ -264,7 +264,10 @@ pub(crate) fn stage_file(stage: &Path, destination: &Path) -> Result<File> {
         let _writable = std::fs::OpenOptions::new().write(true).open(destination)?;
         Descriptor::read(destination)?
     } else {
-        Descriptor::child(destination.parent().unwrap(), false)?
+        let parent = destination
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("Staged destination has no parent directory"))?;
+        Descriptor::child(parent, false)?
     };
     let file = create_file(stage, &descriptor)?;
     // CopyFile preserves alternate streams and attributes. The open handle
@@ -326,9 +329,13 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
             // The already secured staged parent is the future destination
             // parent for descendants which do not yet have a live directory.
             let parent = if relative.as_os_str().is_empty() {
-                destination.parent().unwrap()
+                destination.parent().ok_or_else(|| {
+                    anyhow::anyhow!("Prepared destination has no parent directory")
+                })?
             } else {
-                staged.parent().unwrap()
+                staged
+                    .parent()
+                    .expect("a path joined with a non-empty relative path has a parent")
             };
             Descriptor::child(parent, metadata.is_dir())?
         };

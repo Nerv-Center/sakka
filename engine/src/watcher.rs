@@ -9,7 +9,8 @@ use crate::builder;
 use sakka_db as db;
 mod managed_events;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod held_sync_tests;
 #[cfg(test)]
 mod recovery_tests;

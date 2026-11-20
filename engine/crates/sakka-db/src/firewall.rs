@@ -414,7 +414,7 @@ pub async fn log_block(
 pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
     let cutoff = chrono::Utc::now()
         .checked_sub_signed(chrono::Duration::days(retention_days))
-        .unwrap();
+        .ok_or_else(|| anyhow::anyhow!("log retention of {retention_days} days is out of range"))?;
     #[cfg(feature = "sqlite")]
     let cutoff = cutoff.format("%Y-%m-%dT%H:%M:%SZ").to_string();
     #[cfg(feature = "postgres")]

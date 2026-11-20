@@ -56,7 +56,9 @@ fn normalize_sections(value: &mut Value, depth: usize) -> Result<()> {
     for section in sections {
         match section.get("type").and_then(Value::as_str) {
             Some("posts") => {
-                let fields = section.as_object_mut().unwrap();
+                let fields = section
+                    .as_object_mut()
+                    .expect("a section with a type field is an object");
                 let layout = fields.remove("layout").unwrap_or(json!("cards"));
                 fields.insert(
                     "presentation".into(),

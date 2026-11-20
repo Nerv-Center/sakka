@@ -29,7 +29,8 @@ pub use pipeline::build;
 #[cfg(feature = "serve")]
 pub use queue::BuildQueue;
 
-#[cfg(all(test, feature = "serve"))]
+#[cfg(test)]
+#[cfg(feature = "serve")]
 mod tests;
 
 /// Standalone page data passed from the async build layer.

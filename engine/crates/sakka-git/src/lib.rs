@@ -14,7 +14,7 @@ static REPO_LOCKS: std::sync::LazyLock<StdMutex<HashMap<PathBuf, Arc<StdMutex<()
     std::sync::LazyLock::new(|| StdMutex::new(HashMap::new()));
 
 fn repo_lock(repo_path: &Path) -> Arc<StdMutex<()>> {
-    let mut map = REPO_LOCKS.lock().unwrap();
+    let mut map = REPO_LOCKS.lock().expect("repo lock map poisoned");
     map.entry(repo_path.to_path_buf())
         .or_insert_with(|| Arc::new(StdMutex::new(())))
         .clone()
