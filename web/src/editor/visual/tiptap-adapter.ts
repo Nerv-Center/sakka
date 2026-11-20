@@ -1,21 +1,21 @@
 import { prepareTableImport } from './table-import'
 import { planMediaInsert, type InsertPoint, type MediaInsert } from './media-insert'
-import { mediaControls, planMediaChange, planMediaRemove, type MediaChange, type MediaControlState } from './media-edit'
+import { mediaControls, planMediaChange, planMediaRemove, type MediaChange } from './media-edit'
 import { CellSelection } from '@tiptap/pm/tables'
 import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard'
 import { prepareTableEdit, type TableOperation } from './table-preview'
 import { isTable } from './table-projection'
 import type { Editor } from '@tiptap/core'
 import { modKey } from './shortcut-keys'
-import { Fragment, type Mark, type Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
+import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } from './projection'
-import { present, presentMarks, type VisualBlock, type VisualFrame, type VisualRun } from './tiptap-presentation'
-import { advanceCommandProjection } from './tiptap-projection'
+import { present, presentMarks, samePresentation, type VisualBlock, type VisualFrame } from './tiptap-presentation'
+import { advanceCommandProjection, applyPlannedEdits } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
-import { boundaryEdit, pointToRaw, selectionEdit } from './tiptap-range'
+import { boundaryEdit, findRun, mappedRaw, matchingMarks, pointToRaw, selectionEdit, startOf, target } from './tiptap-range'
 import { planUnstyle } from './block-unstyle'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { overPasteLimit, parseClipboardContent } from './clipboard-content'
@@ -27,59 +27,13 @@ import { planSourceCommand, type SourceCommand } from './source-commands'
 import { planListBlock } from './list-block'
 import { insertionBlock, mapRawOffset, type InsertResult } from './media-uploads'
 import { rawBytes } from './raw-text'
-import type { MediaItem, PasteMode } from './editor-host'
+import type { MediaItem } from './editor-host'
 import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
-import type { ByteRange, EditableNode, ImportProvenance, MediaNode, Projection, RawEdit, TableCommand, TableSelection, VisualIntent } from './types'
+import type { ByteRange, EditableNode, ImportProvenance, MediaNode, Projection, RawEdit, TableSelection, VisualIntent } from './types'
+import type { VisualCommand, VisualEditorAdapter, VisualEditorOptions } from './tiptap-adapter-types'
 
-export type VisualCommand = { kind: 'paragraph' | 'break' } | { kind: 'heading'; level: 0 | 1 | 2 | 3 } | { kind: 'link'; href: string }
-  | { kind: 'inlineMark'; mark: 'strong' | 'emphasis'; action: 'add' | 'remove' | 'toggle' } | { kind: 'inlineMark'; mark: 'code'; action: 'add' | 'remove' }
-export interface VisualEditorAdapter {
-  destroy(): void; updateProjection(): boolean; readonly composing: boolean; settled(): Promise<void>
-  run(command: VisualCommand): boolean; undo(): boolean; redo(): boolean
-  /** The selected text as the writer reads it, with blocks joined by line breaks. */
-  selectedText(): string
-  /**
-   * Links the selection to `href`, first replacing it with `text` when that differs from the selected text, through
-   * the same planners as typing and `run({ kind: 'link' })`. False, with the refusal reported, when either step is refused.
-   */
-  link(href: string, text: string): Promise<boolean>
-  selection(): RawSelection | undefined; restoreSelection(selection: RawSelection): boolean
-  requestSource(block: number, inline?: number): ByteRange | undefined
-  tableSelection(block?: number): TableSelection | undefined; table(command: TableCommand, block?: number): boolean; pasteTable(input: ParsedTable): boolean; importTable(input: ParsedTable, provenance?: ImportProvenance): boolean
-  insertMedia(insert: MediaInsert): boolean
-  /**
-   * Inserts an uploaded file as a `#media` block before the first block starting at or after raw offset `at`,
-   * as its own undo step, leaving the writer's selection where it is: `writer` when given, such as the Typst
-   * view's caret, otherwise this view's. `'retry'` while a composition runs or the view waits for a parse;
-   * `'refused'`, also reported, when the source does not allow it.
-   */
-  insertMediaBefore(item: MediaItem, at: number, writer?: RawSelection): InsertResult
-  /** The offset in the session's body after the top-level block holding the caret; undefined, reported as rejected, when no block holds it. */
-  afterCaret(): number | undefined
-  /** The installed frame. */
-  readonly frame: VisualFrame
-  /** Maps a raw offset in the installed frame to the session's body, through the changes the frame does not show yet. */
-  rawFromFrame(offset: number): number
-  /** Rewrites one argument of the image at `block`, or its source. */
-  changeMedia(block: number, change: MediaChange): boolean
-  /** Deletes the media block at `block`. */
-  removeMedia(block: number): boolean
-  /** The controls of the `#media` image at `block` in the installed view, or undefined for any other block. */
-  mediaState(block: number): MediaControlState | undefined
-  /** Resolves once the installed view is at the session's revision and no composition runs; at once when it already is. */
-  current(): Promise<void>
-  /**
-   * Runs a toolbar list, quote, rule or snippet command at raw `selected` as its own undo step, through the same
-   * guards as every other edit. In an empty block where no paragraph starts, the command first writes the
-   * missing paragraph breaks and acts on that new line. Refusals are reported.
-   */
-  sourceCommand(command: SourceCommand, selected: RawSelection): boolean
-  /** Focuses the view, or once the pending parse makes it editable again; `'start'` first puts the caret at the start of the body. */
-  focus(at?: 'start'): void
-}
-export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; onCompositionChange?: (active: boolean) => void; pasteMode?: () => PasteMode
-  /** Files pasted as files, and the raw offset after the block holding the caret, where they go. */
-  onPasteFiles?: (files: File[], at: number, html: string) => void }
+export type { VisualCommand, VisualEditorAdapter, VisualEditorOptions } from './tiptap-adapter-types'
+
 type Composition = { state: EditorState; frame: VisualFrame; revision: number }
 type Cached = { body: string; projection: Projection }
 type SelectionHint = { raw: RawSelection; anchor: number; head: number; revision: number }
@@ -178,16 +132,6 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
     transaction.setSelection(NodeSelection.create(transaction.doc, entry.from))
     selectionHint = undefined
     return true
-  }
-  /**
-   * The start of the body as a caret, never a block selected whole: the first text position in the
-   * document, past any leading picture, Typst block or rule. A document with no text position gets a
-   * gap caret before its first atom; otherwise undefined.
-   */
-  function startOf(doc: PMNode): Selection | undefined {
-    const text = Selection.findFrom(doc.resolve(0), 1, true)
-    if (text) return text
-    return doc.firstChild?.isAtom ? new GapCursor(doc.resolve(0)) : undefined
   }
   /**
    * Places a raw caret that maps to no run:
@@ -826,47 +770,4 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       session.closeHistoryGroup()
     },
   }
-}
-function findRun(frame: VisualFrame, from: number, to: number, marks?: readonly Mark[]): VisualRun | undefined {
-  const candidates = frame.runs.filter(item => from >= item.from && to <= item.to)
-  return marks && from === to ? candidates.find(item => matchingMarks(item, marks)) : candidates[0]
-}
-function matchingMarks(item: VisualRun, marks: readonly Mark[]): boolean {
-  const names = { strong: 'bold', emphasis: 'italic', code: 'code', link: 'link' }
-  return marks.length === item.run.marks.length && item.run.marks.every(mark => marks.some(value => value.type.name === names[mark.kind] && (mark.kind !== 'link' || value.attrs.href === mark.href)))
-}
-function mappedRaw(frame: VisualFrame, position: number, marks: readonly Mark[]): number | undefined {
-  const item = findRun(frame, position, position, marks)
-  return item ? displayToRaw(item.run, position-item.from) : undefined
-}
-function target(item: VisualRun, anchor: number, head: number) {
-  return { nodeRange: item.block.range, selection: { runRange: item.run.range, anchor: anchor-item.from, head: head-item.from, affinity: 'after' as const } }
-}
-
-/** Rebuild only the proposed source patch for structural preview, never from PM content. */
-function applyPlannedEdits(body: string, edits: RawEdit[]): string {
-  const raw = new TextEncoder().encode(body), decoder = new TextDecoder('utf-8', { fatal: true })
-  const parts: string[] = []
-  let from = 0
-  for (const edit of edits) { parts.push(decoder.decode(raw.subarray(from, edit.range.from)), edit.insert); from = edit.range.to }
-  parts.push(decoder.decode(raw.subarray(from)))
-  return parts.join('')
-}
-/** Opaque locator indices may change when a known command splits its preceding run. */
-export function samePresentation(source: PMNode, proposed: PMNode): boolean {
-  if (source.type !== proposed.type) return false
-  if (source.type.name === 'sourceOpaque' || source.type.name === 'sourceOpaqueInline') return true
-  if (source.type.name === 'sourceMedia') {
-    const { block: _sourceBlock, ...sourceAttrs } = source.attrs, { block: _proposedBlock, ...proposedAttrs } = proposed.attrs
-    return JSON.stringify(sourceAttrs) === JSON.stringify(proposedAttrs)
-  }
-  const table = source.type.name === 'table'
-  if (table) {
-    const { block: _sourceBlock, structuralFresh: _sourceFresh, ...sourceAttrs } = source.attrs
-    const { block: _proposedBlock, structuralFresh: _proposedFresh, ...proposedAttrs } = proposed.attrs
-    if (JSON.stringify(sourceAttrs) !== JSON.stringify(proposedAttrs)) return false
-  }
-  if ((!table && !source.sameMarkup(proposed)) || source.text !== proposed.text || source.childCount !== proposed.childCount) return false
-  for (let index = 0; index < source.childCount; index++) if (!samePresentation(source.child(index), proposed.child(index))) return false
-  return true
 }

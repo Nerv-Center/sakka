@@ -223,3 +223,13 @@ function spelling(insert: string, at: number, text: string): { length: number; e
   }
   return insert.startsWith(text, at + 1) ? { length: 1 + text.length, escaped: true } : undefined
 }
+
+/** Rebuild only the proposed source patch for structural preview, never from PM content. */
+export function applyPlannedEdits(body: string, edits: RawEdit[]): string {
+  const raw = new TextEncoder().encode(body), decoder = new TextDecoder('utf-8', { fatal: true })
+  const parts: string[] = []
+  let from = 0
+  for (const edit of edits) { parts.push(decoder.decode(raw.subarray(from, edit.range.from)), edit.insert); from = edit.range.to }
+  parts.push(decoder.decode(raw.subarray(from)))
+  return parts.join('')
+}

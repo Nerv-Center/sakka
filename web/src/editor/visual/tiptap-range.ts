@@ -1,8 +1,10 @@
-import type { EditorState, Transaction } from '@tiptap/pm/state'
+import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { GapCursor } from '@tiptap/pm/gapcursor'
+import type { Mark, Node as PMNode } from '@tiptap/pm/model'
 import { displayToRaw } from './projection'
 import type { InlineRun } from './clipboard'
 import type { RangeEdit } from './range-edit'
-import type { VisualBlock, VisualFrame } from './tiptap-presentation'
+import type { VisualBlock, VisualFrame, VisualRun } from './tiptap-presentation'
 import type { ProjectionNode } from './types'
 
 /** Blocks whose text the range planner can join: prose, headings, list items and quotes. */
@@ -73,4 +75,31 @@ export function selectionEdit(frame: VisualFrame, state: EditorState, next: Tran
   if (rawFrom === undefined || rawTo === undefined || rawFrom > rawTo) return undefined
   const forward = selected.anchor <= selected.head
   return { from: rawFrom, to: rawTo, content, selection: { anchor: forward ? rawFrom : rawTo, head: forward ? rawTo : rawFrom, affinity: 'after' }, historyGroup }
+}
+
+/** The run holding PM positions [from, to]; at a caret, the one whose marks are `marks` when given. */
+export function findRun(frame: VisualFrame, from: number, to: number, marks?: readonly Mark[]): VisualRun | undefined {
+  const candidates = frame.runs.filter(item => from >= item.from && to <= item.to)
+  return marks && from === to ? candidates.find(item => matchingMarks(item, marks)) : candidates[0]
+}
+export function matchingMarks(item: VisualRun, marks: readonly Mark[]): boolean {
+  const names = { strong: 'bold', emphasis: 'italic', code: 'code', link: 'link' }
+  return marks.length === item.run.marks.length && item.run.marks.every(mark => marks.some(value => value.type.name === names[mark.kind] && (mark.kind !== 'link' || value.attrs.href === mark.href)))
+}
+export function mappedRaw(frame: VisualFrame, position: number, marks: readonly Mark[]): number | undefined {
+  const item = findRun(frame, position, position, marks)
+  return item ? displayToRaw(item.run, position-item.from) : undefined
+}
+export function target(item: VisualRun, anchor: number, head: number) {
+  return { nodeRange: item.block.range, selection: { runRange: item.run.range, anchor: anchor-item.from, head: head-item.from, affinity: 'after' as const } }
+}
+/**
+ * The start of the body as a caret, never a block selected whole: the first text position in the
+ * document, past any leading picture, Typst block or rule. A document with no text position gets a
+ * gap caret before its first atom; otherwise undefined.
+ */
+export function startOf(doc: PMNode): Selection | undefined {
+  const text = Selection.findFrom(doc.resolve(0), 1, true)
+  if (text) return text
+  return doc.firstChild?.isAtom ? new GapCursor(doc.resolve(0)) : undefined
 }

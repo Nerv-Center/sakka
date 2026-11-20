@@ -201,3 +201,22 @@ function linkBoundaryCarets(node: Projection['nodes'][number]): Projection['node
 export function presentMarks(marks: InlineMark[], schema: Schema) {
   return marks.map(mark => schema.marks[{ strong: 'bold', emphasis: 'italic', code: 'code', link: 'link' }[mark.kind]]!.create(mark.href ? { href: mark.href } : undefined))
 }
+
+/** Opaque locator indices may change when a known command splits its preceding run. */
+export function samePresentation(source: PMNode, proposed: PMNode): boolean {
+  if (source.type !== proposed.type) return false
+  if (source.type.name === 'sourceOpaque' || source.type.name === 'sourceOpaqueInline') return true
+  if (source.type.name === 'sourceMedia') {
+    const { block: _sourceBlock, ...sourceAttrs } = source.attrs, { block: _proposedBlock, ...proposedAttrs } = proposed.attrs
+    return JSON.stringify(sourceAttrs) === JSON.stringify(proposedAttrs)
+  }
+  const table = source.type.name === 'table'
+  if (table) {
+    const { block: _sourceBlock, structuralFresh: _sourceFresh, ...sourceAttrs } = source.attrs
+    const { block: _proposedBlock, structuralFresh: _proposedFresh, ...proposedAttrs } = proposed.attrs
+    if (JSON.stringify(sourceAttrs) !== JSON.stringify(proposedAttrs)) return false
+  }
+  if ((!table && !source.sameMarkup(proposed)) || source.text !== proposed.text || source.childCount !== proposed.childCount) return false
+  for (let index = 0; index < source.childCount; index++) if (!samePresentation(source.child(index), proposed.child(index))) return false
+  return true
+}
