@@ -31,7 +31,7 @@ This does not change Sakka's advisory policy or its YAML exception. The tool's
 known vulnerable or unmaintained dependencies into the installer.
 
 Lockfile SHA-256:
-`8b56e1cc473c4d705aa359b7ec6e6f4e7eb0e8b46981d7ca84fbda347d53759a`.
+`a9e49f8cee0a98956558a6f86f48e264a8a6a65b3ca14ad2509c925e97c1c52e`.
 
 When a supported cargo-vet release includes maintained dependencies, test that
 release on Linux and Windows, audit its own lockfile without exceptions, then

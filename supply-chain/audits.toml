@@ -235,6 +235,29 @@ environment, limits Z_SOLO to wasm32-unknown-unknown, and adds
 dependency, process or network behavior.
 """
 
+[[audits.libz-sys]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "1.1.31 -> 1.1.33"
+notes = """
+Reviewed the complete published delta. Both archive hashes match their locked
+checksums. build.rs is unchanged; the manifests change only the version, and
+the packaged lockfile bumps build dependencies (cc, cmake, libc, pkg-config,
+shlex, new find-msvc-tools), which Cargo does not use when libz-sys is a
+dependency. The vendored zlib moves from 1.3.2 to 1.4, and each change
+matches an entry in the upstream 1.4 ChangeLog. The CVE-2026-85091 fix
+(RUSTSEC-2026-0544) is present: gz_write resets next_in to the internal
+buffer after a stalled or direct write (upstream commit df84af25), and
+gzprintf/gzvprintf return Z_BUF_ERROR on a stalled write instead of
+formatting past the buffer. Other changes are bounds and initialisation
+fixes in inflate, inflateBack, inflateSync, deflatePrime, deflateResetKeep,
+gzseek and gzread, z_off_t's default back to long, Windows 64-bit offset
+support behind _FILE_OFFSET_BITS=64, and version strings. contrib/ is
+unchanged and not compiled. No new dependency, process, network or
+filesystem behavior. The vendored sources were not compared byte for byte
+with the upstream 1.4 tag, and upstream tests and fuzzing were not run.
+"""
+
 [[audits.lightningcss]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
