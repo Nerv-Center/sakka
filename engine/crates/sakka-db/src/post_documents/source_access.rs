@@ -105,13 +105,9 @@ pub async fn select_source(
         tx.commit().await?;
         return Ok(SourceSelection::Saved(bytes));
     }
-    if let Some(post) = crate::posts::managed_at_in(
-        &mut **tx,
-        &location.space,
-        &location.category,
-        &location.slug,
-    )
-    .await?
+    if let Some(post) =
+        crate::posts::managed_at_in(&mut tx, &location.space, &location.category, &location.slug)
+            .await?
     {
         let head = load_retained_head(&mut tx, &post).await?;
         // A deleted identity's exact old address can be reused by a new

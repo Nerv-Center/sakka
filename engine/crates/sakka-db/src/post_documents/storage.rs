@@ -203,9 +203,11 @@ async fn read_head(
     } else {
         sql.into()
     };
+    #[cfg(feature = "postgres")]
+    let sql = sql.as_str();
     #[cfg(feature = "sqlite")]
     let _ = lock;
-    let head: Head = sqlx::query_as(sq(&sql))
+    let head: Head = sqlx::query_as(sq(sql))
         .bind(post)
         .fetch_optional(&mut **tx)
         .await?
