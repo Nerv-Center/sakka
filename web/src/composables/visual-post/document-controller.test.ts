@@ -5,6 +5,7 @@ import { createRecoveryStore } from '../../editor/visual/recovery'
 import { documentFixture, postFixture, memoryStorage, deferred, ids } from './test-fixtures'
 import type { SaveFlight, PostDocumentState } from '../../editor/visual/save-flight'
 import { HttpError } from '../../api/http-error'
+import { RECOVERY_PURGE_CHANNEL } from '../../editor/visual/recovery-purge'
 
 it('opens a local new article and recovers exact source without server creation', async () => {
   const storage = memoryStorage(), transport = vi.fn()
@@ -429,4 +430,47 @@ it('after a failed write, a copy another tab stored at another revision is neith
   owner.editMetadata({ summary: '' }); await owner.flushRecovery()
   expect(await storage.read(postKey)).toEqual(other)
   await owner.dispose()
+})
+
+describe('the browser copy after a sign-out in another tab', () => {
+  const open = (storage: ReturnType<typeof memoryStorage>) => useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog',
+    target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage), transport: vi.fn() })
+  function announcePurge() { const channel = new BroadcastChannel(RECOVERY_PURGE_CHANNEL); channel.postMessage('purged'); channel.close() }
+  const titles = (storage: ReturnType<typeof memoryStorage>) => storage.records().map(record => record.snapshot.document.metadata.title)
+
+  it('writes the copy of unsaved text again at once and records when', async () => {
+    const storage = memoryStorage(), owner = await open(storage)
+    expect(owner.copiedAt.value).toBeNull()
+    owner.editMetadata({ title: 'Unsaved' }); await owner.flushRecovery()
+    const first = owner.copiedAt.value
+    expect(first).toEqual(expect.any(Number))
+    storage.clear()
+    announcePurge()
+    await vi.waitFor(() => expect(titles(storage)).toEqual(['Unsaved']))
+    expect(owner.copiedAt.value).toBeGreaterThanOrEqual(first!)
+    await owner.dispose()
+  })
+
+  it('writes nothing for a post with nothing unsaved, or after its copies were stopped for sign-out', async () => {
+    const clean = memoryStorage(), unchanged = await open(clean)
+    const stopping = memoryStorage(), stopped = await open(stopping)
+    stopped.editMetadata({ title: 'Signing out' }); await stopped.flushRecovery()
+    stopped.stopRecovery(); stopping.clear()
+    announcePurge()
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect([clean.records(), stopping.records()]).toEqual([[], []])
+    expect(unchanged.copiedAt.value).toBeNull()
+    await unchanged.dispose(); await stopped.dispose()
+  })
+
+  it('forgets the write time once the copy is removed after a save', async () => {
+    const storage = memoryStorage(), sent = vi.fn(async (flight: SaveFlight) => postFixture(flight.requested.document, '2'))
+    const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog',
+      target: { kind: 'post', postId: ids.post }, initial: postFixture(), recovery: createRecoveryStore(storage), transport: sent })
+    owner.editMetadata({ title: 'Saved soon' }); await owner.flushRecovery()
+    expect(owner.copiedAt.value).toEqual(expect.any(Number))
+    expect((await owner.save({ category: 'journal' }))?.kind).toBe('saved')
+    expect([storage.records(), owner.copiedAt.value]).toEqual([[], null])
+    await owner.dispose()
+  })
 })

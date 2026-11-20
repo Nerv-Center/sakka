@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { purgeRecoveryStorage, RECOVERY_DATABASE, RECOVERY_STORE } from './recovery-purge'
+import { purgeRecoveryStorage, RECOVERY_DATABASE, RECOVERY_PURGE_CHANNEL, RECOVERY_STORE } from './recovery-purge'
 import { fileDraftSession } from './recovery'
 
 /** An in-memory IndexedDB holding named databases of named stores, enough for opening, upgrading and clearing. */
@@ -47,6 +47,17 @@ it('clears every stored copy and closes the database', async () => {
   await purgeRecoveryStorage(factory)
   expect(documents.size).toBe(0)
   expect(opened).toEqual([{ name: RECOVERY_DATABASE, version: 1, closed: true }])
+})
+
+it('tells the other tabs once every copy is gone', async () => {
+  const documents = new Map<string, unknown>([['["7","blog","draft","a"]', { version: 1 }]])
+  const { factory } = fakeIndexedDb(new Map([[RECOVERY_STORE, documents]]))
+  const listener = new BroadcastChannel(RECOVERY_PURGE_CHANNEL)
+  const heard = new Promise<number>(resolve => { listener.onmessage = () => resolve(documents.size) })
+  try {
+    await purgeRecoveryStorage(factory)
+    expect(await heard).toBe(0)
+  } finally { listener.close() }
 })
 
 it('creates the store when the database has none, so the purge succeeds on a fresh profile', async () => {

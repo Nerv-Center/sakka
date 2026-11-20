@@ -6,6 +6,7 @@ import { computed, readonly, ref, shallowRef } from 'vue'
 import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
 import { createRecoveryStore, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
+import { RECOVERY_PURGE_CHANNEL } from '../editor/visual/recovery-purge'
 import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
 import { toErrorMessage } from '../utils/error'
@@ -53,6 +54,8 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   let disposed = false, writeTimer: ReturnType<typeof setTimeout> | undefined, acknowledged: PostDocumentState | undefined
   /** Whether a copy this owner restored or wrote may still be stored; a clean state removes it. */
   let wroteCopy = !!restored.record && !(stale && left?.saved)
+  /** When this owner last got its copy into browser storage (`Date.now()`); null while it has put none there. */
+  const copiedAt = ref<number | null>(null)
   /** Revision of the last copy this owner's own write got into storage, removed when a later write failed. */
   let lastStored = wroteCopy ? restored.record?.snapshot.revision : undefined
   const handler = createSaveFlightHandler({ session, recovery, key, requireCreationContext: true,
@@ -70,7 +73,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!dirty.value && !state.pending && !pendingSave.value) return removeStored(state.key)
     try {
       const outcome = await recovery.saveRecovery(state.key, { version: 1, baseRevision: state.baseRevision, snapshot: captured })
-      if (outcome.saved) { wroteCopy = true; lastStored = captured.revision }
+      if (outcome.saved) { wroteCopy = true; lastStored = captured.revision; if (!disposed) copiedAt.value = Date.now() }
       if (!disposed) { recoveryOutcome.value = outcome; recoveryCurrent.value = outcome.saved && session.snapshot().revision === captured.revision }
       return outcome
     } catch (reason) {
@@ -91,7 +94,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (!copy || dirty.value || pendingSave.value || copy.record?.pendingSave) return recoveryOutcome.value
     let revision: number | undefined
     if (copy.outcome.saved) {
-      if (!copy.record) { wroteCopy = false; lastStored = undefined; return recoveryOutcome.value }
+      if (!copy.record) { wroteCopy = false; lastStored = undefined; copiedAt.value = null; return recoveryOutcome.value }
       // The copy's own revision, which a save can have written after this owner's last write. A copy newer
       // than this session's text belongs to another tab and stays.
       if (copy.record.snapshot.revision > session.snapshot().revision) return recoveryOutcome.value
@@ -106,9 +109,19 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       .catch((error: unknown): RecoveryOutcome => ({ operation: 'clear', saved: false, error, fallback: { saved: false, storage: null } }))
     // Not removed: a newer write of this owner replaced the copy meanwhile, and the next clean flush removes
     // that one; or another tab's copy holds a different revision, and it stays.
-    if (outcome.saved && (outcome.removed || !copy.outcome.saved)) { wroteCopy = false; lastStored = undefined }
+    if (outcome.saved && (outcome.removed || !copy.outcome.saved)) { wroteCopy = false; lastStored = undefined; copiedAt.value = null }
     if (outcome.saved && !disposed) recoveryOutcome.value = outcome
     return outcome
+  }
+  /**
+   * A sign-out in another tab removed every copy in this browser (`purgeRecoveryStorage`). Text this owner has not
+   * saved is written again at once; with nothing unsaved, nothing is written. After `stopRecovery` it stays removed.
+   */
+  const purges = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(RECOVERY_PURGE_CHANNEL)
+  if (purges) purges.onmessage = () => {
+    if (disposed || stopped) return
+    wroteCopy = false; lastStored = undefined; copiedAt.value = null; recoveryCurrent.value = false
+    void flushRecovery()
   }
   const unsubscribe = session.subscribe(change => {
     discarded.value = false; recoveredUntouched.value = false
@@ -133,7 +146,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
       const result = retry ? await (handler.state().pending ? handler.retry() : handler.resume())
         : await handler.save(crypto.randomUUID(), target.value.kind === 'draft' ? creation : undefined, { kind, editSession: options.editSession })
       if (disposed || stopped) return result
-      if (result.recoveryOperations?.some(operation => operation.saved && operation.operation !== 'clear')) wroteCopy = true
+      if (result.recoveryOperations?.some(operation => operation.saved && operation.operation !== 'clear')) { wroteCopy = true; copiedAt.value = Date.now() }
       lastResult.value = result
       if (result.recovery) { recoveryOutcome.value = result.recovery; recoveryCurrent.value = result.recovery.saved }
       pendingSave.value = handler.state().pending
@@ -197,7 +210,7 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   async function dispose() {
     if (disposed) return
     await flushRecovery()
-    disposed = true; unsubscribe(); handler.dispose(); recovery.setScope(null); await recovery.close()
+    disposed = true; unsubscribe(); purges?.close(); handler.dispose(); recovery.setScope(null); await recovery.close()
   }
   /**
    * Takes the publication fields of a fresh read of this post, such as after a publish. The draft and its
@@ -211,6 +224,6 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
   /** Forgets the last failure once its cause is gone, such as an ended session after the same user signed in again. */
   function clearFailure() { failure.value = null }
   return { session, snapshot, saved, target, busy, dirty, recovered, recoveredUntouched: readonly(recoveredUntouched), discarded: readonly(discarded), conflict, failure, lastResult, pendingSave,
-    recoveryOutcome, recoveryCurrent, storageState, editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, dispose,
+    recoveryOutcome, recoveryCurrent, storageState, copiedAt: readonly(copiedAt), editMetadata, flushRecovery, resolveConflict, discardRecovery, keepDiscarded, stopRecovery, clearFailure, updateStatus, dispose,
     save: (creation: SaveCreationContext, kind: SaveKind = 'explicit') => execute(false, creation, kind), retry: () => execute(true) }
 }
