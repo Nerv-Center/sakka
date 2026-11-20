@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { HttpError, SignedOutError } from './http-error'
+import { HttpError, SignedOutError, UserChangedError } from './http-error'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from './media-upload'
 import { expectSignedInUser } from './http-request'
 import { UPLOAD_EXTENSIONS } from '@/utils/media-extensions'
@@ -120,6 +120,19 @@ it('signs out on 401', async () => {
   await expect(pending).rejects.toBeInstanceOf(SignedOutError)
   expect(removeToken).toHaveBeenCalledTimes(1)
   await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith('/login'))
+})
+
+it('tells another user signed in apart from an ended session on a 401', async () => {
+  const changed = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
+  FakeXhr.last.respond(401, { error: 'A different user is signed in.', code: 'user_changed' })
+  await expect(changed).rejects.toBeInstanceOf(UserChangedError)
+  for (const body of [{ error: 'Session is no longer valid.' }, 'not json']) {
+    const ended = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
+    FakeXhr.last.respond(401, body)
+    const error = await ended.catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(SignedOutError)
+    expect(error).not.toBeInstanceOf(UserChangedError)
+  }
 })
 
 it('throws the server message on other errors', async () => {

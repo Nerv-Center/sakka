@@ -9,9 +9,21 @@ export class HttpError extends Error {
 /** The session ended (HTTP 401); the request was refused and sign-in has been opened. */
 export class SignedOutError extends Error {
   readonly status = 401
-  constructor() {
-    super('Your session has ended. Sign in again.')
+  constructor(message = 'Your session has ended. Sign in again.') {
+    super(message)
     this.name = 'SignedOutError'
+  }
+}
+
+/**
+ * Another user is signed in in this browser (HTTP 401 with code `user_changed`): the request named a different user
+ * in `X-Sakka-Expected-User`. The session itself is still valid, for that other user.
+ */
+export class UserChangedError extends SignedOutError {
+  readonly code = 'user_changed'
+  constructor() {
+    super('A different user is signed in.')
+    this.name = 'UserChangedError'
   }
 }
 
