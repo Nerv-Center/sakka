@@ -46,7 +46,7 @@ impl Descriptor {
         let mut length = 0;
         // All pointers are valid for the duration of each synchronous call.
         unsafe {
-            GetFileSecurityW(path.as_ptr(), 7, null_mut(), 0, &mut length);
+            GetFileSecurityW(path.as_ptr(), 7, null_mut(), 0, &raw mut length);
         }
         ensure!(
             length > 0 && length <= 1024 * 1024,
@@ -59,7 +59,7 @@ impl Descriptor {
                 7,
                 descriptor.pointer(),
                 length,
-                &mut length,
+                &raw mut length,
             ))?;
         }
         Ok(descriptor)
@@ -90,7 +90,7 @@ impl Descriptor {
             succeeded(ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl.as_ptr(),
                 1,
-                &mut pointer,
+                &raw mut pointer,
                 null_mut(),
             ))?;
         }
@@ -109,7 +109,7 @@ impl Descriptor {
             succeeded(OpenProcessToken(
                 GetCurrentProcess(),
                 TOKEN_QUERY,
-                &mut token,
+                &raw mut token,
             ))?;
         }
         // OwnedHandle closes the token even when descriptor construction fails.
@@ -126,17 +126,17 @@ impl Descriptor {
             succeeded(CreatePrivateObjectSecurityEx(
                 parent.pointer(),
                 null_mut(),
-                &mut pointer,
+                &raw mut pointer,
                 null(),
                 i32::from(directory),
                 SEF_DACL_AUTO_INHERIT,
                 token.as_raw_handle(),
-                &mapping,
+                &raw const mapping,
             ))?;
         }
         let descriptor = Self::copy(pointer);
         unsafe {
-            DestroyPrivateObjectSecurity(&pointer);
+            DestroyPrivateObjectSecurity(&raw const pointer);
         }
         descriptor
     }
@@ -158,14 +158,14 @@ impl Descriptor {
         unsafe {
             succeeded(GetSecurityDescriptorControl(
                 self.pointer(),
-                &mut control,
-                &mut revision,
+                &raw mut control,
+                &raw mut revision,
             ))?;
             succeeded(GetSecurityDescriptorDacl(
                 self.pointer(),
-                &mut present,
-                &mut acl,
-                &mut defaulted,
+                &raw mut present,
+                &raw mut acl,
+                &raw mut defaulted,
             ))?;
         }
         // AUTO_INHERITED is bookkeeping; CreateFile legitimately normalizes it.
@@ -202,9 +202,9 @@ pub(crate) fn fingerprint(path: &Path) -> Result<Vec<u8>> {
         let mut defaulted = 0;
         unsafe {
             succeeded(if owner {
-                GetSecurityDescriptorOwner(descriptor.pointer(), &mut sid, &mut defaulted)
+                GetSecurityDescriptorOwner(descriptor.pointer(), &raw mut sid, &raw mut defaulted)
             } else {
-                GetSecurityDescriptorGroup(descriptor.pointer(), &mut sid, &mut defaulted)
+                GetSecurityDescriptorGroup(descriptor.pointer(), &raw mut sid, &raw mut defaulted)
             })?;
             ensure!(!sid.is_null(), "File security has no owner or group");
             let length = GetLengthSid(sid) as usize;
@@ -219,7 +219,7 @@ pub(super) fn private_directory(path: &Path) -> Result<()> {
     let descriptor = Descriptor::private()?;
     let attributes = descriptor.attributes();
     let path = wide(path);
-    unsafe { succeeded(CreateDirectoryW(path.as_ptr(), &attributes)) }
+    unsafe { succeeded(CreateDirectoryW(path.as_ptr(), &raw const attributes)) }
 }
 
 /// Existing files retain their descriptor; new ones derive it from the final parent.
@@ -251,7 +251,7 @@ fn create_file(stage: &Path, descriptor: &Descriptor) -> Result<File> {
             stage_path.as_ptr(),
             FILE_GENERIC_WRITE | FILE_READ_DATA | READ_CONTROL,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
-            &attributes,
+            &raw const attributes,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL,
             null_mut(),
@@ -299,7 +299,7 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
             let attributes = descriptor.attributes();
             let path = wide(&staged);
             unsafe {
-                succeeded(CreateDirectoryW(path.as_ptr(), &attributes))?;
+                succeeded(CreateDirectoryW(path.as_ptr(), &raw const attributes))?;
             }
         } else {
             let file = create_file(&staged, &descriptor)?;
@@ -328,7 +328,7 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
         FindFirstStreamW(
             path.as_ptr(),
             FindStreamInfoStandard,
-            (&mut data as *mut WIN32_FIND_STREAM_DATA).cast(),
+            (&raw mut data).cast(),
             0,
         )
     };
@@ -371,9 +371,7 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
             );
             streams.push((name.to_vec(), data.StreamSize as u64));
         }
-        if unsafe { FindNextStreamW(search.0, (&mut data as *mut WIN32_FIND_STREAM_DATA).cast()) }
-            == 0
-        {
+        if unsafe { FindNextStreamW(search.0, (&raw mut data).cast()) } == 0 {
             let error = std::io::Error::last_os_error();
             ensure!(
                 error.raw_os_error() == Some(ERROR_HANDLE_EOF as i32),

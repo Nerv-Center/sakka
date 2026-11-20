@@ -41,7 +41,7 @@ pub(crate) fn handle_count() -> usize {
     use windows_sys::Win32::System::Threading::*;
     let mut count = 0;
     assert_ne!(
-        unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) },
+        unsafe { GetProcessHandleCount(GetCurrentProcess(), &raw mut count) },
         0
     );
     count as usize

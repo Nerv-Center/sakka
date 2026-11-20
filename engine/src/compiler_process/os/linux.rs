@@ -74,7 +74,7 @@ impl OwnedProcess {
         // server sandbox may deliberately hide. It counts all child threads.
         if self
             .cpu_clock
-            .is_some_and(|clock| unsafe { libc::clock_gettime(clock, &mut time) } == 0)
+            .is_some_and(|clock| unsafe { libc::clock_gettime(clock, &raw mut time) } == 0)
         {
             self.last_cpu = Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
         }
@@ -225,7 +225,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
                     rlim_cur: maximum,
                     rlim_max: maximum,
                 };
-                if libc::setrlimit(resource, &limit) != 0 {
+                if libc::setrlimit(resource, &raw const limit) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
             }
@@ -249,7 +249,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
     }
     let mut child = command.spawn().map_err(unavailable)?;
     let mut clock = 0;
-    let status = unsafe { libc::clock_getcpuclockid(child.id() as libc::pid_t, &mut clock) };
+    let status = unsafe { libc::clock_getcpuclockid(child.id() as libc::pid_t, &raw mut clock) };
     if status != 0 && child.try_wait().map_err(unavailable)?.is_none() {
         let _ = child.kill();
         let _ = child.wait();

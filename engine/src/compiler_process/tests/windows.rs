@@ -25,8 +25,15 @@ fn windows_denies_registry_writes_with_a_real_positive_control() {
     let name = cleanup.0.clone();
     drop(cleanup);
     let mut handle = std::ptr::null_mut();
-    let status =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, name.as_ptr(), 0, KEY_READ, &mut handle) };
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            name.as_ptr(),
+            0,
+            KEY_READ,
+            &raw mut handle,
+        )
+    };
     if status == 0 {
         unsafe {
             RegCloseKey(handle);
@@ -393,7 +400,7 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
                 WinBuiltinAnyPackageSid,
                 std::ptr::null_mut(),
                 sid.as_mut_ptr().cast(),
-                &mut sid_size
+                &raw mut sid_size
             ),
             0
         );
@@ -406,9 +413,9 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
                 DACL_SECURITY_INFORMATION,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                &mut dacl,
+                &raw mut dacl,
                 std::ptr::null_mut(),
-                &mut descriptor
+                &raw mut descriptor
             ),
             0
         );
@@ -424,7 +431,10 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
             ..Default::default()
         };
         let mut updated = std::ptr::null_mut();
-        assert_eq!(SetEntriesInAclW(1, &grant, dacl, &mut updated), 0);
+        assert_eq!(
+            SetEntriesInAclW(1, &raw const grant, dacl, &raw mut updated),
+            0
+        );
         assert_eq!(
             SetNamedSecurityInfoW(
                 name.as_ptr(),

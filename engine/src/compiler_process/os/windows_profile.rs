@@ -57,7 +57,7 @@ impl Profile {
                 name.as_ptr(),
                 null(),
                 0,
-                &mut sid,
+                &raw mut sid,
             )
         };
         if status < 0 {
@@ -80,11 +80,11 @@ impl Profile {
             journal,
         };
         let mut sid_text = null_mut();
-        if unsafe { ConvertSidToStringSidW(profile.sid(), &mut sid_text) } == 0 {
+        if unsafe { ConvertSidToStringSidW(profile.sid(), &raw mut sid_text) } == 0 {
             return Err(failure("SID conversion failed"));
         }
         let mut path = null_mut();
-        let status = unsafe { GetAppContainerFolderPath(sid_text, &mut path) };
+        let status = unsafe { GetAppContainerFolderPath(sid_text, &raw mut path) };
         unsafe {
             LocalFree(sid_text.cast());
         }
@@ -142,11 +142,11 @@ impl Profile {
                 file.as_raw_handle(),
                 SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION,
-                &mut owner,
+                &raw mut owner,
                 null_mut(),
                 null_mut(),
                 null_mut(),
-                &mut descriptor,
+                &raw mut descriptor,
             )
         };
         if status != 0 {
@@ -170,7 +170,7 @@ impl Profile {
             entry(self.sid(), FILE_GENERIC_READ | FILE_GENERIC_EXECUTE),
         ];
         let mut acl = null_mut();
-        let status = unsafe { SetEntriesInAclW(2, entries.as_ptr(), null(), &mut acl) };
+        let status = unsafe { SetEntriesInAclW(2, entries.as_ptr(), null(), &raw mut acl) };
         let result = if status == 0 {
             unsafe {
                 SetSecurityInfo(
@@ -274,9 +274,9 @@ fn change(
             DACL_SECURITY_INFORMATION,
             null_mut(),
             null_mut(),
-            &mut previous,
+            &raw mut previous,
             null_mut(),
-            &mut descriptor,
+            &raw mut descriptor,
         )
     };
     if status != 0 {
@@ -296,7 +296,7 @@ fn change(
         },
     };
     let mut updated = null_mut();
-    let status = unsafe { SetEntriesInAclW(1, &entry, previous, &mut updated) };
+    let status = unsafe { SetEntriesInAclW(1, &raw const entry, previous, &raw mut updated) };
     let result = if status == 0 {
         unsafe {
             SetSecurityInfo(
@@ -328,7 +328,7 @@ fn change(
 
 fn file_identity(file: &File) -> Result<[u32; 3], CompileError> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) } == 0 {
         return Err(failure("Cannot identify compiler runtime"));
     }
     Ok([
@@ -341,7 +341,7 @@ fn file_identity(file: &File) -> Result<[u32; 3], CompileError> {
 pub(super) fn recover_profile(moniker: &str, grants: &[Grant]) -> Result<(), CompileError> {
     let name = wide(OsStr::new(moniker))?;
     let mut sid = null_mut();
-    let status = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    let status = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &raw mut sid) };
     if status < 0 {
         return Err(CompileError::IsolationUnavailable(format!(
             "Cannot recover compiler identity: {status:#x}"

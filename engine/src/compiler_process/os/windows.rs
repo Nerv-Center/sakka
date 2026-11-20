@@ -82,7 +82,7 @@ impl OwnedProcess {
         }
         let exited = wait == WAIT_OBJECT_0;
         let mut exit_code = 0;
-        if exited && unsafe { GetExitCodeProcess(handle, &mut exit_code) } == 0 {
+        if exited && unsafe { GetExitCodeProcess(handle, &raw mut exit_code) } == 0 {
             return Err(failure("Cannot read compiler exit status"));
         }
         let (mut created, mut ended, mut kernel, mut user) = (
@@ -91,7 +91,15 @@ impl OwnedProcess {
             FILETIME::default(),
             FILETIME::default(),
         );
-        if unsafe { GetProcessTimes(handle, &mut created, &mut ended, &mut kernel, &mut user) } == 0
+        if unsafe {
+            GetProcessTimes(
+                handle,
+                &raw mut created,
+                &raw mut ended,
+                &raw mut kernel,
+                &raw mut user,
+            )
+        } == 0
         {
             return Err(failure("Cannot read compiler CPU usage"));
         }
@@ -146,7 +154,7 @@ fn pipe(parent_reads: bool) -> Result<(File, OwnedHandle), CompileError> {
         bInheritHandle: 1,
     };
     let (mut read, mut write) = (null_mut(), null_mut());
-    if unsafe { CreatePipe(&mut read, &mut write, &security, 0) } == 0 {
+    if unsafe { CreatePipe(&raw mut read, &raw mut write, &raw const security, 0) } == 0 {
         return Err(failure("Cannot create compiler pipe"));
     }
     let read = owned(read, "Invalid read pipe")?;
@@ -167,14 +175,14 @@ impl<'a> Attributes<'a> {
     fn new() -> Result<Self, CompileError> {
         let mut bytes = 0;
         unsafe {
-            InitializeProcThreadAttributeList(null_mut(), 3, 0, &mut bytes);
+            InitializeProcThreadAttributeList(null_mut(), 3, 0, &raw mut bytes);
         }
         if bytes == 0 {
             return Err(failure("Cannot size process attributes"));
         }
         let mut storage = vec![0usize; bytes.div_ceil(size_of::<usize>())];
         if unsafe {
-            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 3, 0, &mut bytes)
+            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 3, 0, &raw mut bytes)
         } == 0
         {
             return Err(failure("Cannot initialize process attributes"));
@@ -380,7 +388,7 @@ pub(super) fn spawn_with_journal(
         SetInformationJobObject(
             job.as_raw_handle(),
             JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+            (&raw const limits).cast(),
             size_of_val(&limits) as u32,
         )
     } == 0
@@ -413,8 +421,8 @@ pub(super) fn spawn_with_journal(
             flags,
             environment.as_ptr().cast(),
             cwd.as_ptr(),
-            &startup.StartupInfo,
-            &mut information,
+            &raw const startup.StartupInfo,
+            &raw mut information,
         )
     } == 0
     {

@@ -292,11 +292,11 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
         let process = GetCurrentProcess();
         let mut snapshot = std::ptr::null_mut();
         assert_eq!(
-            PssCaptureSnapshot(process, PSS_CAPTURE_HANDLES, 0, &mut snapshot),
+            PssCaptureSnapshot(process, PSS_CAPTURE_HANDLES, 0, &raw mut snapshot),
             0
         );
         let mut marker = std::ptr::null_mut();
-        let status = PssWalkMarkerCreate(std::ptr::null(), &mut marker);
+        let status = PssWalkMarkerCreate(std::ptr::null(), &raw mut marker);
         if status != 0 {
             PssFreeSnapshot(process, snapshot);
             panic!("Handle walk setup failed: {status}");
@@ -309,7 +309,7 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
                 snapshot,
                 PSS_WALK_HANDLES,
                 marker,
-                (&mut entry as *mut PSS_HANDLE_ENTRY).cast(),
+                (&raw mut entry).cast(),
                 std::mem::size_of_val(&entry) as u32,
             );
             if status != 0 {
@@ -365,7 +365,7 @@ fn appcontainer() -> bool {
     let mut token = std::ptr::null_mut();
     // This probe inspects its own token and owns the returned token handle.
     unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
             return false;
         }
         let mut value = 0u32;
@@ -373,9 +373,9 @@ fn appcontainer() -> bool {
         let result = GetTokenInformation(
             token,
             TokenIsAppContainer,
-            (&mut value as *mut u32).cast(),
+            (&raw mut value).cast(),
             4,
-            &mut length,
+            &raw mut length,
         );
         CloseHandle(token);
         result != 0 && value != 0
@@ -394,7 +394,7 @@ fn network_init() -> i32 {
     let mut data = WSADATA::default();
     // Rust's network initialization panics on WSAStartup failure. Record the
     // native denial instead, without changing the worker's capabilities.
-    unsafe { WSAStartup(0x0202, &mut data) }
+    unsafe { WSAStartup(0x0202, &raw mut data) }
 }
 
 #[cfg(not(windows))]
@@ -441,7 +441,7 @@ fn registry_write(path: &str) -> bool {
             REG_OPTION_VOLATILE,
             KEY_SET_VALUE,
             std::ptr::null(),
-            &mut key,
+            &raw mut key,
             std::ptr::null_mut(),
         ) != 0
         {
