@@ -29,14 +29,23 @@ function okUser(overrides: Record<string, unknown> = {}) {
   }
 }
 
+// Vitest cannot stop a test that timed out: it keeps running, and once its
+// import returns it would call fetch, which by then is the next test's stub.
+// Vitest aborts the test's signal at the timeout, so stop there instead.
+async function importUseAuth(signal: AbortSignal) {
+  const mod = await import('./useAuth')
+  signal.throwIfAborted()
+  return mod
+}
+
 describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure', () => {
-  it('retries after a network error instead of poisoning the session with a null user', async () => {
+  it('retries after a network error instead of poisoning the session with a null user', async ({ signal }) => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error('network down'))                     // first attempt throws
       .mockResolvedValueOnce(okUser({ username: 'alice', role: 'admin' }))  // retry succeeds
     vi.stubGlobal('fetch', fetchMock)
 
-    const { useAuth } = await import('./useAuth')
+    const { useAuth } = await importUseAuth(signal)
     const { user, ensureLoaded } = useAuth()
 
     // The first load throws. It must NOT be cached as "loaded", so the user
@@ -51,13 +60,13 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
     expect(user.value).toMatchObject({ username: 'alice', role: 'admin' })
   })
 
-  it('caches a definitive logged-out response (401) and does not refetch', async () => {
+  it('caches a definitive logged-out response (401) and does not refetch', async ({ signal }) => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: false, json: async () => ({}) })   // 401 = definitively logged out
       .mockResolvedValue(okUser({ username: 'bob', role: 'user' }))   // would succeed if it (wrongly) retried
     vi.stubGlobal('fetch', fetchMock)
 
-    const { useAuth } = await import('./useAuth')
+    const { useAuth } = await importUseAuth(signal)
     const { user, ensureLoaded } = useAuth()
 
     await ensureLoaded()
@@ -69,7 +78,7 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
     expect(user.value).toBeNull()
   })
 
-  it('treats a 200 with a drifted shape as no user — loudly, and without retrying', async () => {
+  it('treats a 200 with a drifted shape as no user — loudly, and without retrying', async ({ signal }) => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const fetchMock = vi.fn()
       // 200 OK but missing required UserInfo fields (username/role/...).
@@ -77,7 +86,7 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
       .mockResolvedValue(okUser({ username: 'late' }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const { useAuth } = await import('./useAuth')
+    const { useAuth } = await importUseAuth(signal)
     const { user, ensureLoaded } = useAuth()
 
     await ensureLoaded()
@@ -99,10 +108,11 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
 describe('useAuth.loadUser — shared contract policy for /api/auth/me', () => {
   // Fresh module graph per case: useAuth and validate must come from the
   // same import so mutating contractMode here is visible inside loadUser.
-  async function freshUseAuth() {
+  async function freshUseAuth(signal: AbortSignal) {
     vi.resetModules()
-    const mod = await import('./useAuth')
+    const mod = await importUseAuth(signal)
     const validate = await import('@/api/validate')
+    signal.throwIfAborted()
     validate.resetContractLogDedupe()
     return { useAuth: mod.useAuth, contractMode: validate.contractMode }
   }
@@ -116,8 +126,8 @@ describe('useAuth.loadUser — shared contract policy for /api/auth/me', () => {
     } as unknown as Response))
   }
 
-  it('dev: a drifted /auth/me 200 yields a definitive null user', async () => {
-    const { useAuth, contractMode } = await freshUseAuth()
+  it('dev: a drifted /auth/me 200 yields a definitive null user', async ({ signal }) => {
+    const { useAuth, contractMode } = await freshUseAuth(signal)
     contractMode.throwOnMismatch = true
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     mockMe(drifted)
@@ -128,8 +138,8 @@ describe('useAuth.loadUser — shared contract policy for /api/auth/me', () => {
     spy.mockRestore()
   })
 
-  it('prod: a drifted /auth/me 200 is accepted — no lockout loop', async () => {
-    const { useAuth, contractMode } = await freshUseAuth()
+  it('prod: a drifted /auth/me 200 is accepted — no lockout loop', async ({ signal }) => {
+    const { useAuth, contractMode } = await freshUseAuth(signal)
     contractMode.throwOnMismatch = false
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     mockMe({ ...drifted })
@@ -143,10 +153,10 @@ describe('useAuth.loadUser — shared contract policy for /api/auth/me', () => {
 })
 
 
-it('keeps the account signed in when a pre-logout recovery guard fails', async () => {
+it('keeps the account signed in when a pre-logout recovery guard fails', async ({ signal }) => {
   const fetchMock = vi.fn().mockResolvedValue(okUser({username:'alice'}))
   vi.stubGlobal('fetch', fetchMock)
-  const { useAuth } = await import('./useAuth')
+  const { useAuth } = await importUseAuth(signal)
   const auth = useAuth()
   await auth.loadUser()
   const release = auth.onBeforeLogout(async () => false)
