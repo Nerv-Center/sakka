@@ -385,7 +385,7 @@ async fn test_find_post_metadata_many_matches_per_post() {
             .unwrap();
         let batched = map.get(&(space.clone(), category.clone(), slug.clone()));
         assert_eq!(
-            batched.map(|m| (m.visibility.clone(), m.draft, m.author_id)),
+            batched.map(|m| (m.visibility, m.draft, m.author_id)),
             single.map(|m| (m.visibility, m.draft, m.author_id))
         );
     }

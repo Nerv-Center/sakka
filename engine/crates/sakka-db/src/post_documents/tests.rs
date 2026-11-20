@@ -45,7 +45,7 @@ async fn post_documents_noop_header_cas_and_private_indexes() {
     assert_eq!(first, same);
     assert_eq!(count(&p).await, 1);
     let mut d = first.document.clone();
-    d.body.push_str("B");
+    d.body.push('B');
     let saved = save_document(&p, a.grant(), &first.post_id, "1", d)
         .await
         .unwrap();
