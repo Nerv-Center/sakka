@@ -47,7 +47,8 @@ impl Descriptor {
     fn read(path: &Path) -> Result<Self> {
         let path = wide(path);
         let mut length = 0;
-        // All pointers are valid for the duration of each synchronous call.
+        // SAFETY: size query: path is NUL terminated and outlives the call, a null
+        // buffer with length 0 is allowed, and length is a live local.
         unsafe {
             GetFileSecurityW(path.as_ptr(), 7, null_mut(), 0, &raw mut length);
         }
@@ -56,6 +57,9 @@ impl Descriptor {
             "Invalid file security descriptor size"
         );
         let descriptor = Self(vec![0; (length as usize).div_ceil(4)]);
+        // SAFETY: the u32 buffer holds at least `length` bytes at DWORD alignment
+        // and nothing else borrows it; the call fails rather than overflowing if
+        // the descriptor grew since the size query.
         unsafe {
             succeeded(GetFileSecurityW(
                 path.as_ptr(),
@@ -69,12 +73,16 @@ impl Descriptor {
     }
 
     fn copy(pointer: PSECURITY_DESCRIPTOR) -> Result<Self> {
+        // SAFETY: both callers pass a valid self-relative descriptor that the
+        // Win32 API has just allocated and not yet freed.
         let length = unsafe { GetSecurityDescriptorLength(pointer) } as usize;
         ensure!(
             length > 0 && length <= 1024 * 1024,
             "Invalid security descriptor size"
         );
         let descriptor = Self(vec![0; length.div_ceil(4)]);
+        // SAFETY: the source descriptor is `length` bytes long, the new buffer
+        // holds at least `length` bytes, and the two allocations are distinct.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 pointer.cast::<u8>(),
@@ -89,6 +97,8 @@ impl Descriptor {
         // OWNER RIGHTS follows the creating service account, including children.
         let sddl = wide(Path::new("D:P(A;OICI;FA;;;OW)"));
         let mut pointer = null_mut();
+        // SAFETY: sddl is NUL terminated and outlives the call, pointer is a live
+        // out-parameter, and the optional size output may be null.
         unsafe {
             succeeded(ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl.as_ptr(),
@@ -98,6 +108,8 @@ impl Descriptor {
             ))?;
         }
         let descriptor = Self::copy(pointer);
+        // SAFETY: pointer was allocated by the successful conversion above, which
+        // documents LocalFree as its release; it is freed once and not used after.
         unsafe {
             LocalFree(pointer);
         }
@@ -108,6 +120,8 @@ impl Descriptor {
     fn child(parent: &Path, directory: bool) -> Result<Self> {
         let parent = Self::read(parent)?;
         let mut token = null_mut();
+        // SAFETY: the current-process pseudo handle needs no closing and token is
+        // a live out-parameter.
         unsafe {
             succeeded(OpenProcessToken(
                 GetCurrentProcess(),
@@ -116,6 +130,8 @@ impl Descriptor {
             ))?;
         }
         // OwnedHandle closes the token even when descriptor construction fails.
+        // SAFETY: OpenProcessToken succeeded, so token is an open handle that
+        // nothing else owns; OwnedHandle closes it exactly once.
         let token = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(token) };
         use std::os::windows::io::AsRawHandle;
         let mapping = GENERIC_MAPPING {
@@ -125,6 +141,9 @@ impl Descriptor {
             GenericAll: FILE_ALL_ACCESS,
         };
         let mut pointer = null_mut();
+        // SAFETY: parent holds a descriptor read from the file and is only read,
+        // the token is open with TOKEN_QUERY, mapping and pointer are live locals,
+        // and the creator descriptor and object type GUID may be null.
         unsafe {
             succeeded(CreatePrivateObjectSecurityEx(
                 parent.pointer(),
@@ -138,6 +157,8 @@ impl Descriptor {
             ))?;
         }
         let descriptor = Self::copy(pointer);
+        // SAFETY: pointer was allocated by the successful CreatePrivateObjectSecurityEx
+        // above; it is destroyed once and not used after.
         unsafe {
             DestroyPrivateObjectSecurity(&raw const pointer);
         }
@@ -158,6 +179,8 @@ impl Descriptor {
         let mut present = 0;
         let mut defaulted = 0;
         let mut acl = null_mut();
+        // SAFETY: self holds a self-relative descriptor produced by the Win32 API,
+        // and every out-parameter is a live local.
         unsafe {
             succeeded(GetSecurityDescriptorControl(
                 self.pointer(),
@@ -177,6 +200,8 @@ impl Descriptor {
         bytes.push(u8::from(present != 0));
         bytes.push(u8::from(!acl.is_null()));
         if !acl.is_null() {
+            // SAFETY: acl points into self's descriptor buffer, which outlives this
+            // borrow and is not written meanwhile; AclSize is the ACL's own length.
             unsafe {
                 bytes.extend_from_slice(std::slice::from_raw_parts(
                     acl.cast::<u8>(),
@@ -203,6 +228,9 @@ pub(crate) fn fingerprint(path: &Path) -> Result<Vec<u8>> {
     for owner in [true, false] {
         let mut sid = null_mut();
         let mut defaulted = 0;
+        // SAFETY: the out-parameters are live locals; a non-null sid points into
+        // descriptor's buffer, which outlives the slice, and GetLengthSid gives
+        // that SID's length in bytes.
         unsafe {
             succeeded(if owner {
                 GetSecurityDescriptorOwner(descriptor.pointer(), &raw mut sid, &raw mut defaulted)
@@ -222,6 +250,8 @@ pub(super) fn private_directory(path: &Path) -> Result<()> {
     let descriptor = Descriptor::private()?;
     let attributes = descriptor.attributes();
     let path = wide(path);
+    // SAFETY: path is NUL terminated, and attributes and the descriptor it points
+    // to are live locals for the whole call.
     unsafe { succeeded(CreateDirectoryW(path.as_ptr(), &raw const attributes)) }
 }
 
@@ -249,6 +279,8 @@ pub(crate) fn stage_file(stage: &Path, destination: &Path) -> Result<File> {
 fn create_file(stage: &Path, descriptor: &Descriptor) -> Result<File> {
     let attributes = descriptor.attributes();
     let stage_path = wide(stage);
+    // SAFETY: stage_path is NUL terminated, attributes and its descriptor are
+    // borrowed for the whole call, and the template handle may be null.
     let handle = unsafe {
         CreateFileW(
             stage_path.as_ptr(),
@@ -265,6 +297,8 @@ fn create_file(stage: &Path, descriptor: &Descriptor) -> Result<File> {
         "Cannot securely create staged source: {}",
         std::io::Error::last_os_error()
     );
+    // SAFETY: CreateFileW succeeded, so handle is an open file handle that
+    // nothing else owns; the File closes it exactly once.
     Ok(unsafe { File::from_raw_handle(handle) })
 }
 
@@ -301,6 +335,8 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
         if metadata.is_dir() {
             let attributes = descriptor.attributes();
             let path = wide(&staged);
+            // SAFETY: path is NUL terminated, and attributes and the descriptor
+            // it points to are live locals for the whole call.
             unsafe {
                 succeeded(CreateDirectoryW(path.as_ptr(), &raw const attributes))?;
             }
@@ -320,6 +356,8 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
     struct Search(HANDLE);
     impl Drop for Search {
         fn drop(&mut self) {
+            // SAFETY: a Search is only built from a successful FindFirstStreamW
+            // handle, and Drop runs once, so the handle is closed exactly once.
             unsafe {
                 FindClose(self.0);
             }
@@ -327,6 +365,8 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
     }
     let mut data = WIN32_FIND_STREAM_DATA::default();
     let path = wide(path);
+    // SAFETY: path is NUL terminated, data is a WIN32_FIND_STREAM_DATA as
+    // FindStreamInfoStandard requires, and the reserved flags are 0.
     let handle = unsafe {
         FindFirstStreamW(
             path.as_ptr(),
@@ -374,6 +414,8 @@ pub(crate) fn alternate_streams(path: &Path) -> Result<Vec<(Vec<u16>, u64)>> {
             );
             streams.push((name.to_vec(), data.StreamSize as u64));
         }
+        // SAFETY: search holds the open find handle, and data is the same
+        // WIN32_FIND_STREAM_DATA the search was started with.
         if unsafe { FindNextStreamW(search.0, (&raw mut data).cast()) } == 0 {
             let error = std::io::Error::last_os_error();
             ensure!(

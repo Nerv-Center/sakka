@@ -554,6 +554,8 @@ pub(crate) fn landlock_available() -> bool {
     // ENOSYS/EOPNOTSUPP when landlock is absent/disabled. The landlock crate's
     // own query (LandlockStatus::current) is private, so we make the same call.
     const LANDLOCK_CREATE_RULESET_VERSION: libc::c_ulong = 1;
+    // SAFETY: with the VERSION flag the kernel requires a null attribute pointer
+    // and size 0, reads no memory and creates no descriptor.
     let abi = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -767,6 +769,7 @@ fn apply_rlimits(r: &Rlimits) -> io::Result<()> {
                 rlim_cur: $value as libc::rlim_t,
                 rlim_max: $value as libc::rlim_t,
             };
+            // SAFETY: lim is a live rlimit for the duration of the call.
             if unsafe { libc::setrlimit($resource, &lim) } != 0 {
                 return Err(io::Error::last_os_error());
             }

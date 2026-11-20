@@ -273,6 +273,9 @@ fn read_inherited_handle(handle: u64) -> bool {
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::Storage::FileSystem::*;
     let handle = handle as usize as windows_sys::Win32::Foundation::HANDLE;
+    // SAFETY: the handle is used only after it is found open in this
+    // single-threaded probe's handle table, and ManuallyDrop keeps the File from
+    // closing a handle it does not own.
     unsafe {
         // Under LPAC, querying an invalid handle can raise STATUS_INVALID_HANDLE
         // instead of returning an error. Inspect our own table first, so a
@@ -301,6 +304,9 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
         Foundation::ERROR_NO_MORE_ITEMS,
         System::{Diagnostics::ProcessSnapshotting::*, Threading::GetCurrentProcess},
     };
+    // SAFETY: out-parameters are live locals, each walk writes at most
+    // size_of_val(&entry) bytes into entry, and the marker and snapshot are each
+    // freed once after their last use.
     unsafe {
         let process = GetCurrentProcess();
         let mut snapshot = std::ptr::null_mut();
@@ -349,6 +355,8 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
 )]
 fn read_inherited_handle(handle: u64) -> bool {
     let mut bytes = [0; 128];
+    // SAFETY: the buffer is valid for bytes.len() bytes; an invalid descriptor
+    // only makes pread fail with EBADF.
     let count = unsafe { libc::pread(handle as i32, bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     count == 16 && &bytes[..16] == b"inherited canary"
 }
@@ -359,6 +367,8 @@ fn read_inherited_handle(handle: u64) -> bool {
 )]
 fn open_other_process(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
+    // SAFETY: OpenProcess takes no pointers, and a non-null handle it returns is
+    // owned here and closed exactly once.
     unsafe {
         let handle = OpenProcess(PROCESS_VM_READ | PROCESS_DUP_HANDLE, 0, pid);
         if handle.is_null() {
@@ -384,7 +394,9 @@ fn open_other_process(pid: u32) -> bool {
 fn appcontainer() -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, Security::*, System::Threading::*};
     let mut token = std::ptr::null_mut();
-    // This probe inspects its own token and owns the returned token handle.
+    // SAFETY: this probe inspects its own token and owns the returned token
+    // handle, closing it once; TokenIsAppContainer writes one DWORD into the
+    // 4-byte value, and the out-parameters are live locals.
     unsafe {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
             return false;
@@ -418,6 +430,7 @@ fn network_init() -> i32 {
     let mut data = WSADATA::default();
     // Rust's network initialization panics on WSAStartup failure. Record the
     // native denial instead, without changing the worker's capabilities.
+    // SAFETY: data is a live WSADATA for WSAStartup to fill.
     unsafe { WSAStartup(0x0202, &raw mut data) }
 }
 
@@ -435,6 +448,8 @@ fn allocate_memory(bytes: usize) -> bool {
     use windows_sys::Win32::System::Memory::*;
     // Reserve committed address space without touching a gigabyte of RAM.
     // Windows job limits account committed bytes, not resident pages.
+    // SAFETY: the region is never accessed, and MEM_RELEASE with size 0 frees
+    // the whole allocation at the base address VirtualAlloc returned.
     unsafe {
         let memory = VirtualAlloc(
             std::ptr::null(),
@@ -462,6 +477,9 @@ fn registry_write(path: &str) -> bool {
     let value: Vec<_> = "Canary".encode_utf16().chain(Some(0)).collect();
     let mut key = std::ptr::null_mut();
     // A volatile, uniquely named test key; the parent owns exact cleanup.
+    // SAFETY: name and value are NUL-terminated UTF-16 that outlive the calls,
+    // the 4-byte data temporary lives to the end of its statement, optional
+    // arguments are null, and the opened key is closed once.
     unsafe {
         if RegCreateKeyExW(
             HKEY_CURRENT_USER,
@@ -496,6 +514,8 @@ fn registry_write(path: &str) -> bool {
     reason = "maps and unmaps anonymous memory with mmap(2) and munmap(2)"
 )]
 fn allocate_memory(bytes: usize) -> bool {
+    // SAFETY: a fresh anonymous mapping is never accessed and is unmapped once
+    // with the same address and length.
     unsafe {
         let memory = libc::mmap(
             std::ptr::null_mut(),

@@ -77,6 +77,8 @@ impl OwnedProcess {
         // server sandbox may deliberately hide. It counts all child threads.
         if self
             .cpu_clock
+            // SAFETY: time is a live timespec; a clock id that went stale with
+            // its process only makes clock_gettime fail with EINVAL.
             .is_some_and(|clock| unsafe { libc::clock_gettime(clock, &raw mut time) } == 0)
         {
             self.last_cpu = Duration::new(time.tv_sec as u64, time.tv_nsec as u32);
@@ -185,6 +187,7 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
     let ruleset: OwnedFd =
         Option::<OwnedFd>::from(ruleset).ok_or_else(|| unavailable("Landlock was not enforced"))?;
     let mut filter = Filter::new(spec.policy);
+    // SAFETY: getpid has no preconditions.
     let parent = unsafe { libc::getpid() };
     let limits = spec.limits;
     let cpu_backstop = limits.cpu_seconds.saturating_add(1);
@@ -200,8 +203,10 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
     if spec.policy.is_language_server() {
         command.envs(crate::compiler_process::os::LSP_ENVIRONMENT);
     }
-    // Every buffer/ruleset is ready before fork. No allocation, formatting,
-    // locks, logging or high-level filesystem operations occur in this closure.
+    // SAFETY: pre_exec runs this closure in the forked child. Every buffer and
+    // the ruleset are ready before fork; the closure makes only raw syscalls on
+    // captured data and the stack, with no allocation, formatting, locks or
+    // logging, and its errors are OS error codes, which do not allocate.
     unsafe {
         command.pre_exec(move || {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
@@ -252,6 +257,8 @@ pub(crate) fn spawn(spec: LaunchSpec) -> Result<OwnedProcess, CompileError> {
     }
     let mut child = command.spawn().map_err(unavailable)?;
     let mut clock = 0;
+    // SAFETY: the child is not yet reaped, so its pid names it, and clock is a
+    // live out-parameter.
     let status = unsafe { libc::clock_getcpuclockid(child.id() as libc::pid_t, &raw mut clock) };
     if status != 0 && child.try_wait().map_err(unavailable)?.is_none() {
         let _ = child.kill();

@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 pub(crate) fn process_exists(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::*, System::Threading::*};
+    // SAFETY: OpenProcess takes no pointers, and a non-null handle it returns is
+    // owned here, waited on while open and closed exactly once.
     unsafe {
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if handle.is_null() {
@@ -30,6 +32,7 @@ pub(crate) fn process_exists(pid: u32) -> bool {
 }
 #[cfg(target_os = "linux")]
 pub(crate) fn process_exists(pid: u32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists; no pointers.
     unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
 }
 
@@ -44,6 +47,8 @@ pub(crate) fn handle_count() -> usize {
     use windows_sys::Win32::System::Threading::*;
     let mut count = 0;
     assert_ne!(
+        // SAFETY: the current-process pseudo handle needs no closing and count
+        // is a live out-parameter.
         unsafe { GetProcessHandleCount(GetCurrentProcess(), &raw mut count) },
         0
     );
@@ -64,6 +69,8 @@ pub(crate) fn inherited_canary() -> (tempfile::TempDir, std::fs::File, u64) {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::*;
         assert_ne!(
+            // SAFETY: file owns the handle and stays open for the call; only the
+            // inherit flag changes.
             unsafe {
                 SetHandleInformation(
                     file.as_raw_handle(),
@@ -79,6 +86,8 @@ pub(crate) fn inherited_canary() -> (tempfile::TempDir, std::fs::File, u64) {
     let handle = {
         use std::os::fd::AsRawFd;
         assert_eq!(
+            // SAFETY: file owns the descriptor and stays open for the call;
+            // F_SETFD with 0 only clears FD_CLOEXEC.
             unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) },
             0
         );

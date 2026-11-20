@@ -334,6 +334,7 @@ impl Filter {
 
     /// Called only in the fork child, before exec, without allocating or locking.
     pub fn install(&mut self) -> std::io::Result<()> {
+        // SAFETY: getpid has no preconditions.
         let pid = unsafe { libc::getpid() } as u32;
         for index in &self.pid_checks {
             self.instructions[*index].k = pid;
@@ -342,6 +343,8 @@ impl Filter {
             len: self.instructions.len() as u16,
             filter: self.instructions.as_mut_ptr(),
         };
+        // SAFETY: filter points at self.instructions with its length, both live
+        // for the call; the kernel copies the program before returning.
         if unsafe { libc::syscall(libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER, 0, &filter) }
             != 0
         {

@@ -22,23 +22,32 @@ fn add(bytes: usize) {
 
 struct Counting;
 
+// SAFETY: every method forwards its arguments unchanged to System, which meets
+// the GlobalAlloc contract; the counter is a const thread-local without a
+// destructor, so counting does not allocate, and its u64 sum cannot overflow.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         add(layout.size());
+        // SAFETY: the caller upholds alloc's contract for layout.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         add(layout.size());
+        // SAFETY: the caller upholds alloc_zeroed's contract for layout.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: ptr came from this allocator, which got it from System, with
+        // the same layout, as the caller guarantees.
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         add(new_size);
+        // SAFETY: ptr came from this allocator, which got it from System, and the
+        // caller upholds realloc's contract for layout and new_size.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }

@@ -40,6 +40,8 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
         return Ok(Vec::new());
     }
     let mut names = vec![0_u8; size];
+    // SAFETY: file keeps the descriptor open, and names is valid for the
+    // names.len() bytes passed.
     let read = returned(unsafe {
         libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len())
     })?;
@@ -55,6 +57,8 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
             "Invalid attribute inventory"
         );
         let name = CString::new(name)?;
+        // SAFETY: size query: file keeps the descriptor open, name is NUL
+        // terminated, and a null buffer with length 0 is allowed.
         let size = returned(unsafe {
             libc::fgetxattr(file.as_raw_fd(), name.as_ptr(), std::ptr::null_mut(), 0)
         })?;
@@ -64,6 +68,8 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
             "Extended attributes exceed limit"
         );
         let mut bytes = vec![0_u8; size];
+        // SAFETY: file keeps the descriptor open, name is NUL terminated, and
+        // bytes is valid for the bytes.len() bytes passed.
         let read = returned(unsafe {
             libc::fgetxattr(
                 file.as_raw_fd(),
@@ -83,8 +89,8 @@ fn set_attributes(file: &File, expected: &Attributes) -> Result<()> {
     let current = attributes(file)?;
     for (name, _) in &current {
         if expected.iter().all(|(wanted, _)| wanted != name) {
-            // SAFETY: file owns a live descriptor and name is NUL terminated.
             returned(
+                // SAFETY: file owns a live descriptor and name is NUL terminated.
                 unsafe { libc::fremovexattr(file.as_raw_fd(), name.as_ptr()) } as libc::ssize_t,
             )?;
         }

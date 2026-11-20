@@ -16,6 +16,8 @@ fn windows_denies_registry_writes_with_a_real_positive_control() {
     impl Drop for Cleanup {
         fn drop(&mut self) {
             // This exact volatile key was created by this test's positive control.
+            // SAFETY: `self.0` is a NUL-terminated UTF-16 subkey name that lives
+            // through the call; HKEY_CURRENT_USER is a predefined key.
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, self.0.as_ptr());
             }
@@ -28,6 +30,8 @@ fn windows_denies_registry_writes_with_a_real_positive_control() {
     let name = cleanup.0.clone();
     drop(cleanup);
     let mut handle = std::ptr::null_mut();
+    // SAFETY: `name` is a NUL-terminated UTF-16 string alive for the call and
+    // `handle` is a valid out-pointer that RegOpenKeyExW writes on success.
     let status = unsafe {
         RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -38,6 +42,7 @@ fn windows_denies_registry_writes_with_a_real_positive_control() {
         )
     };
     if status == 0 {
+        // SAFETY: status 0 means RegOpenKeyExW opened `handle`; it is closed once here.
         unsafe {
             RegCloseKey(handle);
         }
@@ -400,6 +405,9 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
     let mut sid = [0u32; 17];
     let mut sid_size = std::mem::size_of_val(&sid) as u32;
     let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `sid` is 68 bytes (SECURITY_MAX_SID_SIZE) and `sid_size` says so;
+    // `name` is NUL-terminated; out-pointers are valid locals; `dacl` points into
+    // `descriptor`, which is freed only after SetEntriesInAclW has read it.
     unsafe {
         assert_ne!(
             CreateWellKnownSid(
