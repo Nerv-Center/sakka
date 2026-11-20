@@ -653,11 +653,13 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /**
    * Makes heading or quote `block` a plain paragraph, for Backspace at the start of the document and
-   * the Paragraph style. The writer's selection, when given, stays on the same text.
+   * the Paragraph style. The writer's selection, when given, stays on the same text. A stale refusal
+   * stays silent as for range edits, so the next key can retry.
    */
   function unstyle(block: number, writer?: RawSelection): boolean {
     if (destroyed || composition) return false
     const plan = planUnstyle(frame.projection, block, session.snapshot(), `visual-command:${++sequence}`)
+    if ('kind' in plan && plan.code === 'stale_revision') return false
     if (!('kind' in plan) && writer) plan.selectionAfter = { anchor: mapRawOffset(writer.anchor, plan.edits, 'after'), head: mapRawOffset(writer.head, plan.edits, 'after'), affinity: writer.affinity }
     return transactOutside(plan)
   }

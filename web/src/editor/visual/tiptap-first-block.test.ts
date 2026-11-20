@@ -64,6 +64,17 @@ describe('Backspace at the start of a styled first block', () => {
     expect(drawn(editor)).toEqual(['paragraph', 'paragraph'])
     expect(rejected).not.toHaveBeenCalled()
   })
+  it('stays silent and changes nothing when the parse of a newer source has not arrived', () => {
+    const { editor, session, body, rejected } = open('== Title')
+    editor.view.dispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)))
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: { from: 8, to: 8 }, expected: '', insert: '\n\nnext' }],
+      selection: { anchor: 8, head: 8, affinity: 'after' }, selectionAfter: { anchor: 8, head: 8, affinity: 'after' }, historyGroup: 'source' })
+    // The key arrives before the view has the new parse, which the writing view's handler still sees.
+    const event = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })
+    expect(editor.view.someProp('handleKeyDown', handle => handle(editor.view, event))).toBe(true)
+    expect(body()).toBe('== Title\n\nnext')
+    expect(rejected).not.toHaveBeenCalled()
+  })
   it('leaves a plain first paragraph as it is', () => {
     const { editor, body, rejected } = open('plain')
     backspaceAtStart(editor)
