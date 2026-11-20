@@ -37,3 +37,21 @@
  /// The file system watch request for the client.
  /// This is used to watch the file content from the client.
  #[derive(Debug, Serialize, Deserialize)]
+--- a/crates/tinymist/src/lsp/init.rs
++++ b/crates/tinymist/src/lsp/init.rs
+@@ -1,4 +1,3 @@
+-use lsp_types::*;
+ use serde_json::json;
+ 
+ use super::*;
+--- a/crates/tinymist/src/server.rs
++++ b/crates/tinymist/src/server.rs
+@@ -20,7 +20,7 @@
+ use crate::project::{EntryResolver, LspInterrupt, ProjectInsId, ProjectState};
+ use crate::task::FormatTask;
+ use crate::vfs::notify::NotifyMessage;
+-use crate::{lsp::init::*, *};
++use crate::*;
+ 
+ #[cfg(feature = "lock")]
+ use crate::route::ProjectRouteState;
