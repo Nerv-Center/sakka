@@ -34,6 +34,19 @@
     "openTypst": "Open Typst",
     "documentBody": "Document body"
   },
+  "held": {
+    "notApplied": "Last edits not applied.",
+    "showText": "Show text",
+    "dismiss": "Dismiss",
+    "title": "Edits not applied",
+    "close": "Close edits not applied",
+    "text": "Text not applied",
+    "other": "Also not applied: {n} other edit, such as Enter or a toolbar command. | Also not applied: {n} other edits, such as Enter or a toolbar command.",
+    "closeButton": "Close",
+    "copy": "Copy text",
+    "copied": "Copied",
+    "copyFailed": "Copy failed. Select the text to copy it."
+  },
   "link": {
     "title": "Insert link",
     "close": "Close insert link",

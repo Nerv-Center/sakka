@@ -32,7 +32,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
 }))
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
-const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads'], setup(_, { expose }) {
+const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads', 'held', 'discarded'], setup(_, { expose }) {
   expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
@@ -807,5 +807,92 @@ describe('a toolbar command sent while the writing view waits for a parse', () =
       await flushPromises()
     }
     expect(session.snapshot().document.body).toBe('First\n\n#line(length: 100%)\nxSecond!')
+  })
+})
+
+it('passes on whether input sent while the writing view waits for a parse is held', () => {
+  const wrapper = mountEditor()
+  wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('held', true)
+  expect(wrapper.emitted('held')).toEqual([[true]])
+})
+
+describe('input dropped while the writing view waited for a parse', () => {
+  const drop = async (wrapper: VueWrapper, text: string, other: number) => {
+    wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('discarded', { text, other }); await flushPromises()
+  }
+  const button = (wrapper: VueWrapper, name: string) => wrapper.findAll('button').find(found => found.text() === name)
+  it('says so in one line and shows the text in a dialog', async () => {
+    const wrapper = mountEditor()
+    await drop(wrapper, 'one two', 2)
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toBe('Last edits not applied.Show textDismiss')
+    await button(wrapper, 'Show text')!.trigger('click')
+    const dialog = wrapper.get('dialog')
+    expect(dialog.get('h2').text()).toBe('Edits not applied')
+    const text = dialog.get('textarea').element
+    expect(text.value).toBe('one two')
+    expect(text.readOnly).toBe(true)
+    expect(dialog.text()).toContain('Also not applied: 2 other edits, such as Enter or a toolbar command.')
+  })
+  it('copies the text and says it was copied', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    try {
+      const wrapper = mountEditor()
+      await drop(wrapper, 'one two', 0)
+      await button(wrapper, 'Show text')!.trigger('click')
+      expect(wrapper.get('dialog').text()).not.toContain('Also not applied')
+      await button(wrapper, 'Copy text')!.trigger('click'); await flushPromises()
+      expect(writeText).toHaveBeenCalledWith('one two')
+      expect(button(wrapper, 'Copied')).toBeDefined()
+    } finally { vi.unstubAllGlobals() }
+  })
+  it('says the copy failed when the browser refuses it', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async () => { throw new Error('denied') } } })
+    try {
+      const wrapper = mountEditor()
+      await drop(wrapper, 'one two', 0)
+      await button(wrapper, 'Show text')!.trigger('click')
+      await button(wrapper, 'Copy text')!.trigger('click'); await flushPromises()
+      expect(wrapper.get('dialog [role="alert"]').text()).toBe('Copy failed. Select the text to copy it.')
+      expect(button(wrapper, 'Copied')).toBeUndefined()
+    } finally { vi.unstubAllGlobals() }
+  })
+  it('offers no text to show when only keys or commands were dropped', async () => {
+    const wrapper = mountEditor()
+    await drop(wrapper, '', 3)
+    expect(wrapper.get('[role="alert"]').text()).toBe('Last edits not applied.Dismiss')
+  })
+  it('removes the notice and its text on Dismiss', async () => {
+    const wrapper = mountEditor()
+    await drop(wrapper, 'one two', 0)
+    await button(wrapper, 'Dismiss')!.trigger('click')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+  it('gives way to a later notice', async () => {
+    const wrapper = mountEditor()
+    await drop(wrapper, 'one two', 0)
+    wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('editRejected', { kind: 'rejected', code: 'unsupported_edit' }); await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('This change needs Typst source. Open Typst to edit it.')
+  })
+  it('shows the text the writing view dropped when its parse cannot be edited there', async () => {
+    const body = 'First\n\nSecond'
+    parsed.projection = parseBody(body)
+    const wrapper = mountEditor({}, { body, visual: true })
+    await flushPromises()
+    const session = wrapper.props('session') as SourceSession
+    expect(wrapper.findComponent(VisualDocument).vm.restoreSelection({ anchor: 7, head: 7, affinity: 'after' })).toBe(true)
+    const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+    toolbar.vm.$emit('remember'); toolbar.vm.$emit('command', 'ul'); await flushPromises()
+    for (const data of 'one') wrapper.get('[contenteditable]').element.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data, bubbles: true, cancelable: true }))
+    expect(wrapper.emitted('held')).toEqual([[true]])
+    const revision = session.snapshot().revision
+    parsed.current!.value = { revision, mode: 'source', byteLength: 16, nodes: [], diagnostics: [] }; await flushPromises()
+    expect(wrapper.emitted('held')).toEqual([[true], [false]])
+    expect(wrapper.get('[role="alert"]').text()).toBe('Last edits not applied.Show textDismiss')
+    await wrapper.findAll('button').find(found => found.text() === 'Show text')!.trigger('click')
+    expect(wrapper.get('dialog').get('textarea').element.value).toBe('one')
+    expect(session.snapshot().document.body).toBe('First\n\n- Second')
   })
 })

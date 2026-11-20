@@ -14,6 +14,7 @@ import type { ByteRange, Projection, TableCommand, ImportProvenance } from '../.
 import type { MediaInsert } from '../../editor/visual/media-insert'
 import type { MediaChange } from '../../editor/visual/media-edit'
 import type { SourceCommand } from '../../editor/visual/source-commands'
+import type { Discarded } from '../../editor/visual/held-input'
 import { createUploadQueue, uploadableFiles, uploadNames, type UploadQueue, type UploadSlot } from '../../editor/visual/media-uploads'
 import { dropBoundary, uploadPlugin, uploadPluginKey, type UploadView } from '../../editor/visual/tiptap-upload-view'
 import type { EditorView } from '@tiptap/pm/view'
@@ -26,7 +27,11 @@ const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [err
   /** The style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
   blockStyle: [style: string]
   /** How many dropped, pasted or chosen files are still uploading; leaving the page stops them. */
-  pendingUploads: [count: number] }>()
+  pendingUploads: [count: number]
+  /** Whether input sent while the view waits for a parse is held. */
+  held: [held: boolean]
+  /** Held input dropped unapplied because the parse that arrived cannot be edited here. */
+  discarded: [discarded: Discarded] }>()
 const { t, locale } = useWritingEditorI18n()
 const labels = writingViewLabels(t, () => locale.value)
 const editor = shallowRef<Editor>(), composing = ref(false)
@@ -183,6 +188,8 @@ function attach() {
   const attached = attachVisualEditor(editor.value, session, () => props.session === session ? props.projection : projection, {
     onRejected: error => emit('editRejected', error),
     onCompositionChange: active => { composing.value = active },
+    onHeldChange: held => emit('held', held),
+    onDiscarded: discarded => emit('discarded', discarded),
     pasteMode: () => props.pasteMode,
     onPasteFiles: (files, at, html) => addFiles(files, at, 'paste', html),
   })

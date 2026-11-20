@@ -61,9 +61,10 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   let revision = session.snapshot().revision, parsedRevision = frame.projection.revision
   // The caret the session's last change left.
   let lastSelection: RawSelection | undefined
-  // Input that waits for a parse; the step that runs now; whether that step was held again; whether held steps run.
+  // Input that waits for a parse; the step that runs now; whether that step was held again; whether held steps run;
+  // whether the host was last told that input is held.
   const held = createHeldInput()
-  let running: HeldStep | undefined, deferred = false, replaying = false
+  let running: HeldStep | undefined, deferred = false, replaying = false, heldReported = false
   // Projections with an empty paragraph shown at a gap caret, which the body does not hold; they are never cached.
   const openings = new WeakSet<Projection>()
   // The edits of the session's changes after the installed frame's revision, in order.
@@ -73,7 +74,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function release() {
     if (isCurrent()) for (const resolve of behind.splice(0)) resolve()
     if (!composition && !held.size) for (const resolve of flushers.splice(0)) resolve()
+    reportHeld()
   }
+  function reportHeld() { if (heldReported !== held.size > 0) options.onHeldChange?.(heldReported = held.size > 0) }
   const report = (code: EditRejected['code']) => options.onRejected?.({ kind: 'rejected', revision, code })
   /**
    * A refusal of an edit. Refused as stale while a parse is still to come, the step that made it is held until that
@@ -82,7 +85,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   function refuse(error: EditRejected, silent = false): void {
     if (error.code === 'stale_revision' && running && parsedRevision !== revision) {
       // A step that runs again stays first in the queue.
-      if (!deferred && !replaying) held.push(running)
+      if (!deferred && !replaying) { held.push(running); reportHeld() }
       deferred = true
       return
     }
@@ -90,7 +93,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /** Holds `step` until the view can take it; past the queue's limits it is refused and reported. */
   function hold(step: HeldStep): boolean {
-    if (held.push(step)) return true
+    if (held.push(step)) { reportHeld(); return true }
     report('limit')
     return false
   }
@@ -635,7 +638,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if (!restoreRaw(held.place(at))) { report('unsupported_edit'); return false }
       return run({ kind: 'link', href })
     }
-    held.insert(replaying ? 1 : 0, { kind: 'call', run: linkText })
+    held.insert(replaying ? 1 : 0, { kind: 'call', run: linkText }); reportHeld()
     return true
   }
   function tableSelection(block?: number): TableSelection | undefined {
@@ -982,7 +985,7 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       destroyed = true; if (endTimer) clearTimeout(endTimer)
       composition = undefined; unsubscribe(); cache.length = 0
       view.setProps({ dispatchTransaction: originalDispatch, handleDOMEvents: originalEvents, handleKeyDown: originalKeydown, handleKeyPress: originalKeypress })
-      held.discard()
+      held.discard(); reportHeld()
       for (const resolve of [...waiters.splice(0), ...behind.splice(0), ...flushers.splice(0)]) resolve()
       session.closeHistoryGroup()
     },

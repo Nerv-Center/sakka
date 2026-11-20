@@ -136,3 +136,52 @@ test('arrows, Home and End between typed text move the caret as they were presse
   expect(live).toBe('First\n\n- ZaXbSecondY')
   expect(held).toBe(live)
 })
+
+/**
+ * A post opened on 'First\n\nSecond' with the caret at the start of Second, whose parser's replies are held from
+ * then on, after Bulleted list: what is typed next waits for the parse of the new list.
+ */
+async function openHeld(page: Page) {
+  await routeEditorApi(page, createDocumentStore()); await gateSyntaxReplies(page)
+  await open(page, 'First\n\nSecond'); await at('Second', 'Home')(page); await caughtUp(page)
+  await page.evaluate(() => { (window as FixtureWindow).syntaxGate.holding = true })
+  await toolbar('Bulleted list')(page)
+}
+test('the footer shows Applying edits while typed text waits for a parse, amber from 3 s', async ({ browser }) => {
+  const context = await browser.newContext(), page = await context.newPage()
+  try {
+    await openHeld(page); await page.keyboard.type('one')
+    const status = page.locator('footer.editor-status').getByRole('status'), spinner = status.locator('.spinner')
+    await expect(status).toHaveText('Applying edits')
+    await expect(spinner).not.toHaveClass(/slow/)
+    await expect(spinner).toHaveClass(/slow/)
+    expect(await spinner.evaluate(element => getComputedStyle(element).borderTopColor)).toBe('rgb(154, 111, 30)')
+    await page.evaluate(() => (window as FixtureWindow).syntaxGate.release())
+    await expect(status).toHaveCount(0)
+    await caughtUp(page)
+    expect(await source(page)).toBe('First\n\n- oneSecond')
+  } finally { await context.close() }
+})
+test('text dropped when the parser gives up can be read and copied from Show text', async ({ browser }) => {
+  test.slow() // the parser gives up on a request after 10 s
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage()
+  try {
+    await openHeld(page)
+    await page.keyboard.type('one'); await page.keyboard.press('Enter'); await page.keyboard.type('two')
+    const alert = page.getByRole('alert').filter({ hasText: 'Last edits not applied.' })
+    await expect(alert).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('footer.editor-status').getByRole('status')).toHaveCount(0)
+    await alert.getByRole('button', { name: 'Show text' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edits not applied' })
+    await expect(dialog.getByRole('textbox', { name: 'Text not applied' })).toHaveValue('one two')
+    await expect(dialog).toContainText('Also not applied: 1 other edit, such as Enter or a toolbar command.')
+    await dialog.getByRole('button', { name: 'Copy text' }).click()
+    await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('one two')
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await alert.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(alert).toHaveCount(0)
+    expect(await source(page)).toBe('First\n\n- Second')
+  } finally { await context.close() }
+})

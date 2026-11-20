@@ -35,6 +35,7 @@
     "signedOut": "You are signed out. Sign in again to save.",
     "loading": "Loading draft…",
     "wordCount": "{n} word | {n} words",
+    "applyingEdits": "Applying edits",
     "format": "Typst document",
     "versions": "Versions"
   },

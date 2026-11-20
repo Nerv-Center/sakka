@@ -129,6 +129,25 @@ describe('input sent while the writing view waits for a parse', () => {
     expect(done).toBe(true)
     expect(fixed.body()).toBe('First\n\n- oneSecond')
   })
+  it('reports when input starts waiting and once it has all been applied', () => {
+    const held = vi.fn()
+    const fixed = open('First\n\nSecond', { onHeldChange: held })
+    fixed.bridge.restoreSelection(caret(7))
+    command('ul')(fixed)
+    expect(held).not.toHaveBeenCalled()
+    typeKeys(fixed.editor, 'one'); press(fixed.editor, 'Enter')
+    expect(held.mock.calls).toEqual([[true]])
+    settle(fixed)
+    expect(held.mock.calls).toEqual([[true], [false]])
+  })
+  it('reports no input waiting once it is destroyed with input held', () => {
+    const held = vi.fn()
+    const fixed = open('First\n\nSecond', { onHeldChange: held })
+    fixed.bridge.restoreSelection(caret(7))
+    command('ul')(fixed); typeKeys(fixed.editor, 'one')
+    fixed.bridge.destroy()
+    expect(held.mock.calls).toEqual([[true], [false]])
+  })
 })
 
 describe('compositions and held input', () => {
@@ -165,13 +184,14 @@ describe('compositions and held input', () => {
 
 describe('a parse that fails while input is held', () => {
   it('reports the held text and the other edits, and applies none of them', () => {
-    const discarded = vi.fn()
-    const fixed = open('First\n\nSecond', { onDiscarded: discarded })
+    const discarded = vi.fn(), held = vi.fn()
+    const fixed = open('First\n\nSecond', { onDiscarded: discarded, onHeldChange: held })
     fixed.bridge.restoreSelection(caret(7))
     command('ul')(fixed); typeKeys(fixed.editor, 'one'); press(fixed.editor, 'Enter'); typeKeys(fixed.editor, 'two')
     const revision = fixed.session.snapshot().revision
     fixed.parse({ revision, mode: 'source', byteLength: 16, nodes: [], diagnostics: [] })
     expect(discarded).toHaveBeenCalledWith({ text: 'one two', other: 1 })
+    expect(held.mock.calls).toEqual([[true], [false]])
     expect(fixed.body()).toBe('First\n\n- Second')
     expect(fixed.editor.isEditable).toBe(false)
   })

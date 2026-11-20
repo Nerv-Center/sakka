@@ -224,3 +224,13 @@ it.each([
   expect(notice(wrapper)).toContain(text)
   expect(wrapper.emitted('restored')).toBeUndefined()
 })
+
+it('shows in the footer while the writing view holds input for a parse', async () => {
+  const { wrapper } = await mountEditor(markRaw(publishedState(false)))
+  const status = () => wrapper.get('footer.editor-status').findComponent({ name: 'ApplyingEditsStatus' })
+  expect(status().props('held')).toBe(false)
+  wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('held', true); await flushPromises()
+  expect(status().props('held')).toBe(true)
+  wrapper.findComponent({ name: 'WritingEditor' }).vm.$emit('held', false); await flushPromises()
+  expect(status().props('held')).toBe(false)
+})

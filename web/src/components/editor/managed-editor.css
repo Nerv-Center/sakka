@@ -20,6 +20,8 @@
 .managed-editor .save-status > [class^="i-carbon-"] { flex: none; width: 14px; height: 14px; }
 .managed-editor .spinner { flex: none; width: 11px; height: 11px; border: 1.5px solid var(--admin-border); border-top-color: var(--admin-accent); border-radius: 50%; animation: managed-spin .8s linear infinite; }
 @keyframes managed-spin { to { transform: rotate(360deg); } }
+.managed-editor .editor-status .applying-edits { display: inline-flex; align-items: center; gap: 6px; color: var(--admin-fg); white-space: nowrap; }
+.managed-editor .spinner.slow { border-top-color: var(--admin-warning-strong); border-right-color: var(--admin-warning-strong); }
 .managed-editor .document-actions button, .managed-editor .editor-notice button, .managed-editor .projection-status button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 36px; padding: 7px 13px; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: 500 12px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
 .managed-editor .document-actions button span { width: 15px; height: 15px; }
 .managed-editor .document-actions button.primary { border-color: var(--admin-accent); background: var(--admin-accent); color: var(--admin-accent-fg); }
@@ -32,6 +34,7 @@
 .managed-editor .editor-status button { margin-left: auto; border: 0; padding: 0 5px; min-height: 24px; background: transparent; color: var(--admin-accent); font: inherit; cursor: pointer; }
 .managed-editor .editor-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 26px; border-bottom: 1px solid var(--admin-border); background: var(--admin-accent-soft); font-size: 12px; }
 .managed-editor .editor-notice details { flex-basis: 100%; }
+.managed-editor .editor-notice .notice-warning { flex: none; width: 14px; height: 14px; color: var(--admin-danger); }
 .managed-editor .editor-notice details p { margin: 4px 0; overflow-wrap: anywhere; }
 .managed-editor .loading-document { flex: 1; width: 100%; max-width: 820px; margin: 0 auto; padding: 55px 56px; }
 .managed-editor .loading-document p { color: var(--admin-muted); }
@@ -51,10 +54,16 @@
   .managed-editor .save-status:not(.err) { display: none; }
   .managed-editor .document-actions button, .managed-editor .editor-notice button, .managed-editor .projection-status button, .managed-editor .editor-status button { min-height: 44px; }
   .managed-editor .editor-status { gap: 14px; padding-inline: 16px; min-height: 44px; }
-  .managed-editor .editor-status > span:nth-child(2) { display: none; }
+  .managed-editor .editor-status .format { display: none; }
   .managed-editor .editor-notice { padding: 8px 16px; }
   .managed-editor .loading-document { padding: 30px 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .managed-editor *, .managed-editor *::before, .managed-editor *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .managed-editor *, .managed-editor *::before, .managed-editor *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+  /* A stopped ring reads as an icon; the wait for a parse slows instead, so it still shows that work goes on. */
+  .managed-editor .applying-edits .spinner { animation: managed-spin 2.4s linear infinite !important; }
+}
 .managed-dialog dl.address-change > div { display: grid; gap: 2px; }
 .managed-dialog dl.address-change dd { font: 12px/1.5 ui-monospace, monospace; }
+.managed-dialog .held-text { width: 100%; height: calc(6 * 1.5em + 20px); resize: none; }
+.managed-dialog .held-other { margin: 12px 0 0; color: var(--admin-muted); }
