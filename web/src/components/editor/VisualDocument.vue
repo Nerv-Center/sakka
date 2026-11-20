@@ -26,7 +26,9 @@ const emit = defineEmits<{ requestSource: [range: ByteRange]; editRejected: [err
   /** The style of the block holding the caret: 'paragraph', 'h1' to 'h3', or '' for any other selection. */
   blockStyle: [style: string]
   /** How many dropped, pasted or chosen files are still uploading; leaving the page stops them. */
-  pendingUploads: [count: number] }>()
+  pendingUploads: [count: number]
+  /** Whether input sent while the view waits for a parse is held. */
+  held: [held: boolean] }>()
 const { t, locale } = useWritingEditorI18n()
 const labels = writingViewLabels(t, () => locale.value)
 const editor = shallowRef<Editor>(), composing = ref(false)
@@ -183,6 +185,7 @@ function attach() {
   const attached = attachVisualEditor(editor.value, session, () => props.session === session ? props.projection : projection, {
     onRejected: error => emit('editRejected', error),
     onCompositionChange: active => { composing.value = active },
+    onHeldChange: held => emit('held', held),
     pasteMode: () => props.pasteMode,
     onPasteFiles: (files, at, html) => addFiles(files, at, 'paste', html),
   })

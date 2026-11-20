@@ -27,6 +27,7 @@ import { visibilityKey } from './visibility-name'
 import { HttpError } from '../../api/http-error'
 import { keepPageOpenWhenSignedOut } from '../../api/http-request'
 import WritingEditor from './WritingEditor.vue'
+import ApplyingEditsStatus from './ApplyingEditsStatus.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
@@ -88,6 +89,8 @@ const pendingMove = shallowRef<{ from: AddressInput; to: AddressInput; metadata:
 const operationBlocked = computed(() => !!actions.value?.busy.value || !!actions.value?.removing.value || operationBusy.value || signedOut.value)
 /** Files still uploading into the text: publishing now would leave them out, and leaving the page stops them. */
 const uploading = ref(0)
+/** Whether the writing view holds input sent while it waits for a parse. */
+const held = ref(false)
 const blocked = computed(() => !!owner.value?.busy.value || operationBlocked.value)
 /** Publishing and scheduling also wait for uploads, so the published post has every file. */
 const publishHeld = computed(() => blocked.value || uploading.value > 0)
@@ -605,7 +608,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <section class="managed-shell">
       <PostPageHeader :space-name="spaceName" :save-state="headerState" :primary-label="published ? 'publish_changes' : 'publish_now'" :primary-disabled="!owner || publishHeld || nothingToPublish" :blocked="!owner || blocked"
         :status="postStatus" :status-busy="operationBlocked" @save="save(!!owner?.pendingSave.value)" @retry="save(!!owner?.pendingSave.value)" @sign-in="signIn" @publish="startPublish" @view-changes="compare('draft')" @discard-changes="discardChanges" />
-      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
+      <WritingEditor v-if="!loading && !loadError && owner && document && preview" ref="writing" :session="owner.session" :preview="preview" :media="media" :lsp="languageServer" :table-refresh-states="refresh?.states.value" :paste-mode="pasteMode" @save="save()" @pending-uploads="count => uploading = count" @held="value => held = value" @request-table-refresh="id => refresh?.refresh(id)" @request-table-source="tableSource">
         <template #notices>
           <ManagedEditorNotice v-bind="notice" @versions="openVersions" @keep="resolveConflict" @retry="actions?.retry()" @discard="discardRestored" />
           <div v-if="outsideChange" class="editor-notice" role="status">
@@ -622,7 +625,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
         <div v-if="loading" class="loading-document" aria-busy="true"><p role="status">{{ t('status.loading') }}</p><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton"></div></div>
         <p v-else-if="loadError" class="loading-document" role="alert">{{ say(loadError.key, loadError.detail) }}</p>
       </template>
-      <footer class="editor-status"><span>{{ t('status.wordCount', words) }}</span><span>{{ t('status.format') }}</span><button v-if="owner?.saved.value" :disabled="signedOut" @click="openVersions">{{ t('status.versions') }}</button></footer>
+      <footer class="editor-status"><ApplyingEditsStatus :held="held" /><span>{{ t('status.wordCount', words) }}</span><span class="format">{{ t('status.format') }}</span><button v-if="owner?.saved.value" :disabled="signedOut" @click="openVersions">{{ t('status.versions') }}</button></footer>
     </section>
     <ManagedArticleSettings v-if="modal === 'settings' && document && owner" :metadata="document.metadata" :slug="addressSlug" :category="settingsCategory" :categories="categories" :schedule="owner.saved.value?.schedule ?? null" :saved="!!owner.saved.value" :busy="blocked"
       :status="postStatus ?? null" :version-counts="versionCounts" :media="media" :default-license="defaultLicense" :space="space"

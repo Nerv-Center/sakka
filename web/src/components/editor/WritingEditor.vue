@@ -24,7 +24,9 @@ import ImageControls from './ImageControls.vue'
 import PreviewFrame from './PreviewFrame.vue'
 
 const props = withDefaults(defineProps<{ session: SourceSession; preview: EditorPreview; media: EditorMediaOperations; lsp?: LspConfig; tableRefreshStates?: Record<string, TableRefreshState>; disabled?: boolean; pasteMode?: PasteMode }>(), { pasteMode: 'formatted' })
-const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string]; pendingUploads: [count: number] }>()
+const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; requestTableSource: [bindingId: string]; pendingUploads: [count: number]
+  /** Whether input sent while the writing view waits for a parse is held. */
+  held: [held: boolean] }>()
 const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
 const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'replace' | 'video' | 'link' | 'preview'>(null), notice = ref('')
@@ -253,7 +255,7 @@ defineExpose({ selection, settled: flushed, composing, undo: () => { void comman
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" @held="held => emit('held', held)" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="sourceSelection" @rejected="editRejected" @save="emit('save')" />
     </div>

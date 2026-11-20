@@ -69,4 +69,6 @@ export type VisualEditorOptions = { onRejected?: (error: EditRejected) => void; 
   /** Files pasted as files, and the raw offset after the block holding the caret, where they go. */
   onPasteFiles?: (files: File[], at: number, html: string) => void
   /** Held input dropped unapplied because the parse that arrived cannot be edited in this view. */
-  onDiscarded?: (discarded: Discarded) => void }
+  onDiscarded?: (discarded: Discarded) => void
+  /** True once input is held, false once none is: it was all applied, refused or dropped, or the view was destroyed. */
+  onHeldChange?: (held: boolean) => void }

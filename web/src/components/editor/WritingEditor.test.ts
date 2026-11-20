@@ -32,7 +32,7 @@ vi.mock('../../composables/visual-post/projection', () => ({
 }))
 
 // The writing surfaces are replaced by stubs that expose the calls the editor makes on them.
-const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads'], setup(_, { expose }) {
+const surface = (name: string) => defineComponent({ name, inheritAttrs: false, emits: ['save', 'editRejected', 'rejected', 'selection', 'pendingUploads', 'held'], setup(_, { expose }) {
   expose({ settled: async () => {}, current: async () => {}, flushed: async () => {}, composing: () => false, selection: () => undefined, restoreSelection: () => true, caretLine: () => '', focus() {} })
   return () => h('div', { class: `${name}-stub` })
 } })
@@ -808,4 +808,10 @@ describe('a toolbar command sent while the writing view waits for a parse', () =
     }
     expect(session.snapshot().document.body).toBe('First\n\n#line(length: 100%)\nxSecond!')
   })
+})
+
+it('passes on whether input sent while the writing view waits for a parse is held', () => {
+  const wrapper = mountEditor()
+  wrapper.findComponent({ name: 'VisualDocument' }).vm.$emit('held', true)
+  expect(wrapper.emitted('held')).toEqual([[true]])
 })
