@@ -210,7 +210,7 @@ async fn schedule_dispatch_waits_for_the_space_before_locking_the_post() {
     let holder = hold_news(&p).await;
     let dispatch_pool = p.clone();
     let running = tokio::spawn(async move {
-        crate::post_schedules::dispatch_due_posts(&dispatch_pool, chrono::Utc::now()).await
+        crate::post_schedules::dispatch_due_posts(&dispatch_pool, sakka_content::dates::now()).await
     });
     wait_until_blocked_by(&p, holder.pid).await;
     let locked_post_first = head_is_locked(&p, &target.post).await;

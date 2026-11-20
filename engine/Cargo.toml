@@ -51,6 +51,7 @@ toml               = { workspace = true }
 walkdir            = "2"
 slug               = "0.1"
 chrono             = { workspace = true }
+jiff               = { workspace = true }
 anyhow             = { workspace = true }
 regex              = { workspace = true }
 zeroize            = { workspace = true, features = ["derive"] }
