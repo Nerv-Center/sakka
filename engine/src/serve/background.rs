@@ -77,7 +77,8 @@ pub(super) fn start(
                     );
                 }
                 if let Err(e) =
-                    db::investigations::cleanup(&cleanup_pool, chrono::Utc::now().timestamp()).await
+                    db::investigations::cleanup(&cleanup_pool, sakka_content::dates::now_seconds())
+                        .await
                 {
                     tracing::warn!("Investigation cleanup error: {e}");
                 }

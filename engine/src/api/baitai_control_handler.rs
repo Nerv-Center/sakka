@@ -752,7 +752,7 @@ mod tests {
         let cap = dl
             .strip_prefix("/media-cap/")
             .expect("relative media-cap ref");
-        let now = chrono::Utc::now().timestamp() as u64;
+        let now = sakka_content::dates::now_seconds() as u64;
         let payload =
             sakka_auth::media_cap::validate_media_cap(state.share_secret.as_bytes(), cap, now)
                 .expect("cap must validate");

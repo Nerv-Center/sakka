@@ -233,7 +233,7 @@ pub async fn register_finish(
 
     let cred_id_hex = sakka_db::passkeys::cred_id_to_hex(passkey.cred_id().as_ref());
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()))?;
     let row_id = insert_verified_passkey(

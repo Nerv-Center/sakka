@@ -133,7 +133,7 @@ async fn render(
         &space,
         &target,
         &document.table_sources,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await
     .map_err(store::DocumentError::from)?;

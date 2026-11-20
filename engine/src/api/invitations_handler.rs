@@ -323,7 +323,7 @@ pub async fn create(
     let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
     let token_hash = sha256_hex(&raw_token);
 
-    let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
+    let expires_at = sakka_content::dates::now_seconds() + ttl_secs;
 
     create_with_current_credential(
         &state,
@@ -411,7 +411,7 @@ pub async fn create_for_space(
 
     let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
     let token_hash = sha256_hex(&raw_token);
-    let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
+    let expires_at = sakka_content::dates::now_seconds() + ttl_secs;
 
     create_with_current_credential(
         &state,
@@ -511,7 +511,7 @@ pub async fn list_for_space(
         sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
     // Compute counts from the already-fetched, space-scoped rows so the space
     // tab shows counts for this space only — not the instance-wide total.
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let counts = sakka_db::invitations::StatusCounts {
         active: rows
             .iter()

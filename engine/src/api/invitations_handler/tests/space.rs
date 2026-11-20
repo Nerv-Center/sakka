@@ -202,7 +202,7 @@ async fn space_create_clamps_max_uses_and_ttl_to_caps() {
         .await
         .unwrap();
 
-    let before = chrono::Utc::now().timestamp();
+    let before = sakka_content::dates::now_seconds();
     let Json(resp) = create_for_space(
         State(state.clone()),
         Extension(member_user(sa)),
@@ -255,7 +255,7 @@ async fn space_invitation_with_a_huge_stored_lifetime_gets_the_cap() {
         .await
         .unwrap();
 
-    let before = chrono::Utc::now().timestamp();
+    let before = sakka_content::dates::now_seconds();
     let Json(resp) = create_for_space(
         State(state.clone()),
         Extension(member_user(sa)),
@@ -274,7 +274,7 @@ async fn space_invitation_with_a_huge_stored_lifetime_gets_the_cap() {
     )
     .await
     .unwrap();
-    let after = chrono::Utc::now().timestamp();
+    let after = sakka_content::dates::now_seconds();
 
     let cap = 48 * 3600;
     assert!(

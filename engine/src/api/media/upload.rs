@@ -174,7 +174,7 @@ pub async fn upload(
             drop(permit);
             continue;
         }
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
         let media_row = sakka_db::media::MediaRow {

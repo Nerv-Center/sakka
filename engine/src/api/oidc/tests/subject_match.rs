@@ -26,7 +26,7 @@ async fn mismatched_userinfo_subject_cannot_sign_in_as_linked_administrator() {
                             "sub": subject,
                             "aud": "client",
                             "nonce": nonce,
-                            "exp": chrono::Utc::now().timestamp() + 3600,
+                            "exp": sakka_content::dates::now_seconds() + 3600,
                         });
                         let id_token = format!(
                             "e30.{}.signature",

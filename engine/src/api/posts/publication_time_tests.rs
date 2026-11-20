@@ -76,3 +76,12 @@ async fn publication_time_create_update_and_reject_invalid_without_writes() {
     assert_eq!(result.err().unwrap().0, axum::http::StatusCode::BAD_REQUEST);
     assert!(!tmp.path().join("content/docs/general/bad.typ").exists());
 }
+
+#[test]
+fn indexed_far_future_publish_at_is_future() {
+    assert!(is_future_publish_at(Some("9999-12-31T00:00:00Z")));
+    assert!(is_future_publish_at(Some("9999-12-31T23:59:60.5-23:59")));
+    assert!(!is_future_publish_at(Some("2000-01-01T00:00:00Z")));
+    assert!(!is_future_publish_at(Some("garbage")));
+    assert!(!is_future_publish_at(None));
+}

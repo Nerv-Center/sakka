@@ -165,7 +165,7 @@ pub async fn create(
         )));
     }
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let row = sakka_db::git_remotes::GitRemoteRow {
         codename: payload.codename.clone(),
         remote_url: payload.remote_url,
@@ -235,7 +235,7 @@ pub async fn update(
     if let Some(token) = payload.token {
         row.token = token;
     }
-    row.updated_at = chrono::Utc::now().timestamp();
+    row.updated_at = sakka_content::dates::now_seconds();
 
     let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
     writer.update(&codename, &row).await?;

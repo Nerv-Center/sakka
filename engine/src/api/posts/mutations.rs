@@ -142,7 +142,7 @@ pub async fn create(
         let today = payload
             .date
             .clone()
-            .unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+            .unwrap_or_else(sakka_content::dates::local_today);
         validate_publication_date(&today)?;
         let tags = payload.tags.unwrap_or_default();
         let draft = payload.draft.unwrap_or(true);
@@ -602,7 +602,7 @@ pub(crate) async fn record_contributor(
             &identity,
             Some(user.id),
             Some(&user.username),
-            chrono::Utc::now().timestamp(),
+            sakka_content::dates::now_seconds(),
         )
         .await
         {

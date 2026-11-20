@@ -87,7 +87,7 @@ pub(crate) async fn resolve(
     let status = store::file_status(
         metadata.draft,
         metadata.publish_at.as_deref(),
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     );
     Ok(PrivateJson(ResolvedPost::File {
         location,

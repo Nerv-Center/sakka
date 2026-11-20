@@ -121,7 +121,7 @@ async fn rewrite_records(
             &location,
             &updated,
             Some(user.id).filter(|id| *id != 0),
-            chrono::Utc::now().timestamp(),
+            sakka_content::dates::now_seconds(),
             FileEditSource::Request,
         )
         .await
