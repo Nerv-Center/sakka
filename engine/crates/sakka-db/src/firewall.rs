@@ -384,6 +384,8 @@ pub async fn log_block(
 ) -> Result<()> {
     #[cfg(feature = "sqlite")]
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    #[cfg(feature = "sqlite")]
+    let now = now.as_str();
     #[cfg(feature = "postgres")]
     let now = chrono::Utc::now().naive_utc();
     let delta = hits_delta as i64;
@@ -398,10 +400,10 @@ pub async fn log_block(
     ))
     .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
     .bind(delta)
-    .bind(&now)
-    .bind(&now)
+    .bind(now)
+    .bind(now)
     .bind(delta)
-    .bind(&now)
+    .bind(now)
     .execute(pool)
     .await?;
     Ok(())
@@ -418,7 +420,7 @@ pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u
     #[cfg(feature = "postgres")]
     let cutoff = cutoff.naive_utc();
     let result = sqlx::query(crate::sq("DELETE FROM connection_log WHERE last_seen < $1"))
-        .bind(&cutoff)
+        .bind(cutoff)
         .execute(pool)
         .await?;
     Ok(result.rows_affected())
