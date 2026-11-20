@@ -2,14 +2,15 @@
  * Plans Divider, Quote and Typst block with the caret in a list item, where writing the call at the
  * caret would put it inside the item and the writing view could only show it as Typst. The list
  * ends at that item instead: the block replaces an empty item, or goes after an item with text, on
- * lines of its own with a blank line on each side, so the items after it start a new list. Any other
- * command, a caret outside a list item, or an item that does not stand on lines of its own is left
- * to the caret planner. Nothing here applies an edit.
+ * lines of its own with a blank line on each side, so the items after it start a new list. At the
+ * end of the body an empty paragraph follows a Divider, to hold the caret. Any other command, a
+ * caret outside a list item, or an item that does not stand on lines of its own is left to the
+ * caret planner. Nothing here applies an edit.
  */
 import { TYPST_INSERTIONS } from '../typstInsertions'
 import { createCoordinates } from './source-coordinates'
 import { byteSize, rawBytes } from './raw-text'
-import { breaksAfter, breaksBefore } from './block-lines'
+import { afterBlock, breaksAfter, breaksBefore } from './block-lines'
 import type { DocumentTransaction, EditRejected, RawSelection, SourceSnapshot } from './document-types'
 import type { SourceCommand } from './source-commands'
 import type { EditableNode, Projection } from './types'
@@ -37,14 +38,15 @@ export function planListBlock(projection: Projection, command: SourceCommand, se
   const eol = createCoordinates(body).paragraphSeparator(start)
   if (typeof eol !== 'string') return reject('invalid_boundary')
   const marker = snippet.indexOf('$0'), block = snippet.replace('$0', '').replace(/(?:\r\n|\n|\r)+$/, '')
-  const caretIn = marker < 0 ? block.length : marker
   const empty = !item.text.trim()
   // An empty item gives its line to the block; an item with text keeps it and the block follows.
   const from = empty ? start : end, to = end
   const lead = empty ? eol.repeat(2 - breaksBefore(raw, from)) : eol.repeat(2)
-  const insert = lead + block + eol.repeat(2 - breaksAfter(raw, to))
+  // Quote and Typst block take the caret inside; after Divider it goes where afterBlock puts it.
+  const after = marker < 0 ? afterBlock(raw, to, eol) : undefined
+  const insert = lead + block + (after ? after.tail : eol.repeat(2 - breaksAfter(raw, to)))
   const expected = decoder.decode(raw.subarray(from, to))
-  const caret = from + byteSize(lead + block.slice(0, caretIn))
+  const caret = after ? from + byteSize(insert) + after.skip : from + byteSize(lead + block.slice(0, marker))
   return { baseRevision: snapshot.revision, origin: 'toolbar', edits: [{ range: { from, to }, expected, insert }], selection: { ...selection },
     selectionAfter: { anchor: caret, head: caret, affinity: 'after' }, historyGroup: `toolbar:list-block:${snapshot.revision}` }
 }
