@@ -432,7 +432,7 @@ pub async fn discoverable_post_keys_in_space(
     let mut restricted: Vec<(&String, &String)> = Vec::new();
     for (category, slug, visibility, draft) in posts {
         if *draft
-            || (!visibility.is_listed() && !(*visibility == PostVisibility::Unlisted && member))
+            || !(visibility.is_listed() || (*visibility == PostVisibility::Unlisted && member))
         {
             restricted.push((category, slug));
         } else {

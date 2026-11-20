@@ -591,7 +591,7 @@ pub(super) fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<
     // Walk all .html files in output and inject
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
-        if !entry.path().extension().is_some_and(|ext| ext == "html") {
+        if entry.path().extension().is_none_or(|ext| ext != "html") {
             continue;
         }
         let path = entry.path();
