@@ -238,6 +238,7 @@ just kill
 just test            # all
 just test engine     # cargo test --workspace
 just test web        # pnpm test
+just test editor-browser  # editor browser specs on fixture pages (Chromium)
 
 # Other recipes: just --list
 ```

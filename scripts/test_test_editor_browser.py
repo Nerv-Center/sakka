@@ -1,0 +1,136 @@
+"""The editor-browser scope builds its own fixtures, runs every fixture spec and removes the fixtures."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import _editor_browser
+
+SPECS = ["editor-syntax.spec.ts", "post-page-title.spec.ts"]
+
+
+def report(expected=1, flaky=0, skipped=0, unexpected=0, files=SPECS, errors=()):
+    return {"stats": {"expected": expected, "flaky": flaky, "skipped": skipped, "unexpected": unexpected},
+            "suites": [{"file": name} for name in files], "errors": list(errors)}
+
+
+class EditorBrowserRun(unittest.TestCase):
+    def run_scope(self, reports=None, parser_current=True, failing=None):
+        """Run the scope with every command recorded; Playwright writes the given reports in order."""
+        reports = list(reports if reports is not None else [report(), report(files=["post-page-title.spec.ts"])])
+        calls: list[tuple[list[str], dict]] = []
+
+        def run(command, cwd=None, env=None, **_):
+            calls.append((list(command), dict(env or {})))
+            if "playwright" in command and env and env.get("PLAYWRIGHT_JSON_OUTPUT_FILE") and reports:
+                Path(env["PLAYWRIGHT_JSON_OUTPUT_FILE"]).write_text(json.dumps(reports.pop(0)))
+            failed = failing is not None and len(calls) == failing
+            return subprocess.CompletedProcess(command, 1 if failed else 0)
+
+        with mock.patch.object(_editor_browser.subprocess, "run", side_effect=run), \
+                mock.patch.object(_editor_browser, "fixture_specs", return_value=SPECS), \
+                mock.patch.object(_editor_browser._editor_syntax, "assets_current", return_value=parser_current), \
+                mock.patch("builtins.print") as printed:
+            code = _editor_browser.run_editor_browser_tests()
+        output = "\n".join(" ".join(map(str, call.args)) for call in printed.call_args_list)
+        return code, calls, output
+
+    def test_builds_three_fixtures_then_runs_the_timing_tests_alone(self):
+        code, calls, _ = self.run_scope()
+        self.assertEqual(0, code)
+        commands = [command for command, _ in calls]
+        configs = [command[command.index("-c") + 1] for command in commands if "vite" in command]
+        self.assertEqual(["e2e/visual-writing-editor.vite.config.ts", "e2e/gateway-leave.vite.config.ts",
+                          "e2e/editor-syntax.vite.config.ts"], configs)
+        runs = [command for command in commands if "playwright" in command]
+        self.assertEqual(2, len(runs))
+        self.assertEqual(len(commands), 5)
+        for run in runs:
+            self.assertEqual(["e2e/" + name for name in SPECS], [arg for arg in run if arg.endswith(".spec.ts")])
+        self.assertIn("--grep-invert", runs[0])
+        self.assertEqual("@timing", runs[0][runs[0].index("--grep-invert") + 1])
+        self.assertEqual("@timing", runs[1][runs[1].index("--grep") + 1])
+        self.assertIn("--workers=1", runs[1])
+        self.assertNotIn("--workers=1", runs[0])
+
+    def test_fixtures_go_to_a_temporary_directory_that_is_removed(self):
+        code, calls, _ = self.run_scope()
+        self.assertEqual(0, code)
+        env = calls[-1][1]
+        managed, syntax = Path(env["SAKKA_MANAGED_EDITOR_FIXTURE"]), Path(env["SAKKA_EDITOR_SYNTAX_FIXTURE"])
+        self.assertEqual(managed.parent, syntax.parent)
+        self.assertNotEqual(managed, syntax)
+        self.assertFalse(managed.parent.exists())
+        self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "editor-syntax"), env["SAKKA_EDITOR_SYNTAX_ASSETS"])
+        # Each Vite build gets the variable its config reads.
+        for command, build_env in calls[:3]:
+            variable = dict(_editor_browser.FIXTURE_BUILDS)[command[command.index("-c") + 1]]
+            self.assertTrue(Path(build_env[variable]).is_relative_to(managed.parent))
+
+    def test_builds_the_parser_worker_only_when_it_is_missing_or_stale(self):
+        _, calls, _ = self.run_scope(parser_current=False)
+        self.assertTrue(calls[0][0][-1].endswith("_editor_syntax.py"))
+        self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "editor-syntax"), calls[0][1]["SAKKA_EDITOR_SYNTAX_ASSETS"])
+        _, calls, _ = self.run_scope(parser_current=True)
+        self.assertFalse([command for command, _ in calls if command[-1].endswith("_editor_syntax.py")])
+
+    def test_a_failed_fixture_build_runs_no_browser_and_still_removes_the_fixtures(self):
+        code, calls, _ = self.run_scope(failing=2)
+        self.assertNotEqual(0, code)
+        self.assertEqual(2, len(calls))
+        self.assertFalse(Path(calls[0][1]["SAKKA_MANAGED_EDITOR_FIXTURE"]).parent.exists())
+
+    def test_a_failed_first_pass_skips_the_timing_pass(self):
+        code, calls, _ = self.run_scope(reports=[report(unexpected=1)], failing=4)
+        self.assertNotEqual(0, code)
+        self.assertEqual(4, len(calls))
+
+    def test_a_skipped_test_fails_the_run(self):
+        code, _, output = self.run_scope(reports=[report(skipped=2), report(files=[])])
+        self.assertEqual(1, code)
+        self.assertIn("2 editor browser tests skipped", output)
+
+    def test_a_spec_that_ran_no_test_fails_the_run(self):
+        code, _, output = self.run_scope(reports=[report(files=SPECS[:1]), report(files=[])])
+        self.assertEqual(1, code)
+        self.assertIn("post-page-title.spec.ts", output)
+
+    def test_a_run_without_tests_fails(self):
+        code, _, _ = self.run_scope(reports=[report(expected=0), report(expected=0, files=[])])
+        self.assertEqual(1, code)
+
+    def test_a_missing_report_fails_the_run(self):
+        code, _, _ = self.run_scope(reports=[])
+        self.assertEqual(1, code)
+
+    def test_flaky_tests_pass_and_are_counted(self):
+        code, _, output = self.run_scope(reports=[report(expected=5, flaky=1), report(expected=0, flaky=1, files=SPECS[1:])])
+        self.assertEqual(0, code)
+        self.assertIn("5 passed, 2 flaky", output)
+
+
+class FixtureSpecs(unittest.TestCase):
+    def test_finds_the_specs_that_read_a_fixture_variable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            e2e = Path(directory)
+            (e2e / "b.spec.ts").write_text("const output = process.env.SAKKA_EDITOR_SYNTAX_FIXTURE ?? ''\n")
+            (e2e / "a.spec.ts").write_text("const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''\n")
+            (e2e / "server.spec.ts").write_text("import { test } from './fixtures'\n")
+            (e2e / "fixture.vite.config.ts").write_text("process.env.SAKKA_MANAGED_EDITOR_FIXTURE\n")
+            self.assertEqual(["a.spec.ts", "b.spec.ts"], _editor_browser.fixture_specs(e2e))
+
+    def test_the_repository_specs_and_configs_exist(self):
+        specs = _editor_browser.fixture_specs()
+        for name in ("post-page-leave-history.spec.ts", "visual-writing-editor.spec.ts", "editor-syntax.spec.ts"):
+            self.assertIn(name, specs)
+        for config, _ in _editor_browser.FIXTURE_BUILDS:
+            self.assertTrue((_editor_browser.WEB_DIR / config).is_file(), config)
+
+
+if __name__ == "__main__":
+    unittest.main()

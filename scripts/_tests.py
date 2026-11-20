@@ -7,9 +7,12 @@ Usage:
     python scripts/_tests.py engine     # cargo test --workspace
     python scripts/_tests.py web        # pnpm test (Vitest)
     python scripts/_tests.py postgres   # database and engine tests on PostgreSQL
+    python scripts/_tests.py editor-browser  # editor browser specs on fixture pages
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
-database; `all` does not include it.
+database; `all` does not include it. editor-browser needs web/node_modules
+and Playwright's Chromium (scripts/_editor_browser.py); `all` does not include
+it either.
 
 engine and postgres can run in two parts. --no-bin-tests builds every test
 and runs all except the unit tests of binary targets; --bin-tests then runs
@@ -27,6 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from _editor_browser import run_editor_browser_tests
 from _test_workers import select_test_workers
 
 
@@ -154,7 +158,7 @@ def run_postgres_tests(threads: int, part: str) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run sakka test suites.")
-    parser.add_argument("scope", nargs="?", default="all", choices=("all", "engine", "web", "postgres"))
+    parser.add_argument("scope", nargs="?", default="all", choices=("all", "engine", "web", "postgres", "editor-browser"))
     part = parser.add_mutually_exclusive_group()
     part.add_argument("--no-bin-tests", dest="part", action="store_const", const="others",
                       help="build every test; run all except the unit tests of binary targets")
@@ -195,6 +199,12 @@ def main() -> None:
             failed.append("web")
         else:
             print("Frontend tests passed.")
+
+    if scope == "editor-browser":
+        if run_editor_browser_tests() != 0:
+            failed.append("editor-browser")
+        else:
+            print("Editor browser tests passed.")
 
     if failed:
         print(f"\nFAILED: {', '.join(failed)}")
