@@ -13,6 +13,7 @@ import type { ParsedTable } from '../../editor/visual/clipboard'
 import type { ByteRange, ImportProvenance } from '../../editor/visual/types'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
 import type { TableRefreshState } from '../../editor/visual/tiptap-table-view'
+import type { Discarded } from '../../editor/visual/held-input'
 import VisualDocument from './VisualDocument.vue'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
@@ -29,7 +30,7 @@ const emit = defineEmits<{ save: []; requestTableRefresh: [bindingId: string]; r
   held: [held: boolean] }>()
 const { t } = useWritingEditorI18n()
 const visual = ref<InstanceType<typeof VisualDocument>>(), source = ref<InstanceType<typeof ManagedSourceEditor>>()
-const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'replace' | 'video' | 'link' | 'preview'>(null), notice = ref('')
+const mode = ref<'visual' | 'source'>('visual'), modal = ref<null | 'table' | 'image' | 'replace' | 'video' | 'link' | 'preview' | 'discarded'>(null), notice = ref('')
 const linkText = ref(''), linkUrl = ref('https://'), linkError = ref(''), tableError = ref(''), imageNames = ref<string[]>([])
 const parser = createDocumentProjection(props.session)
 let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'after' }
@@ -58,6 +59,14 @@ async function switchMode(next?: 'visual' | 'source', range?: ByteRange) {
 }
 function restoreVisualSelection() { if (mode.value === 'visual' && pendingVisualSelection && visual.value?.restoreSelection(pendingVisualSelection)) { pendingVisualSelection = undefined; visual.value?.focus() } }
 watch(() => parser.projection.value, async () => { await nextTick(); restoreVisualSelection() })
+// Input the writing view dropped unapplied, until Dismiss or a later notice; the result of copying its text.
+const discarded = shallowRef<Discarded | null>(null), copied = ref<'copied' | 'failed'>()
+function dropped(value: Discarded) { notice.value = ''; discarded.value = value }
+watch(notice, message => { if (message) discarded.value = null })
+function showDropped() { copied.value = undefined; modal.value = 'discarded' }
+async function copyDropped() {
+  try { await navigator.clipboard.writeText(discarded.value?.text ?? ''); copied.value = 'copied' } catch { copied.value = 'failed' }
+}
 function editRejected(error: EditRejected) { notice.value = error.code === 'limit' ? t('editor.limitExceeded') : t('editor.needsTypst') }
 async function command(id: string) {
   if ((id === 'undo' || id === 'redo') && imageWait) imageWait.cancelled = true
@@ -250,12 +259,13 @@ defineExpose({ selection, settled: flushed, composing, undo: () => { void comman
     <ManagedWritingToolbar :mode="mode" :disabled="disabled" :block-style="mode === 'visual' ? visualStyle : sourceStyle" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
     <slot name="notices"></slot>
     <div v-if="notice" class="editor-notice" role="status"><span>{{ notice }}</span></div>
+    <div v-if="discarded" class="editor-notice" role="alert"><span class="i-carbon-warning notice-warning" aria-hidden="true"></span><span>{{ t('held.notApplied') }}</span><button v-if="discarded.text" @click="showDropped">{{ t('held.showText') }}</button><button @click="discarded = null">{{ t('held.dismiss') }}</button></div>
     <div ref="scroller" class="editor-scroll">
       <article v-show="mode === 'visual'" class="manuscript" :aria-label="t('editor.label')">
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" @held="held => emit('held', held)" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" @held="held => emit('held', held)" @discarded="dropped" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="sourceSelection" @rejected="editRejected" @save="emit('save')" />
     </div>
@@ -265,6 +275,12 @@ defineExpose({ selection, settled: flushed, composing, undo: () => { void comman
     <InsertImageDialog v-if="modal === 'replace'" :media="media" :used-names="imageNames" :title="t('imageControls.replaceTitle')" :confirm-label="t('imageControls.replaceConfirm')" @close="closeModal" @insert="replaceImage" />
     <ImageControls v-if="imageControlsShown" :key="selectedImage!.block" ref="controls" :state="selectedImage!.state" :anchor="imageAnchor!" :bounds="imageBounds!" :aria-busy="imageBusy || undefined" @change="changeImage" @replace="openReplace" @remove="removeImage" @close="closeImageControls" @undo="command('undo')" @redo="command('redo')" />
     <ManagedEditorDialog v-if="modal === 'link'" :title="t('link.title')" :close-label="t('link.close')" @close="closeModal"><form @submit.prevent="insertLink"><label>{{ t('link.text') }}<input v-model="linkText" required></label><label>{{ t('link.url') }}<input v-model="linkUrl" type="url" required></label><p v-if="linkError" class="field-error" role="alert">{{ linkError }}</p><div class="modal-actions"><button type="button" @click="closeModal">{{ t('link.cancel') }}</button><button class="primary" type="submit">{{ t('link.submit') }}</button></div></form></ManagedEditorDialog>
+    <ManagedEditorDialog v-if="modal === 'discarded' && discarded" :title="t('held.title')" :close-label="t('held.close')" @close="closeModal">
+      <textarea class="held-text" readonly :value="discarded.text" :aria-label="t('held.text')"></textarea>
+      <p v-if="discarded.other" class="held-other">{{ t('held.other', discarded.other) }}</p>
+      <p v-if="copied === 'failed'" class="field-error" role="alert">{{ t('held.copyFailed') }}</p>
+      <div class="modal-actions"><button type="button" @click="closeModal">{{ t('held.closeButton') }}</button><button class="primary" type="button" @click="copyDropped">{{ copied === 'copied' ? t('held.copied') : t('held.copy') }}</button></div>
+    </ManagedEditorDialog>
     <ManagedEditorDialog v-if="modal === 'preview'" :title="t('preview.title')" :close-label="t('preview.close')" wide @close="closeModal">
       <div class="preview-status" role="status"><span>{{ preview.state.value.status === 'current' ? t('preview.current') : preview.state.value.status === 'loading' ? t('preview.loading') : preview.state.value.status === 'error' ? (preview.html.value ? t('preview.failedWithLast') : t('preview.failed')) : t('preview.stale') }}</span><button @click="preview.compile">{{ t('preview.refresh') }}</button></div>
       <details v-if="preview.state.value.status !== 'idle' && preview.state.value.diagnostics?.length"><summary>{{ t('preview.errors') }}</summary><p v-for="(diagnostic, index) in preview.state.value.diagnostics" :key="index">{{ diagnostic.message }}</p></details>

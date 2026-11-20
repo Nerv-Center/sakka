@@ -162,3 +162,26 @@ test('the footer shows Applying edits while typed text waits for a parse, amber 
     expect(await source(page)).toBe('First\n\n- oneSecond')
   } finally { await context.close() }
 })
+test('text dropped when the parser gives up can be read and copied from Show text', async ({ browser }) => {
+  test.slow() // the parser gives up on a request after 10 s
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage()
+  try {
+    await openHeld(page)
+    await page.keyboard.type('one'); await page.keyboard.press('Enter'); await page.keyboard.type('two')
+    const alert = page.getByRole('alert').filter({ hasText: 'Last edits not applied.' })
+    await expect(alert).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('footer.editor-status').getByRole('status')).toHaveCount(0)
+    await alert.getByRole('button', { name: 'Show text' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edits not applied' })
+    await expect(dialog.getByRole('textbox', { name: 'Text not applied' })).toHaveValue('one two')
+    await expect(dialog).toContainText('Also not applied: 1 other edit, such as Enter or a toolbar command.')
+    await dialog.getByRole('button', { name: 'Copy text' }).click()
+    await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('one two')
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await alert.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(alert).toHaveCount(0)
+    expect(await source(page)).toBe('First\n\n- Second')
+  } finally { await context.close() }
+})
