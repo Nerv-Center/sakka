@@ -177,9 +177,9 @@ pub fn validate_table_sources(sources: &[TableBindingV1]) -> Result<(), SourceEr
         if revision < 0 || revision.to_string() != source.connection_revision {
             return Err(invalid("Invalid connection revision"));
         }
-        let fetched = chrono::DateTime::parse_from_rfc3339(&source.snapshot.fetched_at)
+        let fetched = crate::dates::parse_rfc3339(&source.snapshot.fetched_at)
             .map_err(|_| invalid("Invalid snapshot timestamp"))?;
-        if fetched.offset().local_minus_utc() != 0 {
+        if fetched.offset_seconds() != 0 {
             return Err(invalid("Snapshot timestamp must use UTC"));
         }
         let canonical = parse_canonical_csv(&source.snapshot.csv_utf8)?;

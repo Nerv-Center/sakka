@@ -5519,7 +5519,6 @@ version = "1.0.0-rc.27"
 dependencies = [
  "ammonia",
  "anyhow",
- "chrono",
  "criterion",
  "fontdb",
  "image",

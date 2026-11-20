@@ -1,28 +1,42 @@
 //! Publication dates with optional time and timezone precision.
 //! Calendar labels preserve the authored offset; ordering compares instants.
 //! Date-only content remains valid and sorts at midnight UTC.
-use chrono::{DateTime, FixedOffset, NaiveDate, SecondsFormat};
+use jiff::civil::Date;
 
-pub fn parse(value: &str) -> Option<DateTime<FixedOffset>> {
+use crate::dates::{self, Rfc3339};
+
+pub fn parse(value: &str) -> Option<Rfc3339> {
     if !value.is_ascii() || value.len() > 35 {
         return None;
     }
     if value.len() == 10 {
-        let day = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-        if day.format("%Y-%m-%d").to_string() != value {
-            return None;
-        }
-        return Some(day.and_hms_opt(0, 0, 0)?.and_utc().fixed_offset());
+        return date_only(value).map(Rfc3339::midnight_utc);
     }
     if value.as_bytes().get(10) != Some(&b'T') {
         return None;
     }
-    DateTime::parse_from_rfc3339(value).ok()
+    dates::parse_rfc3339(value).ok()
+}
+
+/// A strict `YYYY-MM-DD`: four-digit year, two-digit month and day.
+fn date_only(value: &str) -> Option<Date> {
+    let [y0, y1, y2, y3, b'-', m0, m1, b'-', d0, d1] = *value.as_bytes() else {
+        return None;
+    };
+    let number = |digits: &[u8]| {
+        digits.iter().try_fold(0i16, |total, &digit| {
+            digit.is_ascii_digit().then(|| total * 10 + i16::from(digit - b'0'))
+        })
+    };
+    let year = number(&[y0, y1, y2, y3])?;
+    let month = i8::try_from(number(&[m0, m1])?).ok()?;
+    let day = i8::try_from(number(&[d0, d1])?).ok()?;
+    Date::new(year, month, day).ok()
 }
 
 pub fn sort_key(value: &str) -> (i64, u32) {
     parse(value)
-        .map(|date| (date.timestamp(), date.timestamp_subsec_nanos()))
+        .map(|date| date.unix_parts())
         .unwrap_or((i64::MIN, 0))
 }
 
@@ -32,7 +46,7 @@ pub fn index_value(value: &str) -> String {
         return value.to_owned();
     }
     parse(value)
-        .map(|date| date.to_utc().to_rfc3339_opts(SecondsFormat::Nanos, true))
+        .map(|date| date.to_utc_nanos())
         .unwrap_or_else(|| value.to_owned())
 }
 
@@ -41,7 +55,7 @@ pub fn serialize_calendar<S: serde::Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     match parse(value) {
-        Some(date) => serializer.serialize_str(&date.format("%Y-%m-%d").to_string()),
+        Some(date) => serializer.serialize_str(&date.local_date()),
         None => serializer.serialize_str(value),
     }
 }
@@ -70,6 +84,16 @@ mod tests {
             "garbage",
         ] {
             assert!(parse(invalid).is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn publication_functions_match_chrono() {
+        for (input, expected) in crate::dates::chrono_cases::PUBLICATION {
+            assert_eq!(sort_key(input), expected.sort_key, "{input:?} sort_key");
+            assert_eq!(index_value(input), expected.index_value, "{input:?} index_value");
+            let calendar = serialize_calendar(input, serde_json::value::Serializer).unwrap();
+            assert_eq!(calendar, expected.calendar, "{input:?} calendar");
         }
     }
 
