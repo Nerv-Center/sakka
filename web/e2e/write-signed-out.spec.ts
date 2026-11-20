@@ -4,12 +4,13 @@ import { purgePost } from './_helpers'
 import { createRecordPost, deleteRecordPost } from './support/post-documents-api'
 import type { PostDocumentState } from '../src/editor/visual/save-flight'
 
-// A session that ends while a post is open on /write: the page stays, says the author is signed out and
-// keeps the text; once the same author signs in again, saving resumes and the server holds every word.
+// A session that ends while a post is open on /write: the page stays, opens a dialog saying the author is
+// signed out with the text the server does not have, and keeps the text; once the same author signs in
+// again, saving resumes and the server holds every word.
 
 const SPACE = 'example'
 const CATEGORY = 'general'
-const SIGNED_OUT = 'You are signed out. Sign in again to save.'
+const SIGNED_OUT = 'Signed out'
 
 async function signIn(page: Page) {
   await page.goto('/_kanri/login')
@@ -53,11 +54,20 @@ async function author(browser: Browser) {
   }
 }
 
-/** Types more while signed out, checks the page kept it, signs in on the other page and waits for the save. */
-async function resumeAfterSignIn(writer: Page, signedIn: () => Promise<void>, typedWhileSignedOut: string) {
+/**
+ * Closes the signed-out dialog, types more while signed out, checks the page kept it, opens the dialog again,
+ * then signs in on the other page and waits for the save.
+ */
+async function resumeAfterSignIn(writer: Page, signedIn: () => Promise<void>, typedBefore: string, typedWhileSignedOut: string) {
   const body = writer.getByRole('textbox', { name: 'Document body' })
-  const status = writer.locator('.save-status')
-  await expect(status).toHaveText(SIGNED_OUT, { timeout: 20_000 })
+  const status = writer.locator('.save-status'), state = writer.locator('.signed-out-state')
+  const dialog = writer.getByRole('dialog', { name: 'You are signed out' })
+  await expect(dialog).toBeVisible({ timeout: 20_000 })
+  await expect(dialog.locator('.signed-out-account')).toContainText('@e2e_admin')
+  await expect(dialog.locator('.diff-unified')).toContainText(typedBefore)
+  await dialog.getByRole('button', { name: 'Keep writing' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(state).toHaveText(SIGNED_OUT)
   await body.click()
   await writer.keyboard.press('Control+End')
   await writer.keyboard.type(` ${typedWhileSignedOut}`)
@@ -65,13 +75,18 @@ async function resumeAfterSignIn(writer: Page, signedIn: () => Promise<void>, ty
   // Nothing sends the author away: the page, its header and the text stay.
   await writer.waitForTimeout(4_000)
   await expect(writer).toHaveURL(/\/_kanri\/write\//)
-  await expect(status).toHaveText(SIGNED_OUT)
+  await expect(state).toHaveText(SIGNED_OUT)
+  await expect(dialog).toBeHidden()
   await expect(writer.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(body).toContainText(typedWhileSignedOut)
+  // The header state opens the dialog again, now with the text typed while signed out.
+  await state.click()
+  await expect(dialog.locator('.diff-unified')).toContainText(typedWhileSignedOut)
 
   await signedIn()
   await writer.bringToFront()
   await writer.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(dialog).toBeHidden({ timeout: 20_000 })
   await expect(status).toHaveText('Saved', { timeout: 20_000 })
 }
 
@@ -90,7 +105,7 @@ test('a new post keeps its text through a sign-out elsewhere and saves after sig
     await expect(body).toContainText('Typed before the sign-out.')
 
     await signedOut()
-    await resumeAfterSignIn(writer, signedIn, 'Typed while signed out.')
+    await resumeAfterSignIn(writer, signedIn, 'Typed before the sign-out.', 'Typed while signed out.')
 
     await expect(writer).toHaveURL(new RegExp(`/_kanri/write/${SPACE}/${CATEGORY}/[^/?]+$`))
     slug = decodeURIComponent(new URL(writer.url()).pathname.split('/').pop()!)
@@ -120,7 +135,7 @@ test('a saved post keeps its changes through a sign-out elsewhere and saves afte
     await expect(body).toContainText('Typed before the sign-out.')
 
     await signedOut()
-    await resumeAfterSignIn(writer, signedIn, 'Typed while signed out.')
+    await resumeAfterSignIn(writer, signedIn, 'Typed before the sign-out.', 'Typed while signed out.')
 
     const response = await other.request.get(`/api/post-documents/${encodeURIComponent(created.postId)}`)
     expect(response.ok()).toBe(true)
