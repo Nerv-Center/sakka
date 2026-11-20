@@ -25,8 +25,13 @@ vi.mock('../../composables/useVisualPostDocument', async importOriginal => {
 const sent: { request: string; user: string | null }[] = []
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const post = `/api/post-documents/${ids.post}`
+const operation = (status: string) => json({ id: 'operation', status, revision: 1, details: null })
+let saved: unknown
 function answer(method: string, url: string, body: unknown) {
-  if (method === 'PUT' && url === post) return json(postFixture(JSON.parse(String(body)).document, '2'))
+  if (method === 'PUT' && url === post) return json(saved = postFixture(JSON.parse(String(body)).document, '2'))
+  if (method === 'GET' && url === post) return json(saved)
+  if (method === 'POST' && url === `${post}/publish`) return operation('queued')
+  if (method === 'GET' && url === `${post}/publications/operation`) return operation('succeeded')
   if (method === 'GET' && url === '/api/spaces/blog/post-documents/preview-context') return json({ dependencyFingerprint: 'context' })
   if (method === 'GET' && url === '/api/spaces/blog/media') return json([])
   return json({ error: 'Not answered in this test' }, 500)
@@ -70,7 +75,11 @@ it('names the user it was opened for on every request it sends, and stops once i
   await media.upload({ file: new File(['x'], 'photo.png', { type: 'image/png' }), name: 'photo.png' })
   await wrapper.find('button[aria-label="Article settings"]').trigger('click'); await flushPromises()
   await button(wrapper, 'Publish now').trigger('click'); await flushPromises()
+  // The publication is queued; its status check runs two seconds later, and once it succeeds the page reloads the post.
+  vi.useFakeTimers()
   wrapper.findComponent({ name: 'PublishDialog' }).vm.$emit('publish', ''); await flushPromises()
+  await vi.advanceTimersByTimeAsync(2_000); await flushPromises()
+  vi.useRealTimers()
   expect(sent.map(({ request }) => request)).toEqual([
     `PUT ${post}`,
     'GET /api/spaces/blog/post-documents/preview-context',
@@ -79,6 +88,8 @@ it('names the user it was opened for on every request it sends, and stops once i
     'POST /api/media',
     `GET ${post}/versions?limit=50`,
     `POST ${post}/publish`,
+    `GET ${post}/publications/operation`,
+    `GET ${post}`,
   ])
   expect(sent.filter(({ user }) => user !== '7')).toEqual([])
 
