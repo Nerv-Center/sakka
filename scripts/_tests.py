@@ -8,6 +8,7 @@ Usage:
     python scripts/_tests.py web        # pnpm test (Vitest)
     python scripts/_tests.py postgres   # database and engine tests on PostgreSQL
     python scripts/_tests.py editor-browser  # editor browser specs on fixture pages
+    python scripts/_tests.py editor-browser --no-timing  # without the @timing tests
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
 database; `all` does not include it. editor-browser needs web/node_modules
@@ -165,10 +166,14 @@ def main() -> None:
     part.add_argument("--bin-tests", dest="part", action="store_const", const="bins",
                       help="run only the unit tests of binary targets")
     parser.set_defaults(part="all")
+    parser.add_argument("--no-timing", dest="timing", action="store_false",
+                        help="editor-browser: leave out the tests tagged @timing")
     args = parser.parse_args()
     scope = args.scope
     if args.part != "all" and scope not in ("engine", "postgres"):
         parser.error("--no-bin-tests and --bin-tests apply to the engine and postgres scopes")
+    if not args.timing and scope != "editor-browser":
+        parser.error("--no-timing applies to the editor-browser scope")
 
     failed: list[str] = []
 
@@ -201,7 +206,7 @@ def main() -> None:
             print("Frontend tests passed.")
 
     if scope == "editor-browser":
-        if run_editor_browser_tests() != 0:
+        if run_editor_browser_tests(timing=args.timing) != 0:
             failed.append("editor-browser")
         else:
             print("Editor browser tests passed.")

@@ -8,7 +8,9 @@ into a new temporary directory that is removed after the run.
 Tests tagged @timing assert time budgets (typing latency, parse time), which
 other browsers on the same machine raise. They run after the other tests,
 with one worker. Playwright retries a failed test once, as for every other
-test.
+test. With timing=False they do not run: the tag pipeline runs these specs
+beside the release builds on a shared runner, where a budget measures the
+runner's load instead of the editor.
 
 A skipped test fails the run: these specs skip only when their fixture
 variable is unset.
@@ -82,10 +84,12 @@ def run_browser(specs: list[str], env: dict[str, str], report: Path, output: Pat
     return subprocess.run(command, cwd=WEB_DIR, env={**env, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)}).returncode
 
 
-def run_passes(specs: list[str], env: dict[str, str], work: Path) -> int:
+def run_passes(specs: list[str], env: dict[str, str], work: Path, timing: bool) -> int:
     passes = (("editor-browser", "Running the editor browser tests...", ("--grep-invert", TIMING_TAG)),
               ("editor-browser-timing", "Running the @timing tests with one worker...",
                ("--grep", TIMING_TAG, "--workers=1", "--pass-with-no-tests")))
+    if not timing:
+        passes = passes[:1]
     totals = dict.fromkeys((*COUNTS, "errors"), 0)
     ran: set[str] = set()
     for name, message, options in passes:
@@ -116,7 +120,7 @@ def run_passes(specs: list[str], env: dict[str, str], work: Path) -> int:
     return 1 if problems else 0
 
 
-def run_editor_browser_tests() -> int:
+def run_editor_browser_tests(timing: bool = True) -> int:
     specs = fixture_specs()
     if not specs:
         print("No spec under web/e2e reads a fixture variable", file=sys.stderr)
@@ -129,7 +133,7 @@ def run_editor_browser_tests() -> int:
         if code == 0:
             code = build_fixtures(env)
         if code == 0:
-            code = run_passes(specs, env, work)
+            code = run_passes(specs, env, work, timing)
         return code
     finally:
         try:

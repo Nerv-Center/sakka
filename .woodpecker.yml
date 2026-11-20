@@ -4,10 +4,11 @@
 #   Every push:         parser build; then web tests and audit, schema checks,
 #                       frontend build
 #   Rust-side changes:  Rust tests and cargo audits (paths under variables)
-#   Tags only:          parser and frontend builds; then all checks and binary
-#                       builds side by side; then the browser suite beside the
-#                       engine binaries' unit tests; then sign; then release
-#                       beside the upload of tools built from source
+#   Tags only:          parser and frontend builds; then all checks, the editor
+#                       browser specs and the binary builds side by side; then
+#                       the browser suite beside the engine binaries' unit
+#                       tests; then sign; then release beside the upload of
+#                       tools built from source
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -223,6 +224,23 @@ steps:
       - if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
+  # The editor's browser specs answer every server call from recorded data and
+  # need no binary, so they run beside the binary builds. They read the parser
+  # assets and the node_modules that build-web installed; test-web runs its
+  # install in the same directory at the same time, so this step runs none.
+  # The tests tagged @timing assert typing and parse budgets, which the builds
+  # on the same runner would decide; `just test editor-browser` runs them.
+  test-editor-browser:
+    image: node:22
+    when:
+      - event: tag
+    commands:
+      - corepack enable
+      - cd web
+      - pnpm exec playwright install --with-deps chromium
+      - python3 ../scripts/_tests.py editor-browser --no-timing
+    depends_on: [build-web]
+
   # ── Release builds (tags) ──────────────────────────────────────────────
   # Each build has its own Cargo target directory, because a cross build locks
   # the host's release directory as well as its target's, and the other build
@@ -353,7 +371,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
     depends_on: [audit-deps, test-engine, test-engine-postgres, test-engine-bins, test-engine-postgres-bins, test-web,
-                 build-amd64, build-arm64, build-sbom, test-browser]
+                 test-editor-browser, build-amd64, build-arm64, build-sbom, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

@@ -5,11 +5,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 import _editor_browser
+import _tests
 
 SPECS = ["editor-syntax.spec.ts", "post-page-title.spec.ts"]
 
@@ -20,7 +22,7 @@ def report(expected=1, flaky=0, skipped=0, unexpected=0, files=SPECS, errors=())
 
 
 class EditorBrowserRun(unittest.TestCase):
-    def run_scope(self, reports=None, parser_current=True, failing=None):
+    def run_scope(self, reports=None, parser_current=True, failing=None, timing=True):
         """Run the scope with every command recorded; Playwright writes the given reports in order."""
         reports = list(reports if reports is not None else [report(), report(files=["post-page-title.spec.ts"])])
         calls: list[tuple[list[str], dict]] = []
@@ -36,7 +38,7 @@ class EditorBrowserRun(unittest.TestCase):
                 mock.patch.object(_editor_browser, "fixture_specs", return_value=SPECS), \
                 mock.patch.object(_editor_browser._editor_syntax, "assets_current", return_value=parser_current), \
                 mock.patch("builtins.print") as printed:
-            code = _editor_browser.run_editor_browser_tests()
+            code = _editor_browser.run_editor_browser_tests(timing=timing)
         output = "\n".join(" ".join(map(str, call.args)) for call in printed.call_args_list)
         return code, calls, output
 
@@ -90,6 +92,14 @@ class EditorBrowserRun(unittest.TestCase):
         self.assertNotEqual(0, code)
         self.assertEqual(4, len(calls))
 
+    def test_without_timing_runs_only_the_other_tests(self):
+        code, calls, output = self.run_scope(reports=[report(expected=3)], timing=False)
+        self.assertEqual(0, code)
+        runs = [command for command, _ in calls if "playwright" in command]
+        self.assertEqual(1, len(runs))
+        self.assertEqual("@timing", runs[0][runs[0].index("--grep-invert") + 1])
+        self.assertIn("3 passed, 0 flaky, in 2 spec files", output)
+
     def test_a_skipped_test_fails_the_run(self):
         code, _, output = self.run_scope(reports=[report(skipped=2), report(files=[])])
         self.assertEqual(1, code)
@@ -112,6 +122,30 @@ class EditorBrowserRun(unittest.TestCase):
         code, _, output = self.run_scope(reports=[report(expected=5, flaky=1), report(expected=0, flaky=1, files=SPECS[1:])])
         self.assertEqual(0, code)
         self.assertIn("5 passed, 2 flaky", output)
+
+
+class TimingOption(unittest.TestCase):
+    def run_main(self, *arguments):
+        with mock.patch.object(_tests, "run_editor_browser_tests", return_value=0) as run,                 mock.patch.object(sys, "argv", ["_tests.py", *arguments]),                 mock.patch("builtins.print"), mock.patch.object(sys, "stderr"):
+            try:
+                _tests.main()
+                code = 0
+            except SystemExit as exit:
+                code = exit.code or 0
+        return code, run
+
+    def test_no_timing_reaches_the_editor_browser_run(self):
+        code, run = self.run_main("editor-browser", "--no-timing")
+        self.assertEqual(0, code)
+        run.assert_called_once_with(timing=False)
+        code, run = self.run_main("editor-browser")
+        self.assertEqual(0, code)
+        run.assert_called_once_with(timing=True)
+
+    def test_no_timing_applies_only_to_the_editor_browser_scope(self):
+        code, run = self.run_main("web", "--no-timing")
+        self.assertEqual(2, code)
+        run.assert_not_called()
 
 
 class FixtureSpecs(unittest.TestCase):
