@@ -475,8 +475,7 @@ mod tests {
             Json(GrantRequest { user_id: reader }),
         )
         .await
-        .err()
-        .expect("a missing post must not receive a grant");
+        .expect_err("a missing post must not receive a grant");
         assert_eq!(error.0, StatusCode::NOT_FOUND);
         assert!(
             sakka_db::post_access::get_user_mask(&state.pool, reader)
