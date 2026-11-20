@@ -25,7 +25,7 @@ import { toErrorMessage } from '../../utils/error'
 import { formatDate, formatDateTime, formatTime } from '../../utils/time-format'
 import { visibilityKey } from './visibility-name'
 import { HttpError } from '../../api/http-error'
-import { keepPageOpenWhenSignedOut } from '../../api/http-request'
+import { expectSignedInUser, keepPageOpenWhenSignedOut } from '../../api/http-request'
 import WritingEditor from './WritingEditor.vue'
 import ManagedWritingToolbar from './ManagedWritingToolbar.vue'
 import ManagedManuscriptHead from './ManagedManuscriptHead.vue'
@@ -61,6 +61,8 @@ let comparisonNote = ''
 const theme = useAdminTheme()
 // After a 401 this page shows its own signed-out header and Sign in, so the app does not send it to sign-in.
 onBeforeUnmount(keepPageOpenWhenSignedOut())
+// Every request names the user this page was opened for, so the server refuses it once another user is signed in.
+onBeforeUnmount(expectSignedInUser(props.userId))
 const auth = useAuth()
 const { pasteMode, load: loadEditorPrefs } = useEditorPrefs()
 /**
