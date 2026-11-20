@@ -5,6 +5,7 @@ import type { SignedOutReason } from '../../composables/visual-post/session-gate
 import type { BrowserCopy } from '../../composables/visual-post/header-state'
 import { changedWords } from '../../utils/word-count'
 import { formatTime } from '../../utils/time-format'
+import { downloadBlob } from '../../utils/download'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
 
@@ -30,10 +31,7 @@ const copyFigure = computed(() => props.copy === 'tab_only' ? t('signedOutDialog
 const changesNote = computed(() => props.savedAt !== null ? t('signedOutDialog.since', { time: formatTime(props.savedAt, dateLocale.value) })
   : props.neverSaved ? t('signedOutDialog.notSavedYet') : '')
 
-function download() {
-  const url = URL.createObjectURL(new Blob([props.after], { type: 'text/plain;charset=utf-8' })), anchor = document.createElement('a')
-  anchor.href = url; anchor.download = props.fileName; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
+function download() { downloadBlob(new Blob([props.after], { type: 'text/plain;charset=utf-8' }), props.fileName) }
 /** Whether the last Copy text worked; cleared when the text changes, so the button offers to copy the new text. */
 const copied = ref<boolean | null>(null)
 watch(() => props.after, () => { copied.value = null })

@@ -12,6 +12,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import { toErrorMessage } from '@/utils/error'
+import { downloadBlob } from '@/utils/download'
 
 const { t } = useI18n()
 const { isOperator } = useOperator()
@@ -39,13 +40,7 @@ async function handleExport() {
   exporting.value = true
   try {
     const data = await exportSettings()
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `sakka-settings-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `sakka-settings-${new Date().toISOString().slice(0, 10)}.json`)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Export failed')
   } finally {

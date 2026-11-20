@@ -7,6 +7,7 @@ import { createDocumentPreview } from '../../composables/visual-post/preview'
 import { useSessionGate } from '../../composables/visual-post/session-gate'
 import { toErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/time-format'
+import { downloadBlob } from '../../utils/download'
 import { usePostPageI18n } from '../../composables/usePostPageI18n'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
@@ -133,8 +134,7 @@ async function download(format: 'source' | 'bundle') {
   try {
     const blob = await gate(() => downloadDocumentRevision(props.postId, revision, format))
     if (disposed) return
-    const url = URL.createObjectURL(blob), anchor = document.createElement('a')
-    anchor.href = url; anchor.download = `article-${revision}.${format === 'source' ? 'typ' : 'json'}`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadBlob(blob, `article-${revision}.${format === 'source' ? 'typ' : 'json'}`)
   } catch (reason) { if (!disposed) downloadError.value = toErrorMessage(reason) }
 }
 const restorable = computed(() => !!selected.value && !(selected.value.kind === 'draft' && selected.value.item.current))
