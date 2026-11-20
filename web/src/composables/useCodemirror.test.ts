@@ -437,15 +437,15 @@ describe('Typst language server', () => {
     vi.doMock('@/editor/lspClient', async importOriginal => ({ ...await importOriginal<typeof import('@/editor/lspClient')>(), typstLspExtension: extension }))
     return extension
   }
-  it('connects for the document path it is given', async () => {
+  it('connects for the document path it is given', async ({ signal }) => {
     const extension = await mockLanguageServer()
-    const editor = await createEditor()
+    const editor = await createEditor(signal)
     await editor.init({ enabled: true, projectRootUri: 'file:///D:/site', space: 'alpha', documentPath: 'content/alpha/blog/my-post.typ' })
     expect(extension).toHaveBeenCalledExactlyOnceWith('file:///D:/site', 'alpha', 'content/alpha/blog/my-post.typ')
   })
-  it('does not connect without a document path', async () => {
+  it('does not connect without a document path', async ({ signal }) => {
     const extension = await mockLanguageServer()
-    const editor = await createEditor()
+    const editor = await createEditor(signal)
     await editor.init({ enabled: true, projectRootUri: 'file:///D:/site', space: 'alpha', documentPath: '' })
     expect(extension).not.toHaveBeenCalled()
   })
