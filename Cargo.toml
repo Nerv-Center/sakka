@@ -52,6 +52,7 @@ webauthn-rs = { version = "0.5", features = ["resident-key-support", "conditiona
 # General utilities
 anyhow     = "1"
 chrono     = "0.4"
+jiff       = "1"
 toml       = "1"
 uuid       = { version = "1", features = ["v4"] }
 url        = "2"

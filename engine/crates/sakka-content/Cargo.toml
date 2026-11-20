@@ -22,6 +22,7 @@ toml         = { workspace = true }
 toml_edit    = "=0.25.17"
 petgraph     = "0.8.3"
 chrono       = { workspace = true }
+jiff         = { workspace = true }
 anyhow       = { workspace = true }
 url          = { workspace = true }
 uuid         = { workspace = true }
