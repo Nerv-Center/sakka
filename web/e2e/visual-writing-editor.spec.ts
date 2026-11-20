@@ -399,3 +399,15 @@ test('Backspace empties a post holding only a quote and leaves a plain paragraph
   await expect(body.locator(':scope > p')).toHaveText(['x'])
   expect(errors).toEqual([])
 })
+
+test('typing in a post whose body is one empty quote writes into the quote', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('#quote[]')}`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  const source = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+  await expect(body).toBeEditable(); await expect(body.locator('blockquote')).toHaveCount(1)
+  await body.locator('blockquote').click(); await page.keyboard.type('said')
+  await expect.poll(source).toBe('#quote[said]')
+  await expect(body.locator('blockquote')).toHaveText('said')
+  expect(errors).toEqual([])
+})

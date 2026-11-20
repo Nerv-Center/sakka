@@ -150,7 +150,9 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if (selected && selected.anchor === selected.head) placed = caretBeside(transaction, next, selected.anchor)
       if (!placed) transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(editor.state.selection.head, transaction.doc.content.size))))
     }
-    if (transaction.docChanged || transaction.selectionSet) originalDispatch(transaction.setMeta('addToHistory', false))
+    // The view shows exactly the frame: Tiptap would otherwise turn a whole-body replacement that leaves one
+    // empty heading or quote into a paragraph, which the source does not hold.
+    if (transaction.docChanged || transaction.selectionSet) originalDispatch(transaction.setMeta('addToHistory', false).setMeta('preventClearDocument', true))
     // A body holding only pictures or Typst boxes stays editable: a writer selects and deletes them, or types beside them.
     const editable = next.projection.mode === 'visual'
     const turnedOn = editable && !editor.isEditable, wanted = refocus

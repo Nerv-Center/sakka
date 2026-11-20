@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { AllSelection, NodeSelection } from '@tiptap/pm/state'
+import { AllSelection, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { destroyFixtures, fixture, key } from './tiptap-adapter-test-support'
 import { parseBody } from './syntax-test-parser'
 
@@ -44,5 +44,39 @@ describe('a body holding only Typst the writing view draws as a box', () => {
     // The quote is the first block, so clearing the body keeps its style, as it keeps a list item's.
     selectAllAndDelete(editor)
     expect(body()).toBe('#quote[]')
+  })
+})
+
+describe('a body that is one empty block', () => {
+  const IMPORT = '#import "sakka.typ": media\n\n'
+  /** Opens `body` as the page does: the Typst placeholder until the first parse arrives. */
+  function openParsed(body: string) {
+    const fixed = fixture(body, { revision: 0, byteLength: new TextEncoder().encode(body).length, mode: 'source', nodes: [], diagnostics: [] })
+    fixed.parse(parseBody(body))
+    return { ...fixed, body: () => fixed.session.snapshot().document.body }
+  }
+  const drawn = (editor: ReturnType<typeof open>['editor']) => { const names: string[] = []; editor.state.doc.forEach(node => names.push(node.type.name)); return names }
+  it.each([
+    ['an empty quote', '#quote[]', '#quote[x]', 'blockquote'],
+    ['an empty heading', '== ', '== x', 'heading'],
+    ['an empty quote after the hidden import', `${IMPORT}#quote[]`, `${IMPORT}#quote[x]`, 'blockquote'],
+    ['an empty heading after the hidden import', `${IMPORT}== `, `${IMPORT}== x`, 'heading'],
+  ])('opens %s as that block and types into it', (_, start, typed, node) => {
+    const { editor, body, rejected } = openParsed(start)
+    expect(drawn(editor)).toEqual([node])
+    editor.view.dispatch(editor.state.tr.insertText('x'))
+    expect(body()).toBe(typed)
+    expect(drawn(editor)).toEqual([node])
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('draws an empty quote that a later parse brings over a wholly selected body', () => {
+    const { editor, session, reparse, body } = open('Hello')
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 6)))
+    session.transact({ baseRevision: 0, origin: 'source', edits: [{ range: { from: 0, to: 5 }, expected: 'Hello', insert: '#quote[]' }],
+      selection: { anchor: 0, head: 5, affinity: 'after' }, selectionAfter: { anchor: 7, head: 7, affinity: 'after' }, historyGroup: 'source' })
+    reparse()
+    expect(drawn(editor)).toEqual(['blockquote'])
+    editor.view.dispatch(editor.state.tr.insertText('x'))
+    expect(body()).toBe('#quote[x]')
   })
 })
