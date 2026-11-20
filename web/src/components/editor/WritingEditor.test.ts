@@ -775,7 +775,7 @@ describe('toolbar commands next to the hidden sakka.typ import', () => {
     sakkaImport: { range: { from: 0, to: IMPORT.length }, itemsEnd: IMPORT.length, names: ['media'], wildcard: false } })
   it.each([
     ['ul', `${IMPORT}\n\n- `],
-    ['hr', `${IMPORT}\n\n#line(length: 100%)\n`],
+    ['hr', `${IMPORT}\n\n#line(length: 100%)\n\n`],
     ['quote', `${IMPORT}\n\n#quote[]`],
   ])('%s in a body holding only the import writes on a line of its own', async (id, expected) => {
     parsed.projection = importOnly()
@@ -806,7 +806,7 @@ describe('a toolbar command sent while the writing view waits for a parse', () =
       parsed.current!.value = parseBody(snapshot.document.body, snapshot.revision)
       await flushPromises()
     }
-    expect(session.snapshot().document.body).toBe('First\n\n#line(length: 100%)\nxSecond!')
+    expect(session.snapshot().document.body).toBe('First\n\n#line(length: 100%)\n\nxSecond!')
   })
 })
 
