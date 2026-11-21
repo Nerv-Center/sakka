@@ -62,7 +62,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
+        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
                       'test-editor-browser', 'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
@@ -70,7 +70,7 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertFalse([rule for rule in self.steps['sign']['when'] if 'status' in rule])
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
-        self.assertEqual([{'build-editor-syntax'}, {'build-web'},
+        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
                           {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-editor-browser', 'build-amd64',
                            'build-tinymist', 'build-arm64', 'build-sbom'},
                           {'test-browser', 'test-engine-bins', 'test-engine-postgres-bins'},
@@ -91,17 +91,20 @@ class ReleaseOrderTests(unittest.TestCase):
                       self.steps['test-engine']['commands'])
 
     def test_tools_come_from_the_reuse_script_and_reach_the_upload(self):
-        tools = {'build-editor-syntax': ['wasm-bindgen'], 'build-sbom': ['cargo-cyclonedx'],
+        # The two WASM steps run side by side, so each installs its own copy.
+        tools = {'build-editor-syntax': ['wasm-bindgen'], 'build-post-file': ['wasm-bindgen'], 'build-sbom': ['cargo-cyclonedx'],
                  'audit-deps': ['cargo-deny', 'cargo-audit', 'cargo-vet']}
+        directories = {'build-post-file': 'target/tools/post-file'}
         path = 'export PATH="$PWD/target/tools/bin:$PATH"'
         for step, names in tools.items():
             commands = self.steps[step]['commands']
-            installs = [f'python3 scripts/_prebuilt.py install {name} target/tools/bin/{name}' for name in names]
+            directory = directories.get(step, 'target/tools/bin')
+            installs = [f'python3 scripts/_prebuilt.py install {name} {directory}/{name}' for name in names]
             with self.subTest(step=step):
                 self.assertEqual(installs, [command for command in commands if '_prebuilt.py' in command])
                 self.assertFalse([command for command in commands if 'cargo install' in command
                                   or command.startswith('sh scripts/cargo-') and 'install.sh' in command])
-                if step != 'build-editor-syntax':
+                if step not in ('build-editor-syntax', 'build-post-file'):
                     self.assertLess(commands.index(path), commands.index(installs[0]))
         audit = self.steps['audit-deps']['commands']
         # The tool's own lockfile audit also runs when cargo-vet was downloaded.
@@ -111,7 +114,7 @@ class ReleaseOrderTests(unittest.TestCase):
                       self.steps['publish-prebuilt']['commands'])
 
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax'}, {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
+        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
                           {'test-engine-bins', 'test-engine-postgres-bins'}],
                          stages(self.config, 'push'))
 
@@ -130,9 +133,23 @@ class ReleaseOrderTests(unittest.TestCase):
                     self.assertEqual(self.steps[first].get('environment', {}).get(name),
                                      self.steps[second].get('environment', {}).get(name))
 
-    def test_frontend_steps_wait_for_the_parser_assets(self):
+    def test_frontend_steps_wait_for_both_wasm_modules(self):
         for step in ('build-web', 'test-web', 'test-editor-browser'):
-            self.assertIn('build-editor-syntax', required_steps(self.steps, step))
+            with self.subTest(step=step):
+                self.assertLessEqual({'build-editor-syntax', 'build-post-file'}, required_steps(self.steps, step))
+
+    def test_the_wasm_modules_build_side_by_side_without_sharing_a_directory(self):
+        # In one Cargo target directory each step waits for the other's build
+        # lock, and two installs of wasm-bindgen write the same file and record.
+        parser, post_file = self.steps['build-editor-syntax'], self.steps['build-post-file']
+        self.assertEqual(([], []), (dependencies(parser), dependencies(post_file)))
+        self.assertIn('SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py parser', parser['commands'])
+        self.assertIn('SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file',
+                      post_file['commands'])
+        self.assertNotIn('CARGO_TARGET_DIR', parser.get('environment', {}))
+        directory = post_file['environment']['CARGO_TARGET_DIR'].rstrip('/')
+        # Not the default directory, and not a directory either module's assets are written to.
+        self.assertNotIn(directory, {'target', 'target/editor-syntax', 'target/post-file'})
 
     def test_tags_run_the_editor_browser_specs_on_built_dependencies(self):
         # The step uses build-web's node_modules; test-web installs into the
@@ -259,7 +276,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.config)['steps']
-        cargo_steps = {'build-editor-syntax', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres',
+        cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-postgres-bins',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         # The one Rust image step that runs no Cargo command.

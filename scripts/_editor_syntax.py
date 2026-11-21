@@ -3,9 +3,11 @@
 
 The parser goes to target/editor-syntax and the post file builder to
 target/post-file. Each output holds a build.json that fingerprints the sources
-it was built from, so the frontend build refuses stale files.
+it was built from, so the frontend build refuses stale files. Name `parser` or
+`post-file` to build one module; with no argument both are built.
 """
 from __future__ import annotations
+import argparse
 from dataclasses import dataclass
 import hashlib
 import json
@@ -121,16 +123,21 @@ def build(module: Module, bridge: str, target: Path) -> None:
         raise RuntimeError(f"The {module.name} sources changed during generation; run just editor-syntax again")
     write_manifest(output, before, version, module)
     print(f"{module.name.capitalize()} assets: {output}")
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build the editor's WASM modules; both when no module is named.")
+    parser.add_argument("module", nargs="?", choices=["parser", "post-file"])
+    selected = parser.parse_args(argv).module
+    modules = [module for module in MODULES if selected in (None, module.name.replace(" ", "-"))]
     version = bindgen_version()
     bridge = os.environ.get("SAKKA_WASM_BINDGEN") or shutil.which("wasm-bindgen")
     if not bridge:
         raise RuntimeError(f"Install wasm-bindgen-cli {version} or set SAKKA_WASM_BINDGEN; then run just editor-syntax")
     if "wasm32-unknown-unknown" not in capture(["rustup", "target", "list", "--installed"]).splitlines():
         raise RuntimeError("Install the parser target: rustup target add wasm32-unknown-unknown")
+    # CARGO_TARGET_DIR moves it, so two modules can build at once without waiting for each other's build lock.
     target = Path(json.loads(capture(["cargo", "metadata", "--format-version", "1", "--no-deps"]))["target_directory"])
     # One cargo run per module, so neither module's dependencies get features only the other one enables.
-    for module in MODULES:
+    for module in modules:
         build(module, bridge, target)
 if __name__ == "__main__":
     try:

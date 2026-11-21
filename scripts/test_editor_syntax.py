@@ -1,5 +1,7 @@
 """Pinned parser generation and frontend asset contract checks."""
 import importlib.util
+import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -111,6 +113,18 @@ class ParserAssets(unittest.TestCase):
             # sakka-source is depended on by path but is not a workspace package.
             with self.assertRaisesRegex(RuntimeError, "sakka-source is a path dependency outside the workspace"):
                 syntax.path_crates(metadata(root, {"sakka-post-file": ["sakka-source"]}), root, syntax.POST_FILE.crate)
+
+    def test_each_module_builds_on_its_own_and_both_build_without_an_argument(self):
+        built = []
+        def capture(command):
+            return "wasm32-unknown-unknown" if command[0] == "rustup" else json.dumps({"target_directory": "target"})
+        with patch.object(syntax, "capture", side_effect=capture), \
+                patch.object(syntax, "build", side_effect=lambda module, bridge, target: built.append(module.name)), \
+                patch.dict(os.environ, {"SAKKA_WASM_BINDGEN": "bridge"}):
+            syntax.main(["post-file"])
+            syntax.main(["parser"])
+            syntax.main([])
+        self.assertEqual(["post file", "parser", "parser", "post file"], built)
 
     def test_missing_post_file_wasm_is_reported_by_name(self):
         with tempfile.TemporaryDirectory() as d:

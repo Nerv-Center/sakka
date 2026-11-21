@@ -76,9 +76,12 @@ services:
 
 steps:
   # ── Editor WASM assets (push + tag) ────────────────────────────────────
-  # The frontend build, the web tests and the browser tests read
+  # The frontend build, the web tests and the browser tests read both modules:
   # target/editor-syntax (the parser) and target/post-file (the post file
-  # builder).
+  # builder). The two steps build them side by side. The post file builds in
+  # its own Cargo target directory, because in a shared one each build waits
+  # for the other's build lock, and each step installs its own wasm-bindgen,
+  # because the installer rewrites the tool's record file in place.
 
   build-editor-syntax:
     image: rust:1.94-bookworm
@@ -92,7 +95,23 @@ steps:
       # pinned in scripts/prebuilt.json, or built from source when their
       # recipe changed.
       - python3 scripts/_prebuilt.py install wasm-bindgen target/tools/bin/wasm-bindgen
-      - SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py
+      - SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py parser
+    depends_on: []
+
+  build-post-file:
+    image: rust:1.94-bookworm
+    when:
+      - event: [push, tag]
+    environment:
+      <<: *cargo_network
+      CARGO_TARGET_DIR: target/wasm-post-file
+    commands:
+      - apt-get update -qq && apt-get install -yqq python3
+      - rustup target add wasm32-unknown-unknown
+      # publish-prebuilt uploads only target/tools/bin, where
+      # build-editor-syntax installs the same wasm-bindgen build.
+      - python3 scripts/_prebuilt.py install wasm-bindgen target/tools/post-file/wasm-bindgen
+      - SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file
     depends_on: []
 
   # ── Frontend for the release binaries (tags) ───────────────────────────
@@ -109,11 +128,12 @@ steps:
       - cd web
       - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm run build
-    depends_on: [build-editor-syntax]
+    depends_on: [build-editor-syntax, build-post-file]
 
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
-  # Only test-web reads the editor WASM assets. check-format, audit-deps and
-  # test-engine wait for them as well so that they all share a stage: a check
+  # Only test-web reads the editor WASM modules, and it reads both.
+  # check-format, audit-deps, test-engine and test-engine-postgres read
+  # neither; they wait for both as well so that they all share a stage: a check
   # in an earlier stage would delay everything after it until the check had
   # finished. On a tag the same applies to build-web and the binary builds.
   # build-web does not exist on a push, so that dependency is optional and
@@ -127,7 +147,7 @@ steps:
       # The image installs the minimal rustup profile, which has no rustfmt.
       - rustup component add rustfmt
       - cargo fmt --all --check
-    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   audit-deps:
     image: rust:1.94-bookworm
@@ -144,7 +164,7 @@ steps:
       - cargo deny check
       - cargo audit
       - cargo vet --locked
-    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   test-engine:
     image: rust:1.94-bookworm
@@ -165,7 +185,7 @@ steps:
       - cargo test --workspace --locked export_ -- --ignored
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
-    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   # The PostgreSQL backend: sakka-db and the engine against the postgres
   # service, with the same isolation passes as test-engine. It builds with
@@ -183,7 +203,7 @@ steps:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
       - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
       - python3 scripts/_tests.py postgres --no-bin-tests
-    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   # The binaries' unit tests, mostly sakka's own, take most of the engine test
   # time. test-engine and test-engine-postgres build them and run every other
@@ -234,7 +254,7 @@ steps:
       # On a tag, build-web has already run this build, and writing web/dist
       # again would change what the binary builds embed while they compile.
       - if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi
-    depends_on: [build-editor-syntax, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   # The editor's browser specs answer every server call from recorded data and
   # need no binary, so they run beside the binary builds. They read the editor
