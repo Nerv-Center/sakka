@@ -11,6 +11,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.29 - 2026-11-21
+#### Features
+- (**scripts**) refuse release tags while Woodpecker lacks a secret - (71c8e36) - 0xdev
+#### Tests
+- (**css**) measure long-sheet work by growth, not by seconds - (9b742b0) - 0xdev
+- (**web**) time the 20,000-line comparison against a shorter one - (5d8fda7) - 0xdev
+- (**web**) make two e2e tests independent of earlier tests - (45aa636) - 0xdev
+#### Refactoring
+- (**css**) move the vendored parser tests out of nesting/tests.rs - (682ed97) - 0xdev
+#### Miscellaneous Chores
+- merge the Woodpecker secret check and test fixes - (7384382) - 0xdev
+
+- - -
 ## 1.0.0-rc.28 - 2026-11-21
 #### Features
 - (**content**) add date module that keeps chrono's formats - (cc80748) - 0xdev
