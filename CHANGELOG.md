@@ -11,6 +11,450 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.28 - 2026-11-21
+#### Features
+- (**content**) add date module that keeps chrono's formats - (cc80748) - 0xdev
+- (**db**) upgrade existing editor posts to the draft and version model - (f57ccf6) - 0xdev
+- (**db**) allocate post revisions from a counter that never repeats - (56bc616) - 0xdev
+- (**editor-syntax**) recognise image and video calls as media blocks - (2ec6427) - 0xdev
+- (**editor-syntax**) show apostrophes and quotes as plain text - (8f7e4fd) - 0xdev
+- (**engine**) build the post file in its own WASM module - (23d1a51) - 0xdev
+- (**engine**) refuse requests meant for another signed-in user - (b9be0ad) - 0xdev
+- (**engine**) add the paste preference to the settings manifest - (f2c927e) - 0xdev
+- (**engine**) render post previews in the space theme - (7537288) - 0xdev
+- (**web**) say when a download from the signed-out dialog has the text only - (9719851) - 0xdev
+- (**web**) say when held edits were dropped and keep their text - (546334d) - 0xdev
+- (**web**) show Applying edits in the footer while input waits - (b87c1c0) - 0xdev
+- (**web**) show what is not saved when the post page signs out - (f04fed8) - 0xdev
+- (**web**) write a post's browser copy again after another tab signs out - (1592ca4) - 0xdev
+- (**web**) keep why the post page's session gate closed - (72c8311) - 0xdev
+- (**web**) tell another signed-in user apart from an ended session - (88010a4) - 0xdev
+- (**web**) name the post page's user when it asks for an LSP ticket - (85b0f84) - 0xdev
+- (**web**) name the post page's user on every request it sends - (962d721) - 0xdev
+- (**web**) open blog posts in the visual editor - (14ea8d9) - 0xdev
+- (**web**) show where media is used and filter by post - (e8e4a78) - 0xdev
+- (**web**) let authors choose what Ctrl+V pastes - (c8ae3d7) - 0xdev
+- (**web**) show Profile and editor settings under one navigation - (7d5a047) - 0xdev
+- (**web**) tell the author when the published copy changed elsewhere - (2dce1ee) - 0xdev
+- (**web**) add cover, licence, pinned and parent post to post settings - (bead0c9) - 0xdev
+- (**web**) show published versions and drafts with their changes - (358a763) - 0xdev
+- (**web**) show the post preview in the site theme - (dfd5618) - 0xdev
+- (**web**) publish with a version note and unpublish - (5fb80e9) - 0xdev
+- (**web**) show live and draft status in the post header - (8bb5ef9) - 0xdev
+- (**web**) show the save state with Retry and Sign in - (83178e8) - 0xdev
+- (**web**) save drafts to the server after typing stops - (89b6def) - 0xdev
+- (**web**) tell the server whether a save was automatic - (7da9e3a) - 0xdev
+- (**web**) compare two Typst sources line by line - (92118da) - 0xdev
+- (**web**) translate the post page strings - (59f688c) - 0xdev
+- (**web**) insert YouTube videos and video files - (909fd43) - 0xdev
+- (**web**) upload dropped and pasted images into the post - (90933bb) - 0xdev
+- (**web**) edit image alignment, size, alt text and caption - (4f11979) - 0xdev
+- (**web**) insert images from the media library - (bcab92e) - 0xdev
+- (**web**) upload media with progress and name pasted pictures - (0ee1c8d) - 0xdev
+- (**web**) insert media calls with their sakka import - (b2944c8) - 0xdev
+- (**web**) change one image argument without touching the rest - (4cbe75c) - 0xdev
+- (**web**) show images and video in the writing view - (823fc76) - 0xdev
+- (**web**) accept media blocks from the parser - (555b25c) - 0xdev
+- (**web**) paste paragraphs and formatting into the writing view - (79eebb6) - 0xdev
+- (**web**) read paragraphs and formatting from the clipboard - (470a979) - 0xdev
+- (**web**) bold and italic across runs and paragraphs - (44d4ad2) - 0xdev
+- (**web**) join and delete across paragraphs in the writing view - (ecf0997) - 0xdev
+- (**web**) compute source edits across runs and paragraphs - (0f28931) - 0xdev
+- (**web**) translate table sizes and table import errors - (378070b) - 0xdev
+- (**web**) translate the writing editor strings - (fa79ab2) - 0xdev
+- upgrade the files of existing editor posts at startup - (054964c) - 0xdev
+- reuse identical uploads and number files whose name is taken - (f934afc) - 0xdev
+- list published versions and draft slots and compare them - (7da00f4) - 0xdev
+- add unpublish, discard and a publish note - (e5cd8c9) - 0xdev
+- publish outside edits of a post's file and unpublish deleted files - (ad74da0) - 0xdev
+- export every published post to its file and commit it - (4a157e9) - 0xdev
+- open posts from their file and create the record on first save - (1e079fe) - 0xdev
+- give new posts an address row and follow the title until publish - (970303a) - 0xdev
+- keep every published version and report a post's status - (5d3f8f6) - 0xdev
+- keep at most five draft slots per post and prune old revisions - (e12c84a) - 0xdev
+#### Bug Fixes
+- (**content**) remove a cleared front matter field with its whole line - (0cf1aa0) - 0xdev
+- (**db**) count scheduled revisions in the media list's usage - (d62dfe4) - 0xdev
+- (**db**) keep schedules on saved revisions when media is renamed - (13d99b6) - 0xdev
+- (**db**) skip an adopted post that already has a published source - (f9a0408) - 0xdev
+- (**db**) keep the Posts list working after unpublish and outside edits - (64a2f95) - 0xdev
+- (**db**) let deletes and purges share an address with a newer post - (ecd7867) - 0xdev
+- (**db**) check one post's export when recording a file edit - (ff08ff7) - 0xdev
+- (**db**) treat a post with a legacy baseline as published - (0e666a8) - 0xdev
+- (**db**) follow a title only to an address the renderer accepts - (111b598) - 0xdev
+- (**db**) move a followed address only with a new revision - (56ab9b4) - 0xdev
+- (**db**) stop following the title once publishing is requested - (63e6501) - 0xdev
+- (**db**) answer a replayed save with the status of its own revision - (885811d) - 0xdev
+- (**db**) let a save skip a schedule row the schedule tick holds - (51f1b62) - 0xdev
+- (**deps**) update libz-sys to 1.1.33 for RUSTSEC-2026-0544 - (241460e) - 0xdev
+- (**deps**) update zip to 9.0.5 for RUSTSEC-2026-0548 - (acff462) - 0xdev
+- (**deps**) update quinn-udp to 0.5.16 for RUSTSEC-2026-0538 - (d291e08) - 0xdev
+- (**deps**) update quinn-proto to 0.11.19 for two advisories - (faae545) - 0xdev
+- (**deps**) update ammonia to 4.1.9 for RUSTSEC-2026-0533 - (be40e0b) - 0xdev
+- (**editor-syntax**) read shorthands in a caption as their characters - (e0b8bd7) - 0xdev
+- (**editor-syntax**) treat renamed imports and assignments as bindings - (47ef3a8) - 0xdev
+- (**editor-syntax**) drop a redundant escape from the URL case - (c27da3a) - 0xdev
+- (**engine**) write security descriptors through as_mut_ptr - (92bec1e) - 0xdev
+- (**engine**) compare an id_token's exp without overflowing - (da3912c) - 0xdev
+- (**engine**) keep the cause when a post page preview fails - (d4a74d0) - 0xdev
+- (**engine**) keep the body preview when the themed page cannot render - (7cfcbca) - 0xdev
+- (**git**) log once when the commit loop has stopped - (ec85b12) - 0xdev
+- (**git**) return from a commit wait when the commit loop has stopped - (a74164f) - 0xdev
+- (**sakka-media**) keep the pre_exec hook free of allocation - (0db3f40) - 0xdev
+- (**scripts**) read path dependencies from Cargo.toml, not cargo - (50bb0ac) - 0xdev
+- (**scripts**) follow path dependencies for the WASM source fingerprint - (a70e31d) - 0xdev
+- (**web**) run one download at a time from the signed-out dialog - (4da9b32) - 0xdev
+- (**web**) give each syntax worker instance one kind of request - (235983b) - 0xdev
+- (**web**) name the worker script when the post file worker does not load - (c2d0f62) - 0xdev
+- (**web**) save the text when the post file takes too long - (a979e0f) - 0xdev
+- (**web**) download the whole post file from the signed-out dialog - (cf6f12c) - 0xdev
+- (**web**) count and list changed settings in the signed-out dialog - (a50e8b0) - 0xdev
+- (**web**) keep a file post's browser copy findable after a sign-out - (cf73e9a) - 0xdev
+- (**web**) keep a paragraph after a Divider at the end of a list - (0ef69cd) - 0xdev
+- (**web**) write Divider on lines of its own from inside a paragraph - (8e43721) - 0xdev
+- (**web**) draw the signed-out frame above the editor's contents - (b929ae3) - 0xdev
+- (**web**) send toolbar commands to the writing view in order - (4a5185c) - 0xdev
+- (**web**) keep input sent while the writing view waits for a parse - (e580a48) - 0xdev
+- (**web**) open a paragraph at a gap caret on Enter and paste - (95e87be) - 0xdev
+- (**web**) keep a stale unstyle refusal silent - (90a04ea) - 0xdev
+- (**web**) give the Paragraph style the same heading edit as Backspace - (fb5eccd) - 0xdev
+- (**web**) unstyle a first quote written as #quote([said]) - (c483a9a) - 0xdev
+- (**web**) keep the next line a paragraph when a first block is unstyled - (bf1bb00) - 0xdev
+- (**web**) keep a body of one empty heading or quote as that block - (6cb421c) - 0xdev
+- (**web**) Backspace at the start of a first heading or quote unstyles it - (44bd264) - 0xdev
+- (**web**) end the list where Divider, Quote or a Typst block goes in - (ff603f5) - 0xdev
+- (**web**) declare the parser's synchronous loader for the tests - (7811be1) - 0xdev
+- (**web**) keep the writing view editable over a body with no text - (0eecce5) - 0xdev
+- (**web**) skip whole-body encodes a keystroke does not need - (9f6e9d9) - 0xdev
+- (**web**) keep the hidden import while any Typst after it remains - (f5f1454) - 0xdev
+- (**web**) start a paragraph when typing beside a picture with no text - (3f0f17c) - 0xdev
+- (**web**) put the body-start caret at the first text past a picture - (d2d3a6a) - 0xdev
+- (**web**) leave import statements out of the word count - (6462a37) - 0xdev
+- (**web**) move the import up instead of writing a second one - (581254a) - 0xdev
+- (**web**) write a typed trailing space plainly whatever follows it - (1310151) - 0xdev
+- (**web**) keep the hidden import while any call it imports remains - (260c235) - 0xdev
+- (**web**) keep fast keys typed into an import-only post - (1a83833) - 0xdev
+- (**web**) paste into an import-only post on a line of its own - (e85aab7) - 0xdev
+- (**web**) run writing-view toolbar commands through the view's guards - (3ac01d7) - 0xdev
+- (**web**) build the body-start gap caret without an internal API - (37626b9) - 0xdev
+- (**web**) put a caret, not a selected block, at the body's start - (9c07771) - 0xdev
+- (**web**) read the Typst caret's style only while that view shows - (70f1fde) - 0xdev
+- (**web**) start the licence search text after its icon - (bff722b) - 0xdev
+- (**web**) close the Insert menu on Escape wherever the focus is - (7a5482b) - 0xdev
+- (**web**) keep the sakka.typ import out of the writing view - (dd57244) - 0xdev
+- (**web**) show the caret block's style in the paragraph style control - (2e4d394) - 0xdev
+- (**web**) move from the title to the body on Enter - (f13b84e) - 0xdev
+- (**web**) write a typed space plainly once text follows it - (7f2d2c9) - 0xdev
+- (**web**) hold Publish in the comparison dialog during uploads - (cbd5fb0) - 0xdev
+- (**web**) pause the publication status check while signed out - (445289b) - 0xdev
+- (**web**) require the session gate where post requests are built - (12f5aaf) - 0xdev
+- (**web**) act only on the newest answer to who is signed in - (738de32) - 0xdev
+- (**web**) send every post page request through one session check - (8e0f0c9) - 0xdev
+- (**web**) let uploads hold only publishing on the post page - (0119b5c) - 0xdev
+- (**web**) send the Typst editor on /write to sign in after a 401 - (1767662) - 0xdev
+- (**web**) close the media preview first on Escape, show its buttons - (5b75528) - 0xdev
+- (**web**) tidy post page dates, labels, lists and clipboard reads - (8827e5c) - 0xdev
+- (**web**) keep paste and picture removal from joining a list item - (224417e) - 0xdev
+- (**web**) focus Insert, not Remove, after a video file is chosen - (e7b0609) - 0xdev
+- (**web**) hold publishing and warn on closing while files upload - (4b8c758) - 0xdev
+- (**web**) link the text the writer sees, not its Typst source - (8281c9e) - 0xdev
+- (**web**) read a post's state, not its draft flag, in three lists - (74c0493) - 0xdev
+- (**web**) keep /write open when the session ends - (2846fc7) - 0xdev
+- (**web**) give segmented controls 44 px targets on phones - (ac7d489) - 0xdev
+- (**web**) give the media "Used in" button a 44 px target on phones - (fde5051) - 0xdev
+- (**web**) fit the post page and its dialogs on a phone - (04a1fbf) - 0xdev
+- (**web**) offer every post in the media Post filter - (1580113) - 0xdev
+- (**web**) list drafts and private posts in the media Post filter - (7fdebfd) - 0xdev
+- (**web**) continue bulk delete and move past a failed post - (393666c) - 0xdev
+- (**web**) fit the status pill without widening the Posts table - (c20410f) - 0xdev
+- (**web**) delete the post the Posts status browser test creates - (3ad90e2) - 0xdev
+- (**web**) count drafts and show dates from the server status - (2b515f3) - 0xdev
+- (**web**) show the live status of posts in the Posts list - (6988e89) - 0xdev
+- (**web**) stack the account details on phones - (f0a2ff2) - 0xdev
+- (**web**) keep the user settings section in the URL - (f907c81) - 0xdev
+- (**web**) label the floating button search result Profile - (4c7f782) - 0xdev
+- (**web**) open posts the visual editor cannot read in the Typst editor - (84faf06) - 0xdev
+- (**web**) keep the author's note when a refused publish is retried - (283e45e) - 0xdev
+- (**web**) list the mocked live version only on the published page - (6581a30) - 0xdev
+- (**web**) make the licence and parent post targets 44 px on phones - (e918ebe) - 0xdev
+- (**web**) stretch the post list to the Parent post row - (1e5a777) - 0xdev
+- (**web**) read old cover addresses and keep focus on the cover row - (8e11bbd) - 0xdev
+- (**web**) open the post list directly from Parent post - (fd50c3a) - 0xdev
+- (**web**) show a custom licence and name the licence field - (bd5d412) - 0xdev
+- (**web**) show Unpublish only for a saved published post - (82abcb4) - 0xdev
+- (**web**) give the Versions list and content one shared height - (3602136) - 0xdev
+- (**web**) close Versions when a restore ends with a notice - (1160dda) - 0xdev
+- (**web**) move between the Versions tabs with the arrow keys - (49262b2) - 0xdev
+- (**web**) name the Versions preview frame Saved article preview - (bde4505) - 0xdev
+- (**web**) load older published versions where the reader is looking - (e8961ff) - 0xdev
+- (**web**) keep each Versions failure with the part that failed - (35955bf) - 0xdev
+- (**web**) give large comparisons a shorter time limit - (7e8fdd7) - 0xdev
+- (**web**) draw long comparisons in batches as they scroll into view - (991dc7e) - 0xdev
+- (**web**) hold the preview's size while the themed page loads - (3c20ba0) - 0xdev
+- (**web**) keep no page address from a reply after the preview closed - (52f587f) - 0xdev
+- (**web**) keep a failed or unedited address change from touching a post - (bc6bc48) - 0xdev
+- (**web**) move a post only when its address field was edited - (c75d872) - 0xdev
+- (**web**) keep publish and unpublish current after a refusal - (48adb4f) - 0xdev
+- (**web**) keep the audience in the first publish dialog - (1288898) - 0xdev
+- (**web**) finish a discard as asked and keep status actions working - (221584e) - 0xdev
+- (**web**) show post page dates in one language and compare unsent text - (fd2a188) - 0xdev
+- (**web**) write nothing to the browser after logout clears it - (0e0a9a2) - 0xdev
+- (**web**) stop every browser copy write once logout goes ahead - (6be7322) - 0xdev
+- (**web**) clear unsaved post copies from the browser at logout - (0a8dac1) - 0xdev
+- (**web**) keep the page address until a cancelled leave has settled - (6e69966) - 0xdev
+- (**web**) answer the leave question when the editor closes - (7994cf2) - 0xdev
+- (**web**) let a save made while leaving finish without moving the page - (180dc56) - 0xdev
+- (**web**) ask before leaving a new post that has no title - (eb49d8f) - 0xdev
+- (**web**) remove an older browser copy without writing over it - (194f15e) - 0xdev
+- (**web**) remove an older browser copy after a failed write - (ebe045d) - 0xdev
+- (**web**) remove the browser copy once a save has reached the server - (c54a686) - 0xdev
+- (**web**) keep a browser copy only while it differs from the server - (0f87842) - 0xdev
+- (**web**) keep a signed-out post page from saving as anyone else - (5d03d3f) - 0xdev
+- (**web**) let a page stay open when a request finds the user signed out - (5c9e8fa) - 0xdev
+- (**web**) send text typed while a save was retried - (729e868) - 0xdev
+- (**web**) move the page to the post address after an automatic save - (4132b96) - 0xdev
+- (**web**) compare whole lines so blank lines line up - (36f20ea) - 0xdev
+- (**web**) let each editor host name the dialog close button - (f7b1de9) - 0xdev
+- (**web**) mark the text box read-only while the post is loading - (e1f72e1) - 0xdev
+- (**web**) keep Shift+Arrow presses made right after focusing the text - (812bb92) - 0xdev
+- (**web**) check both sides of a bold marker next to an edit - (a842c2f) - 0xdev
+- (**web**) refuse typing that would glue a bold marker to a letter - (a747ee2) - 0xdev
+- (**web**) refuse edits that would glue a bold marker to a letter - (153ccfa) - 0xdev
+- (**web**) refuse text that would turn a bold marker into a letter - (7b630c7) - 0xdev
+- (**web**) keep the picture panel inside the window - (2eb322d) - 0xdev
+- (**web**) refuse a paste that would leave bold text unclosed - (c5d80a5) - 0xdev
+- (**web**) keep the picture panel inside the editor area - (9617691) - 0xdev
+- (**web**) keep a pasted heading or list when it fills an empty line - (7329d66) - 0xdev
+- (**web**) add a chosen video after the caret while the view catches up - (739d712) - 0xdev
+- (**web**) draw upload placeholders where the file will be added - (0a647ef) - 0xdev
+- (**web**) accept files dropped on pictures, tables and upload placeholders - (3bfd1d7) - 0xdev
+- (**web**) keep pasted Word text and name pasted pictures the server accepts - (f1ce7bd) - 0xdev
+- (**web**) add a dropped file where it was dropped while the view catches up - (e52181d) - 0xdev
+- (**web**) apply an image change only to the picture it was made for - (99d6332) - 0xdev
+- (**web**) settle the image panel on the source after each change - (5b45c07) - 0xdev
+- (**web**) keep the image panel placed, readable and undoable - (0c965ad) - 0xdev
+- (**web**) apply image changes in order while the view catches up - (20c5a9f) - 0xdev
+- (**web**) insert after a selected picture and pin the caret rules - (c6bdda0) - 0xdev
+- (**web**) give odd and simultaneous uploads valid names - (7bf846f) - 0xdev
+- (**web**) keep dots in an upload name that has no media extension - (ebac441) - 0xdev
+- (**web**) send uploads under a name the server accepts - (acca18e) - 0xdev
+- (**web**) keep labels on their element when inserting media - (20cf2af) - 0xdev
+- (**web**) refuse a paragraph split that would start a list or heading - (4058811) - 0xdev
+- (**web**) keep the indentation of the block after a removed image - (9932fe0) - 0xdev
+- (**web**) leave a blank line where a removed media block was - (42ce4c0) - 0xdev
+- (**web**) keep the paragraph break when removing a media block - (ff8bb4e) - 0xdev
+- (**web**) move media offsets when a mark edit adds an escape - (47a686c) - 0xdev
+- (**web**) move media and import offsets with local edits - (be65fe6) - 0xdev
+- (**web**) tell a missing image from one that could not load - (1ed933d) - 0xdev
+- (**web**) scan src .ts icon classes in builds rooted outside web/ - (cea5d24) - 0xdev
+- (**web**) keep media source and argument ranges inside their call - (3013244) - 0xdev
+- (**web**) refuse pastes whose block would run past a line ending - (3ac98db) - 0xdev
+- (**web**) keep line endings after a pasted block and encode marks once - (c4e12db) - 0xdev
+- (**web**) keep pasted bold and italic out of the middle of words - (c0850fa) - 0xdev
+- (**web**) keep minus signs and cross-paragraph brackets as they were - (61fd7c8) - 0xdev
+- (**web**) escape what new delimiters could join and keep link brackets apart - (75a81cf) - 0xdev
+- (**web**) keep bold edits minimal and bracket pairs intact - (aa1e542) - 0xdev
+- (**web**) keep any blank run off a line start after a deletion - (cece2a4) - 0xdev
+- (**web**) report a stale merged block as a stale revision - (3fcb59d) - 0xdev
+- (**web**) refuse line breaks in code and keep blanks off line starts - (a86d10d) - 0xdev
+- (**web**) allow deleting a Typst box that holds comment syntax - (3ebdf65) - 0xdev
+- (**web**) keep retained text's display at deletion and mark joints - (dfc0dc0) - 0xdev
+- (**web**) judge escapes by the raw source next to the text - (339d6b5) - 0xdev
+- (**web**) escape typed text only where Typst needs it - (82a17ca) - 0xdev
+- (**web**) translate the writing view's unavailable message - (6c3943b) - 0xdev
+- (**web**) keep a file post's draft session unguessable - (af9b4cc) - 0xdev
+- (**web**) warn about unsaved changes before deleting an article - (5459ebf) - 0xdev
+- (**web**) tell the author to sign in again when a save gets 401 - (898772e) - 0xdev
+- list posts whose scheduled revision uses a media file - (477e28d) - 0xdev
+- list an unpublished post with its draft title - (3e3d73e) - 0xdev
+- leave exported posts' files to the build at startup - (28d4232) - 0xdev
+- find renamed media in one pass and test the skipped posts - (cc2db24) - 0xdev
+- rewrite editor posts and drafts when a media file is renamed - (626be04) - 0xdev
+- find media references after a stray quote in a post - (0240cdb) - 0xdev
+- count drafts when showing where a media file is used - (4f999a5) - 0xdev
+- let a retried upload finish under its own name - (6612e06) - 0xdev
+- show the live status of editor posts in the Posts list - (9536104) - 0xdev
+- let quick edit, bulk actions and git restore work on editor posts - (21cf213) - 0xdev
+- keep category changes from claiming other posts' addresses - (8b74c61) - 0xdev
+- let category changes carry editor posts and their drafts - (5ac5622) - 0xdev
+- delete recorded posts through the reference guard - (f4661dc) - 0xdev
+- carry an unpublished legacy post's public copy when it moves - (b8aaaa1) - 0xdev
+- move recorded posts with their shares, contributors and links - (c73f422) - 0xdev
+- refuse discard and unpublish while a publish is queued - (0dc59e0) - 0xdev
+- retry a build when public content changed while it ran - (fa57585) - 0xdev
+- remove a post's old file from the git mirror when a publish moves it - (53116f6) - 0xdev
+- let a file post's first save keep its tables, address and recovery - (a6085c5) - 0xdev
+- save managed posts whose titles have no Latin letters - (1c8a47e) - 0xdev
+- report a used address on first save without locking the editor - (ff01908) - 0xdev
+#### Performance Improvements
+- (**db**) index receipts and schedule requests by post - (2c4d1f0) - 0xdev
+- (**web**) skip the marker check when no edit touches a marker - (6067617) - 0xdev
+- (**web**) read the post body for uploads only while one is shown - (71d643a) - 0xdev
+- skip unchanged post files before opening a transaction - (29169ae) - 0xdev
+#### Documentation
+- (**engine**) document every public item in sakka-source - (7096f1e) - 0xdev
+#### Tests
+- (**content**) pin that index_value maps its output to itself - (b321424) - 0xdev
+- (**db**) check that release keeps a post something still uses - (14bf335) - 0xdev
+- (**editor-syntax**) read ~ and -? in a caption as characters - (f66e8aa) - 0xdev
+- (**engine**) stop asserting a publication's status after quick edit - (43bcc60) - 0xdev
+- (**engine**) use expect_err and slice::from_ref in tests - (455da73) - 0xdev
+- (**engine**) count the paste preference in the settings round trip - (621e78b) - 0xdev
+- (**sakka-content**) use expect_err in the virtual input tests - (8a6ed58) - 0xdev
+- (**scripts**) import the build script so its tests load on Python 3.11 - (849b1b9) - 0xdev
+- (**web**) restore the download spies after each signed-out test - (77aa54d) - 0xdev
+- (**web**) cover the syntax worker's shared parser load - (ecbc452) - 0xdev
+- (**web**) pass the test signal in the language server tests - (aa02b84) - 0xdev
+- (**web**) stop a timed-out test before it uses the next test's stubs - (3cbe331) - 0xdev
+- (**web**) load module graphs before the timed tests - (917ac3b) - 0xdev
+- (**web**) type after a Divider in a paragraph in the browser - (96740e5) - 0xdev
+- (**web**) check the post page when another user signs in - (4d5f13e) - 0xdev
+- (**web**) follow the signed-out dialog in the sign-out e2e spec - (b855f03) - 0xdev
+- (**web**) check the post page over random sign-in sequences - (10f72b1) - 0xdev
+- (**web**) type straight after commands while the parser is held back - (fd57edb) - 0xdev
+- (**web**) check the post page's publish status checks name its user - (e8ccc0c) - 0xdev
+- (**web**) run the editor browser specs with just test editor-browser - (d502b63) - 0xdev
+- (**web**) check Divider and Quote in a list made with the toolbar - (8d600bd) - 0xdev
+- (**web**) delete a lone Typst box selected whole - (535f671) - 0xdev
+- (**web**) make two sakka.typ import tests able to fail - (7910d76) - 0xdev
+- (**web**) drop route meta from the session-end tests - (a49b84e) - 0xdev
+- (**web**) wait for the editor to read a clicked caret - (81ef955) - 0xdev
+- (**web**) expect focus on Insert after a video file is chosen - (e77fdf2) - 0xdev
+- (**web**) make post page checks able to fail, tidy phone and fixtures - (6ab2a48) - 0xdev
+- (**web**) cover writing and publishing a post end to end - (10668b8) - 0xdev
+- (**web**) pin how scheduled rows follow the server status - (cc1c11b) - 0xdev
+- (**web**) name the Profile settings section in the wiki spec - (9002e7d) - 0xdev
+- (**web**) check the Profile section's search anchors - (23eab3b) - 0xdev
+- (**web**) check version counts and schedule states in post settings - (ef36309) - 0xdev
+- (**web**) prove Versions previews the selected published version - (26b622c) - 0xdev
+- (**web**) cover expanded folds and new texts in batched comparisons - (c872889) - 0xdev
+- (**web**) hold the first save until the preview request is seen - (97476cb) - 0xdev
+- (**web**) expect the refused frame load in the themed-page test - (5a865f0) - 0xdev
+- (**web**) add the page address to mocked preview replies - (28a6d8a) - 0xdev
+- (**web**) split the post page editor tests by topic - (07cb4d8) - 0xdev
+- (**web**) keep the local-draft test untitled until Save draft - (5147b97) - 0xdev
+- (**web**) hold the parser in the read-only text box test - (8613887) - 0xdev
+- (**web**) wait for the editor to read each caret move - (7f27117) - 0xdev
+- (**web**) prove every edit path goes through the marker check - (c63ef36) - 0xdev
+- (**web**) expect the unescaped "!" in the parser proof - (305aa9a) - 0xdev
+- (**web**) read the parser's projection fixtures in web tests - (2b116ec) - 0xdev
+- (**web**) benchmark editing work on a 4 MiB article - (4b681e1) - 0xdev
+- (**web**) reload the editor fixture from the last saved draft - (15cb193) - 0xdev
+- (**web**) share the visual editor browser harness - (7236472) - 0xdev
+- (**web**) check the whole writing editor source for blog terms - (408045b) - 0xdev
+- keep far-future posts scheduled in references and destinations - (76194ca) - 0xdev
+- name the unchanged-file test for the lock it checks - (151a4c0) - 0xdev
+- hold the publication queue lock in the unchanged-file test - (7cd04c1) - 0xdev
+- move the post access tests into their own module - (a822371) - 0xdev
+#### Build system
+- (**web**) rewrite only the API contracts that changed - (14d9fe8) - 0xdev
+- add a clippy subject to just check - (7a3fb0f) - 0xdev
+#### Continuous Integration
+- run the editor WASM build script tests in test-engine - (fa62b38) - 0xdev
+- build the two editor WASM modules side by side - (630ff1d) - 0xdev
+- check Rust formatting with cargo fmt - (b67130e) - 0xdev
+- run the editor browser specs beside the tag builds - (1341307) - 0xdev
+- build only the sakka package in the release builds - (88adac7) - 0xdev
+- pin the builds of wasm-bindgen and the audit and SBOM tools - (1596ff4) - 0xdev
+- reuse pinned builds of wasm-bindgen and the audit and SBOM tools - (87660ab) - 0xdev
+- pin cargo-deny 0.20.2 and cargo-audit 0.23.0 - (72c0ad9) - 0xdev
+- pin the Tinymist build for rustc 1.94.1 - (3ced1bc) - 0xdev
+- reuse a pinned Tinymist build from Codeberg's package registry - (eaa9eec) - 0xdev
+- run the engine binaries' unit tests beside test-browser - (2807194) - 0xdev
+- build the SBOM in its own step beside the release builds - (2b5d1d4) - 0xdev
+- build Tinymist with every CPU of the agent - (3352d57) - 0xdev
+- give test-engine-postgres its own Cargo target directory - (3e74142) - 0xdev
+#### Refactoring
+- (**baitai-hub**) read the clock through std - (b870087) - 0xdev
+- (**content**) read publication dates through the date module - (ab51e6d) - 0xdev
+- (**db**) replace remaining chrono uses - (6a460b2) - 0xdev
+- (**db**) let post document helpers take any write transaction - (4c39211) - 0xdev
+- (**db**) split the row move out of relocate_in - (c283192) - 0xdev
+- (**db**) record the draft publish hash in one place - (2adeefd) - 0xdev
+- (**editor-syntax**) fix the crate's clippy warnings - (116e7d5) - 0xdev
+- (**engine**) move the post source format into sakka-source - (4c48c42) - 0xdev
+- (**engine**) replace remaining chrono uses - (e52d47e) - 0xdev
+- (**engine**) make owned() an unsafe fn - (7a592d1) - 0xdev
+- (**engine**) clear clippy lints in post exports and upgrades - (5eebb8f) - 0xdev
+- (**engine**) use is_multiple_of in the default ACL check - (c8f454f) - 0xdev
+- (**engine**) pass the descriptor pointer to Destroy by reference - (1c791bf) - 0xdev
+- (**engine**) move cleanup::finish above its test module - (7655aa0) - 0xdev
+- (**engine**) write three negated conditions without the outer not - (67f026e) - 0xdev
+- (**engine**) collapse nested ifs into let chains - (8a6bcf5) - 0xdev
+- (**engine**) drop borrows and derefs the compiler already makes - (c508716) - 0xdev
+- (**engine**) share request edits and contributor records in post routes - (7783bb3) - 0xdev
+- (**git**) print commit times through the date module - (3ba25b1) - 0xdev
+- (**sakka-db**) clear clippy lints in post documents - (f30a6df) - 0xdev
+- (**sakka-db**) bind firewall timestamps by value - (96cf36e) - 0xdev
+- (**sakka-db**) drop a Copy clone and a one-char push_str in tests - (1e891a5) - 0xdev
+- (**sakka-db**) collapse nested ifs into let chains - (3da4489) - 0xdev
+- (**sakka-db**) pass transactions to connection helpers as tx - (c76b433) - 0xdev
+- (**sakka-db**) split post index tests by topic - (0858293) - 0xdev
+- (**sakka-editor-syntax**) replace unwrap with expect in projection - (5e682dc) - 0xdev
+- (**web**) share the post file reply with the test worker - (8b3b064) - 0xdev
+- (**web**) move the blank-line count of list blocks to a module - (d1ec6de) - 0xdev
+- (**web**) clear the writing view's eslint errors - (a3f3b66) - 0xdev
+- (**web**) save Blob downloads through one helper - (3ed49f4) - 0xdev
+- (**web**) move the writing view adapter's types and helpers out - (8665336) - 0xdev
+- (**web**) split the media page by topic - (e45773c) - 0xdev
+- (**web**) drop the page jump from the user settings search - (d10e8f3) - 0xdev
+- (**web**) move the profile page into a settings section - (91569cb) - 0xdev
+- (**web**) move the preview frame into its own component - (d349093) - 0xdev
+- (**web**) define the file draft salt key in one place - (63a8644) - 0xdev
+- (**web**) move the media adapter tests to their own file - (aa183aa) - 0xdev
+- (**web**) share the shortcut key test between editor and panel - (615eec9) - 0xdev
+- (**web**) keep media extension lists in one shared module - (b1c9194) - 0xdev
+- (**web**) move the 401 sign-out into signedOut() - (b031a0d) - 0xdev
+- (**web**) read YouTube links and video names in one place - (c5f7ed1) - 0xdev
+- (**web**) give the language server a document path - (034023c) - 0xdev
+- (**web**) render the post page notice from one component - (2fc779b) - 0xdev
+- (**web**) split the writing editor from the post page - (d767f12) - 0xdev
+- (**web**) move the media API calls out of client.ts - (ee1f85b) - 0xdev
+- clear clippy lints from the move to jiff - (ef40645) - 0xdev
+- pass scheduler times as jiff Timestamp - (5c765fc) - 0xdev
+- replace unwrap outside tests with expect or ? - (02b7501) - 0xdev
+- return errors instead of panicking in fallible functions - (563d280) - 0xdev
+- document every unsafe block with a SAFETY comment - (047158c) - 0xdev
+- give every allow attribute a reason - (ea7c285) - 0xdev
+- write early-exit matches as let-else - (a8a92dd) - 0xdev
+- take raw pointers with &raw instead of casting a borrow - (5c4c922) - 0xdev
+- write widening casts as From conversions - (d795ab4) - 0xdev
+- end statements that return unit with a semicolon - (96d9ae8) - 0xdev
+- drop allows for a lint the workspace already allows - (1a50990) - 0xdev
+- remove external proposals now that outside edits go live - (42c81e6) - 0xdev
+- run cargo-vet's lockfile audit from its own script - (c7deff9) - 0xdev
+- reuse pinned builds through one script for every executable - (a39ba65) - 0xdev
+#### Miscellaneous Chores
+- (**deps**) pin the cargo-vet build with libz-sys 1.1.33 - (9e58302) - 0xdev
+- (**deps**) accept unmaintained chrono (RUSTSEC-2026-0543) - (db52505) - 0xdev
+- merge the WASM freshness check that runs without cargo - (43c29f0) - 0xdev
+- merge the WASM freshness check that runs without cargo - (9dd9ae7) - 0xdev
+- merge the visual writing editor for blog posts - (37529a5) - 0xdev
+- merge the post page limits for the signed-out dialog - (7316881) - 0xdev
+- merge the file post's browser copy fix after a sign-out - (ffb3dcc) - 0xdev
+- merge the move from chrono to jiff - (d3a346e) - 0xdev
+- merge the unsafe-code fixes and the Tinymist build patch - (217fb27) - 0xdev
+- name chrono's remaining users in its advisory ignore - (b106954) - 0xdev
+- drop two imports Tinymist's build rejects on Rust 1.100 - (bfcc8ee) - 0xdev
+- merge the clippy cleanup and the id_token exp overflow fix - (ecc97fc) - 0xdev
+- merge the post page's signed-out dialog and its checks - (9533187) - 0xdev
+- merge just test editor-browser and its tag pipeline step - (6cccb26) - 0xdev
+- merge the fixes for timed-out vitest tests - (dc8db7c) - 0xdev
+- merge the RustSec fixes for zip, libz-sys and chrono - (fc6b5bb) - 0xdev
+- merge Divider on lines of its own - (e2646a3) - 0xdev
+- drop lint settings that match clippy's defaults - (51e2fda) - 0xdev
+- merge the busy state and drop notice for held input - (53f1bff) - 0xdev
+- merge held input for the writing view - (d8ab768) - 0xdev
+- merge the server check of the post page's user - (f59ec3d) - 0xdev
+- merge the tag pipeline timing and RustSec fixes - (128ac47) - 0xdev
+- merge main at 1.0.0-rc.27 - (07860ee) - 0xdev
+- merge the editor save fixes - (281e2f0) - 0xdev
+#### Style
+- (**engine**) format six files that cargo fmt reported - (c5b8127) - 0xdev
+- format the date module and its callers - (4186a33) - 0xdev
+- format the two files rustfmt flags - (1dd951e) - 0xdev
+
+- - -
 ## 1.0.0-rc.27 - 2026-11-12
 #### Features
 - (**build**) bundle a theme's local CSS imports - (f1cd4b9) - 0xdev
