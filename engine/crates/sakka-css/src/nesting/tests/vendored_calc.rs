@@ -1,38 +1,57 @@
 //! What the vendored lightningcss keeps and merges in long `min()`, `max()` and
 //! `calc()` arguments on each route, and how its work grows with them.
+//!
+//! Each test measures that growth in a way the machine's speed and load do not
+//! change: bytes allocated, or time against the same sheet with a sixteenth of
+//! the values. A time limit stops only work that never ends.
 
 use super::*;
 
-/// Each route on `css`, within `limit`. `minify` must warn of nothing.
-fn passes_within(limit: std::time::Duration, css: &str) -> String {
+/// Each route on `css`, within [`HANG_LIMIT`]. `minify` must warn of nothing.
+fn passes_each_route(css: &str) -> String {
     let copy = css.to_string();
-    let minified = within(limit, move || crate::minify(&copy));
+    let minified = within(HANG_LIMIT, move || crate::minify(&copy));
     assert_eq!(minified.warnings, Vec::<String>::new());
 
     let copy = css.to_string();
-    let scanned = within(limit, move || crate::scan(&copy, &slot()));
+    let scanned = within(HANG_LIMIT, move || crate::scan(&copy, &slot()));
     assert!(!scanned.rejected, "{:?}", scanned.findings);
 
     let copy = css.to_string();
-    assert!(within(limit, move || crate::validate_svg_styles(&copy)));
+    let valid = within(HANG_LIMIT, move || crate::validate_svg_styles(&copy));
+    assert!(valid);
     minified.css
 }
 
+/// Each route on `sheet(count)`, in step with a sixteenth of it. `minify` must
+/// warn of nothing.
+fn passes_each_route_in_step(sheet: impl Fn(usize) -> String, count: usize) -> String {
+    let minified = in_step(&sheet, count, crate::minify);
+    assert_eq!(minified.warnings, Vec::<String>::new());
+
+    let scanned = in_step(&sheet, count, |css| crate::scan(css, &slot()));
+    assert!(!scanned.rejected, "{:?}", scanned.findings);
+
+    assert!(in_step(&sheet, count, crate::validate_svg_styles));
+    minified.css
+}
+
+/// Each value is compared with at most the first 64 values kept, so the work
+/// grows in step with the list. Comparing allocates nothing, so time against a
+/// shorter list is the measure.
 #[test]
 fn a_long_list_of_values_that_do_not_compare_keeps_every_one() {
-    let limit = std::time::Duration::from_secs(2);
     let count = 64 * 1024;
     for function in ["min", "max"] {
-        let css = format!("a{{width:{function}({}nan)}}", "nan,".repeat(count));
-        let minified = passes_within(limit, &css);
+        let sheet = |count: usize| format!("a{{width:{function}({}nan)}}", "nan,".repeat(count));
+        let minified = passes_each_route_in_step(sheet, count);
         assert_eq!(minified.matches(',').count(), count, "{function}");
     }
-    let css = format!("a{{width:min({}1px)}}", "nan*1px,".repeat(count / 2));
-    passes_within(limit, &css);
+    let sheet = |count: usize| format!("a{{width:min({}1px)}}", "nan*1px,".repeat(count / 2));
+    passes_each_route_in_step(sheet, count);
 
-    let css = format!("a{{rotate:min({}nan)}}", "nan,".repeat(count));
-    let copy = css.clone();
-    assert_eq!(within(limit, move || crate::minify(&copy)).css, css);
+    let sheet = |count: usize| format!("a{{rotate:min({}nan)}}", "nan,".repeat(count));
+    assert_eq!(in_step(sheet, count, crate::minify).css, sheet(count));
 }
 
 const DISTINCT_UNITS: [&str; 32] = [
@@ -41,43 +60,64 @@ const DISTINCT_UNITS: [&str; 32] = [
     "svb", "lvb", "dvb", "cqb",
 ];
 
-#[test]
-fn a_sum_holding_a_long_argument_list_keeps_every_term() {
-    let limit = std::time::Duration::from_secs(2);
-    let tail: String = DISTINCT_UNITS
+/// ` + 1em + 1rem ...`, a term of each of [`DISTINCT_UNITS`], so none merges.
+fn distinct_terms() -> String {
+    DISTINCT_UNITS
         .iter()
         .map(|unit| format!(" + 1{unit}"))
-        .collect();
+        .collect()
+}
+
+/// Each term after the `min()` is tried against the terms of the sum and merges
+/// with none. That try once copied the sum, `min()` list included, for each
+/// term.
+#[test]
+fn a_sum_holding_a_long_argument_list_keeps_every_term() {
+    let tail = distinct_terms();
     let count = 28 * 1024;
     let arguments = vec!["1% + 1vw"; count].join(",");
-    let css = format!("a{{width:calc(min({arguments}){tail})}}");
-    let minified = passes_within(limit, &css);
+    let sheet = |tail: &str| format!("a{{width:calc(min({arguments}){tail})}}");
+    let minified = passes_each_route(&sheet(&tail));
     assert_eq!(minified.matches("1%").count(), count);
     for unit in DISTINCT_UNITS {
         assert!(minified.contains(&format!("+ 1{unit}")), "{unit}");
     }
+    allocates_less_than_twice(
+        &sheet(&tail),
+        &sheet(""),
+        "1% + 1vw sum with 32 terms against none",
+    );
 
     // A longer sheet, since each byte of these is three levels deep.
     let arguments = vec!["abs(1%)"; 16 * 1024].join(",");
     let room = "x".repeat(128 * 1024);
-    let css = format!("a{{width:calc(min({arguments}){tail})}}b{{--x:\"{room}\"}}");
-    passes_within(limit, &css);
+    let sheet = |tail: &str| format!("a{{width:calc(min({arguments}){tail})}}b{{--x:\"{room}\"}}");
+    passes_each_route(&sheet(&tail));
+    allocates_less_than_twice(
+        &sheet(&tail),
+        &sheet(""),
+        "abs(1%) sum with 32 terms against none",
+    );
 }
 
+/// The same as [`a_sum_holding_a_long_argument_list_keeps_every_term`] for a
+/// property whose lengths add without percentages.
 #[test]
 fn a_sum_of_bare_lengths_holding_a_long_argument_list_keeps_every_term() {
-    let tail: String = DISTINCT_UNITS
-        .iter()
-        .map(|unit| format!(" + 1{unit}"))
-        .collect();
+    let tail = distinct_terms();
     let count = 28 * 1024;
     let arguments = vec!["2em + 1vw"; count].join(",");
-    let css = format!("a{{border-top-width:calc(min({arguments}){tail})}}");
-    let minified = passes_within(std::time::Duration::from_secs(2), &css);
+    let sheet = |tail: &str| format!("a{{border-top-width:calc(min({arguments}){tail})}}");
+    let minified = passes_each_route(&sheet(&tail));
     assert_eq!(minified.matches("2em").count(), count);
     for unit in DISTINCT_UNITS {
         assert!(minified.contains(&format!("+ 1{unit}")), "{unit}");
     }
+    allocates_less_than_twice(
+        &sheet(&tail),
+        &sheet(""),
+        "2em + 1vw sum with 32 terms against none",
+    );
 }
 
 /// `calc()` around `min()` of `count` arguments, three sums deep, each sum
@@ -102,28 +142,13 @@ fn sum_beside_list(property: &str, count: usize, terms: usize) -> String {
 #[test]
 fn terms_merging_beside_a_long_argument_list_keep_every_term() {
     let count = 8 * 1024;
-    let routes: [(&str, fn(&str)); 3] = [
-        ("minify", |css| _ = crate::minify(css)),
-        ("scan", |css| _ = crate::scan(css, &slot())),
-        ("svg", |css| _ = crate::validate_svg_styles(css)),
-    ];
     for property in ["width", "border-top-width"] {
-        // Finishes in under half a second on a busy machine; the limit is for
-        // work that never ends.
         let merging = sum_beside_list(property, count, 29);
-        let minified = passes_within(std::time::Duration::from_secs(30), &merging);
+        let minified = passes_each_route(&merging);
         assert_eq!(minified.matches("1em").count(), count, "{property}");
         assert!(minified.contains("calc(90px + min("), "{property}");
-
-        let plain = sum_beside_list(property, count, 0);
-        for (name, route) in routes {
-            let without = allocations::allocated_by(|| route(&plain));
-            let with = allocations::allocated_by(|| route(&merging));
-            assert!(
-                with < 2 * without,
-                "{property} {name}: {with} bytes merging terms, {without} without"
-            );
-        }
+        let label = format!("{property} sum merging 29 terms against none");
+        allocates_less_than_twice(&merging, &sum_beside_list(property, count, 0), &label);
     }
 }
 
