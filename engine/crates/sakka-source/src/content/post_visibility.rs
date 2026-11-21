@@ -14,19 +14,21 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Who can read a post. `public` posts are listed and readable by anyone who
-/// can read their space, `unlisted` posts are readable but left out of
-/// listings, and `private` posts need a grant, a share or a share link.
+/// Who can read a post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PostVisibility {
+    /// Listed, and readable by anyone who can read the post's space.
     #[default]
     Public,
+    /// Readable by anyone who can read the post's space, but left out of listings.
     Unlisted,
+    /// Readable only with a grant, a share or a share link.
     Private,
 }
 
 impl PostVisibility {
+    /// Every visibility, from the most open to the most closed.
     pub const ALL: [Self; 3] = [Self::Public, Self::Unlisted, Self::Private];
 
     /// The lowercase name stored in files, the posts index and API responses.

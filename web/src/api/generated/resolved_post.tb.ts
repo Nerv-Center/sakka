@@ -148,8 +148,17 @@ export const ResolvedPost = /* @__PURE__ */ (() => (OneOf(
                     id: Type.String({
                       description: "Canonical lowercase hyphenated UUID.",
                     }),
-                    resolution: Type.Union(
-                      [Type.Literal("linked"), Type.Literal("unresolved")],
+                    resolution: OneOf(
+                      [
+                        Type.Literal("linked", {
+                          description:
+                            "The binding's connection is resolved in the current space.",
+                        }),
+                        Type.Literal("unresolved", {
+                          description:
+                            "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                        }),
+                      ],
                       {
                         description:
                           "Whether the old connection has been resolved in the current space.",
@@ -377,8 +386,17 @@ export const ResolvedPost = /* @__PURE__ */ (() => (OneOf(
                 id: Type.String({
                   description: "Canonical lowercase hyphenated UUID.",
                 }),
-                resolution: Type.Union(
-                  [Type.Literal("linked"), Type.Literal("unresolved")],
+                resolution: OneOf(
+                  [
+                    Type.Literal("linked", {
+                      description:
+                        "The binding's connection is resolved in the current space.",
+                    }),
+                    Type.Literal("unresolved", {
+                      description:
+                        "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                    }),
+                  ],
                   {
                     description:
                       "Whether the old connection has been resolved in the current space.",
@@ -480,8 +498,20 @@ export const ResolvedPost = /* @__PURE__ */ (() => (OneOf(
       BindingResolution: {
         description:
           "A restored binding can keep data without a resolved connection.",
-        type: "string",
-        enum: ["linked", "unresolved"],
+        oneOf: [
+          {
+            description:
+              "The binding's connection is resolved in the current space.",
+            type: "string",
+            const: "linked",
+          },
+          {
+            description:
+              "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+            type: "string",
+            const: "unresolved",
+          },
+        ],
       },
       DocumentDraft: {
         description: "One coherent body, metadata and captured-data revision.",
@@ -604,8 +634,20 @@ export const ResolvedPost = /* @__PURE__ */ (() => (OneOf(
                 resolution: {
                   description:
                     "Whether the old connection has been resolved in the current space.",
-                  type: "string",
-                  enum: ["linked", "unresolved"],
+                  oneOf: [
+                    {
+                      description:
+                        "The binding's connection is resolved in the current space.",
+                      type: "string",
+                      const: "linked",
+                    },
+                    {
+                      description:
+                        "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                      type: "string",
+                      const: "unresolved",
+                    },
+                  ],
                 },
                 snapshot: {
                   description: "Immutable data captured with this binding.",
@@ -835,8 +877,20 @@ export const ResolvedPost = /* @__PURE__ */ (() => (OneOf(
                     resolution: {
                       description:
                         "Whether the old connection has been resolved in the current space.",
-                      type: "string",
-                      enum: ["linked", "unresolved"],
+                      oneOf: [
+                        {
+                          description:
+                            "The binding's connection is resolved in the current space.",
+                          type: "string",
+                          const: "linked",
+                        },
+                        {
+                          description:
+                            "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                          type: "string",
+                          const: "unresolved",
+                        },
+                      ],
                     },
                     snapshot: {
                       description: "Immutable data captured with this binding.",
@@ -1164,8 +1218,20 @@ export const ResolvedPost = /* @__PURE__ */ (() => (OneOf(
           resolution: {
             description:
               "Whether the old connection has been resolved in the current space.",
-            type: "string",
-            enum: ["linked", "unresolved"],
+            oneOf: [
+              {
+                description:
+                  "The binding's connection is resolved in the current space.",
+                type: "string",
+                const: "linked",
+              },
+              {
+                description:
+                  "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                type: "string",
+                const: "unresolved",
+              },
+            ],
           },
           snapshot: {
             description: "Immutable data captured with this binding.",

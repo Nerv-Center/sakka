@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import { localeMessages } from './build/locale-messages'
 import { strictBuildLogger } from './build/strict-warnings'
-import { parserAssets } from './build/editor-syntax-assets'
+import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
 
 /**
  * Patch codemirror-languageserver's hover tooltip:
@@ -92,6 +92,8 @@ export default defineConfig(({ command }) => ({
       events: 'events',
       'sakka-editor-syntax-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/editor-syntax/sakka_editor_syntax.js', import.meta.url))
         : parserAssets(fileURLToPath(new URL('..', import.meta.url))),
+      'sakka-post-file-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/post-file/sakka_post_file.js', import.meta.url))
+        : postFileAssets(fileURLToPath(new URL('..', import.meta.url))),
     },
   },
   worker: { format: 'es' },

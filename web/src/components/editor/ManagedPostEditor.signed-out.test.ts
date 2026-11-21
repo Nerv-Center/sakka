@@ -1,5 +1,5 @@
 /** ManagedPostEditor: the signed-out dialog, and how the page shows it is signed out once the dialog is closed. */
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import { SignedOutError } from '../../api/http-error'
@@ -7,6 +7,9 @@ import { answers, api, auth, hoisted, mountEditor, people, signInAs, waitForAuto
 import { deferred, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import type { SignedInUser } from '../../composables/useAuth'
 import { formatTime } from '../../utils/time-format'
+import { PostFileTestWorker } from '../../../test/post-file-test-worker'
+import type { DocumentDraft } from '../../editor/visual/document-types'
+import type { DocumentFileMessage } from '../../editor/visual/types'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 
@@ -54,6 +57,122 @@ it('opens the dialog when a save finds another user signed in, names them, and k
   expect(owner.snapshot.value.document.body).toBe('The boats came in before six. Cod went first.')
   expect(storage.records().map(record => record.snapshot.document.body)).toEqual(['The boats came in before six. Cod went first.'])
   expect(wrapper.get('.signed-out-state').text()).toBe('Another user signed in')
+})
+
+it('counts a changed title as a setting not saved, with its saved and current value and no text comparison', async () => {
+  const flights = answers('signed_out')
+  const { wrapper, owner } = await mountPost()
+  owner.editMetadata({ title: 'Notes from the north harbour' }); await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  expect(dialogText(wrapper, '.signed-out-figures dd')[0]).toBe('1 setting')
+  expect(dialogText(wrapper, '.signed-out-setting dt')).toEqual(['Article title'])
+  expect(dialogText(wrapper, '.signed-out-setting .was')).toEqual(['Title'])
+  expect(dialogText(wrapper, '.signed-out-setting .now')).toEqual(['Notes from the north harbour'])
+  expect(dialog(wrapper).find('.diff-unified').exists()).toBe(false)
+})
+
+/** A post opened from a file: its front matter has a comment and a key the editor does not know. */
+const fileDocument = (): DocumentDraft => ({ frontmatter: { raw: '---\ntitle = "Harbour notes"\ndate = "2026-11-01"\n# Keep this\ncustom = "untouched"\n---', bodySeparator: '\n' },
+  body: 'Opened from the file.', tableSources: [],
+  metadata: { title: 'Harbour notes', tags: [], summary: '', byline: '', draft: false, date: '2026-11-01', publishAt: null, visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null } })
+
+/**
+ * Builds post files with the real module and records each file the page saves, its name and its text. The spies
+ * replace browser calls every later test would otherwise inherit, so they are restored after each test.
+ */
+function captureSaves() {
+  vi.stubGlobal('Worker', PostFileTestWorker)
+  const saves: { name: string; text: Promise<string> }[] = []
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saves.push({ name: '', text: (blob as Blob).text() }); return 'blob:file' })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.at(-1)!.name = this.download })
+  return saves
+}
+afterEach(() => { vi.restoreAllMocks() })
+
+it('downloads the post file in this tab, with a changed setting in its front matter and its comment and unknown key kept', async () => {
+  const saves = captureSaves()
+  const flights = answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  await click(wrapper, '.signed-out-dialog button', 'Download')
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  expect(saves[0]!.name).toBe('harbour-notes.typ')
+  expect(await saves[0]!.text).toBe('---\nsummary = "Cod first, then herring."\ntitle = "Harbour notes"\ndate = "2026-11-01"\n# Keep this\ncustom = "untouched"\n---\nOpened from the file.')
+  await flushPromises()
+  expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)
+})
+
+it('runs one download at a time: Download is disabled until the file is saved', async () => {
+  const saves = captureSaves()
+  // Each worker holds its answer until the test releases it, so the second click lands while the first runs.
+  const release = deferred<void>()
+  let started = 0
+  vi.stubGlobal('Worker', class extends PostFileTestWorker {
+    constructor() { super(); started++ }
+    override postMessage(message: DocumentFileMessage) { void release.promise.then(() => super.postMessage(message)) }
+  })
+  answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  const download = () => dialog(wrapper).findAll('button').find(button => button.text() === 'Download')!
+  await download().trigger('click')
+  await download().trigger('click')
+  expect(download().attributes('disabled')).toBeDefined()
+  release.resolve()
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  await flushPromises()
+  expect(started).toBe(1)
+  expect(saves).toHaveLength(1)
+  expect(download().attributes('disabled')).toBeUndefined()
+})
+
+it('downloads the body alone, and logs why, when the post file cannot be built', async () => {
+  const saves = captureSaves()
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  // The server refuses front matter without a date, so no post file can be built from it.
+  const undated = { ...fileDocument(), frontmatter: { raw: '---\ntitle = "Harbour notes"\n---', bodySeparator: '\n' } }
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: undated, sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  await click(wrapper, '.signed-out-dialog button', 'Download')
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  expect(saves[0]!.name).toBe('harbour-notes.typ')
+  expect(await saves[0]!.text).toBe('Opened from the file.')
+  expect(logged).toHaveBeenCalledWith('The post file could not be built; saving the body only.', new Error('Invalid post frontmatter'))
+})
+
+it('says the download has the text only after such a download, until the dialog closes', async () => {
+  const saves = captureSaves()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  const undated = { ...fileDocument(), frontmatter: { raw: '---\ntitle = "Harbour notes"\n---', bodySeparator: '\n' } }
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: undated, sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)
+  await click(wrapper, '.signed-out-dialog button', 'Download')
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  await flushPromises()
+  const note = dialog(wrapper).get('.modal-actions .signed-out-note')
+  expect(note.text()).toBe('The download has the text only. The settings could not be added to the file.')
+  expect(note.attributes('role')).toBe('status')
+  await click(wrapper, '.signed-out-dialog button', 'Keep writing')
+  await wrapper.get('button.signed-out-state').trigger('click'); await flushPromises()
+  expect(dialog(wrapper).get('h2').text()).toBe('You are signed out')
+  expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)
 })
 
 it('closes once the author signs in again and sends the save it held', async () => {

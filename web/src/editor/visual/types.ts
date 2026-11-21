@@ -106,6 +106,10 @@ export type ParseRequest =
 export type SyntaxFailureCode = 'limit' | 'invalid_request' | 'invalid_boundary'
   | 'invalid_edits' | 'source_mismatch' | 'stale_revision' | 'invalid_revision' | 'unavailable'
 export type SyntaxWorkerMessage = { id: number; request: ParseRequest }
+/** Sent only to a syntax worker started to build a post file; `draftJson` is a `DocumentDraft` as JSON. */
+export type DocumentFileMessage = { id: number; request: { kind: 'documentFile'; draftJson: string } }
+/** The post file, or why it could not be built. */
+export type DocumentFileReply = { id: number; file: string } | { id: number; error: string }
 export type SyntaxWorkerReply = {
   id: number
   fatal?: boolean
@@ -113,3 +117,5 @@ export type SyntaxWorkerReply = {
   error?: { code: SyntaxFailureCode }
   metrics?: { elapsedMs: number; wasmBytes: number; parsedBytes?: number }
 }
+/** The worker name Download starts the syntax worker under; such an instance builds post files and never parses. */
+export const POST_FILE_WORKER = 'post-file'

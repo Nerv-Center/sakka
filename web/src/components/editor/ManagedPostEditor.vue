@@ -19,9 +19,11 @@ import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
 import { postDocumentPath } from '../../editor/lspClient'
 import { restoreFileDraftSalt } from '../../editor/visual/recovery'
+import { documentFile } from '../../editor/visual/document-file'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
 import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
+import { downloadBlob } from '../../utils/download'
 import { toErrorMessage } from '../../utils/error'
 import { formatDate, formatDateTime, formatTime } from '../../utils/time-format'
 import { visibilityKey } from './visibility-name'
@@ -80,6 +82,10 @@ const gate = createSessionGate()
 provide(sessionGateKey, gate.run)
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value, gate: gate.run })
 const document = computed(() => owner.value?.snapshot.value.document)
+/** The document this page opened with when no saved one was given: the file, or a blank post. */
+const openedDocument = props.file?.document ?? emptyArticle(props.author, props.visibility)
+/** The text and settings the server holds; until the post is first saved, the ones it opened with. */
+const lastSaved = computed(() => owner.value?.saved.value?.document ?? openedDocument)
 const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends a slug only when
 // the author typed one; otherwise the server derives it from the title and follows the title.
@@ -207,6 +213,28 @@ function reportSaved(result: SaveResult | undefined) {
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
 function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener') }
+/**
+ * Saves the post file in this tab, its settings and body, as the server would store it. When the file cannot be
+ * built, the body alone is saved: it is the part nobody can write again from the server's copy.
+ */
+const downloading = ref(false)
+/** Whether the last Download in the open dialog saved the text alone; the dialog says so until it closes. */
+const downloadedTextOnly = ref(false)
+watch(signedOutDialog, () => { downloadedTextOnly.value = false })
+async function downloadFile() {
+  const draft = document.value
+  // One download at a time: each starts a worker and saves a file.
+  if (!draft || downloading.value) return
+  downloading.value = true
+  let text = draft.body
+  let textOnly = false
+  try { text = await documentFile(draft) } catch (error) {
+    textOnly = true
+    console.error('The post file could not be built; saving the body only.', error)
+  } finally { downloading.value = false }
+  downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${addressSlug.value || 'post'}.typ`)
+  downloadedTextOnly.value = textOnly
+}
 /**
  * Back on the page, possibly after signing in in another tab. Asks who is signed in without changing the
  * app-wide user. Another user signs this page out; once this page's author is signed in again, it resumes saving.
@@ -602,7 +630,7 @@ onMounted(async () => {
   try {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
-      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility), gate: gate.run,
+      initial: props.initial, document: openedDocument, gate: gate.run,
       // A sign-out in another tab removes the salt; each copy written puts it back, so this post finds the copy when it is opened again.
       restoreCopyKey: !props.initial && props.draftSalt ? () => restoreFileDraftSalt(props.userId, props.draftSalt!) : undefined })
     // Sign-out went ahead while this owner was opening: it must not write the copy it restored.
@@ -686,8 +714,9 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ formatDateTime(binding.snapshot.fetchedAt, dateLocale) }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
     <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" :mode="comparisonMode" :busy="blocked" :publish-busy="publishHeld" @close="closeModal" @discard="discardChanges" @publish="publishFromComparison" />
     <SignedOutDialog v-if="signedOutDialog && signedOutReason && owner && document" :reason="signedOutReason" :account="{ name: author, username }" :other="otherUser"
-      :before="owner.saved.value?.document.body ?? file?.document.body ?? ''" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
-      :file-name="`${addressSlug || 'post'}.typ`" @close="signedOutDialog = false" @sign-in="signIn" />
+      :before="lastSaved.body" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
+      :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense" :downloading="downloading" :text-only="downloadedTextOnly"
+      @close="signedOutDialog = false" @sign-in="signIn" @download="downloadFile" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>
       <div class="modal-actions"><button @click="answer(true)">{{ t(questionKeys[question.kind].go) }}</button><button class="primary" @click="answer(false)">{{ t('leave.stay') }}</button></div>

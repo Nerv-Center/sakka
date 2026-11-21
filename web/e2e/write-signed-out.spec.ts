@@ -1,4 +1,5 @@
 import type { Browser, Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { test, expect, workerServer } from './fixtures'
 import { apiBase, apiFetch, purgePost, seedSpaceRole } from './_helpers'
 import { createRecordPost, deleteRecordPost } from './support/post-documents-api'
@@ -181,6 +182,80 @@ test('a saved post keeps its changes through a sign-out elsewhere and saves afte
   }
 })
 
+test('Download in the signed-out dialog saves the post file with the settings in this tab, as the server then stores it', async ({ page: adminPage, browser }) => {
+  test.setTimeout(90_000)
+  const stamp = Date.now(), summary = `Summary typed before the sign-out ${stamp}`
+  const created = await createRecordPost(adminPage, { space: SPACE, category: CATEGORY, title: `Signed out download ${stamp}`, body: 'Saved text.' })
+  const postPath = `/api/post-documents/${encodeURIComponent(created.postId)}`
+  const { context, writer, other, signedOut, signedIn } = await author(browser)
+  try {
+    await writer.goto(`/_kanri/write/${SPACE}/${CATEGORY}/${created.location.slug}`)
+    await expect(writer.getByRole('textbox', { name: 'Document body' })).toContainText('Saved text.', { timeout: 15_000 })
+    await writer.getByRole('textbox', { name: 'Article summary' }).fill(summary)
+
+    await signedOut()
+    const dialog = writer.getByRole('dialog', { name: SIGNED_OUT.dialog })
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+    const downloading = writer.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download' }).click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe(`${created.location.slug}.typ`)
+    const file = await readFile(await download.path(), 'utf8')
+    expect(file.startsWith('---')).toBe(true)
+    expect(file).toContain(`summary = "${summary}"`)
+    expect(file).toContain('Saved text.')
+
+    // Signed in again, the page saves the same draft, and the file the server stores for it is the one downloaded.
+    await resumeAfterSignIn(writer, signedIn)
+    const stored = await (await other.request.get(postPath)).json() as PostDocumentState
+    expect(stored.document.metadata.summary).toBe(summary)
+    const exported = await other.request.get(`${postPath}/export?revision=${encodeURIComponent(stored.draftRevision)}&format=source`)
+    expect(exported.ok(), `${exported.status()} ${await exported.text()}`).toBe(true)
+    expect(await exported.text()).toBe(file)
+  } finally {
+    await context.close()
+    const latest = await adminPage.request.get(postPath)
+    await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
+  }
+})
+
+test('Download saves the text alone and says so when the post file module does not load, until the dialog closes', async ({ page: adminPage, browser }) => {
+  test.setTimeout(90_000)
+  const stamp = Date.now()
+  const created = await createRecordPost(adminPage, { space: SPACE, category: CATEGORY, title: `Signed out text only ${stamp}`, body: 'Saved text.' })
+  const { context, writer, signedOut } = await author(browser)
+  try {
+    // The worker started for Download fetches this module; without it the file cannot be built.
+    await context.route(/sakka_post_file_bg-[^/]*\.wasm$/, route => route.abort())
+    await writer.goto(`/_kanri/write/${SPACE}/${CATEGORY}/${created.location.slug}`)
+    await expect(writer.getByRole('textbox', { name: 'Document body' })).toContainText('Saved text.', { timeout: 15_000 })
+    await writer.getByRole('textbox', { name: 'Article summary' }).fill(`Summary ${stamp}`)
+
+    await signedOut()
+    const dialog = writer.getByRole('dialog', { name: SIGNED_OUT.dialog })
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+    const note = dialog.locator('.signed-out-note')
+    await expect(note).toHaveCount(0)
+    const downloading = writer.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download' }).click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe(`${created.location.slug}.typ`)
+    expect(await readFile(await download.path(), 'utf8')).toBe('Saved text.')
+    await expect(note).toHaveText('The download has the text only. The settings could not be added to the file.')
+    await expect(note).toHaveAttribute('role', 'status')
+
+    await dialog.getByRole('button', { name: 'Keep writing' }).click()
+    await expect(dialog).toBeHidden()
+    await writer.locator('.signed-out-state').click()
+    await expect(dialog).toBeVisible()
+    await expect(note).toHaveCount(0)
+  } finally {
+    await context.close()
+    const latest = await adminPage.request.get(`/api/post-documents/${encodeURIComponent(created.postId)}`)
+    await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
+  }
+})
+
 test('a saved post keeps its changes when another user signs in in the same browser and saves after the author signs in again', async ({ page: adminPage, browser }) => {
   test.setTimeout(90_000)
   const stamp = Date.now(), summary = `Summary typed after another user signed in ${stamp}`
@@ -216,6 +291,12 @@ test('a saved post keeps its changes when another user signs in in the same brow
     await expect(dialog).toBeVisible({ timeout: 20_000 })
     await expect(dialog.locator('.signed-out-account.now')).toContainText(`@${second.username}`)
     await expect(writer.locator('.signed-out-unsaved')).toContainText('Not saved since')
+    // Only the summary changed: the dialog counts one setting and lists it with its saved and current value, and no text comparison.
+    await expect(dialog.locator('.signed-out-figures dd').first()).toHaveText('1 setting')
+    await expect(dialog.locator('.signed-out-setting dt')).toHaveText(['Article summary'])
+    await expect(dialog.locator('.signed-out-setting .was')).toHaveText(['None'])
+    await expect(dialog.locator('.signed-out-setting .now')).toHaveText([summary])
+    await expect(dialog.locator('.diff-unified')).toHaveCount(0)
     // The refusal leaves the second user signed in and the stored draft as it was.
     expect(await signedInNow()).toBe(second.username)
     const kept = await adminPage.request.get(postPath)

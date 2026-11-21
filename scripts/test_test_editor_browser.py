@@ -36,7 +36,8 @@ class EditorBrowserRun(unittest.TestCase):
 
         with mock.patch.object(_editor_browser.subprocess, "run", side_effect=run), \
                 mock.patch.object(_editor_browser, "fixture_specs", return_value=SPECS), \
-                mock.patch.object(_editor_browser._editor_syntax, "assets_current", return_value=parser_current), \
+                mock.patch.object(_editor_browser._editor_syntax, "assets_current",
+                                  **({"side_effect": parser_current} if callable(parser_current) else {"return_value": parser_current})), \
                 mock.patch("builtins.print") as printed:
             code = _editor_browser.run_editor_browser_tests(timing=timing)
         output = "\n".join(" ".join(map(str, call.args)) for call in printed.call_args_list)
@@ -69,6 +70,7 @@ class EditorBrowserRun(unittest.TestCase):
         self.assertNotEqual(managed, syntax)
         self.assertFalse(managed.parent.exists())
         self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "editor-syntax"), env["SAKKA_EDITOR_SYNTAX_ASSETS"])
+        self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "post-file"), env["SAKKA_POST_FILE_ASSETS"])
         # Each Vite build gets the variable its config reads.
         for command, build_env in calls[:3]:
             variable = dict(_editor_browser.FIXTURE_BUILDS)[command[command.index("-c") + 1]]
@@ -80,6 +82,12 @@ class EditorBrowserRun(unittest.TestCase):
         self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "editor-syntax"), calls[0][1]["SAKKA_EDITOR_SYNTAX_ASSETS"])
         _, calls, _ = self.run_scope(parser_current=True)
         self.assertFalse([command for command, _ in calls if command[-1].endswith("_editor_syntax.py")])
+
+    def test_builds_the_wasm_when_only_the_post_file_is_stale(self):
+        post_file = _editor_browser._editor_syntax.POST_FILE
+        _, calls, _ = self.run_scope(parser_current=lambda output, root=None, module=None: module is not post_file)
+        self.assertTrue(calls[0][0][-1].endswith("_editor_syntax.py"))
+        self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "post-file"), calls[0][1]["SAKKA_POST_FILE_ASSETS"])
 
     def test_a_failed_fixture_build_runs_no_browser_and_still_removes_the_fixtures(self):
         code, calls, _ = self.run_scope(failing=2)

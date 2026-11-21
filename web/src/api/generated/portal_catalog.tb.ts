@@ -17,6 +17,26 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type PortalCatalog = Static<typeof PortalCatalog>;
 export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
   {
@@ -144,16 +164,22 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
         summary: Type.Union([Type.String(), Type.Null()]),
         tags: Type.Array(Type.String()),
         title: Type.String(),
-        visibility: Type.Union(
+        visibility: OneOf(
           [
-            Type.Literal("public"),
-            Type.Literal("unlisted"),
-            Type.Literal("private"),
+            Type.Literal("public", {
+              description:
+                "Listed, and readable by anyone who can read the post's space.",
+            }),
+            Type.Literal("unlisted", {
+              description:
+                "Readable by anyone who can read the post's space, but left out of listings.",
+            }),
+            Type.Literal("private", {
+              description:
+                "Readable only with a grant, a share or a share link.",
+            }),
           ],
-          {
-            description:
-              "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-          }
+          { description: "Who can read a post." }
         ),
       })
     ),
@@ -507,10 +533,27 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           tags: { type: "array", items: { type: "string" } },
           title: { type: "string" },
           visibility: {
-            description:
-              "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-            type: "string",
-            enum: ["public", "unlisted", "private"],
+            description: "Who can read a post.",
+            oneOf: [
+              {
+                description:
+                  "Listed, and readable by anyone who can read the post's space.",
+                type: "string",
+                const: "public",
+              },
+              {
+                description:
+                  "Readable by anyone who can read the post's space, but left out of listings.",
+                type: "string",
+                const: "unlisted",
+              },
+              {
+                description:
+                  "Readable only with a grant, a share or a share link.",
+                type: "string",
+                const: "private",
+              },
+            ],
           },
         },
         required: [
@@ -576,10 +619,26 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
         ],
       },
       PostVisibility: {
-        description:
-          "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-        type: "string",
-        enum: ["public", "unlisted", "private"],
+        description: "Who can read a post.",
+        oneOf: [
+          {
+            description:
+              "Listed, and readable by anyone who can read the post's space.",
+            type: "string",
+            const: "public",
+          },
+          {
+            description:
+              "Readable by anyone who can read the post's space, but left out of listings.",
+            type: "string",
+            const: "unlisted",
+          },
+          {
+            description: "Readable only with a grant, a share or a share link.",
+            type: "string",
+            const: "private",
+          },
+        ],
       },
       SectionTypeDef: {
         description:

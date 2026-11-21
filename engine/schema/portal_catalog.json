@@ -487,12 +487,23 @@
       ]
     },
     "PostVisibility": {
-      "description": "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-      "type": "string",
-      "enum": [
-        "public",
-        "unlisted",
-        "private"
+      "description": "Who can read a post.",
+      "oneOf": [
+        {
+          "description": "Listed, and readable by anyone who can read the post's space.",
+          "type": "string",
+          "const": "public"
+        },
+        {
+          "description": "Readable by anyone who can read the post's space, but left out of listings.",
+          "type": "string",
+          "const": "unlisted"
+        },
+        {
+          "description": "Readable only with a grant, a share or a share link.",
+          "type": "string",
+          "const": "private"
+        }
       ]
     },
     "SectionTypeDef": {
