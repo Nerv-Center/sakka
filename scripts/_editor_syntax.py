@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -43,32 +44,46 @@ def capture(command: list[str]) -> str:
     return subprocess.check_output(command, cwd=ROOT, text=True).strip()
 def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
-def cargo_metadata(root: Path) -> dict:
-    """The workspace's own packages as cargo reads them; registry dependencies are not resolved."""
-    return json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"],
-                                              cwd=root, text=True))
-def path_crates(metadata: dict, root: Path, crate: str) -> list[str]:
+def read_manifest(path: Path) -> dict[str, Any]:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise RuntimeError(f"Cannot read {path}: {error}") from error
+def path_crates(root: Path, crate: str) -> list[str]:
     """The crate and every crate it builds from by path, directly or through another, relative to root.
 
-    Dev-dependencies never reach the module and are left out. A path dependency outside the workspace is refused:
-    `cargo metadata --no-deps` does not list its own dependencies, so they could not be followed.
+    Read from the Cargo.toml files rather than from cargo, so the freshness check runs where no Rust toolchain is
+    installed. `{ workspace = true }` entries resolve through the root manifest's [workspace.dependencies].
+    Dependencies and build-dependencies count, target-specific and optional ones included; dev-dependencies never
+    reach the module and are left out. A path dependency outside the repository is refused, because the build
+    manifest lists its sources relative to the repository. [patch] sections are not followed.
     """
-    packages = {Path(package["manifest_path"]).parent.resolve(): package for package in metadata["packages"]}
+    root = root.resolve()
+    shared: dict[str, Any] = read_manifest(root / "Cargo.toml").get("workspace", {}).get("dependencies", {})
     found: set[Path] = set()
     pending = [(root / crate).resolve()]
     while pending:
         directory = pending.pop()
         if directory in found:
             continue
-        if directory not in packages:
-            raise RuntimeError(f"{directory} is a path dependency outside the workspace; add it to the workspace members")
         found.add(directory)
-        pending.extend(Path(dependency["path"]).resolve() for dependency in packages[directory]["dependencies"]
-                       if dependency.get("path") and dependency.get("kind") != "dev")
-    return sorted(directory.relative_to(root.resolve()).as_posix() for directory in found)
+        manifest = read_manifest(directory / "Cargo.toml")
+        for table in [manifest, *manifest.get("target", {}).values()]:
+            for kind in ("dependencies", "build-dependencies"):
+                for name, entry in table.get(kind, {}).items():
+                    base = directory
+                    if isinstance(entry, dict) and entry.get("workspace") is True:
+                        entry, base = shared.get(name), root
+                    if not (isinstance(entry, dict) and "path" in entry):
+                        continue
+                    dependency = (base / entry["path"]).resolve()
+                    if not dependency.is_relative_to(root):
+                        raise RuntimeError(f"{name} is a path dependency outside the repository: {dependency}")
+                    pending.append(dependency)
+    return sorted(directory.relative_to(root).as_posix() for directory in found)
 def source_paths(root: Path = ROOT, module: Module = PARSER) -> list[str]:
     paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
-    for crate in path_crates(cargo_metadata(root), root, module.crate):
+    for crate in path_crates(root, module.crate):
         paths.append(f"{crate}/Cargo.toml")
         if (root / crate / "build.rs").is_file():
             paths.append(f"{crate}/build.rs")
@@ -77,8 +92,12 @@ def source_paths(root: Path = ROOT, module: Module = PARSER) -> list[str]:
 def fingerprint(root: Path, paths: list[str]) -> str:
     digest = hashlib.sha256()
     for name in sorted(paths):
+        try:
+            data = (root / name).read_bytes()
+        except OSError as error:
+            raise RuntimeError(f"Cannot read {name}: {error}") from error
         digest.update(name.encode() + b"\x00")
-        digest.update((root / name).read_bytes())
+        digest.update(data)
         digest.update(b"\x00")
     return digest.hexdigest()
 def check_bridge(bridge: str, version: str) -> None:
@@ -97,15 +116,23 @@ def write_manifest(output: Path, source_hash: str, version: str, module: Module 
     (output / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 def bindgen_version(root: Path = ROOT, module: Module = PARSER) -> str:
     """The wasm-bindgen version that the module's crate pins."""
-    config = tomllib.loads((root / module.crate / "Cargo.toml").read_text(encoding="utf-8"))
-    return config["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
+    path = root / module.crate / "Cargo.toml"
+    try:
+        return read_manifest(path)["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
+    except (KeyError, TypeError, AttributeError) as error:
+        raise RuntimeError(f"{path} does not pin wasm-bindgen with a version in [dependencies]") from error
 def assets_current(output: Path, root: Path = ROOT, module: Module = PARSER) -> bool:
-    """True when output holds both module files, built from the current sources with the pinned bridge."""
+    """True when output holds both module files, built from the current sources with the pinned bridge.
+
+    Runs no tools. A missing, unreadable or mismatched file in output counts as stale. A source or manifest that
+    cannot be read raises RuntimeError naming it, since rebuilding would not fix that.
+    """
+    source_hash = fingerprint(root, source_paths(root, module))
+    version = bindgen_version(root, module)
     try:
         manifest = json.loads((output / "build.json").read_text(encoding="utf-8"))
         files = {"bridgeSha256": f"{module.stem}.js", "wasmSha256": f"{module.stem}_bg.wasm"}
-        return (manifest["sourceSha256"] == fingerprint(root, source_paths(root, module))
-            and manifest["bindgenVersion"] == bindgen_version(root, module)
+        return (manifest["sourceSha256"] == source_hash and manifest["bindgenVersion"] == version
             and all(manifest[key] == hashlib.sha256((output / name).read_bytes()).hexdigest() for key, name in files.items()))
     except (OSError, ValueError, KeyError, TypeError):
         return False

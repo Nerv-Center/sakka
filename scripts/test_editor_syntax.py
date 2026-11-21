@@ -1,24 +1,21 @@
 """Pinned parser generation and frontend asset contract checks."""
-import importlib.util
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("editor_syntax", Path(__file__).with_name("_editor_syntax.py"))
-syntax = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(syntax)
+import _editor_syntax as syntax
 
 # The crates under engine/crates in each test checkout, with the crates each depends on by path.
 GRAPH = {"sakka-editor-syntax": [], "sakka-post-file": ["sakka-source"], "sakka-source": []}
 
 class ParserAssets(unittest.TestCase):
-    def setUp(self):
-        self.enterContext(patch.object(syntax, "cargo_metadata", side_effect=lambda root: metadata(root, GRAPH)))
-
     def test_wrong_bridge_version_refuses_build(self):
         with patch.object(syntax, "capture", return_value="wasm-bindgen 0.2.125"), patch.object(syntax, "run") as run:
             with self.assertRaisesRegex(RuntimeError, "0.2.126"):
@@ -90,29 +87,81 @@ class ParserAssets(unittest.TestCase):
             self.assertTrue(syntax.assets_current(root / syntax.PARSER.output, root, syntax.PARSER))
             self.assertFalse(syntax.assets_current(root / syntax.POST_FILE.output, root, syntax.POST_FILE))
 
-    def test_a_crate_the_post_file_builds_from_by_path_joins_its_sources(self):
+    def test_path_dependencies_are_read_from_the_manifests(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             checkout(root, root / syntax.POST_FILE.output, syntax.POST_FILE)
-            for name in ("sakka-extra", "sakka-test-helpers"):
-                (root / f"engine/crates/{name}/src").mkdir(parents=True)
-                (root / f"engine/crates/{name}/Cargo.toml").write_text("x")
-                (root / f"engine/crates/{name}/src/lib.rs").write_text("fn e() {}")
-            # sakka-source gains a path dependency, and a dev-dependency that never reaches the module.
-            graph = {"sakka-post-file": ["sakka-source"], "sakka-source": ["sakka-extra"], "sakka-extra": []}
-            with patch.object(syntax, "cargo_metadata",
-                              side_effect=lambda r: metadata(r, graph, dev={"sakka-source": ["sakka-test-helpers"]})):
-                paths = syntax.source_paths(root, syntax.POST_FILE)
-            self.assertIn("engine/crates/sakka-extra/Cargo.toml", paths)
-            self.assertIn("engine/crates/sakka-extra/src/lib.rs", paths)
-            self.assertNotIn("engine/crates/sakka-test-helpers/src/lib.rs", paths)
+            (root / "Cargo.toml").write_text(ROOT_MANIFEST + 'sakka-extra = { path = "engine/crates/sakka-extra" }\n')
+            # Each kind of entry that reaches the module, and the dev-dependencies, which never do.
+            write_crate(root, "sakka-source", (
+                "[dependencies]\n"
+                "sakka-extra = { workspace = true }\n"
+                "serde_json = { workspace = true }\n"
+                'toml = "1"\n\n'
+                "[build-dependencies]\n"
+                'sakka-build = { path = "../sakka-build" }\n\n'
+                "[target.'cfg(unix)'.dependencies]\n"
+                'sakka-unix = { path = "../sakka-unix", optional = true }\n\n'
+                "[dev-dependencies]\n"
+                'sakka-test-helpers = { path = "../sakka-test-helpers" }\n\n'
+                "[target.'cfg(unix)'.dev-dependencies]\n"
+                'sakka-unix-tests = { path = "../sakka-unix-tests" }\n'))
+            for name in ("sakka-extra", "sakka-build", "sakka-unix", "sakka-test-helpers", "sakka-unix-tests"):
+                write_crate(root, name, "")
+            crates = {path.split("/src/")[0] for path in syntax.source_paths(root, syntax.POST_FILE) if "/src/" in path}
+            self.assertEqual({f"engine/crates/{name}" for name in
+                              ("sakka-post-file", "sakka-source", "sakka-extra", "sakka-build", "sakka-unix")}, crates)
 
-    def test_a_path_dependency_outside_the_workspace_is_refused(self):
+    def test_a_path_dependency_outside_the_repository_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "checkout"
+            checkout(root, root / syntax.POST_FILE.output, syntax.POST_FILE)
+            write_crate(root, "sakka-source", '[dependencies]\nelsewhere = { path = "../../../../elsewhere" }\n')
+            with self.assertRaisesRegex(RuntimeError, "elsewhere is a path dependency outside the repository"):
+                syntax.source_paths(root, syntax.POST_FILE)
+
+    def test_a_manifest_that_cannot_be_read_is_an_error_not_stale_assets(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            # sakka-source is depended on by path but is not a workspace package.
-            with self.assertRaisesRegex(RuntimeError, "sakka-source is a path dependency outside the workspace"):
-                syntax.path_crates(metadata(root, {"sakka-post-file": ["sakka-source"]}), root, syntax.POST_FILE.crate)
+            checkout(root, root / syntax.POST_FILE.output, syntax.POST_FILE)
+            build(root, syntax.POST_FILE)
+            (root / "engine/crates/sakka-source/Cargo.toml").write_text("[dependencies\n")
+            with self.assertRaisesRegex(RuntimeError, r"engine[\\/]crates[\\/]sakka-source[\\/]Cargo\.toml"):
+                syntax.assets_current(root / syntax.POST_FILE.output, root, syntax.POST_FILE)
+
+    def test_a_source_file_that_cannot_be_read_is_an_error_not_stale_assets(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            checkout(root, root / syntax.PARSER.output, syntax.PARSER)
+            build(root, syntax.PARSER)
+            (root / "Cargo.lock").unlink()
+            with self.assertRaisesRegex(RuntimeError, "Cargo.lock"):
+                syntax.assets_current(root / syntax.PARSER.output, root, syntax.PARSER)
+
+    def test_the_freshness_check_needs_no_cargo(self):
+        # test-editor-browser runs it in the node:22 image, which has no Rust toolchain.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "checkout"
+            for module in syntax.MODULES:
+                checkout(root, root / module.output, module)
+            # A toolchain file and lockfile cargo accepts, so the check below differs from the build only in PATH.
+            shutil.copyfile(syntax.ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
+            (root / "Cargo.lock").write_text("version = 4\n")
+            for module in syntax.MODULES:
+                build(root, module)
+            no_tools = Path(d) / "bin"
+            no_tools.mkdir()
+            probe = ("import json, shutil, sys\n"
+                     "from pathlib import Path\n"
+                     "sys.path.insert(0, sys.argv[1])\n"
+                     "import _editor_syntax as syntax\n"
+                     "root = Path(sys.argv[2])\n"
+                     "print(json.dumps({'cargo': shutil.which('cargo'),\n"
+                     "                  'current': [syntax.assets_current(root / m.output, root, m) for m in syntax.MODULES]}))\n")
+            result = subprocess.run([sys.executable, "-c", probe, str(Path(syntax.__file__).parent), str(root)],
+                                    env=dict(os.environ, PATH=str(no_tools)), capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual({"cargo": None, "current": [True, True]}, json.loads(result.stdout))
 
     def test_each_module_builds_on_its_own_and_both_build_without_an_argument(self):
         built = []
@@ -134,11 +183,33 @@ class ParserAssets(unittest.TestCase):
 
 
 class WorkspaceCrates(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("cargo"), "reads the workspace with cargo")
-    def test_the_post_file_module_builds_from_its_crate_and_sakka_source(self):
-        crates = syntax.path_crates(syntax.cargo_metadata(syntax.ROOT), syntax.ROOT, syntax.POST_FILE.crate)
-        self.assertLessEqual({"engine/crates/sakka-post-file", "engine/crates/sakka-source"}, set(crates))
-        self.assertTrue(all(crate.startswith("engine/crates/") for crate in crates), crates)
+    def test_the_modules_build_from_the_crates_their_build_manifests_list(self):
+        # The crates in the sources lists of the build.json files written so far, so those builds stay current.
+        self.assertEqual(["engine/crates/sakka-editor-syntax"], syntax.path_crates(syntax.ROOT, syntax.PARSER.crate))
+        self.assertEqual(["engine/crates/sakka-post-file", "engine/crates/sakka-source"],
+                         syntax.path_crates(syntax.ROOT, syntax.POST_FILE.crate))
+
+    @unittest.skipUnless(shutil.which("cargo"), "compares with cargo's own reading of the workspace")
+    def test_the_manifests_give_the_crates_cargo_gives(self):
+        packages = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], cwd=syntax.ROOT, text=True))["packages"]
+        for module in syntax.MODULES:
+            with self.subTest(module=module.name):
+                self.assertEqual(cargo_path_crates(packages, module.crate), syntax.path_crates(syntax.ROOT, module.crate))
+
+
+def cargo_path_crates(packages: list[dict[str, Any]], crate: str) -> list[str]:
+    """The crate and the crates it reaches by path, without dev-dependencies, as `cargo metadata` lists them."""
+    by_directory = {Path(package["manifest_path"]).parent.resolve(): package for package in packages}
+    found: set[Path] = set()
+    pending = [(syntax.ROOT / crate).resolve()]
+    while pending:
+        directory = pending.pop()
+        if directory not in found:
+            found.add(directory)
+            pending.extend(Path(dependency["path"]).resolve() for dependency in by_directory[directory]["dependencies"]
+                           if dependency.get("path") and dependency.get("kind") != "dev")
+    return sorted(directory.relative_to(syntax.ROOT).as_posix() for directory in found)
 
 
 def module_crates(module) -> list[str]:
@@ -151,30 +222,34 @@ def module_crates(module) -> list[str]:
             pending.extend(GRAPH[name])
     return [f"engine/crates/{name}" for name in names]
 
+ROOT_MANIFEST = '[workspace]\nmembers = ["engine/crates/*"]\n\n[workspace.dependencies]\nserde_json = "1"\n'
+
+def write_crate(root: Path, name: str, tables: str) -> None:
+    """engine/crates/NAME with a manifest holding the given dependency tables, and one source file."""
+    crate = root / "engine/crates" / name
+    (crate / "src").mkdir(parents=True, exist_ok=True)
+    (crate / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n{tables}')
+    (crate / "src/lib.rs").write_text("fn a() {}")
+
 def checkout(root: Path, output: Path, module) -> None:
     """A checkout with the workspace files and the module's crates, and the module's two generated files in output."""
-    for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "Cargo.toml").write_text(ROOT_MANIFEST)
+    for name in ("Cargo.lock", "rust-toolchain.toml"):
         (root / name).write_text("x")
     for crate in module_crates(module):
-        (root / crate / "src").mkdir(parents=True, exist_ok=True)
-        (root / crate / "Cargo.toml").write_text('[dependencies]\nwasm-bindgen = { version = "=0.2.126" }\n')
-        (root / crate / "src/lib.rs").write_text("fn a() {}")
+        name = Path(crate).name
+        write_crate(root, name, '[dependencies]\nwasm-bindgen = { version = "=0.2.126", optional = true }\n'
+                    'serde_json = { workspace = true }\n'
+                    + "".join(f'{dependency} = {{ path = "../{dependency}" }}\n' for dependency in GRAPH[name]))
     (root / module.crate / "build.rs").write_text("x")
     output.mkdir(parents=True, exist_ok=True)
     (output / f"{module.stem}.js").write_bytes(b"bridge")
     (output / f"{module.stem}_bg.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
 
-def metadata(root: Path, graph: dict, dev: dict | None = None) -> dict:
-    """`cargo metadata --no-deps` output for crates under engine/crates; graph maps each to its path dependencies."""
-    def directory(name: str) -> str:
-        return str(root / "engine/crates" / name)
-    def dependency(name: str, kind) -> dict:
-        return {"name": name, "kind": kind, "path": directory(name)}
-    return {"packages": [{"name": name, "manifest_path": str(Path(directory(name)) / "Cargo.toml"),
-                          "dependencies": [dependency(dep, None) for dep in deps]
-                          + [dependency(dep, "dev") for dep in (dev or {}).get(name, [])]
-                          + [{"name": "serde_json", "kind": None}]}
-                         for name, deps in graph.items()]}
+def build(root: Path, module: syntax.Module) -> None:
+    """Writes the build.json a build of the module's current sources writes."""
+    syntax.write_manifest(root / module.output, syntax.fingerprint(root, syntax.source_paths(root, module)), "0.2.126", module, root)
 
 if __name__ == "__main__":
     unittest.main()
