@@ -20,31 +20,53 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @dataclass(frozen=True)
 class Module:
-    """One wasm-bindgen module: its crate first, then the crates it builds from."""
+    """One wasm-bindgen module, built from its crate and every crate that crate depends on by path."""
     name: str
-    crates: tuple[str, ...]
+    crate: str
     stem: str
     output: str
     variable: str
 
     @property
     def package(self) -> str:
-        return Path(self.crates[0]).name
+        return Path(self.crate).name
 
 
-PARSER = Module("parser", ("engine/crates/sakka-editor-syntax",), "sakka_editor_syntax",
+PARSER = Module("parser", "engine/crates/sakka-editor-syntax", "sakka_editor_syntax",
                 "target/editor-syntax", "SAKKA_EDITOR_SYNTAX_ASSETS")
-# The post file format lives in sakka-source, so its sources are part of the fingerprint.
-POST_FILE = Module("post file", ("engine/crates/sakka-post-file", "engine/crates/sakka-source"), "sakka_post_file",
+POST_FILE = Module("post file", "engine/crates/sakka-post-file", "sakka_post_file",
                    "target/post-file", "SAKKA_POST_FILE_ASSETS")
 MODULES = (PARSER, POST_FILE)
 def capture(command: list[str]) -> str:
     return subprocess.check_output(command, cwd=ROOT, text=True).strip()
 def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
+def cargo_metadata(root: Path) -> dict:
+    """The workspace's own packages as cargo reads them; registry dependencies are not resolved."""
+    return json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"],
+                                              cwd=root, text=True))
+def path_crates(metadata: dict, root: Path, crate: str) -> list[str]:
+    """The crate and every crate it builds from by path, directly or through another, relative to root.
+
+    Dev-dependencies never reach the module and are left out. A path dependency outside the workspace is refused:
+    `cargo metadata --no-deps` does not list its own dependencies, so they could not be followed.
+    """
+    packages = {Path(package["manifest_path"]).parent.resolve(): package for package in metadata["packages"]}
+    found: set[Path] = set()
+    pending = [(root / crate).resolve()]
+    while pending:
+        directory = pending.pop()
+        if directory in found:
+            continue
+        if directory not in packages:
+            raise RuntimeError(f"{directory} is a path dependency outside the workspace; add it to the workspace members")
+        found.add(directory)
+        pending.extend(Path(dependency["path"]).resolve() for dependency in packages[directory]["dependencies"]
+                       if dependency.get("path") and dependency.get("kind") != "dev")
+    return sorted(directory.relative_to(root.resolve()).as_posix() for directory in found)
 def source_paths(root: Path = ROOT, module: Module = PARSER) -> list[str]:
     paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
-    for crate in module.crates:
+    for crate in path_crates(cargo_metadata(root), root, module.crate):
         paths.append(f"{crate}/Cargo.toml")
         if (root / crate / "build.rs").is_file():
             paths.append(f"{crate}/build.rs")
@@ -73,7 +95,7 @@ def write_manifest(output: Path, source_hash: str, version: str, module: Module 
     (output / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 def bindgen_version(root: Path = ROOT, module: Module = PARSER) -> str:
     """The wasm-bindgen version that the module's crate pins."""
-    config = tomllib.loads((root / module.crates[0] / "Cargo.toml").read_text(encoding="utf-8"))
+    config = tomllib.loads((root / module.crate / "Cargo.toml").read_text(encoding="utf-8"))
     return config["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
 def assets_current(output: Path, root: Path = ROOT, module: Module = PARSER) -> bool:
     """True when output holds both module files, built from the current sources with the pinned bridge."""
