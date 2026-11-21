@@ -4,10 +4,15 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from _pre_push import CiResult, Update, check, ci_result, main, parse_updates, verified_trees
+from _pre_push import (LISTING_TIMEOUT, CiResult, SecretsUnreadable, Update, check, ci_result, main, parse_updates,
+                       read_woodpecker_secrets, tag_secret_problems, verified_trees, woodpecker_secrets,
+                       workflow_secret_problems)
+from _woodpecker_secrets import TOTAL_TIMEOUT
 
 LOCAL = 'a' * 40
 REMOTE = 'b' * 40
@@ -24,15 +29,21 @@ def tag_update(name='1.0.0-rc.27', local=LOCAL):
     return Update(f'refs/tags/{name}', local, f'refs/tags/{name}', ZERO)
 
 
-def run_check(updates, ci=CiResult('success', 'CI pipeline #9 is success'), trees=frozenset()):
+def run_check(updates, ci=CiResult('success', 'CI pipeline #9 is success'), trees=frozenset(), secrets=(),
+              secrets_asked=None):
     asked = []
 
     def ci_status(commit):
         asked.append(commit)
         return ci
 
+    def tag_secrets(commit):
+        if secrets_asked is not None:
+            secrets_asked.append(commit)
+        return list(secrets)
+
     refusals = check(updates, tree_of=lambda oid: TREE if oid == LOCAL else None,
-                     ci_status=ci_status, verified_trees=set(trees))
+                     ci_status=ci_status, verified_trees=set(trees), tag_secrets=tag_secrets)
     return refusals, asked
 
 
@@ -96,6 +107,27 @@ class CheckTests(unittest.TestCase):
         refusals, _ = run_check([main_update(), tag_update()], ci=CiResult('failure', 'red'))
         self.assertEqual(2, len(refusals))
 
+    def test_a_release_tag_is_refused_while_woodpecker_lacks_a_secret_its_pipeline_uses(self):
+        asked = []
+        refusals, _ = run_check([tag_update()], trees={TREE}, secrets=['Woodpecker has no secret x.'],
+                                secrets_asked=asked)
+        self.assertEqual(['tag 1.0.0-rc.27: Woodpecker has no secret x.'], refusals)
+        self.assertEqual([LOCAL], asked)
+
+    def test_a_tag_without_a_release_check_also_reports_its_secret_problems(self):
+        refusals, _ = run_check([tag_update()], secrets=['Woodpecker has no secret x.'])
+        self.assertEqual(2, len(refusals))
+        self.assertIn('no `just check release` passed', refusals[0])
+        self.assertEqual('tag 1.0.0-rc.27: Woodpecker has no secret x.', refusals[1])
+
+    def test_only_release_tags_ask_for_woodpecker_secrets(self):
+        asked = []
+        updates = [main_update(), Update('refs/heads/work', LOCAL, 'refs/heads/work', REMOTE),
+                   tag_update(name='backup-before-merge'), tag_update(local=ZERO)]
+        refusals, _ = run_check(updates, trees={TREE}, secrets=['problem'], secrets_asked=asked)
+        self.assertEqual([], refusals)
+        self.assertEqual([], asked)
+
     def test_hook_input_lines_are_parsed(self):
         text = f'refs/heads/main {LOCAL} refs/heads/main {REMOTE}\n\n'
         self.assertEqual([main_update()], parse_updates(text))
@@ -128,6 +160,215 @@ class CiResultTests(unittest.TestCase):
         history = [('x' * 40, 'fix: b'), ('y' * 40, 'fix: a')]
         result = ci_result(history, [{'number': 7, 'commit': 'y' * 40, 'status': 'success'}])
         self.assertEqual('unknown', result.status)
+
+
+WORKFLOW = """
+when:
+  - event: tag
+steps:
+  publish-prebuilt:
+    image: alpine
+    when:
+      - event: tag
+    environment:
+      CODEBERG_PACKAGE_TOKEN:
+        from_secret: codeberg_package_token
+    commands:
+      - true
+"""
+
+
+class WorkflowSecretTests(unittest.TestCase):
+    def listing(self, secrets=(), error=None):
+        calls = []
+
+        def list_secrets():
+            calls.append(1)
+            if error is not None:
+                raise SecretsUnreadable(error)
+            return list(secrets)
+        return list_secrets, calls
+
+    def test_no_workflow_or_no_secret_needs_no_listing(self):
+        list_secrets, calls = self.listing(error='must not be called')
+        self.assertEqual([], workflow_secret_problems(None, list_secrets))
+        self.assertEqual([], workflow_secret_problems('steps:\n  a:\n    image: alpine\n', list_secrets))
+        self.assertEqual([], calls)
+
+    def test_a_missing_secret_is_named_with_the_settings_page(self):
+        list_secrets, _ = self.listing([{'name': 'codeberg_token', 'events': ['tag'], 'images': []}])
+        problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        self.assertEqual(1, len(problems))
+        self.assertIn('codeberg_package_token (used by publish-prebuilt)', problems[0])
+        self.assertIn('https://ci.codeberg.org/repos/16660/settings/secrets', problems[0])
+
+    def test_a_present_secret_passes(self):
+        list_secrets, calls = self.listing([{'name': 'codeberg_package_token', 'events': ['tag'], 'images': []}])
+        self.assertEqual([], workflow_secret_problems(WORKFLOW, list_secrets))
+        self.assertEqual([1], calls)
+
+    def test_an_unreadable_listing_refuses_with_its_reason(self):
+        list_secrets, _ = self.listing(error='! secret run  WOODPECKER_TOKEN not in the store')
+        problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        self.assertEqual(1, len(problems))
+        self.assertIn('could not be read', problems[0])
+        self.assertIn('WOODPECKER_TOKEN not in the store', problems[0])
+
+    def test_a_workflow_that_is_not_yaml_refuses(self):
+        list_secrets, _ = self.listing()
+        problems = workflow_secret_problems('steps: [unclosed', list_secrets)
+        self.assertEqual(1, len(problems))
+        self.assertIn('.woodpecker.yml', problems[0])
+
+    def test_without_pyyaml_the_check_refuses_and_says_how_to_install_it(self):
+        list_secrets, calls = self.listing()
+        with mock.patch.dict(sys.modules, {'yaml': None}):
+            problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        self.assertEqual(1, len(problems))
+        self.assertIn('PyYAML is not installed', problems[0])
+        self.assertIn('-m pip install pyyaml', problems[0])
+        self.assertEqual([], calls)
+
+    def test_a_problem_with_an_organization_secret_names_its_level(self):
+        list_secrets, _ = self.listing([{'name': 'codeberg_package_token', 'events': ['push'], 'images': [],
+                                         'level': 'organization'}])
+        problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        self.assertEqual(1, len(problems))
+        self.assertIn('Woodpecker organization secret codeberg_package_token does not allow the tag event',
+                      problems[0])
+
+
+def finished(stdout='', stderr='', returncode=0):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+class ListingTests(unittest.TestCase):
+    """How the hook reads the listing its child process prints."""
+
+    def setUp(self):
+        read_woodpecker_secrets.cache_clear()
+        self.addCleanup(read_woodpecker_secrets.cache_clear)
+
+    def read(self, **run):
+        with mock.patch('_pre_push.subprocess.run', **run) as started:
+            try:
+                return woodpecker_secrets(), started
+            except SecretsUnreadable as error:
+                return error, started
+
+    def test_the_printed_listing_is_returned(self):
+        listed = [{'name': 'a', 'events': ['tag'], 'images': [], 'level': 'repository'}]
+        result, started = self.read(return_value=finished(json.dumps(listed)))
+        self.assertEqual(listed, result)
+        command = started.call_args.args[0]
+        self.assertEqual(['run', 'WOODPECKER_TOKEN', '--'], command[2:5])
+
+    def test_a_failed_listing_gives_its_error_output(self):
+        result, _ = self.read(return_value=finished(stderr='! woodpecker  HTTP 500\n', returncode=1))
+        self.assertIsInstance(result, SecretsUnreadable)
+        self.assertEqual('! woodpecker  HTTP 500', str(result))
+
+    def test_a_failed_listing_without_error_output_gives_its_exit_code(self):
+        result, _ = self.read(return_value=finished(returncode=3))
+        self.assertEqual('the listing exited with code 3', str(result))
+
+    def test_a_listing_that_does_not_finish_is_unreadable(self):
+        result, _ = self.read(side_effect=subprocess.TimeoutExpired(['listing'], LISTING_TIMEOUT))
+        self.assertEqual(f'the listing did not finish within {LISTING_TIMEOUT} seconds', str(result))
+
+    def test_a_listing_that_cannot_start_is_unreadable(self):
+        result, _ = self.read(side_effect=FileNotFoundError(2, 'No such file or directory'))
+        self.assertIsInstance(result, SecretsUnreadable)
+        self.assertIn('could not start', str(result))
+
+    def test_output_that_is_not_a_listing_is_unreadable(self):
+        for stdout in ('', 'not json', '{"name": "a"}', '[{"events": []}]', '["a"]'):
+            with self.subTest(stdout=stdout):
+                read_woodpecker_secrets.cache_clear()
+                result, _ = self.read(return_value=finished(stdout))
+                self.assertIsInstance(result, SecretsUnreadable)
+
+    def test_a_failed_listing_is_not_run_again_for_the_next_tag(self):
+        with mock.patch('_pre_push.subprocess.run', return_value=finished(returncode=1)) as started:
+            for _ in range(2):
+                with self.assertRaises(SecretsUnreadable):
+                    woodpecker_secrets()
+        self.assertEqual(1, started.call_count)
+
+    def test_output_that_is_not_utf8_is_still_reported(self):
+        real_run = subprocess.run
+        child = [sys.executable, '-c', 'import sys; sys.stderr.buffer.write(b"bad \\xff byte"); sys.exit(1)']
+        result, _ = self.read(side_effect=lambda command, **options: real_run(child, **options))
+        self.assertIsInstance(result, SecretsUnreadable)
+        self.assertIn('bad', str(result))
+
+    def test_the_hook_waits_longer_than_the_listing_may_take(self):
+        self.assertLess(TOTAL_TIMEOUT + 10, LISTING_TIMEOUT)
+
+
+def commit_files(work, files):
+    """A repository at `work` with one commit holding `files` (path to text)."""
+    git(work, 'init', '-q')
+    git(work, 'config', 'user.name', 'Test')
+    git(work, 'config', 'user.email', 'test@invalid')
+    for path, text in files.items():
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text(text)
+    git(work, 'add', '.')
+    git(work, 'commit', '-qm', 'initial')
+
+
+@unittest.skipIf(shutil.which('git') is None, 'needs git')
+class TaggedWorkflowTests(unittest.TestCase):
+    """Which workflow file of the tagged commit the check reads."""
+
+    def problems_in(self, files, commit='HEAD'):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            commit_files(work, files)
+            cwd = os.getcwd()
+            os.chdir(work)
+            try:
+                with mock.patch('_pre_push.woodpecker_secrets', return_value=[]) as listing:
+                    return tag_secret_problems(commit), listing.call_count
+            finally:
+                os.chdir(cwd)
+
+    def test_a_commit_without_a_workflow_has_no_problems(self):
+        self.assertEqual(([], 0), self.problems_in({'file.txt': 'one\n'}))
+
+    def test_a_commit_that_cannot_be_read_is_refused(self):
+        problems, listed = self.problems_in({'file.txt': 'one\n'}, commit='f' * 40)
+        self.assertEqual(1, len(problems))
+        self.assertIn('could not be read', problems[0])
+        self.assertEqual(0, listed)
+
+    def test_a_workflow_folder_that_woodpecker_reads_first_is_refused(self):
+        problems, listed = self.problems_in({'.woodpecker.yml': WORKFLOW, '.woodpecker/build.yml': WORKFLOW})
+        self.assertEqual(['Woodpecker reads .woodpecker/ before .woodpecker.yml, and this check reads only '
+                          '.woodpecker.yml, so the secrets could not be checked.'], problems)
+        self.assertEqual(0, listed)
+
+    def test_a_yaml_workflow_that_woodpecker_reads_first_is_refused(self):
+        problems, _ = self.problems_in({'.woodpecker.yml': WORKFLOW, '.woodpecker.yaml': WORKFLOW})
+        self.assertEqual(1, len(problems))
+        self.assertIn('Woodpecker reads .woodpecker.yaml before .woodpecker.yml', problems[0])
+
+    def test_a_workflow_folder_without_workflows_directly_in_it_is_skipped(self):
+        # Woodpecker reads only the .yml and .yaml files directly in .woodpecker/,
+        # and reads .woodpecker.yml when there are none.
+        for extra in ({'.woodpecker/README.md': 'notes\n'}, {'.woodpecker/old/build.yml': WORKFLOW}):
+            with self.subTest(extra=list(extra)):
+                problems, listed = self.problems_in({'.woodpecker.yml': WORKFLOW, **extra})
+                self.assertEqual(1, len(problems))
+                self.assertIn('codeberg_package_token', problems[0])
+                self.assertEqual(1, listed)
+
+    def test_a_file_named_like_the_workflow_folder_is_not_one(self):
+        problems, listed = self.problems_in({'.woodpecker.yml': WORKFLOW, '.woodpecker': 'not a folder\n'})
+        self.assertEqual(1, len(problems))
+        self.assertIn('codeberg_package_token', problems[0])
+        self.assertEqual(1, listed)
 
 
 class EvidenceTests(unittest.TestCase):
@@ -205,6 +446,61 @@ class HookTests(unittest.TestCase):
                                      capture_output=True, text=True, env=env)
             self.assertEqual(0, allowed.returncode, allowed.stderr)
             self.assertEqual('1.0.0', git(remote, 'tag', '--list'))
+
+    def test_the_tagged_workflow_is_found_from_a_subdirectory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            git(work, 'init', '-q')
+            git(work, 'config', 'user.name', 'Test')
+            git(work, 'config', 'user.email', 'test@invalid')
+            (work / '.woodpecker.yml').write_text(WORKFLOW)
+            (work / 'sub').mkdir()
+            (work / 'sub/file.txt').write_text('one\n')
+            git(work, 'add', '.')
+            git(work, 'commit', '-qm', 'initial')
+            cwd = os.getcwd()
+            os.chdir(work / 'sub')
+            try:
+                with mock.patch('_pre_push.woodpecker_secrets', return_value=[]):
+                    problems = tag_secret_problems('HEAD')
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(1, len(problems))
+        self.assertIn('codeberg_package_token', problems[0])
+
+    def test_tag_push_fails_closed_when_the_woodpecker_secrets_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / 'codeberg.org/0xdev/sakka.git'
+            remote.mkdir(parents=True)
+            git(remote, 'init', '-q', '--bare')
+            work = root / 'work'
+            work.mkdir()
+            git(work, 'init', '-q')
+            git(work, 'config', 'user.name', 'Test')
+            git(work, 'config', 'user.email', 'test@invalid')
+            git(work, 'config', 'core.hooksPath', str(HOOKS))
+            (work / '.woodpecker.yml').write_text(WORKFLOW)
+            git(work, 'add', '.woodpecker.yml')
+            git(work, 'commit', '-qm', 'initial')
+            git(work, 'tag', '1.0.0')
+            git(work, 'remote', 'add', 'codeberg', remote.as_posix())
+            evidence = work / '.superpowers/local-release-checks/20261121T000000Z'
+            evidence.mkdir(parents=True)
+            tree = git(work, 'rev-parse', 'HEAD^{tree}')
+            (evidence / 'result.json').write_text(json.dumps({'status': 'passed', 'tree': tree}))
+            # An empty secret store and no token in the environment.
+            store = root / 'store'
+            store.mkdir()
+            env = {key: value for key, value in os.environ.items() if key != 'WOODPECKER_TOKEN'}
+            env.update(GIT_TERMINAL_PROMPT='0', APPDATA=str(store), XDG_CONFIG_HOME=str(store), HOME=str(store))
+
+            refused = subprocess.run(['git', 'push', 'codeberg', '1.0.0'], cwd=work,
+                                     capture_output=True, text=True, env=env)
+            self.assertNotEqual(0, refused.returncode, refused.stderr)
+            self.assertIn('tag 1.0.0: the Woodpecker secrets could not be read', refused.stderr)
+            self.assertIn('WOODPECKER_TOKEN', refused.stderr)
+            self.assertEqual('', git(remote, 'tag', '--list'))
 
 
 if __name__ == '__main__':
