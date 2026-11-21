@@ -89,6 +89,14 @@ class EditorBrowserRun(unittest.TestCase):
         self.assertTrue(calls[0][0][-1].endswith("_editor_syntax.py"))
         self.assertEqual(str(_editor_browser.REPO_ROOT / "target" / "post-file"), calls[0][1]["SAKKA_POST_FILE_ASSETS"])
 
+    def test_a_freshness_check_that_cannot_read_the_sources_stops_the_run_with_its_message(self):
+        def unreadable(output: Path, root: Path | None = None, module: object = None) -> bool:
+            raise RuntimeError("Cannot read engine/crates/sakka-source/Cargo.toml: Expected ']'")
+        code, calls, output = self.run_scope(parser_current=unreadable)
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        self.assertIn("Cannot read engine/crates/sakka-source/Cargo.toml: Expected ']'", output)
+
     def test_a_failed_fixture_build_runs_no_browser_and_still_removes_the_fixtures(self):
         code, calls, _ = self.run_scope(failing=2)
         self.assertNotEqual(0, code)
