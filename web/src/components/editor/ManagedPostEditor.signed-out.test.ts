@@ -1,5 +1,5 @@
 /** ManagedPostEditor: the signed-out dialog, and how the page shows it is signed out once the dialog is closed. */
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { markRaw } from 'vue'
 import { SignedOutError } from '../../api/http-error'
@@ -75,12 +75,22 @@ const fileDocument = (): DocumentDraft => ({ frontmatter: { raw: '---\ntitle = "
   body: 'Opened from the file.', tableSources: [],
   metadata: { title: 'Harbour notes', tags: [], summary: '', byline: '', draft: false, date: '2026-11-01', publishAt: null, visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null } })
 
-it('downloads the post file in this tab, with a changed setting in its front matter and its comment and unknown key kept', async () => {
+/**
+ * Builds post files with the real module and records each file the page saves, its name and its text. The spies
+ * replace browser calls every later test would otherwise inherit, so they are restored after each test.
+ */
+function captureSaves() {
   vi.stubGlobal('Worker', PostFileTestWorker)
   const saves: { name: string; text: Promise<string> }[] = []
   vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saves.push({ name: '', text: (blob as Blob).text() }); return 'blob:file' })
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.at(-1)!.name = this.download })
+  return saves
+}
+afterEach(() => { vi.restoreAllMocks() })
+
+it('downloads the post file in this tab, with a changed setting in its front matter and its comment and unknown key kept', async () => {
+  const saves = captureSaves()
   const flights = answers('signed_out')
   hoisted.storage = () => memoryStorage()
   const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
@@ -95,11 +105,7 @@ it('downloads the post file in this tab, with a changed setting in its front mat
 })
 
 it('downloads the body alone, and logs why, when the post file cannot be built', async () => {
-  vi.stubGlobal('Worker', PostFileTestWorker)
-  const saves: { name: string; text: Promise<string> }[] = []
-  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saves.push({ name: '', text: (blob as Blob).text() }); return 'blob:file' })
-  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.at(-1)!.name = this.download })
+  const saves = captureSaves()
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
   answers('signed_out')
   hoisted.storage = () => memoryStorage()
