@@ -64,8 +64,13 @@ def read_report(path: Path) -> tuple[dict[str, int], set[str]]:
 
 
 def build_wasm(env: dict[str, str]) -> int:
-    if (_editor_syntax.assets_current(PARSER_ASSETS)
-            and _editor_syntax.assets_current(POST_FILE_ASSETS, module=_editor_syntax.POST_FILE)):
+    try:
+        current = (_editor_syntax.assets_current(PARSER_ASSETS)
+                   and _editor_syntax.assets_current(POST_FILE_ASSETS, module=_editor_syntax.POST_FILE))
+    except RuntimeError as error:
+        print(f"The editor's WASM modules could not be checked: {error}", file=sys.stderr, flush=True)
+        return 1
+    if current:
         return 0
     print("Building the editor's WASM modules...", flush=True)
     return subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "_editor_syntax.py")],
