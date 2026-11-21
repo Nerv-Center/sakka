@@ -117,3 +117,5 @@ export type SyntaxWorkerReply = {
   error?: { code: SyntaxFailureCode }
   metrics?: { elapsedMs: number; wasmBytes: number; parsedBytes?: number }
 }
+/** The worker name Download starts the syntax worker under; such an instance builds post files and never parses. */
+export const POST_FILE_WORKER = 'post-file'

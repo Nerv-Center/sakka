@@ -1,11 +1,16 @@
 import init, { WasmEditorSource } from 'sakka-editor-syntax-wasm'
-import type { DocumentFileMessage, DocumentFileReply, SyntaxFailureCode, SyntaxWorkerMessage, SyntaxWorkerReply } from './types'
+import { POST_FILE_WORKER, type DocumentFileMessage, type DocumentFileReply, type SyntaxFailureCode, type SyntaxWorkerMessage,
+  type SyntaxWorkerReply } from './types'
 
 type WorkerScope = {
+  name: string
   onmessage: ((event: MessageEvent<SyntaxWorkerMessage | DocumentFileMessage>) => void) | null
   postMessage(message: SyntaxWorkerReply | DocumentFileReply): void
 }
 const scope = self as unknown as WorkerScope
+// Download starts its instances under this name and the editor's parser instance has none, so each instance
+// answers only its own kind of request and loads only its own module.
+const buildsPostFiles = scope.name === POST_FILE_WORKER
 // Loaded by the first open or edit, so an instance started to build a post file never loads the parser.
 let runtime: Promise<{ memory: WebAssembly.Memory } | undefined> | undefined
 const codes = new Set<SyntaxFailureCode>(['limit', 'invalid_request', 'invalid_boundary', 'invalid_edits',
@@ -31,7 +36,12 @@ async function documentFile(id: number, draftJson: string): Promise<DocumentFile
 
 scope.onmessage = async ({ data }) => {
   if (data.request.kind === 'documentFile') {
-    scope.postMessage(await documentFile(data.id, data.request.draftJson))
+    scope.postMessage(buildsPostFiles ? await documentFile(data.id, data.request.draftJson)
+      : { id: data.id, error: 'A parser worker does not build post files' })
+    return
+  }
+  if (buildsPostFiles) {
+    scope.postMessage({ id: data.id, fatal: true, error: { code: 'unavailable' } })
     return
   }
   const started = performance.now()

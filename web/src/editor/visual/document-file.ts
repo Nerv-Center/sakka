@@ -2,11 +2,11 @@
  * The complete post file for a draft, built by the same Rust code the server stores drafts with.
  *
  * The admin page's CSP lets only the syntax worker script compile WASM, so each call starts its own instance of
- * that script for one request. That instance loads the post file module, never the parser, and is terminated
- * after it answers.
+ * that script for one request, under the post file worker name. That instance loads the post file module, never the
+ * parser, and is terminated after it answers.
  */
 import type { DocumentDraft } from './document-types'
-import type { DocumentFileMessage, DocumentFileReply } from './types'
+import { POST_FILE_WORKER, type DocumentFileMessage, type DocumentFileReply } from './types'
 // The built worker's URL, so a script that does not load can be named in the error.
 import workerUrl from './syntax-worker.ts?worker&url'
 
@@ -14,7 +14,7 @@ import workerUrl from './syntax-worker.ts?worker&url'
 const TIMEOUT_SECONDS = 15
 
 function startWorker(): Worker {
-  return new Worker(workerUrl, { type: 'module' })
+  return new Worker(workerUrl, { type: 'module', name: POST_FILE_WORKER })
 }
 
 /** Resolves with the post file, or rejects with why it could not be built. */

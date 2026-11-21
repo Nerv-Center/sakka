@@ -18,8 +18,10 @@ pub(super) fn apply_cms_headers(res: &mut axum::response::Response) {
 
 const PARSER_WORKER_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'";
 
-/// Only the embedded parser worker can compile WebAssembly. The admin document
-/// and other assets retain their existing script policy and JavaScript eval ban.
+/// Only the editor's syntax worker script can compile WebAssembly: the parser
+/// module in the editor's own instance, and the post file module in the
+/// instances the signed-out dialog's Download starts. The admin document and
+/// other assets retain their existing script policy and JavaScript eval ban.
 pub(super) fn apply_parser_worker_headers(path: &str, res: &mut axum::response::Response) {
     let hash = path
         .strip_prefix("assets/syntax-worker-")
