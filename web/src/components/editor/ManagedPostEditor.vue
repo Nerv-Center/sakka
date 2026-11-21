@@ -18,6 +18,7 @@ import type { PostStatus } from '../../api/generated'
 import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
 import { postDocumentPath } from '../../editor/lspClient'
+import { restoreFileDraftSalt } from '../../editor/visual/recovery'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
 import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
@@ -43,9 +44,10 @@ import ConfirmModal from '../ui/ConfirmModal.vue'
 /**
  * `author` is the name shown for the user the page was opened for, `username` their username.
  * `defaultLicense`: the name of the licence a post without one gets, from the space or the site.
+ * `draftSalt`: for a post opened from a file, the salt its `draftSessionId` is derived from (`fileDraftSession`).
  */
 const props = defineProps<{ userId: string; author: string; username: string; space: string; spaceName: string; category: string; categories: { slug: string; name: string }[]; defaultLicense: string;
-  draftSessionId: string; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
+  draftSessionId: string; draftSalt?: string | null; initial?: PostDocumentState; file?: { location: PostLocation; document: DocumentDraft; sourceHash: string; status?: PostStatus }; visibility?: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
 const emit = defineEmits<{ back: []; saved: [state: PostDocumentState]; restored: [state: PostDocumentState | undefined] }>()
 const owner = shallowRef<VisualPostDocument>(), preview = shallowRef<ReturnType<typeof createDocumentPreview>>()
 const actions = shallowRef<ReturnType<typeof createDocumentActions>>(), refresh = shallowRef<ReturnType<typeof createTableRefresh>>()
@@ -600,7 +602,9 @@ onMounted(async () => {
   try {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
-      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility), gate: gate.run })
+      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility), gate: gate.run,
+      // A sign-out in another tab removes the salt; each copy written puts it back, so this post finds the copy when it is opened again.
+      restoreCopyKey: !props.initial && props.draftSalt ? () => restoreFileDraftSalt(props.userId, props.draftSalt!) : undefined })
     // Sign-out went ahead while this owner was opening: it must not write the copy it restored.
     if (signingOut.value) current.stopRecovery()
     if (!active) { await current.dispose(); return }

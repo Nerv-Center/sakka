@@ -243,3 +243,62 @@ test('a saved post keeps its changes when another user signs in in the same brow
     await apiFetch(`/admin/users/${secondId}`, { method: 'DELETE' }).catch(() => {})
   }
 })
+
+/** How many browser copies of post text the page's browser holds; a probe never creates the database. */
+function storedCopies(page: Page) {
+  return page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some(database => database.name === 'sakka-document-recovery')) return 0
+    return await new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open('sakka-document-recovery')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const database = request.result
+        if (!database.objectStoreNames.contains('documents')) { database.close(); resolve(0); return }
+        const count = database.transaction('documents').objectStore('documents').count()
+        count.onsuccess = () => { database.close(); resolve(count.result) }
+        count.onerror = () => { database.close(); reject(count.error) }
+      }
+    })
+  })
+}
+
+test('a post opened from a file finds its browser copy after a sign-out elsewhere and after its tab closes', async ({ browser }) => {
+  test.setTimeout(90_000)
+  const typed = `Typed before the sign-out ${Date.now()}.`
+  // The scaffold's hello-world post exists only as a file, so its page finds the browser copy through the salt kept in
+  // this browser, which a sign-out removes. Nothing here saves it, so it stays a file post.
+  const address = `/_kanri/write/${SPACE}/${CATEGORY}/hello-world`
+  const { context, writer, signedOut, signedIn } = await author(browser)
+  try {
+    const resolved = writer.waitForResponse(response => response.url().includes(`/post-documents/resolve/${CATEGORY}/hello-world`))
+    await writer.goto(address)
+    expect(((await (await resolved).json()) as { kind: string }).kind).toBe('file')
+    const body = writer.getByRole('textbox', { name: 'Document body' })
+    await expect(body).toBeEditable({ timeout: 15_000 })
+    await body.click()
+    await writer.keyboard.press('Control+End')
+    await writer.keyboard.type(` ${typed}`)
+    await expect(body).toContainText(typed)
+    await expect.poll(() => storedCopies(writer), { timeout: 10_000 }).toBe(1)
+
+    // The other tab signs out, which removes every copy in this browser; the post page writes its copy again.
+    await writer.evaluate(() => {
+      const purges = new BroadcastChannel('sakka-document-recovery-purge'), seen = window as Window & { purges?: number }
+      seen.purges = 0
+      purges.onmessage = () => { seen.purges! += 1 }
+    })
+    await signedOut()
+    await expect(writer.getByRole('dialog', { name: SIGNED_OUT.dialog })).toBeVisible({ timeout: 20_000 })
+    await expect.poll(() => writer.evaluate(() => (window as Window & { purges?: number }).purges)).toBe(1)
+    await expect.poll(() => storedCopies(writer), { timeout: 10_000 }).toBe(1)
+    await writer.close()
+
+    await signedIn()
+    const reopened = await context.newPage()
+    await reopened.goto(address)
+    await expect(reopened.getByText('Unsaved changes from this browser were restored.')).toBeVisible({ timeout: 15_000 })
+    await expect(reopened.getByRole('textbox', { name: 'Document body' })).toContainText(typed)
+  } finally {
+    await context.close()
+  }
+})
