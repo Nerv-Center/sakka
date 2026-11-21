@@ -9,6 +9,7 @@ import type { SignedInUser } from '../../composables/useAuth'
 import { formatTime } from '../../utils/time-format'
 import { PostFileTestWorker } from '../../../test/post-file-test-worker'
 import type { DocumentDraft } from '../../editor/visual/document-types'
+import type { DocumentFileMessage } from '../../editor/visual/types'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 
@@ -102,6 +103,33 @@ it('downloads the post file in this tab, with a changed setting in its front mat
   await vi.waitFor(() => expect(saves).toHaveLength(1))
   expect(saves[0]!.name).toBe('harbour-notes.typ')
   expect(await saves[0]!.text).toBe('---\nsummary = "Cod first, then herring."\ntitle = "Harbour notes"\ndate = "2026-11-01"\n# Keep this\ncustom = "untouched"\n---\nOpened from the file.')
+})
+
+it('runs one download at a time: Download is disabled until the file is saved', async () => {
+  const saves = captureSaves()
+  // Each worker holds its answer until the test releases it, so the second click lands while the first runs.
+  const release = deferred<void>()
+  let started = 0
+  vi.stubGlobal('Worker', class extends PostFileTestWorker {
+    constructor() { super(); started++ }
+    override postMessage(message: DocumentFileMessage) { void release.promise.then(() => super.postMessage(message)) }
+  })
+  answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  const download = () => dialog(wrapper).findAll('button').find(button => button.text() === 'Download')!
+  await download().trigger('click')
+  await download().trigger('click')
+  expect(download().attributes('disabled')).toBeDefined()
+  release.resolve()
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  await flushPromises()
+  expect(started).toBe(1)
+  expect(saves).toHaveLength(1)
+  expect(download().attributes('disabled')).toBeUndefined()
 })
 
 it('downloads the body alone, and logs why, when the post file cannot be built', async () => {

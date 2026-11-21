@@ -217,11 +217,15 @@ function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'n
  * Saves the post file in this tab, its settings and body, as the server would store it. When the file cannot be
  * built, the body alone is saved: it is the part nobody can write again from the server's copy.
  */
+const downloading = ref(false)
 async function downloadFile() {
   const draft = document.value
-  if (!draft) return
+  // One download at a time: each starts a worker and saves a file.
+  if (!draft || downloading.value) return
+  downloading.value = true
   let text = draft.body
   try { text = await documentFile(draft) } catch (error) { console.error('The post file could not be built; saving the body only.', error) }
+  finally { downloading.value = false }
   downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${addressSlug.value || 'post'}.typ`)
 }
 /**
@@ -704,7 +708,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" :mode="comparisonMode" :busy="blocked" :publish-busy="publishHeld" @close="closeModal" @discard="discardChanges" @publish="publishFromComparison" />
     <SignedOutDialog v-if="signedOutDialog && signedOutReason && owner && document" :reason="signedOutReason" :account="{ name: author, username }" :other="otherUser"
       :before="lastSaved.body" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
-      :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense"
+      :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense" :downloading="downloading"
       @close="signedOutDialog = false" @sign-in="signIn" @download="downloadFile" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>

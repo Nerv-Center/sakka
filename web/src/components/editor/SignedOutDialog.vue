@@ -18,11 +18,11 @@ type Person = { name: string; username: string }
  * `unsaved` is false once the server has every change. `savedAt` is the last save in Unix seconds, null when unknown.
  * `beforeMetadata` and `afterMetadata` are the post's settings last saved (for a post never saved, the ones it opened
  * with) and in this tab. `defaultLicense` is the name of the licence a post without one gets. Download asks the page
- * for the post file, since only the page has the whole draft.
+ * for the post file, since only the page has the whole draft; `downloading` disables it until that file is saved.
  */
 const props = defineProps<{ reason: SignedOutReason; account: Person; other?: Person | null; before: string; after: string; unsaved: boolean
   savedAt: number | null; neverSaved: boolean; copy: BrowserCopy; beforeMetadata: PostEditableMetadata; afterMetadata: PostEditableMetadata
-  defaultLicense: string }>()
+  defaultLicense: string; downloading?: boolean }>()
 const emit = defineEmits<{ close: []; signIn: []; download: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 
@@ -113,7 +113,7 @@ async function copyText() {
       <p v-else class="signed-out-saved">{{ t('signedOutDialog.allSaved') }}</p>
     </div>
     <div class="modal-actions">
-      <button type="button" @click="emit('download')"><span class="i-carbon-download" aria-hidden="true"></span>{{ t('signedOutDialog.download') }}</button>
+      <button type="button" :disabled="downloading" @click="emit('download')"><span class="i-carbon-download" aria-hidden="true"></span>{{ t('signedOutDialog.download') }}</button>
       <button type="button" @click="copyText"><span class="i-carbon-copy" aria-hidden="true"></span>{{ copied === null ? t('signedOutDialog.copyText') : copied ? t('signedOutDialog.copied') : t('signedOutDialog.notCopied') }}</button>
       <span class="signed-out-gap"></span>
       <button type="button" @click="emit('close')">{{ t('signedOutDialog.keepWriting') }}</button>
