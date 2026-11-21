@@ -1,29 +1,30 @@
 //! Expected values recorded from chrono 0.4.45, which Sakka used before it moved to jiff.
+//! Compiled for this crate's tests and, with the `chrono-cases` feature, for sakka-content's tests.
 #![cfg_attr(rustfmt, rustfmt::skip)]
 
-pub(crate) struct Rfc3339Expected {
-    pub(crate) unix: (i64, u32),
-    pub(crate) offset: i32,
-    pub(crate) utc_year: i32,
-    pub(crate) utc_nanos: &'static str,
-    pub(crate) rss: &'static str,
-    pub(crate) local_date: &'static str,
+pub struct Rfc3339Expected {
+    pub unix: (i64, u32),
+    pub offset: i32,
+    pub utc_year: i32,
+    pub utc_nanos: &'static str,
+    pub rss: &'static str,
+    pub local_date: &'static str,
 }
 
-pub(crate) struct InstantExpected {
-    pub(crate) rfc3339: &'static str,
-    pub(crate) seconds_z: &'static str,
-    pub(crate) nanos: &'static str,
+pub struct InstantExpected {
+    pub rfc3339: &'static str,
+    pub seconds_z: &'static str,
+    pub nanos: &'static str,
 }
 
-pub(crate) struct PublicationExpected {
-    pub(crate) sort_key: (i64, u32),
-    pub(crate) index_value: &'static str,
-    pub(crate) calendar: &'static str,
-    pub(crate) rss: &'static str,
+pub struct PublicationExpected {
+    pub sort_key: (i64, u32),
+    pub index_value: &'static str,
+    pub calendar: &'static str,
+    pub rss: &'static str,
 }
 
-pub(crate) const RFC3339: &[(&str, Option<Rfc3339Expected>)] = &[
+pub const RFC3339: &[(&str, Option<Rfc3339Expected>)] = &[
     ("2026-10-09T07:00:53Z", Some(Rfc3339Expected { unix: (1791529253, 0), offset: 0, utc_year: 2026, utc_nanos: "2026-10-09T07:00:53.000000000Z", rss: "Fri, 09 Oct 2026 07:00:53 GMT", local_date: "2026-10-09" })),
     ("2024-02-29T07:00:53Z", Some(Rfc3339Expected { unix: (1709190053, 0), offset: 0, utc_year: 2024, utc_nanos: "2024-02-29T07:00:53.000000000Z", rss: "Thu, 29 Feb 2024 07:00:53 GMT", local_date: "2024-02-29" })),
     ("2023-02-29T07:00:53Z", None),
@@ -194,7 +195,7 @@ pub(crate) const RFC3339: &[(&str, Option<Rfc3339Expected>)] = &[
     ("2026-10-09T07:00:53+09:00Z", None),
 ];
 
-pub(crate) const LENIENT: &[(&str, Option<i64>)] = &[
+pub const LENIENT: &[(&str, Option<i64>)] = &[
     ("2026-01-05", Some(1767571200)),
     ("2026-1-5", Some(1767571200)),
     (" 2026-01-05", Some(1767571200)),
@@ -242,7 +243,7 @@ pub(crate) const LENIENT: &[(&str, Option<i64>)] = &[
     ("2026-01-0é", None),
 ];
 
-pub(crate) const PUBLICATION: &[(&str, PublicationExpected)] = &[
+pub const PUBLICATION: &[(&str, PublicationExpected)] = &[
     ("", PublicationExpected { sort_key: (-9223372036854775808, 0), index_value: "", calendar: "", rss: "" }),
     ("\t2026-01-05", PublicationExpected { sort_key: (-9223372036854775808, 0), index_value: "\t2026-01-05", calendar: "\t2026-01-05", rss: "\t2026-01-05" }),
     (" 2026-01-05", PublicationExpected { sort_key: (-9223372036854775808, 0), index_value: " 2026-01-05", calendar: " 2026-01-05", rss: " 2026-01-05" }),
@@ -464,7 +465,7 @@ pub(crate) const PUBLICATION: &[(&str, PublicationExpected)] = &[
     ("２０２６-10-09T07:00:53Z", PublicationExpected { sort_key: (-9223372036854775808, 0), index_value: "２０２６-10-09T07:00:53Z", calendar: "２０２６-10-09T07:00:53Z", rss: "２０２６-10-09T07:00:53Z" }),
 ];
 
-pub(crate) const INSTANTS: &[((i64, u32), Option<InstantExpected>)] = &[
+pub const INSTANTS: &[((i64, u32), Option<InstantExpected>)] = &[
     ((0, 0), Some(InstantExpected { rfc3339: "1970-01-01T00:00:00+00:00", seconds_z: "1970-01-01T00:00:00Z", nanos: "1970-01-01T00:00:00.000000000Z" })),
     ((0, 5000000), Some(InstantExpected { rfc3339: "1970-01-01T00:00:00.005+00:00", seconds_z: "1970-01-01T00:00:00Z", nanos: "1970-01-01T00:00:00.005000000Z" })),
     ((0, 5000), Some(InstantExpected { rfc3339: "1970-01-01T00:00:00.000005+00:00", seconds_z: "1970-01-01T00:00:00Z", nanos: "1970-01-01T00:00:00.000005000Z" })),

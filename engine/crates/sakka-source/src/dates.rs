@@ -17,8 +17,9 @@ use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 
-#[cfg(test)]
-pub(crate) mod chrono_cases;
+#[cfg(any(test, feature = "chrono-cases"))]
+#[doc(hidden)]
+pub mod chrono_cases;
 #[cfg(test)]
 mod tests;
 

@@ -5529,6 +5529,7 @@ dependencies = [
  "resvg",
  "roxmltree 0.21.1",
  "sakka-css",
+ "sakka-source",
  "schemars",
  "serde",
  "serde_json",
@@ -5536,7 +5537,6 @@ dependencies = [
  "tempfile",
  "tera",
  "toml 1.1.2+spec-1.1.0",
- "toml_edit 0.25.17+spec-1.1.0",
  "typst",
  "typst-as-lib",
  "typst-html",
@@ -5630,6 +5630,22 @@ dependencies = [
  "webp",
  "zune-core",
  "zune-jpegxl",
+]
+
+[[package]]
+name = "sakka-source"
+version = "1.0.0-rc.27"
+dependencies = [
+ "anyhow",
+ "jiff",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "toml 1.1.2+spec-1.1.0",
+ "toml_edit 0.25.17+spec-1.1.0",
+ "uuid",
 ]
 
 [[package]]
