@@ -5,7 +5,7 @@
 import { computed, readonly, ref, shallowRef } from 'vue'
 import { saveDocumentFlight } from '../api/post-documents'
 import { createSourceSession } from '../editor/visual/source-session'
-import { createRecoveryStore, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
+import { createRecoveryStore, RecoveryError, same, type RecoveryKey, type RecoveryOutcome, type RecoveryStore, type SourceTarget } from '../editor/visual/recovery'
 import { RECOVERY_PURGE_CHANNEL } from '../editor/visual/recovery-purge'
 import { createSaveFlightHandler, type PostDocumentState, type SaveCreationContext, type SaveFlight, type SaveKind, type SaveResult } from '../editor/visual/save-flight'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../editor/visual/document-types'
@@ -13,8 +13,13 @@ import { toErrorMessage } from '../utils/error'
 import type { Gate } from './visual-post/session-gate'
 
 /** `editSession` names one edit session; every save of this owner carries it. Every save passes `gate`. */
+/**
+ * `restoreCopyKey` runs before each browser copy is written. A post opened from a file puts back the salt its draft
+ * id is derived from, which a sign-out in another tab removes; it answers false when the copy would not be found
+ * again, and the copy then counts as kept in this tab only.
+ */
 export type VisualPostOptions = { userId: string; editSession: string; space: string; target: SourceTarget; initial?: PostDocumentState; document?: DocumentDraft;
-  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate }
+  recovery?: RecoveryStore; transport?: (flight: SaveFlight) => Promise<PostDocumentState>; gate: Gate; restoreCopyKey?: () => boolean }
 export type VisualPostDocument = Awaited<ReturnType<typeof useVisualPostDocument>>
 /** Why the last save or edit failed. `detail` carries the server's own message for `server`. */
 export type OwnerFailure = { code: 'unconfirmed' | 'transport' | 'conflict' | 'address_in_use' | 'signed_out' | 'unresolved' | 'recovery' | 'field' | 'server'; detail?: string }
@@ -71,6 +76,12 @@ export async function useVisualPostDocument(options: VisualPostOptions) {
     if (disposed || discarded.value || stopped) return recoveryOutcome.value
     const state = handler.state(), captured = session.snapshot()
     if (!dirty.value && !state.pending && !pendingSave.value) return removeStored(state.key)
+    if (options.restoreCopyKey && !options.restoreCopyKey()) {
+      // Written now, the copy would sit under a key that opening the post again no longer derives; the text stays in this tab.
+      const outcome: RecoveryOutcome = { operation: 'save', saved: false, error: new RecoveryError('scope'), fallback: { saved: true, storage: 'memory' } }
+      if (!disposed) { recoveryOutcome.value = outcome; recoveryCurrent.value = false }
+      return outcome
+    }
     try {
       const outcome = await recovery.saveRecovery(state.key, { version: 1, baseRevision: state.baseRevision, snapshot: captured })
       if (outcome.saved) { wroteCopy = true; lastStored = captured.revision; if (!disposed) copiedAt.value = Date.now() }

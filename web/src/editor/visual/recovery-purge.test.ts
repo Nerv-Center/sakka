@@ -68,14 +68,14 @@ it('creates the store when the database has none, so the purge succeeds on a fre
 
 it('removes the salts that name file post copies, for every user, and leaves other keys', async () => {
   const location = { space: 'blog', category: 'journal', slug: 'a-story' }
-  const first = await fileDraftSession('7', location)
+  const first = (await fileDraftSession('7', location)).id
   await fileDraftSession('8', location)
   localStorage.setItem('sakka:theme', 'dark')
   expect(storedKeys().filter(key => key.startsWith('sakka:file-draft-salt:'))).toHaveLength(2)
   await purgeRecoveryStorage(fakeIndexedDb().factory)
   expect(storedKeys()).toEqual(['sakka:theme'])
   // The same post now gets a new session id, so no earlier copy can be found again.
-  expect(await fileDraftSession('7', location)).not.toBe(first)
+  expect((await fileDraftSession('7', location)).id).not.toBe(first)
 })
 
 it('resolves when the browser has no IndexedDB, still removing the salts', async () => {

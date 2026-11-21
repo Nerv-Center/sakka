@@ -2,7 +2,8 @@
  * Removes the browser copies of unsaved post text, for sign-out: every record in the recovery store, and the
  * salts that file post copies are found by. It imports nothing, so the sign-out path loads no editor code.
  * Once the store is cleared it says so on `RECOVERY_PURGE_CHANNEL`, so a post page open in another tab can write
- * the copy of its unsaved text again.
+ * the copy of its unsaved text again. A post opened from a file puts its salt back when it writes that copy
+ * (`restoreFileDraftSalt`).
  */
 export const RECOVERY_DATABASE = 'sakka-document-recovery'
 export const RECOVERY_STORE = 'documents'

@@ -196,11 +196,17 @@ export function validSavedRevision(value: unknown): value is SavedRevision {
 export function validUuid(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 }
-export async function fileDraftSession(userId: string, location: PostLocation, storage?: Pick<Storage, 'getItem' | 'setItem'>): Promise<string> {
+/**
+ * The draft session of a post opened from a file: `id` is derived from the user's salt kept in this browser, the user
+ * and the post's address, so the same post finds its copy again in this browser. `salt` is the salt it was derived
+ * from, null when the browser keeps no storage and `id` is random.
+ */
+export type FileDraftSession = { id: string; salt: string | null }
+export async function fileDraftSession(userId: string, location: PostLocation, storage?: Pick<Storage, 'getItem' | 'setItem'>): Promise<FileDraftSession> {
   let salt: string
   try {
     const browserStorage = storage ?? globalThis.localStorage
-    if (!browserStorage) return crypto.randomUUID()
+    if (!browserStorage) return { id: crypto.randomUUID(), salt: null }
     const key = `${FILE_DRAFT_SALT_PREFIX}${userId}`
     const stored = browserStorage.getItem(key)
     if (validUuid(stored)) salt = stored
@@ -208,14 +214,31 @@ export async function fileDraftSession(userId: string, location: PostLocation, s
       salt = crypto.randomUUID()
       browserStorage.setItem(key, salt)
     }
-  } catch { return crypto.randomUUID() }
+  } catch { return { id: crypto.randomUUID(), salt: null } }
   const input = JSON.stringify(['sakka-file-draft', salt, userId, location.space, location.category, location.slug])
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   const bytes = new Uint8Array(digest).slice(0, 16)
   bytes[6] = (bytes[6]! & 0x0f) | 0x80
   bytes[8] = (bytes[8]! & 0x3f) | 0x80
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  return { id: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`, salt }
+}
+/**
+ * Puts `salt` back as the user's file draft salt when none is stored, as after a sign-out in another tab
+ * (`purgeRecoveryStorage`), so a draft id derived from it is found again. Answers whether the stored salt is `salt`:
+ * false when another salt replaced it, which another file post opened since then may use, or when storage fails.
+ */
+export function restoreFileDraftSalt(userId: string, salt: string, storage?: Pick<Storage, 'getItem' | 'setItem'>): boolean {
+  try {
+    const browserStorage = storage ?? globalThis.localStorage
+    if (!browserStorage) return false
+    const key = `${FILE_DRAFT_SALT_PREFIX}${userId}`
+    const stored = browserStorage.getItem(key)
+    if (stored === salt) return true
+    if (validUuid(stored)) return false
+    browserStorage.setItem(key, salt)
+    return true
+  } catch { return false }
 }
 function validateKey(key: RecoveryKey): void {
   if (!key || typeof key.userId !== 'string' || key.userId.length === 0 || key.userId.length > 256
