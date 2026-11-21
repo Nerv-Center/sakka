@@ -90,7 +90,7 @@ clean:
 tinymist *args:
     {{python}} scripts/_tinymist.py {{args}}
 
-# Build the pinned parser-only editor worker (requires matching wasm-bindgen-cli).
+# Build the editor's parser and post file WASM modules (requires matching wasm-bindgen-cli).
 editor-syntax:
     {{python}} scripts/_editor_syntax.py
 

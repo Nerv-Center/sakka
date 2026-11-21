@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""Build the bounded parser worker with the exact pinned wasm-bindgen bridge."""
+"""Build the editor's two WASM modules with the exact pinned wasm-bindgen bridge.
+
+The parser goes to target/editor-syntax and the post file builder to
+target/post-file. Each output holds a build.json that fingerprints the sources
+it was built from, so the frontend build refuses stale files.
+"""
 from __future__ import annotations
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -10,14 +16,39 @@ import subprocess
 import sys
 import tomllib
 ROOT = Path(__file__).resolve().parent.parent
-CRATE = "engine/crates/sakka-editor-syntax"
+
+
+@dataclass(frozen=True)
+class Module:
+    """One wasm-bindgen module: its crate first, then the crates it builds from."""
+    name: str
+    crates: tuple[str, ...]
+    stem: str
+    output: str
+    variable: str
+
+    @property
+    def package(self) -> str:
+        return Path(self.crates[0]).name
+
+
+PARSER = Module("parser", ("engine/crates/sakka-editor-syntax",), "sakka_editor_syntax",
+                "target/editor-syntax", "SAKKA_EDITOR_SYNTAX_ASSETS")
+# The post file format lives in sakka-source, so its sources are part of the fingerprint.
+POST_FILE = Module("post file", ("engine/crates/sakka-post-file", "engine/crates/sakka-source"), "sakka_post_file",
+                   "target/post-file", "SAKKA_POST_FILE_ASSETS")
+MODULES = (PARSER, POST_FILE)
 def capture(command: list[str]) -> str:
     return subprocess.check_output(command, cwd=ROOT, text=True).strip()
 def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
-def source_paths(root: Path = ROOT) -> list[str]:
-    paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", f"{CRATE}/Cargo.toml", f"{CRATE}/build.rs"]
-    paths.extend(p.relative_to(root).as_posix() for p in (root / CRATE / "src").rglob("*.rs"))
+def source_paths(root: Path = ROOT, module: Module = PARSER) -> list[str]:
+    paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+    for crate in module.crates:
+        paths.append(f"{crate}/Cargo.toml")
+        if (root / crate / "build.rs").is_file():
+            paths.append(f"{crate}/build.rs")
+        paths.extend(p.relative_to(root).as_posix() for p in (root / crate / "src").rglob("*.rs"))
     return sorted(paths)
 def fingerprint(root: Path, paths: list[str]) -> str:
     digest = hashlib.sha256()
@@ -29,49 +60,56 @@ def fingerprint(root: Path, paths: list[str]) -> str:
 def check_bridge(bridge: str, version: str) -> None:
     if capture([bridge, "--version"]) != f"wasm-bindgen {version}":
         raise RuntimeError(f"Parser requires wasm-bindgen {version}; set SAKKA_WASM_BINDGEN to that executable")
-def write_manifest(output: Path, source_hash: str, version: str) -> None:
-    names = ["sakka_editor_syntax.js", "sakka_editor_syntax_bg.wasm"]
+def write_manifest(output: Path, source_hash: str, version: str, module: Module = PARSER, root: Path = ROOT) -> None:
+    names = [f"{module.stem}.js", f"{module.stem}_bg.wasm"]
     if not all((output / name).is_file() for name in names):
-        raise RuntimeError("Incomplete parser assets")
+        raise RuntimeError(f"Incomplete {module.name} assets")
     wasm = (output / names[1]).read_bytes()
     if not wasm.startswith(b"\x00asm\x01\x00\x00\x00"):
-        raise RuntimeError("Invalid parser WASM")
+        raise RuntimeError(f"Invalid {module.name} WASM")
     manifest = {"sourceSha256": source_hash, "bindgenVersion": version,
         "bridgeSha256": hashlib.sha256((output / names[0]).read_bytes()).hexdigest(),
-        "wasmSha256": hashlib.sha256(wasm).hexdigest(), "sources": source_paths()}
+        "wasmSha256": hashlib.sha256(wasm).hexdigest(), "sources": source_paths(root, module)}
     (output / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-def bindgen_version(root: Path = ROOT) -> str:
-    """The wasm-bindgen version that the parser crate pins."""
-    config = tomllib.loads((root / CRATE / "Cargo.toml").read_text(encoding="utf-8"))
+def bindgen_version(root: Path = ROOT, module: Module = PARSER) -> str:
+    """The wasm-bindgen version that the module's crate pins."""
+    config = tomllib.loads((root / module.crates[0] / "Cargo.toml").read_text(encoding="utf-8"))
     return config["dependencies"]["wasm-bindgen"]["version"].removeprefix("=")
-def assets_current(output: Path, root: Path = ROOT) -> bool:
-    """True when output holds both parser files, built from the current sources with the pinned bridge."""
+def assets_current(output: Path, root: Path = ROOT, module: Module = PARSER) -> bool:
+    """True when output holds both module files, built from the current sources with the pinned bridge."""
     try:
         manifest = json.loads((output / "build.json").read_text(encoding="utf-8"))
-        files = {"bridgeSha256": "sakka_editor_syntax.js", "wasmSha256": "sakka_editor_syntax_bg.wasm"}
-        return (manifest["sourceSha256"] == fingerprint(root, source_paths(root))
-            and manifest["bindgenVersion"] == bindgen_version(root)
+        files = {"bridgeSha256": f"{module.stem}.js", "wasmSha256": f"{module.stem}_bg.wasm"}
+        return (manifest["sourceSha256"] == fingerprint(root, source_paths(root, module))
+            and manifest["bindgenVersion"] == bindgen_version(root, module)
             and all(manifest[key] == hashlib.sha256((output / name).read_bytes()).hexdigest() for key, name in files.items()))
     except (OSError, ValueError, KeyError, TypeError):
         return False
+def output_path(module: Module) -> Path:
+    return Path(os.environ.get(module.variable, ROOT / module.output)).resolve()
+def build(module: Module, bridge: str, target: Path) -> None:
+    version = bindgen_version(ROOT, module)
+    check_bridge(bridge, version)
+    output = output_path(module)
+    before = fingerprint(ROOT, source_paths(ROOT, module))
+    run(["cargo", "build", "-p", module.package, "--release", "--target", "wasm32-unknown-unknown", "--features", "wasm", "--locked"])
+    output.mkdir(parents=True, exist_ok=True)
+    run([bridge, "--target", "web", "--out-name", module.stem, "--out-dir", str(output), str(target / f"wasm32-unknown-unknown/release/{module.stem}.wasm")])
+    if before != fingerprint(ROOT, source_paths(ROOT, module)):
+        raise RuntimeError(f"The {module.name} sources changed during generation; run just editor-syntax again")
+    write_manifest(output, before, version, module)
+    print(f"{module.name.capitalize()} assets: {output}")
 def main() -> None:
     version = bindgen_version()
     bridge = os.environ.get("SAKKA_WASM_BINDGEN") or shutil.which("wasm-bindgen")
     if not bridge:
         raise RuntimeError(f"Install wasm-bindgen-cli {version} or set SAKKA_WASM_BINDGEN; then run just editor-syntax")
-    check_bridge(bridge, version)
     if "wasm32-unknown-unknown" not in capture(["rustup", "target", "list", "--installed"]).splitlines():
         raise RuntimeError("Install the parser target: rustup target add wasm32-unknown-unknown")
     target = Path(json.loads(capture(["cargo", "metadata", "--format-version", "1", "--no-deps"]))["target_directory"])
-    output = Path(os.environ.get("SAKKA_EDITOR_SYNTAX_ASSETS", ROOT / "target/editor-syntax")).resolve()
-    before = fingerprint(ROOT, source_paths())
-    run(["cargo", "build", "-p", "sakka-editor-syntax", "--release", "--target", "wasm32-unknown-unknown", "--features", "wasm", "--locked"])
-    output.mkdir(parents=True, exist_ok=True)
-    run([bridge, "--target", "web", "--out-name", "sakka_editor_syntax", "--out-dir", str(output), str(target / "wasm32-unknown-unknown/release/sakka_editor_syntax.wasm")])
-    if before != fingerprint(ROOT, source_paths()):
-        raise RuntimeError("Parser sources changed during generation; run just editor-syntax again")
-    write_manifest(output, before, version)
-    print(f"Parser assets: {output}")
+    # One cargo run per module, so neither module's dependencies get features only the other one enables.
+    for module in MODULES:
+        build(module, bridge, target)
 if __name__ == "__main__":
     try:
         main()

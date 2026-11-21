@@ -5633,6 +5633,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakka-post-file"
+version = "1.0.0-rc.27"
+dependencies = [
+ "sakka-source",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "sakka-source"
 version = "1.0.0-rc.27"
 dependencies = [

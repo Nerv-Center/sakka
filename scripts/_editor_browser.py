@@ -1,8 +1,9 @@
 """Run the editor's browser specs against fixture pages built for the run.
 
 These specs answer every server call from recorded data, so they need no
-sakka binary. They need the parser worker in target/editor-syntax, which is
-built when it is missing or stale, and three Vite fixture builds, which go
+sakka binary. They need the editor's WASM modules in target/editor-syntax and
+target/post-file, which are built when either is missing or stale, and three
+Vite fixture builds, which go
 into a new temporary directory that is removed after the run.
 
 Tests tagged @timing assert time budgets (typing latency, parse time), which
@@ -30,8 +31,9 @@ import _editor_syntax
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = REPO_ROOT / "web"
 E2E_DIR = WEB_DIR / "e2e"
-# The fixture configs for the managed editor import this path directly.
+# The fixture configs for the managed editor import these paths directly.
 PARSER_ASSETS = REPO_ROOT / "target" / "editor-syntax"
+POST_FILE_ASSETS = REPO_ROOT / "target" / "post-file"
 PNPM = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
 TIMING_TAG = "@timing"
 
@@ -61,10 +63,11 @@ def read_report(path: Path) -> tuple[dict[str, int], set[str]]:
     return counts, {suite["file"] for suite in report.get("suites", [])}
 
 
-def build_parser(env: dict[str, str]) -> int:
-    if _editor_syntax.assets_current(PARSER_ASSETS):
+def build_wasm(env: dict[str, str]) -> int:
+    if (_editor_syntax.assets_current(PARSER_ASSETS)
+            and _editor_syntax.assets_current(POST_FILE_ASSETS, module=_editor_syntax.POST_FILE)):
         return 0
-    print("Building the editor parser worker...", flush=True)
+    print("Building the editor's WASM modules...", flush=True)
     return subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "_editor_syntax.py")],
                           cwd=REPO_ROOT, env=env).returncode
 
@@ -126,10 +129,10 @@ def run_editor_browser_tests(timing: bool = True) -> int:
         print("No spec under web/e2e reads a fixture variable", file=sys.stderr)
         return 1
     work = Path(tempfile.mkdtemp(prefix="sakka-editor-browser-"))
-    env = {**os.environ, "SAKKA_EDITOR_SYNTAX_ASSETS": str(PARSER_ASSETS),
+    env = {**os.environ, "SAKKA_EDITOR_SYNTAX_ASSETS": str(PARSER_ASSETS), "SAKKA_POST_FILE_ASSETS": str(POST_FILE_ASSETS),
            **{variable: str(work / directory) for variable, directory in FIXTURE_DIRECTORIES.items()}}
     try:
-        code = build_parser(env)
+        code = build_wasm(env)
         if code == 0:
             code = build_fixtures(env)
         if code == 0:

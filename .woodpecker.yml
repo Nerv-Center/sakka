@@ -1,10 +1,10 @@
 # Sakka CI — test on every push, build + sign + release on tags.
 #
 # Pipeline strategy (test pyramid):
-#   Every push:         parser build; then web tests and audit, schema checks,
+#   Every push:         editor WASM build; then web tests and audit, schema checks,
 #                       frontend build
 #   Rust-side changes:  Rust tests and cargo audits (paths under variables)
-#   Tags only:          parser and frontend builds; then all checks, the editor
+#   Tags only:          editor WASM and frontend builds; then all checks, the editor
 #                       browser specs and the binary builds side by side; then
 #                       the browser suite beside the engine binaries' unit
 #                       tests; then sign; then release beside the upload of
@@ -75,9 +75,10 @@ services:
       POSTGRES_DB: sakka_test
 
 steps:
-  # ── Parser assets (push + tag) ─────────────────────────────────────────
+  # ── Editor WASM assets (push + tag) ────────────────────────────────────
   # The frontend build, the web tests and the browser tests read
-  # target/editor-syntax.
+  # target/editor-syntax (the parser) and target/post-file (the post file
+  # builder).
 
   build-editor-syntax:
     image: rust:1.94-bookworm
@@ -111,7 +112,7 @@ steps:
     depends_on: [build-editor-syntax]
 
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
-  # Only test-web reads the parser assets. check-format, audit-deps and
+  # Only test-web reads the editor WASM assets. check-format, audit-deps and
   # test-engine wait for them as well so that they all share a stage: a check
   # in an earlier stage would delay everything after it until the check had
   # finished. On a tag the same applies to build-web and the binary builds.
@@ -236,8 +237,8 @@ steps:
     depends_on: [build-editor-syntax, {name: build-web, optional: true}]
 
   # The editor's browser specs answer every server call from recorded data and
-  # need no binary, so they run beside the binary builds. They read the parser
-  # assets and the node_modules that build-web installed; test-web runs its
+  # need no binary, so they run beside the binary builds. They read the editor
+  # WASM assets and the node_modules that build-web installed; test-web runs its
   # install in the same directory at the same time, so this step runs none.
   # The tests tagged @timing assert typing and parse budgets, which the builds
   # on the same runner would decide; `just test editor-browser` runs them.
