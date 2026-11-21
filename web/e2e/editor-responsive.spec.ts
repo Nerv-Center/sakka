@@ -129,6 +129,9 @@ test('space portals share the narrow editor without losing added sections', asyn
   await page.goto('/_kanri/s/example/portal')
   const switcher = page.locator('.pane-tabs')
   await expect(switcher).toBeVisible()
+  // The pane tabs show while the portal still loads; the Add section button
+  // shows once its sections are on screen, so the count includes them.
+  await expect(page.locator('.inspector-head').getByRole('button', { name: 'Add section', exact: true })).toBeVisible()
   const before = await page.locator('.desktop-outline .section-name').count()
   await addPortalSection(page, 'Posts')
   await expect(page.locator('.desktop-outline .section-name')).toHaveCount(before + 1)
