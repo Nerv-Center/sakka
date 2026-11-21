@@ -125,7 +125,7 @@ const header = (saveState: SaveState, primaryLabel: 'publish_now' | 'publish_cha
   keep(mount(PostPageHeader, { props: { spaceName: 'Notes', saveState, primaryLabel, primaryDisabled: false, blocked: false, opensSignedOutDialog }, global })).element
 const signedOutDialog = (props: Partial<InstanceType<typeof SignedOutDialog>['$props']> = {}) => async () =>
   keep(mount(SignedOutDialog, { props: { reason: 'user_changed', account: { name: 'Ada', username: 'ada' }, other: { name: 'Jonas Berg', username: 'jberg' }, before: sourceLines('beta'), after: sourceLines('gamma'),
-    unsaved: true, savedAt: 100_000, neverSaved: false, copy: { at: 200_000_000 }, fileName: 'a-story.typ', beforeMetadata: documentFixture().metadata, afterMetadata: documentFixture().metadata,
+    unsaved: true, savedAt: 100_000, neverSaved: false, copy: { at: 200_000_000 }, beforeMetadata: documentFixture().metadata, afterMetadata: documentFixture().metadata,
     defaultLicense: 'CC BY 4.0', ...props } as InstanceType<typeof SignedOutDialog>['$props'], global, attachTo: document.body })).element
 
 const postStatus = (overrides: Partial<PostStatus> = {}): PostStatus => ({ state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 100,
@@ -154,6 +154,7 @@ const components: [string, () => Promise<Element>][] = [
   ['SignedOutDialog signed out with a post never saved and no browser copy', signedOutDialog({ reason: 'signed_out', before: '', savedAt: null, neverSaved: true, copy: 'none' })],
   ['SignedOutDialog with a copy only in this tab', signedOutDialog({ copy: 'tab_only' })],
   ['SignedOutDialog with every change saved', signedOutDialog({ unsaved: false })],
+  ['SignedOutDialog after a download with the text only', signedOutDialog({ textOnly: true })],
   ['SignedOutDialog with settings changed', signedOutDialog({ after: sourceLines('beta'), beforeMetadata: documentFixture().metadata, afterMetadata: { ...documentFixture().metadata,
     title: 'Untitled', summary: 'Saved', tags: ['Notes'], visibility: 'private', cover: 'blog/cat.png', sticky: true, parentCategory: 'journal', parentSlug: 'a-story' } })],
   ['SignedOutDialog with the text and a setting changed', signedOutDialog({ beforeMetadata: { ...documentFixture().metadata, byline: 'Ada' }, afterMetadata: documentFixture().metadata })],

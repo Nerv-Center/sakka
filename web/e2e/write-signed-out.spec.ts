@@ -219,6 +219,43 @@ test('Download in the signed-out dialog saves the post file with the settings in
   }
 })
 
+test('Download saves the text alone and says so when the post file module does not load, until the dialog closes', async ({ page: adminPage, browser }) => {
+  test.setTimeout(90_000)
+  const stamp = Date.now()
+  const created = await createRecordPost(adminPage, { space: SPACE, category: CATEGORY, title: `Signed out text only ${stamp}`, body: 'Saved text.' })
+  const { context, writer, signedOut } = await author(browser)
+  try {
+    // The worker started for Download fetches this module; without it the file cannot be built.
+    await context.route(/sakka_post_file_bg-[^/]*\.wasm$/, route => route.abort())
+    await writer.goto(`/_kanri/write/${SPACE}/${CATEGORY}/${created.location.slug}`)
+    await expect(writer.getByRole('textbox', { name: 'Document body' })).toContainText('Saved text.', { timeout: 15_000 })
+    await writer.getByRole('textbox', { name: 'Article summary' }).fill(`Summary ${stamp}`)
+
+    await signedOut()
+    const dialog = writer.getByRole('dialog', { name: SIGNED_OUT.dialog })
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+    const note = dialog.locator('.signed-out-note')
+    await expect(note).toHaveCount(0)
+    const downloading = writer.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download' }).click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe(`${created.location.slug}.typ`)
+    expect(await readFile(await download.path(), 'utf8')).toBe('Saved text.')
+    await expect(note).toHaveText('The download has the text only. The settings could not be added to the file.')
+    await expect(note).toHaveAttribute('role', 'status')
+
+    await dialog.getByRole('button', { name: 'Keep writing' }).click()
+    await expect(dialog).toBeHidden()
+    await writer.locator('.signed-out-state').click()
+    await expect(dialog).toBeVisible()
+    await expect(note).toHaveCount(0)
+  } finally {
+    await context.close()
+    const latest = await adminPage.request.get(`/api/post-documents/${encodeURIComponent(created.postId)}`)
+    await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
+  }
+})
+
 test('a saved post keeps its changes when another user signs in in the same browser and saves after the author signs in again', async ({ page: adminPage, browser }) => {
   test.setTimeout(90_000)
   const stamp = Date.now(), summary = `Summary typed after another user signed in ${stamp}`

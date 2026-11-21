@@ -19,10 +19,11 @@ type Person = { name: string; username: string }
  * `beforeMetadata` and `afterMetadata` are the post's settings last saved (for a post never saved, the ones it opened
  * with) and in this tab. `defaultLicense` is the name of the licence a post without one gets. Download asks the page
  * for the post file, since only the page has the whole draft; `downloading` disables it until that file is saved.
+ * `textOnly` is set when the last download saved the text without the settings.
  */
 const props = defineProps<{ reason: SignedOutReason; account: Person; other?: Person | null; before: string; after: string; unsaved: boolean
   savedAt: number | null; neverSaved: boolean; copy: BrowserCopy; beforeMetadata: PostEditableMetadata; afterMetadata: PostEditableMetadata
-  defaultLicense: string; downloading?: boolean }>()
+  defaultLicense: string; downloading?: boolean; textOnly?: boolean }>()
 const emit = defineEmits<{ close: []; signIn: []; download: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 
@@ -118,6 +119,7 @@ async function copyText() {
       <span class="signed-out-gap"></span>
       <button type="button" @click="emit('close')">{{ t('signedOutDialog.keepWriting') }}</button>
       <button type="button" class="primary" @click="emit('signIn')"><span class="i-carbon-login" aria-hidden="true"></span>{{ t('header.signIn') }}</button>
+      <p v-if="textOnly" class="signed-out-note" role="status">{{ t('signedOutDialog.textOnly') }}</p>
     </div>
   </ManagedEditorDialog>
 </template>
@@ -174,6 +176,8 @@ async function copyText() {
 .signed-out-dialog .modal-actions button { display: inline-flex; align-items: center; gap: 8px; }
 .signed-out-dialog .modal-actions button > span { width: 16px; height: 16px; }
 .signed-out-gap { flex: 1; }
+/* The text-only note is a full-width line under the buttons; `order` keeps it last on narrow screens, where Sign in moves first. */
+.signed-out-dialog .modal-actions .signed-out-note { flex: 1 1 100%; order: 1; margin: 4px 0 0; color: var(--admin-muted); font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .managed-dialog.signed-out-dialog { padding: 0; }
   .signed-out-dialog .dialog-heading { gap: 12px; padding: 18px 16px 14px; }

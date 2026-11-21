@@ -103,6 +103,8 @@ it('downloads the post file in this tab, with a changed setting in its front mat
   await vi.waitFor(() => expect(saves).toHaveLength(1))
   expect(saves[0]!.name).toBe('harbour-notes.typ')
   expect(await saves[0]!.text).toBe('---\nsummary = "Cod first, then herring."\ntitle = "Harbour notes"\ndate = "2026-11-01"\n# Keep this\ncustom = "untouched"\n---\nOpened from the file.')
+  await flushPromises()
+  expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)
 })
 
 it('runs one download at a time: Download is disabled until the file is saved', async () => {
@@ -148,6 +150,29 @@ it('downloads the body alone, and logs why, when the post file cannot be built',
   expect(saves[0]!.name).toBe('harbour-notes.typ')
   expect(await saves[0]!.text).toBe('Opened from the file.')
   expect(logged).toHaveBeenCalledWith('The post file could not be built; saving the body only.', new Error('Invalid post frontmatter'))
+})
+
+it('says the download has the text only after such a download, until the dialog closes', async () => {
+  const saves = captureSaves()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  const undated = { ...fileDocument(), frontmatter: { raw: '---\ntitle = "Harbour notes"\n---', bodySeparator: '\n' } }
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: undated, sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)
+  await click(wrapper, '.signed-out-dialog button', 'Download')
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  await flushPromises()
+  const note = dialog(wrapper).get('.modal-actions .signed-out-note')
+  expect(note.text()).toBe('The download has the text only. The settings could not be added to the file.')
+  expect(note.attributes('role')).toBe('status')
+  await click(wrapper, '.signed-out-dialog button', 'Keep writing')
+  await wrapper.get('button.signed-out-state').trigger('click'); await flushPromises()
+  expect(dialog(wrapper).get('h2').text()).toBe('You are signed out')
+  expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)
 })
 
 it('closes once the author signs in again and sends the save it held', async () => {

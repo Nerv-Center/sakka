@@ -218,15 +218,22 @@ function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'n
  * built, the body alone is saved: it is the part nobody can write again from the server's copy.
  */
 const downloading = ref(false)
+/** Whether the last Download in the open dialog saved the text alone; the dialog says so until it closes. */
+const downloadedTextOnly = ref(false)
+watch(signedOutDialog, () => { downloadedTextOnly.value = false })
 async function downloadFile() {
   const draft = document.value
   // One download at a time: each starts a worker and saves a file.
   if (!draft || downloading.value) return
   downloading.value = true
   let text = draft.body
-  try { text = await documentFile(draft) } catch (error) { console.error('The post file could not be built; saving the body only.', error) }
-  finally { downloading.value = false }
+  let textOnly = false
+  try { text = await documentFile(draft) } catch (error) {
+    textOnly = true
+    console.error('The post file could not be built; saving the body only.', error)
+  } finally { downloading.value = false }
   downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${addressSlug.value || 'post'}.typ`)
+  downloadedTextOnly.value = textOnly
 }
 /**
  * Back on the page, possibly after signing in in another tab. Asks who is signed in without changing the
@@ -708,7 +715,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" :mode="comparisonMode" :busy="blocked" :publish-busy="publishHeld" @close="closeModal" @discard="discardChanges" @publish="publishFromComparison" />
     <SignedOutDialog v-if="signedOutDialog && signedOutReason && owner && document" :reason="signedOutReason" :account="{ name: author, username }" :other="otherUser"
       :before="lastSaved.body" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
-      :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense" :downloading="downloading"
+      :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense" :downloading="downloading" :text-only="downloadedTextOnly"
       @close="signedOutDialog = false" @sign-in="signIn" @download="downloadFile" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>
