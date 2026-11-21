@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures'
+import { ensureNotesSpace } from './_helpers'
 
 // The global command palette (notes/posts/spaces search + nav) is mounted on
 // the writing surface, NOT the admin shell. On shell routes (/admin/*, /s/*,
@@ -122,16 +123,27 @@ test.describe('Command Palette', () => {
 
   // smoke test
   test('navigates via arrow keys and Enter', async ({ page }) => {
+    // Each writable notes space adds a `Create "Dashboard" in <space>` row after
+    // the Dashboard command. button-focus.spec.ts leaves this space on the
+    // worker's server; seeding it here gives the same rows whichever specs ran
+    // before, and gives ArrowDown a row to move to.
+    await ensureNotesSpace('focus-notes-e2e', 'Focus Notes E2E')
     await gotoEditor(page)
 
     await openPalette(page)
     await expect(page.getByPlaceholder(PLACEHOLDER)).toBeVisible()
-    // Filter to a single, stable command so the selection is deterministic
-    // regardless of how many recent posts the concurrent suite has churned into
-    // the default view. ArrowDown selects Dashboard; Enter follows it.
+    // No post has the word, and commands follow content, so Dashboard is the
+    // first row and starts selected.
     await page.getByPlaceholder(PLACEHOLDER).fill('Dashboard')
-    await expect(result(page, /Dashboard/)).toBeVisible()
+    const dashboard = page.getByTestId('palette-result-0')
+    const create = page.getByTestId('palette-result-1')
+    await expect(dashboard).toHaveAccessibleName('Dashboard')
+    await expect(create).toHaveAccessibleName(/^Create "Dashboard" in /)
+    await expect(dashboard).toHaveClass(/bg-admin-accent-soft/)
     await page.keyboard.press('ArrowDown')
+    await expect(create).toHaveClass(/bg-admin-accent-soft/)
+    await page.keyboard.press('ArrowUp')
+    await expect(dashboard).toHaveClass(/bg-admin-accent-soft/)
     await page.keyboard.press('Enter')
 
     await expect(page).toHaveURL(/\/_kanri\/admin\/dashboard/)

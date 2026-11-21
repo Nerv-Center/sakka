@@ -137,7 +137,9 @@ push:
 
 # `just install hooks` points git at .githooks: pre-commit refuses private
 # signing keys, pre-push refuses Codeberg pushes of main while its CI is red
-# and release tags without a passed `just check release`.
+# and release tags without a passed `just check release` or with a Woodpecker
+# secret their tag pipeline uses but Woodpecker lacks (needs WOODPECKER_TOKEN
+# in the monodev secret store: `just -g secret set WOODPECKER_TOKEN`).
 
 # Install repository tooling (hooks).
 install subject="hooks":
