@@ -383,40 +383,6 @@ mod tests {
         }
     }
 
-    // ── video_variant_path ───────────────────────────────────────────
-
-    #[test]
-    fn video_variant_path_flat_mp4() {
-        assert_eq!(
-            video_variant_path("clip.mkv", "mp4"),
-            ".variants/clip.mkv.mp4"
-        );
-    }
-
-    #[test]
-    fn video_variant_path_flat_av1() {
-        assert_eq!(
-            video_variant_path("clip.mkv", "av1"),
-            ".variants/clip.mkv.av1.mp4"
-        );
-    }
-
-    #[test]
-    fn video_variant_path_scoped_mp4() {
-        assert_eq!(
-            video_variant_path("blog/intro.webm", "mp4"),
-            "blog/.variants/intro.webm.mp4"
-        );
-    }
-
-    #[test]
-    fn video_variant_path_scoped_av1() {
-        assert_eq!(
-            video_variant_path("blog/intro.webm", "av1"),
-            "blog/.variants/intro.webm.av1.mp4"
-        );
-    }
-
     // ── transcode (ffmpeg-gated) ─────────────────────────────────────
 
     #[test]

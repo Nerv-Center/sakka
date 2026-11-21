@@ -98,9 +98,13 @@ async fn write_outputs(
     thumbnail: Option<Vec<u8>>,
 ) -> anyhow::Result<()> {
     let variants = [
-        (convert::image_variant_paths(name).webp, webp, "image/webp"),
         (
-            convert::video::thumbnail_path(name),
+            sakka_media::variants::image_variant_paths(name).webp,
+            webp,
+            "image/webp",
+        ),
+        (
+            sakka_media::variants::thumbnail_path(name),
             thumbnail,
             "image/jpeg",
         ),

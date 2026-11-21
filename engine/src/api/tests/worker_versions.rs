@@ -199,7 +199,7 @@ async fn old_output_capability_cannot_publish_private_derivatives_after_public_r
     assert!(
         state
             .default_media_backend()
-            .get(&sakka_media::convert::image_variant_paths(&row.filename).avif)
+            .get(&sakka_media::variants::image_variant_paths(&row.filename).avif)
             .await
             .is_err()
     );

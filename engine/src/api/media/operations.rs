@@ -8,11 +8,11 @@ pub(super) async fn delete_variants(
     backend: &dyn sakka_media::MediaBackend,
     filename: &str,
 ) -> anyhow::Result<()> {
-    for path in sakka_media::convert::image_variant_paths(filename).all() {
+    for path in sakka_media::variants::image_variant_paths(filename).all() {
         backend.delete(path).await?;
     }
     backend
-        .delete(&sakka_media::convert::video::thumbnail_path(filename))
+        .delete(&sakka_media::variants::thumbnail_path(filename))
         .await?;
     Ok(())
 }
@@ -24,11 +24,11 @@ pub(super) async fn copy_variants(
 ) -> anyhow::Result<()> {
     let mut paths = Vec::new();
     if sakka_media::convert::is_image_convertible(filename) {
-        let variants = sakka_media::convert::image_variant_paths(filename);
+        let variants = sakka_media::variants::image_variant_paths(filename);
         paths.extend(variants.all().into_iter().map(str::to_owned));
     }
     if sakka_media::convert::is_video_convertible(filename) {
-        paths.push(sakka_media::convert::video::thumbnail_path(filename));
+        paths.push(sakka_media::variants::thumbnail_path(filename));
     }
     for path in paths {
         // Derivatives are optional and regenerable; missing source outputs do

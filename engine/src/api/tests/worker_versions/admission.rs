@@ -169,7 +169,7 @@ async fn admitted_output_consumes_body_and_returns_its_capacity_after_success() 
     assert_eq!(
         state
             .default_media_backend()
-            .get(&sakka_media::convert::image_variant_paths(&row.filename).avif)
+            .get(&sakka_media::variants::image_variant_paths(&row.filename).avif)
             .await
             .unwrap(),
         b"worker result"
@@ -280,7 +280,7 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
     assert_eq!(
         paused
             .inner
-            .get(&sakka_media::convert::image_variant_paths(&row.filename).avif)
+            .get(&sakka_media::variants::image_variant_paths(&row.filename).avif)
             .await
             .unwrap(),
         b"owned worker result"

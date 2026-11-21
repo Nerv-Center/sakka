@@ -35,13 +35,13 @@ pub(crate) fn variant_path(
     frame: i64,
 ) -> Option<String> {
     match (kind, fmt) {
-        (JobKind::Avif, "avif") => Some(media::convert::image_variant_paths(media_filename).avif),
-        (JobKind::Jxl, "jxl") => Some(media::convert::image_variant_paths(media_filename).jxl),
+        (JobKind::Avif, "avif") => Some(media::variants::image_variant_paths(media_filename).avif),
+        (JobKind::Jxl, "jxl") => Some(media::variants::image_variant_paths(media_filename).jxl),
         (JobKind::Video, "mp4") | (JobKind::Video, "av1") => Some(
-            media::convert::video::video_variant_path(media_filename, fmt),
+            sakka_content::video_paths::video_variant_path(media_filename, fmt),
         ),
         (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => Some(
-            media::convert::blender::blender_variant_path(media_filename, frame, fmt),
+            media::variants::blender_variant_path(media_filename, frame, fmt),
         ),
         _ => None,
     }

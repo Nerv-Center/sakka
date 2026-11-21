@@ -252,7 +252,7 @@ pub(super) async fn serve_media(
     // Priority: AVIF > WebP > JXL > original (AVIF has best compression
     // with broadest modern browser support; JXL has none).
     if media::convert::is_image_convertible(&path) {
-        let variants = media::convert::image_variant_paths(&path);
+        let variants = media::variants::image_variant_paths(&path);
 
         let candidates: &[(&str, &str, &str)] = &[
             ("image/avif", &variants.avif, "image/avif"),
