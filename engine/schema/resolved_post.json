@@ -50,10 +50,17 @@
   "$defs": {
     "BindingResolution": {
       "description": "A restored binding can keep data without a resolved connection.",
-      "type": "string",
-      "enum": [
-        "linked",
-        "unresolved"
+      "oneOf": [
+        {
+          "description": "The binding's connection is resolved in the current space.",
+          "type": "string",
+          "const": "linked"
+        },
+        {
+          "description": "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+          "type": "string",
+          "const": "unresolved"
+        }
       ]
     },
     "DocumentDraft": {

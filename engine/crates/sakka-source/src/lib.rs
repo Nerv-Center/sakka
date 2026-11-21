@@ -3,6 +3,8 @@
 //! captured table sources. It has no Typst dependency, so it also builds for
 //! `wasm32-unknown-unknown`; compiling a post stays in sakka-content.
 
+#![warn(missing_docs)]
+
 pub mod content;
 pub mod dates;
 pub mod source_error;

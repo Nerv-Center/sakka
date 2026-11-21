@@ -18,7 +18,10 @@ pub struct TableSnapshotV1 {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BindingResolution {
+    /// The binding's connection is resolved in the current space.
     Linked,
+    /// The connection is not resolved in the current space, as after a restore
+    /// from an export; the captured data is kept.
     Unresolved,
 }
 /// Binding IDs identify resources; they never authorize access.
@@ -45,8 +48,10 @@ fn binding_version_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema
 /// Explicit CSV source delimiter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum CsvDelimiter {
+    /// Comma-separated values.
     #[serde(rename = ",")]
     Comma,
+    /// Tab-separated values.
     #[serde(rename = "\t")]
     Tab,
 }
@@ -54,7 +59,9 @@ pub enum CsvDelimiter {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MissingCell {
+    /// A row without the column's property gets an empty cell.
     Empty,
+    /// A row without the column's property fails the whole table.
     Error,
 }
 /// Literal JSON column pointer and display title.
@@ -70,15 +77,23 @@ pub struct JsonColumn {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum TableMappingV1 {
+    /// CSV or TSV text.
     Csv {
+        /// The character between cells.
         delimiter: CsvDelimiter,
+        /// Whether the first row holds column titles.
         header: bool,
     },
+    /// An array of JSON values, one row each.
     Json {
+        /// Literal RFC6901 pointer to the array of rows.
         #[serde(rename = "arrayPointer")]
         array_pointer: String,
+        /// The cells of each row, in order.
         columns: Vec<JsonColumn>,
+        /// What a row without a column's property gets.
         missing: MissingCell,
+        /// Whether the table starts with a row of the column titles.
         header: bool,
     },
 }

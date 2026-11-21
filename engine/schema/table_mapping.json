@@ -4,12 +4,15 @@
   "description": "Bounded source mapping without an expression language.",
   "oneOf": [
     {
+      "description": "CSV or TSV text.",
       "type": "object",
       "properties": {
         "delimiter": {
+          "description": "The character between cells.",
           "$ref": "#/$defs/CsvDelimiter"
         },
         "header": {
+          "description": "Whether the first row holds column titles.",
           "type": "boolean"
         },
         "kind": {
@@ -25,18 +28,22 @@
       ]
     },
     {
+      "description": "An array of JSON values, one row each.",
       "type": "object",
       "properties": {
         "arrayPointer": {
+          "description": "Literal RFC6901 pointer to the array of rows.",
           "type": "string"
         },
         "columns": {
+          "description": "The cells of each row, in order.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/JsonColumn"
           }
         },
         "header": {
+          "description": "Whether the table starts with a row of the column titles.",
           "type": "boolean"
         },
         "kind": {
@@ -44,6 +51,7 @@
           "const": "json"
         },
         "missing": {
+          "description": "What a row without a column's property gets.",
           "$ref": "#/$defs/MissingCell"
         }
       },
@@ -60,10 +68,17 @@
   "$defs": {
     "CsvDelimiter": {
       "description": "Explicit CSV source delimiter.",
-      "type": "string",
-      "enum": [
-        ",",
-        "\t"
+      "oneOf": [
+        {
+          "description": "Comma-separated values.",
+          "type": "string",
+          "const": ","
+        },
+        {
+          "description": "Tab-separated values.",
+          "type": "string",
+          "const": "\t"
+        }
       ]
     },
     "JsonColumn": {
@@ -87,10 +102,17 @@
     },
     "MissingCell": {
       "description": "Missing JSON property policy.",
-      "type": "string",
-      "enum": [
-        "empty",
-        "error"
+      "oneOf": [
+        {
+          "description": "A row without the column's property gets an empty cell.",
+          "type": "string",
+          "const": "empty"
+        },
+        {
+          "description": "A row without the column's property fails the whole table.",
+          "type": "string",
+          "const": "error"
+        }
       ]
     }
   }

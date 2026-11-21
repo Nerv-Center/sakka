@@ -1,3 +1,5 @@
+//! Reading and writing a post file's TOML front matter as typed settings.
+
 use std::path::Path;
 
 use anyhow::{Result, anyhow};
@@ -21,33 +23,45 @@ fn is_false(b: &bool) -> bool {
     !b
 }
 
+/// The settings at the top of a post file, between the two `---` lines.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Frontmatter {
+    /// The post's title.
     pub title: String,
+    /// The post's date as written in the file.
     pub date: String,
+    /// Tag names, in the order written.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// A short description of the post.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     /// Authored public credit. Independent of accounts and edit history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub byline: Option<String>,
+    /// A draft is not published.
     #[serde(default)]
     pub draft: bool,
+    /// The file's `type` key; `post` when the file has none.
     #[serde(
         default = "default_content_type",
         rename = "type",
         skip_serializing_if = "is_default_type"
     )]
     pub content_type: String,
+    /// Posts this post refers to, each as `space/category/slug`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<String>,
+    /// Slug of the series the post belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub series: Option<String>,
+    /// The post's number within its series.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode: Option<u32>,
+    /// When the post was moved to the trash, as RFC 3339 UTC; `None` outside the trash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<String>,
+    /// When a scheduled post is published; until then it is treated as a draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publish_at: Option<String>,
     /// Read leniently: an empty or unknown value is private.
@@ -57,6 +71,7 @@ pub struct Frontmatter {
         skip_serializing_if = "is_public"
     )]
     pub visibility: PostVisibility,
+    /// Sticky posts come first in post lists.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sticky: bool,
     /// Wiki hierarchy: category of the parent page (within this space).
@@ -85,6 +100,8 @@ impl Frontmatter {
     }
 }
 
+/// Split a post file into its front matter and its body. Fails when the file
+/// has no front matter or the front matter is not valid TOML for [`Frontmatter`].
 pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
     let (frontmatter_toml, body) = split_frontmatter(raw)?;
     let frontmatter: Frontmatter = toml::from_str(frontmatter_toml)?;
