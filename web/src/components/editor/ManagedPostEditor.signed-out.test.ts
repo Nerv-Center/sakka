@@ -7,6 +7,8 @@ import { answers, api, auth, hoisted, mountEditor, people, signInAs, waitForAuto
 import { deferred, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import type { SignedInUser } from '../../composables/useAuth'
 import { formatTime } from '../../utils/time-format'
+import { PostFileTestWorker } from '../../editor/visual/post-file-test-worker'
+import type { DocumentDraft } from '../../editor/visual/document-types'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'
 
@@ -66,6 +68,52 @@ it('counts a changed title as a setting not saved, with its saved and current va
   expect(dialogText(wrapper, '.signed-out-setting .was')).toEqual(['Title'])
   expect(dialogText(wrapper, '.signed-out-setting .now')).toEqual(['Notes from the north harbour'])
   expect(dialog(wrapper).find('.diff-unified').exists()).toBe(false)
+})
+
+/** A post opened from a file: its front matter has a comment and a key the editor does not know. */
+const fileDocument = (): DocumentDraft => ({ frontmatter: { raw: '---\ntitle = "Harbour notes"\ndate = "2026-11-01"\n# Keep this\ncustom = "untouched"\n---', bodySeparator: '\n' },
+  body: 'Opened from the file.', tableSources: [],
+  metadata: { title: 'Harbour notes', tags: [], summary: '', byline: '', draft: false, date: '2026-11-01', publishAt: null, visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null } })
+
+it('downloads the post file in this tab, with a changed setting in its front matter and its comment and unknown key kept', async () => {
+  vi.stubGlobal('Worker', PostFileTestWorker)
+  const saves: { name: string; text: Promise<string> }[] = []
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saves.push({ name: '', text: (blob as Blob).text() }); return 'blob:file' })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.at(-1)!.name = this.download })
+  const flights = answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  await click(wrapper, '.signed-out-dialog button', 'Download')
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  expect(saves[0]!.name).toBe('harbour-notes.typ')
+  expect(await saves[0]!.text).toBe('---\nsummary = "Cod first, then herring."\ntitle = "Harbour notes"\ndate = "2026-11-01"\n# Keep this\ncustom = "untouched"\n---\nOpened from the file.')
+})
+
+it('downloads the body alone, and logs why, when the post file cannot be built', async () => {
+  vi.stubGlobal('Worker', PostFileTestWorker)
+  const saves: { name: string; text: Promise<string> }[] = []
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saves.push({ name: '', text: (blob as Blob).text() }); return 'blob:file' })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.at(-1)!.name = this.download })
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  answers('signed_out')
+  hoisted.storage = () => memoryStorage()
+  // The server refuses front matter without a date, so no post file can be built from it.
+  const undated = { ...fileDocument(), frontmatter: { raw: '---\ntitle = "Harbour notes"\n---', bodySeparator: '\n' } }
+  const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: undated, sourceHash: 'source' }),
+    ['SignedOutDialog', 'SourceDiff'])
+  vi.useFakeTimers()
+  owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
+  await click(wrapper, '.signed-out-dialog button', 'Download')
+  await vi.waitFor(() => expect(saves).toHaveLength(1))
+  expect(saves[0]!.name).toBe('harbour-notes.typ')
+  expect(await saves[0]!.text).toBe('Opened from the file.')
+  expect(logged).toHaveBeenCalledWith('The post file could not be built; saving the body only.', new Error('Invalid post frontmatter'))
 })
 
 it('closes once the author signs in again and sends the save it held', async () => {

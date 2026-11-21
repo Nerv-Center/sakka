@@ -1,4 +1,5 @@
 import type { Browser, Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { test, expect, workerServer } from './fixtures'
 import { apiBase, apiFetch, purgePost, seedSpaceRole } from './_helpers'
 import { createRecordPost, deleteRecordPost } from './support/post-documents-api'
@@ -177,6 +178,43 @@ test('a saved post keeps its changes through a sign-out elsewhere and saves afte
   } finally {
     await context.close()
     const latest = await adminPage.request.get(`/api/post-documents/${encodeURIComponent(created.postId)}`)
+    await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
+  }
+})
+
+test('Download in the signed-out dialog saves the post file with the settings in this tab, as the server then stores it', async ({ page: adminPage, browser }) => {
+  test.setTimeout(90_000)
+  const stamp = Date.now(), summary = `Summary typed before the sign-out ${stamp}`
+  const created = await createRecordPost(adminPage, { space: SPACE, category: CATEGORY, title: `Signed out download ${stamp}`, body: 'Saved text.' })
+  const postPath = `/api/post-documents/${encodeURIComponent(created.postId)}`
+  const { context, writer, other, signedOut, signedIn } = await author(browser)
+  try {
+    await writer.goto(`/_kanri/write/${SPACE}/${CATEGORY}/${created.location.slug}`)
+    await expect(writer.getByRole('textbox', { name: 'Document body' })).toContainText('Saved text.', { timeout: 15_000 })
+    await writer.getByRole('textbox', { name: 'Article summary' }).fill(summary)
+
+    await signedOut()
+    const dialog = writer.getByRole('dialog', { name: SIGNED_OUT.dialog })
+    await expect(dialog).toBeVisible({ timeout: 20_000 })
+    const downloading = writer.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download' }).click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe(`${created.location.slug}.typ`)
+    const file = await readFile(await download.path(), 'utf8')
+    expect(file.startsWith('---')).toBe(true)
+    expect(file).toContain(`summary = "${summary}"`)
+    expect(file).toContain('Saved text.')
+
+    // Signed in again, the page saves the same draft, and the file the server stores for it is the one downloaded.
+    await resumeAfterSignIn(writer, signedIn)
+    const stored = await (await other.request.get(postPath)).json() as PostDocumentState
+    expect(stored.document.metadata.summary).toBe(summary)
+    const exported = await other.request.get(`${postPath}/export?revision=${encodeURIComponent(stored.draftRevision)}&format=source`)
+    expect(exported.ok(), `${exported.status()} ${await exported.text()}`).toBe(true)
+    expect(await exported.text()).toBe(file)
+  } finally {
+    await context.close()
+    const latest = await adminPage.request.get(postPath)
     await deleteRecordPost(adminPage, latest.ok() ? await latest.json() as PostDocumentState : created)
   }
 })

@@ -19,7 +19,7 @@ const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = ''; vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function mountDialog(props: Partial<Props> = {}) {
   const wrapper = mount(SignedOutDialog, { props: { reason: 'user_changed', account: { name, username }, other: { name: 'Jonas Berg', username: 'jberg' }, before: saved, after: typed,
-    unsaved: true, savedAt, neverSaved: false, copy: { at: copiedAt }, fileName: 'north-harbour.typ', beforeMetadata: settings, afterMetadata: settings,
+    unsaved: true, savedAt, neverSaved: false, copy: { at: copiedAt }, beforeMetadata: settings, afterMetadata: settings,
     defaultLicense: 'CC BY 4.0', ...props } as Props,
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }, attachTo: document.body })
   wrappers.push(wrapper)
@@ -107,15 +107,12 @@ it('says every change is saved instead of showing figures and changes', () => {
   expect(wrapper.get('.signed-out-saved').text()).toBe('All changes are saved.')
 })
 
-it('downloads the text in this tab under the post address', async () => {
-  const saves: { name: string; text: Promise<string> }[] = []
-  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saves.push({ name: '', text: (blob as Blob).text() }); return 'blob:copy' })
-  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.at(-1)!.name = this.download })
+it('asks the page for the post file on Download and saves nothing itself', async () => {
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL')
   const wrapper = mountDialog()
   await button(wrapper, 'Download').trigger('click')
-  expect(saves.map(save => save.name)).toEqual(['north-harbour.typ'])
-  expect(await saves[0]!.text).toBe(typed)
+  expect(wrapper.emitted('download')).toHaveLength(1)
+  expect(createObjectURL).not.toHaveBeenCalled()
 })
 
 it('copies the text in this tab and says whether it was copied', async () => {

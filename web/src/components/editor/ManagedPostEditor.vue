@@ -19,9 +19,11 @@ import { listTableSources, type ConnectionInfo } from '../../api/table-sources'
 import type { LspConfig } from '../../composables/useCodemirror'
 import { postDocumentPath } from '../../editor/lspClient'
 import { restoreFileDraftSalt } from '../../editor/visual/recovery'
+import { documentFile } from '../../editor/visual/document-file'
 import type { DocumentDraft, PostEditableMetadata, RawSelection } from '../../editor/visual/document-types'
 import type { PostDocumentState, PostLocation, SaveCreationContext, SaveResult } from '../../editor/visual/save-flight'
 import { countWords } from '../../utils/word-count'
+import { downloadBlob } from '../../utils/download'
 import { toErrorMessage } from '../../utils/error'
 import { formatDate, formatDateTime, formatTime } from '../../utils/time-format'
 import { visibilityKey } from './visibility-name'
@@ -211,6 +213,17 @@ function reportSaved(result: SaveResult | undefined) {
   if (owner.value.saved.value && !owner.value.pendingSave.value) emit('saved', owner.value.saved.value)
 }
 function signIn() { window.open(`${import.meta.env.BASE_URL}login`, '_blank', 'noopener') }
+/**
+ * Saves the post file in this tab, its settings and body, as the server would store it. When the file cannot be
+ * built, the body alone is saved: it is the part nobody can write again from the server's copy.
+ */
+async function downloadFile() {
+  const draft = document.value
+  if (!draft) return
+  let text = draft.body
+  try { text = await documentFile(draft) } catch (error) { console.error('The post file could not be built; saving the body only.', error) }
+  downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${addressSlug.value || 'post'}.typ`)
+}
 /**
  * Back on the page, possibly after signing in in another tab. Asks who is signed in without changing the
  * app-wide user. Another user signs this page out; once this page's author is signed in again, it resumes saving.
@@ -692,7 +705,7 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <SignedOutDialog v-if="signedOutDialog && signedOutReason && owner && document" :reason="signedOutReason" :account="{ name: author, username }" :other="otherUser"
       :before="lastSaved.body" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
       :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense"
-      :file-name="`${addressSlug || 'post'}.typ`" @close="signedOutDialog = false" @sign-in="signIn" />
+      @close="signedOutDialog = false" @sign-in="signIn" @download="downloadFile" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>
       <div class="modal-actions"><button @click="answer(true)">{{ t(questionKeys[question.kind].go) }}</button><button class="primary" @click="answer(false)">{{ t('leave.stay') }}</button></div>

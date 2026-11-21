@@ -1,19 +1,39 @@
 import init, { WasmEditorSource } from 'sakka-editor-syntax-wasm'
-import type { SyntaxFailureCode, SyntaxWorkerMessage, SyntaxWorkerReply } from './types'
+import type { DocumentFileMessage, DocumentFileReply, SyntaxFailureCode, SyntaxWorkerMessage, SyntaxWorkerReply } from './types'
 
 type WorkerScope = {
-  onmessage: ((event: MessageEvent<SyntaxWorkerMessage>) => void) | null
-  postMessage(message: SyntaxWorkerReply): void
+  onmessage: ((event: MessageEvent<SyntaxWorkerMessage | DocumentFileMessage>) => void) | null
+  postMessage(message: SyntaxWorkerReply | DocumentFileReply): void
 }
 const scope = self as unknown as WorkerScope
-const runtime = init().catch(() => undefined)
+// Loaded by the first open or edit, so an instance started to build a post file never loads the parser.
+let runtime: Promise<{ memory: WebAssembly.Memory } | undefined> | undefined
 const codes = new Set<SyntaxFailureCode>(['limit', 'invalid_request', 'invalid_boundary', 'invalid_edits',
   'source_mismatch', 'stale_revision', 'invalid_revision'])
 let source: WasmEditorSource | undefined
 let memory: WebAssembly.Memory | undefined
 let stopped = false
 
+/**
+ * The post file for a draft. The page's CSP lets only this script compile WASM, so the post file module is
+ * loaded here, in an instance started for one request, and not in the parser's instance.
+ */
+async function documentFile(id: number, draftJson: string): Promise<DocumentFileReply> {
+  try {
+    const postFile = await import('sakka-post-file-wasm')
+    await postFile.default()
+    return { id, file: postFile.documentFile(draftJson) }
+  } catch (error) {
+    // A refused draft is thrown as its reason; a module that does not load throws an Error.
+    return { id, error: String(error) }
+  }
+}
+
 scope.onmessage = async ({ data }) => {
+  if (data.request.kind === 'documentFile') {
+    scope.postMessage(await documentFile(data.id, data.request.draftJson))
+    return
+  }
   const started = performance.now()
   let parsedBytes: number | undefined
   if (stopped) {
@@ -21,6 +41,7 @@ scope.onmessage = async ({ data }) => {
     return
   }
   try {
+    runtime ??= init().catch(() => undefined)
     const wasm = await runtime
     if (!wasm || stopped) throw new Error('Parser unavailable')
     memory = wasm.memory

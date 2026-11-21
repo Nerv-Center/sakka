@@ -5,7 +5,6 @@ import type { SignedOutReason } from '../../composables/visual-post/session-gate
 import type { BrowserCopy } from '../../composables/visual-post/header-state'
 import { changedWords } from '../../utils/word-count'
 import { formatTime } from '../../utils/time-format'
-import { downloadBlob } from '../../utils/download'
 import { licenseName } from '../../data/licenses'
 import type { PostEditableMetadata } from '../../editor/visual/document-types'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
@@ -18,12 +17,13 @@ type Person = { name: string; username: string }
  * page knows. `before` is the text last saved (empty for a post never saved) and `after` the text in this tab;
  * `unsaved` is false once the server has every change. `savedAt` is the last save in Unix seconds, null when unknown.
  * `beforeMetadata` and `afterMetadata` are the post's settings last saved (for a post never saved, the ones it opened
- * with) and in this tab. `defaultLicense` is the name of the licence a post without one gets.
+ * with) and in this tab. `defaultLicense` is the name of the licence a post without one gets. Download asks the page
+ * for the post file, since only the page has the whole draft.
  */
 const props = defineProps<{ reason: SignedOutReason; account: Person; other?: Person | null; before: string; after: string; unsaved: boolean
-  savedAt: number | null; neverSaved: boolean; copy: BrowserCopy; fileName: string; beforeMetadata: PostEditableMetadata; afterMetadata: PostEditableMetadata
+  savedAt: number | null; neverSaved: boolean; copy: BrowserCopy; beforeMetadata: PostEditableMetadata; afterMetadata: PostEditableMetadata
   defaultLicense: string }>()
-const emit = defineEmits<{ close: []; signIn: [] }>()
+const emit = defineEmits<{ close: []; signIn: []; download: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 
 const title = computed(() => t(props.reason === 'user_changed' ? 'signedOutDialog.userChanged' : 'signedOutDialog.signedOut'))
@@ -72,7 +72,6 @@ const copyFigure = computed(() => props.copy === 'tab_only' ? t('signedOutDialog
 const changesNote = computed(() => props.savedAt !== null ? t('signedOutDialog.since', { time: formatTime(props.savedAt, dateLocale.value) })
   : props.neverSaved ? t('signedOutDialog.notSavedYet') : '')
 
-function download() { downloadBlob(new Blob([props.after], { type: 'text/plain;charset=utf-8' }), props.fileName) }
 /** Whether the last Copy text worked; cleared when the text changes, so the button offers to copy the new text. */
 const copied = ref<boolean | null>(null)
 watch(() => props.after, () => { copied.value = null })
@@ -114,7 +113,7 @@ async function copyText() {
       <p v-else class="signed-out-saved">{{ t('signedOutDialog.allSaved') }}</p>
     </div>
     <div class="modal-actions">
-      <button type="button" @click="download"><span class="i-carbon-download" aria-hidden="true"></span>{{ t('signedOutDialog.download') }}</button>
+      <button type="button" @click="emit('download')"><span class="i-carbon-download" aria-hidden="true"></span>{{ t('signedOutDialog.download') }}</button>
       <button type="button" @click="copyText"><span class="i-carbon-copy" aria-hidden="true"></span>{{ copied === null ? t('signedOutDialog.copyText') : copied ? t('signedOutDialog.copied') : t('signedOutDialog.notCopied') }}</button>
       <span class="signed-out-gap"></span>
       <button type="button" @click="emit('close')">{{ t('signedOutDialog.keepWriting') }}</button>
