@@ -123,15 +123,12 @@ fn parse_fraction(bytes: &[u8]) -> Result<(i32, &[u8]), ParseError> {
     if count == 0 {
         return Err(ParseError);
     }
-    let mut nanos = 0;
-    for position in 0..9 {
-        let value = if position < count {
-            bytes[position] - b'0'
-        } else {
-            0
-        };
-        nanos = nanos * 10 + i32::from(value);
-    }
+    let nanos = bytes[..count]
+        .iter()
+        .map(|byte| byte - b'0')
+        .chain(std::iter::repeat(0))
+        .take(9)
+        .fold(0, |nanos, digit| nanos * 10 + i32::from(digit));
     Ok((nanos, &bytes[count..]))
 }
 

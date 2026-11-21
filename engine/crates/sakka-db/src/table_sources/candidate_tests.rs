@@ -3,8 +3,7 @@ use crate::test_support::{cleanup, pool, reject_write};
 use sakka_content::content::{source_envelope::SourceEnvelope, table_sources::*};
 // Creating a document checks snapshot expiry against the real clock, so issue
 // snapshots from the same clock instead of a fixed date.
-static NOW: std::sync::LazyLock<i64> =
-    std::sync::LazyLock::new(|| sakka_content::dates::now_seconds());
+static NOW: std::sync::LazyLock<i64> = std::sync::LazyLock::new(sakka_content::dates::now_seconds);
 async fn acting(pool: &crate::Pool, id: i64) -> crate::test_support::TestWriter {
     crate::test_support::writer(pool, id).await
 }

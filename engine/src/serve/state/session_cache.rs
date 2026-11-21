@@ -33,7 +33,7 @@ impl SessionCache {
         self.inner
             .get_verified_with_generation(
                 hash,
-                || sakka_content::dates::now_seconds(),
+                sakka_content::dates::now_seconds,
                 |user| async move {
                     sakka_db::sessions::find_active_for_user(pool, token)
                         .await
