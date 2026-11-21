@@ -6,7 +6,9 @@ import type { RawSelection, SourceSession } from '../../editor/visual/document-t
 import type { SourceTarget } from '../../editor/visual/recovery'
 import { toErrorMessage } from '../../utils/error'
 import type { TableRefreshState } from '../../editor/visual/tiptap-table-view'
-export function createTableRefresh(options: { session: SourceSession; space: string; target(): SourceTarget; composing(): boolean; selection(): RawSelection; fetch?: typeof fetchTableSnapshot }) {
+import type { Gate } from './session-gate'
+/** Every fetch passes `gate`. */
+export function createTableRefresh(options: { session: SourceSession; space: string; target(): SourceTarget; composing(): boolean; selection(): RawSelection; fetch?: typeof fetchTableSnapshot; gate: Gate }) {
   const states = shallowRef<Record<string, TableRefreshState>>({})
   const candidates = new Map<string, { flight: RefreshFlight; candidate: SnapshotCandidate }>(), requests = new Map<string, AbortController>()
   let disposed = false
@@ -22,8 +24,9 @@ export function createTableRefresh(options: { session: SourceSession; space: str
         const started = beginRefresh(options.session.snapshot(), options.target(), id)
         if ('kind' in started) throw new Error(started.code === 'unresolved_binding' ? 'Choose a source before refreshing this table.' : 'The table source changed. Open its source details.')
         flight = started
-        candidate = await (options.fetch ?? fetchTableSnapshot)(options.space, flight.connectionId, { target: flight.target, bindingId: flight.bindingId,
-          expectedConnectionRevision: flight.connectionRevision, startingSnapshot: flight.startingSnapshot }, abort.signal)
+        const request = flight
+        candidate = await options.gate(() => (options.fetch ?? fetchTableSnapshot)(options.space, request.connectionId, { target: request.target, bindingId: request.bindingId,
+          expectedConnectionRevision: request.connectionRevision, startingSnapshot: request.startingSnapshot }, abort.signal))
       }
       const scopeMatches = () => !disposed && requests.get(id) === abort && JSON.stringify(flight.target) === JSON.stringify(options.target())
       if (!scopeMatches()) return

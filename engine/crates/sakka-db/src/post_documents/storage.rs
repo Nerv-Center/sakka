@@ -1,8 +1,12 @@
 //! Transaction-local identity, authorization and immutable source helpers.
+//! Revision allocation survives pruning; publication transforms do not write files.
 use super::*;
+use crate::content_references::Connection;
 use crate::grant_authority::SpaceGrant;
 use sha2::{Digest, Sha256};
-pub(super) type Tx = sqlx::Transaction<'static, Db>;
+pub(super) type Tx<'a> = sqlx::Transaction<'a, Db>;
+pub(super) const HEAD_COLUMNS: &str = "post_id,space,category,slug,owner_id,draft_revision,revision_counter,published_revision,legacy_baseline_revision,live_version,base_version,address_follows_title,draft_publish_hash,file_removed,deleted_at";
+pub(super) const JOINED_HEAD_COLUMNS: &str = "h.post_id,h.space,h.category,h.slug,h.owner_id,h.draft_revision,h.revision_counter,h.published_revision,h.legacy_baseline_revision,h.live_version,h.base_version,h.address_follows_title,h.draft_publish_hash,h.file_removed,h.deleted_at";
 #[derive(sqlx::FromRow)]
 pub(crate) struct Head {
     pub post_id: String,
@@ -11,10 +15,21 @@ pub(crate) struct Head {
     pub slug: String,
     pub owner_id: Option<i64>,
     pub draft_revision: i64,
+    pub revision_counter: i64,
     pub published_revision: Option<i64>,
+    pub legacy_baseline_revision: Option<i64>,
+    pub live_version: Option<i64>,
+    pub base_version: Option<i64>,
+    pub address_follows_title: bool,
+    pub draft_publish_hash: Option<String>,
+    pub file_removed: bool,
     pub deleted_at: Option<i64>,
 }
 impl Head {
+    pub(crate) fn never_published(&self) -> bool {
+        self.live_version.is_none() && self.legacy_baseline_revision.is_none()
+    }
+
     pub fn location(&self) -> PostLocation {
         PostLocation {
             space: self.space.clone(),
@@ -55,6 +70,57 @@ pub(super) fn hash(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+pub(crate) fn publish_form(envelope: &SourceEnvelope) -> Result<SourceEnvelope, DocumentError> {
+    envelope
+        .without_root_keys(&["draft", "publish_at"])
+        .map_err(Into::into)
+}
+pub(crate) fn publish_hash(envelope: &SourceEnvelope) -> Result<String, DocumentError> {
+    Ok(hash(publish_form(envelope)?.raw().as_bytes()))
+}
+pub(super) async fn record_publish_hash_in(
+    tx: &mut Tx<'_>,
+    head: &mut Head,
+    envelope: &SourceEnvelope,
+) -> Result<(), DocumentError> {
+    let hash = publish_hash(envelope)?;
+    if head.draft_publish_hash.as_ref() != Some(&hash) {
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET draft_publish_hash=$1 WHERE post_id=$2",
+        ))
+        .bind(&hash)
+        .bind(&head.post_id)
+        .execute(&mut **tx)
+        .await?;
+        head.draft_publish_hash = Some(hash);
+    }
+    Ok(())
+}
+/// Allocate inside the caller's write transaction, independently of retained rows.
+pub(crate) async fn allocate_revision_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+) -> Result<i64, DocumentError> {
+    allocate_revision_on(tx, post).await
+}
+
+pub(crate) async fn allocate_revision_on(
+    conn: &mut Connection,
+    post: &str,
+) -> Result<i64, DocumentError> {
+    let next = sqlx::query_scalar(sq(
+        "UPDATE post_document_heads SET revision_counter=revision_counter+1 WHERE post_id=$1 AND revision_counter<$2 RETURNING revision_counter",
+    ))
+    .bind(post)
+    .bind(i64::MAX)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(next) = next {
+        return Ok(next);
+    }
+    load_retained_head(conn, post).await?;
+    Err(DocumentError::Limit)
 }
 pub(super) fn valid_id(id: &str) -> Result<(), DocumentError> {
     let uuid = uuid::Uuid::parse_str(id)
@@ -108,7 +174,7 @@ pub(super) fn write_error(e: sqlx::Error) -> DocumentError {
     }
 }
 pub(super) async fn authorize(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     user_id: i64,
     location: &PostLocation,
     owner: Option<Option<i64>>,
@@ -116,7 +182,7 @@ pub(super) async fn authorize(
     let grant = crate::grant_authority::space_grant(tx, user_id, &location.space).await?;
     check_grant(&grant, user_id, owner)
 }
-fn check_grant(
+pub(super) fn check_grant(
     grant: &SpaceGrant,
     user_id: i64,
     owner: Option<Option<i64>>,
@@ -173,7 +239,7 @@ pub(crate) async fn lock_head(
 }
 /// [`lock_head`] with the document store's answers for the grant it took.
 pub(super) async fn lock_writable_head(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: &WriteActor,
     post: &str,
     scope: HeadScope,
@@ -182,44 +248,47 @@ pub(super) async fn lock_writable_head(
     check_grant(&grant, actor.user_id(), Some(head.owner_id))?;
     Ok(head)
 }
-pub(super) async fn load_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
+pub(super) async fn load_head(tx: &mut Tx<'_>, post: &str) -> Result<Head, DocumentError> {
     let head = load_retained_head(tx, post).await?;
     HeadScope::Active.check(&head)?;
     Ok(head)
 }
 /// Retained source reads still authorize against the current owner and space.
-pub(super) async fn load_retained_head(tx: &mut Tx, post: &str) -> Result<Head, DocumentError> {
-    read_head(tx, post, false).await
+pub(super) async fn load_retained_head(
+    conn: &mut Connection,
+    post: &str,
+) -> Result<Head, DocumentError> {
+    read_head(conn, post, false).await
 }
-async fn read_head(
-    tx: &mut sqlx::Transaction<'_, Db>,
+pub(super) async fn read_head(
+    conn: &mut Connection,
     post: &str,
     lock: bool,
 ) -> Result<Head, DocumentError> {
-    let sql = "SELECT post_id,space,category,slug,owner_id,draft_revision,published_revision,deleted_at FROM post_document_heads WHERE post_id=$1";
+    let sql = format!("SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE post_id=$1");
     #[cfg(feature = "postgres")]
     let sql = if lock {
         format!("{sql} FOR UPDATE")
     } else {
-        sql.into()
+        sql
     };
     #[cfg(feature = "sqlite")]
     let _ = lock;
     let head: Head = sqlx::query_as(sq(&sql))
         .bind(post)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(conn)
         .await?
         .ok_or(DocumentError::Missing)?;
     Ok(head)
 }
 pub(super) async fn find_id(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     l: &PostLocation,
 ) -> Result<Option<String>, DocumentError> {
     Ok(sqlx::query_scalar(sq("SELECT post_id FROM post_document_heads WHERE space=$1 AND category=$2 AND slug=$3 AND deleted_at IS NULL")).bind(&l.space).bind(&l.category).bind(&l.slug).fetch_optional(&mut **tx).await?)
 }
 pub(super) async fn envelope_at(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
 ) -> Result<SourceEnvelope, DocumentError> {
@@ -238,24 +307,37 @@ pub(super) async fn envelope_at(
     }
     SourceEnvelope::parse(raw).map_err(Into::into)
 }
+pub(super) async fn schedule_at(
+    conn: &mut Connection,
+    post: &str,
+) -> Result<Option<PostSchedule>, DocumentError> {
+    let row:Option<(i64,i64,String,String,Option<String>)>=sqlx::query_as(sq("SELECT version,saved_revision,due_at,state,operation_id FROM post_document_schedules WHERE post_id=$1")).bind(post).fetch_optional(&mut *conn).await?;
+    row.map(|(version, saved_revision, due_at, state, operation_id)| {
+        Ok::<PostSchedule, DocumentError>(PostSchedule {
+            version: version.to_string(),
+            saved_revision: saved_revision.to_string(),
+            due_at,
+            state: PostScheduleState::try_from(state.as_str())?,
+            operation_id,
+        })
+    })
+    .transpose()
+}
 pub(super) async fn state_at(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     h: &Head,
     rev: i64,
 ) -> Result<PostDocumentState, DocumentError> {
     let document = envelope_at(tx, &h.post_id, rev).await?.draft();
-    let row:Option<(i64,i64,String,String,Option<String>)>=sqlx::query_as(sq("SELECT version,saved_revision,due_at,state,operation_id FROM post_document_schedules WHERE post_id=$1")).bind(&h.post_id).fetch_optional(&mut **tx).await?;
-    let schedule = row
-        .map(|(version, saved_revision, due_at, state, operation_id)| {
-            Ok::<PostSchedule, DocumentError>(PostSchedule {
-                version: version.to_string(),
-                saved_revision: saved_revision.to_string(),
-                due_at,
-                state: PostScheduleState::try_from(state.as_str())?,
-                operation_id,
-            })
-        })
-        .transpose()?;
+    let schedule = schedule_at(tx, &h.post_id).await?;
+    let status = crate::post_documents::status::status_for(
+        tx,
+        h,
+        rev,
+        schedule.as_ref(),
+        sakka_content::dates::now_seconds(),
+    )
+    .await?;
     Ok(PostDocumentState {
         post_id: h.post_id.clone(),
         location: h.location(),
@@ -263,32 +345,67 @@ pub(super) async fn state_at(
         published_revision: h.published_revision.map(|n| n.to_string()),
         document,
         schedule,
+        status,
+        live_version: h.live_version,
+        address_follows_title: h.address_follows_title,
     })
 }
+/// Insert a revision that becomes the head's draft revision and point the catalog at it.
 pub(super) async fn insert_revision(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     h: &Head,
     rev: i64,
     envelope: &SourceEnvelope,
     actor: &WriteActor,
     now: i64,
 ) -> Result<(), DocumentError> {
-    valid_location(&h.location())?;
-    let source_hash = hash(envelope.raw().as_bytes());
-    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(&h.post_id).bind(rev).bind(&h.space).bind(&h.category).bind(&h.slug).bind(envelope.raw()).bind(&source_hash).bind(actor.user_id()).bind(now).execute(&mut **tx).await.map_err(write_error)?;
-    catalog::capture_in(
+    insert_revision_at(
         tx,
         &h.post_id,
+        &h.location(),
         rev,
-        &source_hash,
+        envelope,
+        actor.user_id(),
+        now,
+    )
+    .await?;
+    capture_draft_in(tx, &h.post_id, rev, envelope, now).await
+}
+/// Point the catalog at a revision that has just become the head's draft revision.
+pub(super) async fn capture_draft_in(
+    tx: &mut Tx<'_>,
+    post: &str,
+    rev: i64,
+    envelope: &SourceEnvelope,
+    now: i64,
+) -> Result<(), DocumentError> {
+    catalog::capture_in(
+        tx,
+        post,
+        rev,
+        &hash(envelope.raw().as_bytes()),
         envelope.metadata(),
         envelope.content_type(),
         now,
     )
-    .await?;
+    .await
+}
+/// Insert an immutable revision and its binding proofs; the head and its catalog row are unchanged.
+pub(crate) async fn insert_revision_at(
+    tx: &mut Tx<'_>,
+    post: &str,
+    location: &PostLocation,
+    rev: i64,
+    envelope: &SourceEnvelope,
+    created_by: i64,
+    now: i64,
+) -> Result<(), DocumentError> {
+    valid_location(location)?;
+    let source_hash = hash(envelope.raw().as_bytes());
+    sqlx::query(sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")).bind(post).bind(rev).bind(&location.space).bind(&location.category).bind(&location.slug).bind(envelope.raw()).bind(&source_hash).bind(created_by).bind(now).execute(&mut **tx).await.map_err(write_error)?;
     for binding in &envelope.draft().table_sources {
         if binding.resolution == sakka_content::content::table_sources::BindingResolution::Linked {
-            sqlx::query(sq("INSERT INTO post_document_binding_proofs(post_id,revision,binding_id,connection_id,connection_revision,snapshot_id,snapshot_hash,fetched_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(&h.post_id).bind(rev).bind(&binding.id).bind(&binding.connection_id).bind(&binding.connection_revision).bind(&binding.snapshot.id).bind(&binding.snapshot.sha256).bind(&binding.snapshot.fetched_at).execute(&mut **tx).await?;
+            sqlx::query(sq("INSERT INTO post_document_binding_proofs(post_id,revision,binding_id,connection_id,connection_revision,snapshot_id,snapshot_hash,fetched_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")).bind(post).bind(rev).bind(&binding.id).bind(&binding.connection_id).bind(&binding.connection_revision).bind(&binding.snapshot.id).bind(&binding.snapshot.sha256).bind(&binding.snapshot.fetched_at).execute(&mut **tx).await?;
         }
     }
     Ok(())

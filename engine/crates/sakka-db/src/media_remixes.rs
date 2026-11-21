@@ -55,7 +55,7 @@ pub(crate) async fn create_in(
     label: &str,
     transforms: &str,
 ) -> Result<i64, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO media_remixes (filename, label, transforms, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5)
@@ -90,7 +90,7 @@ pub(crate) async fn update_in(
     label: &str,
     transforms: &str,
 ) -> Result<bool, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let result = sqlx::query(crate::sq(
         "UPDATE media_remixes SET label = $1, transforms = $2, updated_at = $3
             WHERE id = $4",

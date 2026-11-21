@@ -1,20 +1,23 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { attachVisualEditor } from './tiptap-adapter'
 import { visualExtensions } from './tiptap-presentation'
+import { testLabels, testMedia } from './test-labels'
 import { tableFixture, tableSession, byteLength } from './table-test-fixtures'
-import { tableSizeLabel } from './clipboard'
 import type { Projection, TableNode } from './types'
 import type { TableBindingV1 } from './document-types'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const live: (() => void)[] = []
 afterEach(() => { for (const stop of live.splice(0)) stop(); vi.useRealTimers() })
 function fixture(f = tableFixture([['A', 'B'], ['C', 'D']], { header: true })) {
   const session = tableSession(f.body), rejected = vi.fn()
   let projection = f.projection
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions(), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
+  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions({ labels: testLabels, media: testMedia }), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
   const bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
   live.push(() => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() })
   return { editor, bridge, session, rejected, parse(next: Projection) { projection = next; bridge.updateProjection() } }
@@ -67,7 +70,7 @@ describe('literal table editor pipeline', () => {
   })
   it('connects the actual Vue row button to one source transaction', async () => {
     const f = tableFixture([['A'], ['B']]), session = tableSession(f.body)
-    const wrapper = mount(VisualDocument, { props: { session, projection: f.projection, preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection: f.projection, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     live.push(() => wrapper.unmount()); await flushPromises()
     const at = f.table.cells[1]!.contentRange.from
     expect(wrapper.vm.restoreSelection({ anchor: at, head: at, affinity: 'after' })).toBe(true)
@@ -164,7 +167,9 @@ describe('exact synced table presentation', () => {
     parse({ ...f.projection, revision: 1 })
     expect(editor.view.dom.querySelector('[aria-readonly="true"]')?.textContent).toContain('0012')
     expect(editor.view.dom.textContent).toContain('=SUM(A1)')
-    expect(editor.isEditable).toBe(false)
+    // The view stays editable for selecting or deleting the table; its data is an atom block, not text a key can change.
+    expect(editor.isEditable).toBe(true)
+    expect(editor.state.doc.child(0).type.spec.atom).toBe(true)
     expect(session.snapshot().document.body).toBe(body)
   })
   it('uses a direct source fallback when refreshed CSV width differs from the unchanged source columns', async () => {
@@ -175,7 +180,7 @@ describe('exact synced table presentation', () => {
     const binding = (csvUtf8: string): TableBindingV1 => ({ version: 1, id: bindingId, connectionId: bindingId, connectionRevision: '1', resolution: 'linked', snapshot: { id: bindingId, csvUtf8, sha256: 'a'.repeat(64), fetchedAt: '2026-10-27T00:00:00Z' } })
     const refresh = (csv: string) => session.transact({ baseRevision: session.snapshot().revision, origin: 'refresh', edits: [], envelope: { tableSources: [binding(csv)] }, selection: { anchor: 0, head: 0, affinity: 'after' }, historyGroup: `snapshot:${session.snapshot().revision}` })
     refresh('A,B,C\nx,y,z\n')
-    const wrapper = mount(VisualDocument, { props: { session, projection: { ...projection, revision: 1 }, preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection: { ...projection, revision: 1 }, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     live.push(() => wrapper.unmount()); await flushPromises()
     expect(wrapper.findAll('th')).toHaveLength(3)
     await wrapper.get('button[aria-label="Refresh"]').trigger('click'); await flushPromises()
@@ -203,7 +208,8 @@ describe('exact synced table presentation', () => {
     expect(editor.view.dom.querySelector('.visual-table-error')?.hasAttribute('hidden')).toBe(true)
     expect(bridge.table({ kind: 'style', preset: 'grid' }, 0)).toBe(true)
     expect(session.snapshot().document.body).toContain('stroke: 0.5pt + luma(78%)')
-    expect(editor.isEditable).toBe(false)
+    expect(editor.isEditable).toBe(true)
+    expect(editor.state.doc.child(0).type.spec.atom).toBe(true)
     expect(bridge.undo()).toBe(true)
     expect(session.snapshot().document.body).toBe(body)
     expect(session.snapshot().document.tableSources).toEqual([binding])
@@ -230,9 +236,10 @@ it('inserts a visual table at its mapped paragraph caret while retaining every s
   expect(bridge.undo()).toBe(true); expect(bridge.undo()).toBe(true)
   expect(session.snapshot().document.body).toBe(f.body)
 })
-describe('table size label', () => {
+describe('table size labels', () => {
   it('uses the singular for one row or one column', () => {
-    expect(tableSizeLabel(1, 1)).toBe('1 row, 1 column')
-    expect(tableSizeLabel(0, 3)).toBe('0 rows, 3 columns')
+    expect(testLabels.tableSize(1, 1)).toBe('1 row, 1 column')
+    expect(testLabels.tableSize(2, 3)).toBe('2 rows, 3 columns')
+    expect(testLabels.rowCount(0)).toBe('0 rows')
   })
 })

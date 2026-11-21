@@ -15,7 +15,7 @@ pub use passkey::{PasskeySessionOutcome, create_if_passkey_current};
 /// Only the sha256 hash of `token` is stored — never the raw token.
 pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Result<()> {
     let hash = sha256_hex(token);
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let expires_at = now + ttl_secs;
 
     sqlx::query(crate::sq(
@@ -97,7 +97,7 @@ pub async fn create_if_credentials_current(
         }
         MacDecision::Allow(_) => {}
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1,$2,$3,$4)",
     ))
@@ -181,7 +181,7 @@ pub async fn create_with_totp_if_current(
         return Ok(TotpSessionOutcome::ZoneDenied);
     }
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq("DELETE FROM totp_code_claims WHERE used_at < $1"))
         .bind(now - 180)
         .execute(&mut *tx)
@@ -236,7 +236,7 @@ pub struct ActiveSession {
 /// Return identity and expiry together so caches cannot extend session lifetime.
 pub async fn find_active_for_user(pool: &Pool, token: &str) -> Result<Option<ActiveSession>> {
     let hash = sha256_hex(token);
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let row: Option<(i64, i64)> = sqlx::query_as(crate::sq(
         "SELECT user_id, expires_at FROM sessions
@@ -286,7 +286,7 @@ pub async fn delete_for_user(pool: &Pool, user_id: i64) -> Result<()> {
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
     // SQLite already owns the database writer. PostgreSQL must also wait for
     // admitted authority holders, in the same user-id order as other grants.

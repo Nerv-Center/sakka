@@ -260,6 +260,7 @@
       "searchAriaLabel": "Search settings",
       "clearSearch": "Clear search",
       "noMatch": "No settings match \"{query}\"",
+      "catProfile": "Profile",
       "catLayout": "Layout",
       "catEditor": "Editor",
       "catAppearance": "Appearance",
@@ -282,6 +283,7 @@
       "sectionVision": "Vision",
       "sectionMotion": "Motion",
       "sectionKeyboard": "Keyboard",
+      "writingTitle": "Writing",
       "sectionCodeEditor": "Code editor",
       "autosaveFast": "Fast",
       "autosaveNormal": "Normal",
@@ -708,8 +710,6 @@
     }
   },
   "profile": {
-    "heading": "Profile",
-    "editorSettingsLink": "Editor settings",
     "passwordSection": "Change password",
     "passwordSectionHint": "Signs out your other sessions.",
     "passwordCurrentLabel": "Current password",
@@ -799,6 +799,13 @@
       "saveSucceeded": "Visibility updated",
       "saveFailed": "Couldn't update visibility: {reason}",
       "s3LimitationWarning": "Private media is not enforced on S3 backends. This file remains publicly reachable via its S3 URL."
+    },
+    "usage": {
+      "usedIn": "Used in",
+      "usedInCount": "Used in {n} posts",
+      "notUsed": "Not used",
+      "post": "Post",
+      "allPosts": "All posts"
     }
   },
   "roles": {
@@ -1068,7 +1075,10 @@
         "moveToTrash": "Move to trash",
         "trashNPosts": "Trash {n} posts",
         "moveToTrashConfirmOne": "Move '{title}' to trash? You can restore it later.",
-        "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later."
+        "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later.",
+        "deleteFailed": "{n} post could not be deleted. | {n} posts could not be deleted.",
+        "moveFailed": "{n} post could not be moved. | {n} posts could not be moved.",
+        "failureLine": "{title}: {reason}"
       },
       "postsSectionBody": {
         "allPosts": "All",
@@ -1645,7 +1655,7 @@
       "none": "Default"
     },
     "restartNotice": "Saved. {keys} takes effect after a server restart. | Saved. {keys} take effect after a server restart.",
-    "scopeEditor": "Your editor settings",
+    "scopeUser": "Your settings",
     "scopeInstance": "Instance",
     "searchIndex": {
       "countryFiltering": {
@@ -2064,6 +2074,14 @@
       },
       "autosave-interval": {
         "label": "Autosave interval"
+      },
+      "paste-mode": {
+        "label": "Ctrl+V pastes",
+        "description": "Ctrl+Shift+V always pastes plain text.",
+        "options": {
+          "formatted": "With formatting",
+          "plain": "As plain text"
+        }
       },
       "tab-moves-focus": {
         "label": "Tab moves focus"

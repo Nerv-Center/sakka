@@ -110,6 +110,67 @@ fn spawn_write(
 }
 
 #[tokio::test]
+async fn an_explicit_save_does_not_wait_for_a_schedule_row_the_tick_holds() {
+    let (p, owner) = fixture().await;
+    let first = create_document(&p, owner.grant(), request()).await.unwrap();
+    crate::post_schedules::schedule_post(
+        &p,
+        owner.grant(),
+        &first.post_id,
+        crate::post_schedules::ScheduleRequest {
+            expected_revision: first.draft_revision.clone(),
+            expected_schedule_version: None,
+            due_at: "2099-01-01T00:00:00Z".into(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    let mut holder = p.begin().await.unwrap();
+    sqlx::query("SELECT post_id FROM post_document_schedules WHERE post_id=$1 FOR UPDATE")
+        .bind(&first.post_id)
+        .fetch_one(&mut *holder)
+        .await
+        .unwrap();
+
+    let mut document = first.document.clone();
+    document.body = "Explicit text while the tick holds its schedule".into();
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        save_document(
+            &p,
+            owner.grant(),
+            &first.post_id,
+            &first.draft_revision,
+            document.clone(),
+            None,
+        ),
+    )
+    .await;
+    holder.rollback().await.unwrap();
+    assert!(result.is_ok());
+    let saved = result.unwrap().unwrap();
+    assert_ne!(saved.draft_revision, first.draft_revision);
+    assert_eq!(saved.document.body, document.body);
+    let kept = list_slots(&p, &owner.reader(), &first.post_id)
+        .await
+        .unwrap();
+    assert!(kept.last().unwrap().kept);
+    assert_eq!(
+        kept.last().unwrap().revision.to_string(),
+        saved.draft_revision
+    );
+    let scheduled: i64 =
+        sqlx::query_scalar("SELECT saved_revision FROM post_document_schedules WHERE post_id=$1")
+            .bind(&first.post_id)
+            .fetch_one(&p)
+            .await
+            .unwrap();
+    assert_eq!(scheduled.to_string(), first.draft_revision);
+    cleanup(p).await;
+}
+
+#[tokio::test]
 async fn every_write_waits_for_the_space_before_locking_the_post() {
     let (p, owner) = admin_owner().await;
     let mut locked_post_first = Vec::new();
@@ -149,7 +210,7 @@ async fn schedule_dispatch_waits_for_the_space_before_locking_the_post() {
     let holder = hold_news(&p).await;
     let dispatch_pool = p.clone();
     let running = tokio::spawn(async move {
-        crate::post_schedules::dispatch_due_posts(&dispatch_pool, chrono::Utc::now()).await
+        crate::post_schedules::dispatch_due_posts(&dispatch_pool, sakka_content::dates::now()).await
     });
     wait_until_blocked_by(&p, holder.pid).await;
     let locked_post_first = head_is_locked(&p, &target.post).await;

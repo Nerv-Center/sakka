@@ -5,8 +5,15 @@
 use crate::ByteRange;
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+mod escape_tests;
+#[cfg(test)]
+mod fixture_tests;
 mod inline;
 mod markup;
+mod media;
+#[cfg(test)]
+mod media_tests;
 #[cfg(test)]
 mod paragraph_tests;
 #[cfg(test)]
@@ -16,7 +23,7 @@ mod tables;
 mod tests;
 
 /// A local parser view that never owns the authored document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Projection {
     /// Revision of every raw range in this view.
     pub revision: u64,
@@ -36,6 +43,13 @@ pub struct Projection {
     /// Insertion additionally requires an independently proved paragraph literal.
     #[serde(rename = "tableInsertionEnd", skip_serializing_if = "Option::is_none")]
     pub table_insertion_end: Option<usize>,
+    /// The first top-level `sakka.typ` import with an item list or `*`.
+    #[serde(rename = "sakkaImport", skip_serializing_if = "Option::is_none")]
+    pub sakka_import: Option<media::SakkaImport>,
+    /// Last top-level byte boundary before `media` or `youtube` is bound to
+    /// anything but `sakka.typ`; absent when nothing rebinds them.
+    #[serde(rename = "mediaInsertionEnd", skip_serializing_if = "Option::is_none")]
+    pub media_insertion_end: Option<usize>,
 }
 
 /// Large documents retain source access without an unbounded visual parse.
@@ -49,7 +63,7 @@ pub enum ProjectionMode {
 }
 
 /// A proved block or an exact source island that has no supported adapter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ProjectionNode {
     /// Editable display; opaque children, when present, are atomic placeholders.
@@ -72,7 +86,7 @@ pub enum ProjectionNode {
 }
 
 /// Optional block metadata, boxed so ordinary prose remains compact in memory.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeDetails {
     /// Absence means a paragraph.
@@ -105,6 +119,9 @@ pub struct NodeDetails {
     /// Bounded literal or exact source-backed table metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<tables::TableProjection>,
+    /// A proved `#media` or `#youtube` call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<media::MediaDetails>,
 }
 
 /// Supported outer block forms; tables require a separate proved adapter.
@@ -121,6 +138,8 @@ pub enum BlockRole {
     Rule,
     /// A bounded rectangular literal or exact source-backed table.
     Table,
+    /// A `#media` or `#youtube` call with literal arguments.
+    Media,
 }
 
 /// Commands whose source boundaries have been established by this parse.

@@ -34,7 +34,7 @@ pub async fn insert_many_in(
     sqlx::query(crate::sq(
         "DELETE FROM media_cap_revocations WHERE expires_at < $1",
     ))
-    .bind(chrono::Utc::now().timestamp())
+    .bind(sakka_content::dates::now_seconds())
     .execute(&mut **tx)
     .await?;
     for hash in hashes {

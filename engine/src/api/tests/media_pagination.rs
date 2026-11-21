@@ -114,6 +114,7 @@ async fn admin_media_applies_space_and_backend_before_pagination() {
         }),
         Query(media::AdminMediaQuery {
             uploader: None,
+            post: None,
             space: Some("target".into()),
             backend: Some("local".into()),
             limit: Some(1),
@@ -231,6 +232,7 @@ async fn admin_can_remove_pending_media_without_receiving_its_storage_url() {
         }),
         Query(media::AdminMediaQuery {
             uploader: None,
+            post: None,
             space: Some("target".into()),
             backend: None,
             limit: None,

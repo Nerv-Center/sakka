@@ -95,7 +95,13 @@ pub fn run(
     rt.block_on(async move {
         // Database selection uses the fixed local path or DATABASE_URL, not
         // mutable project configuration that may require restoration.
-        let pool = db::init(&project_dir).await?;
+        let (pool, upgrade) = db::init_with_upgrade_report(&project_dir).await?;
+        if upgrade.upgraded > 0 {
+            tracing::info!(upgraded = upgrade.upgraded, "Post records upgraded");
+        }
+        for (location, reason) in &upgrade.skipped {
+            tracing::warn!(%location, %reason, "Post record skipped by the upgrade");
+        }
         let (config, startup_gate) = load_configuration(&project_dir, &pool).await
             .map_err(|error| anyhow::anyhow!("Cannot load startup sources ({})", error.status()))?;
 
@@ -229,6 +235,7 @@ pub fn run(
             _ => {}
         }
 
+        let upgraded_files = crate::upgrade_documents::upgrade_files(&pool, &project_dir).await;
         db::posts::sync_from_dir(&pool, &content_dir).await?;
         restore_owned_exports(&pool, &content_dir).await?;
         for space in db::permissions::private_spaces_without_admins(&pool).await? {
@@ -238,9 +245,16 @@ pub fn run(
         source_refresh::refresh(project_dir.clone(), pool.clone(), startup_gate).await
             .map_err(|error| anyhow::anyhow!("Cannot refresh startup sources ({})", error.status()))?;
         // Startup and later rebuilds share the same public-only input policy.
+        let commit_queue = crate::source_git::queue(
+            project_dir.clone(),
+            pool.clone(),
+            std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
+        );
+        crate::upgrade_documents::commit_written(&pool, &commit_queue, &upgraded_files.written).await;
         let build_queue = crate::builder::BuildQueue::new(
             project_dir.clone(), output_dir.clone(), pool.clone(),
         );
+        build_queue.set_commits(commit_queue.clone());
         tracing::info!("Building site...");
         match build_queue.build().await {
             Ok(report) => {
@@ -289,16 +303,14 @@ pub fn run(
                          as RP (development mode). Set base_url to a hostname for \
                          production deployments."
                     );
-                    let origin = url::Url::parse(&format!("http://localhost:{port}")).unwrap();
-                    let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+                    let origin = url::Url::parse(&format!("http://localhost:{port}"))?;
+                    let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}"))?;
                     // Dev mode: accept both localhost and 127.0.0.1, on any port
-                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
-                        .unwrap()
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)?
                         .allow_any_port(true)
                         .append_allowed_origin(&loopback)
                         .rp_name(&config.title)
-                        .build()
-                        .unwrap()
+                        .build()?
                 }
                 None => {
                     bail!(
@@ -534,11 +546,7 @@ pub fn run(
             firewall_cache: Arc::new(tokio::sync::RwLock::new(
                 db::firewall::FirewallSnapshot::empty()
             )),
-            commit_queue: crate::source_git::queue(
-                project_dir.clone(),
-                pool.clone(),
-                std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
-            ),
+            commit_queue,
             build_queue,
             baitai_events: tokio::sync::broadcast::channel(256).0,
         });

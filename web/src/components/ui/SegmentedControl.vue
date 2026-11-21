@@ -7,6 +7,8 @@
 export interface SegmentOption {
   value: string
   label: string
+  /** An icon class drawn in place of the label; the label becomes the button's title and accessible name. */
+  icon?: string
 }
 
 defineProps<{
@@ -30,9 +32,12 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
       class="seg-btn"
       :class="opt.value === modelValue ? 'seg-btn-active' : ''"
       :disabled="disabled"
+      :title="opt.icon ? opt.label : undefined"
+      :aria-label="opt.icon ? opt.label : undefined"
       @click="emit('update:modelValue', opt.value)"
     >
-      {{ opt.label }}
+      <span v-if="opt.icon" :class="opt.icon" aria-hidden="true"></span>
+      <template v-else>{{ opt.label }}</template>
     </button>
   </div>
 </template>
@@ -75,5 +80,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 .seg-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+@media (max-width: 700px) {
+  .seg-btn { min-height: 44px; }
 }
 </style>

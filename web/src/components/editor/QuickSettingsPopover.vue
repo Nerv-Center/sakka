@@ -55,7 +55,7 @@ function savePreference(request: Promise<void>) {
 
 // Mount-time load: localStorage first, then API-authoritative override —
 // same call every useEditorPrefs consumer makes from its own onMounted
-// (see EditorSettingsPage.vue) so reopening the popover re-syncs against
+// (see UserSettingsPage.vue) so reopening the popover re-syncs against
 // the latest state instead of trusting a stale app-boot-time fetch.
 onMounted(() => { load() })
 

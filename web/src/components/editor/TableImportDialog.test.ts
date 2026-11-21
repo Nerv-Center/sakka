@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import TableImportDialog from './TableImportDialog.vue'
 import { TABLE_LIMITS } from '../../editor/visual/clipboard'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const mounted: VueWrapper[] = []
 function fixture() { const wrapper = mount(TableImportDialog, { attachTo: document.body }); mounted.push(wrapper); return wrapper }
 afterEach(() => { for (const wrapper of mounted.splice(0)) wrapper.unmount(); vi.restoreAllMocks() })
@@ -72,5 +75,21 @@ describe('table import dialog', () => {
     wrapper.unmount(); mounted.splice(mounted.indexOf(wrapper), 1)
     expect(document.activeElement).toBe(launcher)
     launcher.remove()
+  })
+  it('names the table data when a pasted table has no rows', async () => {
+    const wrapper = fixture(); await tab(wrapper, 'paste')
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? '<table></table>' : '' } })
+    wrapper.get('textarea').element.dispatchEvent(event); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Table data contains no rows.')
+  })
+  it('names the table data when the pasted data cannot be parsed', async () => {
+    const wrapper = fixture(); await tab(wrapper, 'paste')
+    const create = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((name: string, options?: ElementCreationOptions) => { if (name === 'template') throw new Error('parser failed'); return create(name, options) })
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? '<table><tr><td>a</td></tr></table>' : '' } })
+    wrapper.get('textarea').element.dispatchEvent(event); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Table data could not be parsed.')
   })
 })

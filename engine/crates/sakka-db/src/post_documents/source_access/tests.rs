@@ -138,9 +138,14 @@ async fn managed_address_returns_canonical_saved_source() {
         &pool,
         owner.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: location.space.clone(),
             category: location.category.clone(),
-            slug: location.slug.clone(),
+            slug: Some(location.slug.clone()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document: envelope.draft(),
@@ -168,9 +173,14 @@ async fn portable_alias_of_managed_address_reads_saved_bytes() {
         &pool,
         owner.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: location.space.clone(),
             category: location.category.clone(),
-            slug: location.slug.clone(),
+            slug: Some(location.slug.clone()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document: envelope.draft(),

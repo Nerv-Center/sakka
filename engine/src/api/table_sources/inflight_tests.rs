@@ -1,4 +1,8 @@
 //! Held table source writes must not commit once the presenting credential or grant is gone.
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use super::tests::{FixtureClock, FixtureDns, configuration, fixture_router};
 use crate::api::{
     content_write_revocation_tests::{finish_after_change, finish_after_revocation},

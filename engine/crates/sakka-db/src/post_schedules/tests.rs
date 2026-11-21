@@ -6,10 +6,8 @@ use crate::{
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
 };
-fn now() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
-        .unwrap()
-        .to_utc()
+fn now() -> jiff::Timestamp {
+    "2026-10-27T12:00:00Z".parse().unwrap()
 }
 fn req(due: &str) -> ScheduleRequest {
     ScheduleRequest {
@@ -45,9 +43,14 @@ async fn seed(
         p,
         a.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "articles".into(),
-            slug: name.into(),
+            slug: Some(name.into()),
+            title_slug: None,
             document,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -126,18 +129,30 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
     let mut d = s.document;
     d.body = "SECRET B".into();
     d.metadata.title = "SECRET B".into();
-    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d)
-        .await
-        .unwrap();
+    post_documents::save_document_once(
+        &p,
+        a.grant(),
+        &s.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+        d,
+        post_documents::SaveMode {
+            kind: post_documents::SaveKind::Automatic,
+            edit_session: Some("later".into()),
+        },
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        dispatch_due_posts(&p, now() - chrono::Duration::nanoseconds(1))
+        dispatch_due_posts(&p, now() - jiff::SignedDuration::from_nanos(1))
             .await
             .unwrap(),
         0
     );
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::seconds(1))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_secs(1))
             .await
             .unwrap(),
         0
@@ -167,13 +182,13 @@ async fn post_schedules_fractional_deadline_never_admits_early() {
     .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(500000000))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_nanos(500000000))
             .await
             .unwrap(),
         0
     );
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(500000001))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_nanos(500000001))
             .await
             .unwrap(),
         1
@@ -306,18 +321,19 @@ async fn post_schedules_move_keeps_capture_and_tombstone_cancels_waiting() {
     schedule_post(&p, a.grant(), &s.post_id, req("2026-10-27T12:00:00Z"))
         .await
         .unwrap();
-    let moved = post_documents::move_document(
+    crate::test_support::move_record(
         &p,
-        a.grant(),
         &s.post_id,
-        "1",
-        post_documents::PostLocation {
+        &post_documents::PostLocation {
             slug: "moved".into(),
             ..s.location.clone()
         },
     )
     .await
     .unwrap();
+    let moved = post_documents::get_document(&p, &a.reader(), &s.post_id)
+        .await
+        .unwrap();
     assert_eq!(moved.schedule.unwrap().saved_revision, "1");
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     let json: String = sqlx::query_scalar(
@@ -327,7 +343,7 @@ async fn post_schedules_move_keeps_capture_and_tombstone_cancels_waiting() {
     .await
     .unwrap();
     let input: PublishedPostInput = serde_json::from_str(&json).unwrap();
-    assert_eq!(input.location, s.location);
+    assert_eq!(input.location, moved.location);
     let (b, t) = seed(&p, "deleted").await;
     schedule_post(&p, b.grant(), &t.post_id, req("2026-10-27T12:00:00Z"))
         .await
@@ -362,7 +378,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
     assert_eq!(due, "2026-10-27T12:00:00.000000001Z");
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(1))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_nanos(1))
             .await
             .unwrap(),
         1
@@ -381,7 +397,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
         .await
         .unwrap();
     let raw = "---\r\ntitle = \"Legacy\" # retain\r\ndate = \"2026-10-27\"\r\npublish_at = \"2030-01-01T03:00:00.123456789+03:00\"\r\ncustom = 7\r\n---\r\nBody";
-    let adopted = post_documents::adopt_legacy_post(
+    let adopted = crate::test_support::post_from_file(
         &p,
         a.grant(),
         &post_documents::PostLocation {
@@ -389,13 +405,13 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
             ..s.location
         },
         raw,
-        now(),
     )
     .await
     .unwrap();
+    assert!(adopted.schedule.is_none());
     assert_eq!(
-        adopted.schedule.unwrap().due_at,
-        "2030-01-01T00:00:00.123456789Z"
+        adopted.status.scheduled_for.as_deref(),
+        Some("2030-01-01T03:00:00.123456789+03:00")
     );
     assert_eq!(
         post_documents::history(&p, &a.reader(), &adopted.post_id)
@@ -528,7 +544,7 @@ async fn post_schedules_explicit_reschedule_selects_b_and_existing_admission_is_
         .unwrap();
     let mut d = s.document;
     d.body = "Explicit B".into();
-    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d)
+    post_documents::save_document(&p, a.grant(), &s.post_id, "1", d, None)
         .await
         .unwrap();
     let mut next = req("2026-10-27T12:00:00Z");
@@ -586,9 +602,14 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
         &p,
         a.grant(),
         CreateDocumentRequest {
+            mode: crate::post_documents::SaveMode {
+                kind: crate::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "articles".into(),
-            slug: "new-private".into(),
+            slug: Some("new-private".into()),
+            title_slug: None,
             document: draft,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
@@ -600,14 +621,14 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     let mut draft = created.document;
     draft.body = "Still private".into();
     assert!(
-        post_documents::save_document(&p, a.grant(), &created.post_id, "1", draft)
+        post_documents::save_document(&p, a.grant(), &created.post_id, "1", draft, None)
             .await
             .unwrap()
             .schedule
             .is_none()
     );
     let raw = "---\ntitle = \"Private draft\"\ndate = \"2026-10-27\"\ndraft = true\npublish_at = \"2030-01-01T00:00:00Z\"\n---\nPrivate body";
-    let adopted = post_documents::adopt_legacy_post(
+    let adopted = crate::test_support::post_from_file(
         &p,
         a.grant(),
         &post_documents::PostLocation {
@@ -615,7 +636,6 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
             ..s.location
         },
         raw,
-        now(),
     )
     .await
     .unwrap();
@@ -623,9 +643,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     assert_eq!(
         dispatch_due_posts(
             &p,
-            DateTime::parse_from_rfc3339("2031-01-01T00:00:00Z")
-                .unwrap()
-                .to_utc()
+            "2031-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap()
         )
         .await
         .unwrap(),
@@ -662,9 +680,7 @@ async fn post_schedules_upgrade_does_not_revive_implicit_legacy_draft_intent() {
     assert_eq!(
         dispatch_due_posts(
             &p,
-            DateTime::parse_from_rfc3339("2031-01-01T00:00:00Z")
-                .unwrap()
-                .to_utc()
+            "2031-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap()
         )
         .await
         .unwrap(),
@@ -701,7 +717,7 @@ async fn linked_public_post(
     )
     .await
     .unwrap();
-    let adopted = post_documents::adopt_legacy_post(p, a.grant(), &location, raw, now())
+    let adopted = crate::test_support::post_from_file(p, a.grant(), &location, raw)
         .await
         .unwrap();
     let reference = crate::content_references::owned(
@@ -719,7 +735,7 @@ async fn linked_public_post(
         .bind(&reference.key).bind(&reference.key).execute(p).await.unwrap();
     let mut private = adopted.document.clone();
     private.metadata.visibility = "private".into();
-    post_documents::save_document(p, a.grant(), &adopted.post_id, "1", private)
+    post_documents::save_document(p, a.grant(), &adopted.post_id, "1", private, None)
         .await
         .unwrap()
 }
@@ -779,7 +795,7 @@ async fn post_schedules_one_refused_schedule_blocks_only_itself() {
         "A blocked schedule leaves no publication rows behind"
     );
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::seconds(1))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_secs(1))
             .await
             .unwrap(),
         0
@@ -800,4 +816,52 @@ async fn dispatch_admits_after_requester_session_is_gone() {
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     assert_eq!(operations(&p).await, 1);
     cleanup(p).await;
+}
+#[test]
+fn canonical_due_at_matches_chrono() {
+    fn due(input: &str) -> Result<String, String> {
+        canonical_due_at(input).map_err(|error| match error {
+            DocumentError::Invalid(message) => message,
+            other => panic!("{input:?}: {other:?}"),
+        })
+    }
+    let invalid = || Err::<String, String>("Invalid schedule time".into());
+    let year = || Err::<String, String>("Schedule time must use a four-digit UTC year".into());
+    let ok = |value: &str| Ok::<String, String>(value.into());
+    let fraction_65_bytes = format!("2026-10-09T07:00:53.{}Z", "1".repeat(44));
+    let cases = [
+        ("2026-10-27T12:00:00Z", ok("2026-10-27T12:00:00.000000000Z")),
+        (
+            "2026-10-09T07:00:53.123+09:00",
+            ok("2026-10-08T22:00:53.123000000Z"),
+        ),
+        (
+            "2026-10-09T07:00:53-00:00",
+            ok("2026-10-09T07:00:53.000000000Z"),
+        ),
+        (
+            "2026-10-09T07:00:53\u{2212}01:00",
+            ok("2026-10-09T08:00:53.000000000Z"),
+        ),
+        ("2026-10-09T23:59:60Z", ok("2026-10-09T23:59:60.000000000Z")),
+        (
+            "1969-12-31T23:59:59.5Z",
+            ok("1969-12-31T23:59:59.500000000Z"),
+        ),
+        (
+            "2026-10-09T07:00:53.1234567890123+09:00",
+            ok("2026-10-08T22:00:53.123456789Z"),
+        ),
+        ("9999-12-31T23:00:00Z", ok("9999-12-31T23:00:00.000000000Z")),
+        ("9999-12-31T23:00:00-05:00", year()),
+        ("0000-01-01T00:00:00+01:00", year()),
+        ("0000-01-01T00:00:00Z", ok("0000-01-01T00:00:00.000000000Z")),
+        (fraction_65_bytes.as_str(), invalid()),
+        ("2026-10-09T07:00:53", invalid()),
+        ("2026-10-09T07:00:53+24:00", invalid()),
+        ("garbage", invalid()),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(due(input), expected, "{input:?}");
+    }
 }

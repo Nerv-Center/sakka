@@ -1,13 +1,24 @@
 import { TYPST_INSERTIONS } from '../typstInsertions'
 import { createCoordinates } from './source-coordinates'
-import type { AppliedTransaction, EditRejected, RawSelection, SourceSession } from './document-types'
+import { afterBlock, breaksBefore } from './block-lines'
+import { rawBytes } from './raw-text'
+import type { AppliedTransaction, DocumentTransaction, EditRejected, RawSelection, SourceSession, SourceSnapshot } from './document-types'
 import type { RawEdit } from './types'
 
 export type SourceCommand = { kind: 'snippet'; id: string } | { kind: 'linebreak' } | { kind: 'newline' } | { kind: 'table'; rows: number; columns: number }
 const size = (value: string) => new TextEncoder().encode(value).length
 /** Existing toolbar syntax goes through the same guarded source/history owner. */
 export function runSourceCommand(command: SourceCommand, selection: RawSelection, session: SourceSession): AppliedTransaction | EditRejected {
-  const snapshot = session.snapshot(), body = snapshot.document.body
+  const planned = planSourceCommand(command, selection, session.snapshot())
+  if ('kind' in planned) return planned
+  session.closeHistoryGroup()
+  const result = session.transact(planned)
+  session.closeHistoryGroup()
+  return result
+}
+/** The source edit a toolbar command makes at `selection`, as its own undo step; nothing is applied. */
+export function planSourceCommand(command: SourceCommand, selection: RawSelection, snapshot: SourceSnapshot): DocumentTransaction | EditRejected {
+  const body = snapshot.document.body
   const reject = (code: EditRejected['code']): EditRejected => ({ kind: 'rejected', revision: snapshot.revision, code })
   const coordinates = createCoordinates(body)
   const anchor = coordinates.rawByteToUtf16(selection.anchor), head = coordinates.rawByteToUtf16(selection.head)
@@ -41,15 +52,23 @@ export function runSourceCommand(command: SourceCommand, selection: RawSelection
       const at = coordinates.rawUtf16ToByte(lineStart)
       if (typeof at !== 'number') return reject('invalid_boundary')
       edits = [{ range: { from: at, to: at }, expected: '', insert: insertion.prefix }]; after = at + size(insertion.prefix)
+    } else if (insertion.snippet && insertion.atLineStart) {
+      // A block call such as a divider goes on lines of its own with a blank line on each side: text before the
+      // caret on its line keeps its paragraph, and text after it becomes the paragraph after the block.
+      const eol = coordinates.paragraphSeparator(from)
+      if (typeof eol !== 'string') return reject('invalid_boundary')
+      const raw = rawBytes(body), marker = insertion.snippet.indexOf('$0')
+      const block = insertion.snippet.replace('$0', '').replace(/(?:\r\n|\n|\r)+$/, '')
+      const lead = eol.repeat(2 - breaksBefore(raw, from)), { tail, skip } = afterBlock(raw, from, eol)
+      const insert = lead + block + tail
+      edits = [{ range: { from, to: from }, expected: '', insert }]
+      after = marker < 0 ? from + size(insert) + skip : from + size(lead + block.slice(0, marker))
     } else if (insertion.snippet) {
       const marker = insertion.snippet.indexOf('$0'), insert = insertion.snippet.replace('$0', '')
       edits = [{ range: { from, to: from }, expected: '', insert }]
       after = from + size(marker < 0 ? insert : insertion.snippet.slice(0, marker))
     } else return reject('unsupported_edit')
   }
-  session.closeHistoryGroup()
-  const result = session.transact({ baseRevision: snapshot.revision, origin: 'toolbar', edits, selection,
-    selectionAfter: { anchor: after, head: after, affinity: 'after' }, historyGroup: `toolbar:${command.kind}:${snapshot.revision}` })
-  session.closeHistoryGroup()
-  return result
+  return { baseRevision: snapshot.revision, origin: 'toolbar', edits, selection,
+    selectionAfter: { anchor: after, head: after, affinity: 'after' }, historyGroup: `toolbar:${command.kind}:${snapshot.revision}` }
 }

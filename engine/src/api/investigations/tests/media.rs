@@ -155,7 +155,7 @@ async fn changed_originals_and_expired_grants_return_no_bytes() {
     assert_eq!(status, StatusCode::GONE);
     assert!(!bytes.windows(14).any(|w| w == b"exact original"));
     let grant = f.grant("/media/vault/file.txt").await;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(sakka_db::sq(
         "UPDATE investigation_grants SET created_at=$1,expires_at=$2 WHERE id=$3",
     ))

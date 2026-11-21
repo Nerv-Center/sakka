@@ -3,7 +3,7 @@ use typst_syntax::SyntaxNode;
 
 fn rejoin_leaves(node: &SyntaxNode, out: &mut String) {
     if node.children().len() == 0 {
-        out.push_str(&node.leaf_text());
+        out.push_str(node.leaf_text());
     } else {
         for child in node.children() {
             rejoin_leaves(child, out);

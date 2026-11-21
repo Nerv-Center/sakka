@@ -1,6 +1,9 @@
 //! Unique AppContainer identity and exact, temporary file ACL grants.
 //! File handles pin granted objects; cleanup removes only this identity's ACEs.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "manages AppContainer profiles and file ACLs through the Win32 API in windows-sys"
+)]
 
 use crate::compiler_process::CompileError;
 use crate::compiler_process::os::{
@@ -50,6 +53,8 @@ impl Profile {
         let name = wide(OsStr::new(&moniker))?;
         let mut sid = null_mut();
         // Windows allocates the SID; copy it before releasing that allocation.
+        // SAFETY: `name` is a NUL-terminated UTF-16 string alive for the call; no
+        // capabilities are passed (null, count 0); `sid` is a valid out-pointer.
         let status = unsafe {
             CreateAppContainerProfile(
                 name.as_ptr(),
@@ -57,7 +62,7 @@ impl Profile {
                 name.as_ptr(),
                 null(),
                 0,
-                &mut sid,
+                &raw mut sid,
             )
         };
         if status < 0 {
@@ -65,9 +70,13 @@ impl Profile {
                 "AppContainer creation failed: {status:#x}"
             )));
         }
+        // SAFETY: the call succeeded, so `sid` points to a valid SID whose size is
+        // GetLengthSid bytes; the slice is copied before the SID is freed.
         let sid_bytes = unsafe {
             std::slice::from_raw_parts(sid.cast::<u8>(), GetLengthSid(sid) as usize).to_vec()
         };
+        // SAFETY: CreateAppContainerProfile's SID must be released with FreeSid; it
+        // is freed once here and not used afterwards (`sid_bytes` is a copy).
         unsafe {
             FreeSid(sid);
         }
@@ -80,11 +89,17 @@ impl Profile {
             journal,
         };
         let mut sid_text = null_mut();
-        if unsafe { ConvertSidToStringSidW(profile.sid(), &mut sid_text) } == 0 {
+        // SAFETY: `profile.sid()` points to the valid SID bytes owned by `profile`,
+        // which the call only reads; `sid_text` is a valid out-pointer.
+        if unsafe { ConvertSidToStringSidW(profile.sid(), &raw mut sid_text) } == 0 {
             return Err(failure("SID conversion failed"));
         }
         let mut path = null_mut();
-        let status = unsafe { GetAppContainerFolderPath(sid_text, &mut path) };
+        // SAFETY: `sid_text` is the NUL-terminated string ConvertSidToStringSidW
+        // returned and is still allocated; `path` is a valid out-pointer.
+        let status = unsafe { GetAppContainerFolderPath(sid_text, &raw mut path) };
+        // SAFETY: ConvertSidToStringSidW's string must be freed with LocalFree; it is
+        // freed once here and not used afterwards.
         unsafe {
             LocalFree(sid_text.cast());
         }
@@ -93,8 +108,12 @@ impl Profile {
                 "AppContainer folder lookup failed: {status:#x}"
             )));
         }
+        // SAFETY: on success `path` is a NUL-terminated string allocated by Windows;
+        // the scan stops at the first NUL, so it never reads past the terminator.
         let length = unsafe { (0..32768).find(|&index| *path.add(index) == 0) };
         let Some(length) = length else {
+            // SAFETY: GetAppContainerFolderPath's string must be freed with
+            // CoTaskMemFree; this path returns, so it is freed exactly once.
             unsafe {
                 CoTaskMemFree(path.cast());
             }
@@ -103,9 +122,12 @@ impl Profile {
             ));
         };
         use std::os::windows::ffi::OsStringExt;
+        // SAFETY: `path[..length]` precedes the NUL found above, so all `length`
+        // units are initialised; the data is copied before `path` is freed.
         profile.directory = PathBuf::from(std::ffi::OsString::from_wide(unsafe {
             std::slice::from_raw_parts(path, length)
         }));
+        // SAFETY: frees GetAppContainerFolderPath's string once; nothing borrows it.
         unsafe {
             CoTaskMemFree(path.cast());
         }
@@ -137,16 +159,18 @@ impl Profile {
     fn restrict_storage(&self, file: &File) -> Result<(), CompileError> {
         let mut owner = null_mut();
         let mut descriptor = null_mut();
+        // SAFETY: `file` keeps its handle open for the call; `owner` and `descriptor`
+        // are valid out-pointers and the unused ones are null, which is allowed.
         let status = unsafe {
             GetSecurityInfo(
                 file.as_raw_handle(),
                 SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION,
-                &mut owner,
+                &raw mut owner,
                 null_mut(),
                 null_mut(),
                 null_mut(),
-                &mut descriptor,
+                &raw mut descriptor,
             )
         };
         if status != 0 {
@@ -170,8 +194,12 @@ impl Profile {
             entry(self.sid(), FILE_GENERIC_READ | FILE_GENERIC_EXECUTE),
         ];
         let mut acl = null_mut();
-        let status = unsafe { SetEntriesInAclW(2, entries.as_ptr(), null(), &mut acl) };
+        // SAFETY: `entries` holds 2 elements; their SIDs (`owner` inside `descriptor`
+        // and `self.sid`) stay allocated for the call; `acl` is a valid out-pointer.
+        let status = unsafe { SetEntriesInAclW(2, entries.as_ptr(), null(), &raw mut acl) };
         let result = if status == 0 {
+            // SAFETY: `file` keeps its handle open; `acl` is the valid ACL that
+            // SetEntriesInAclW just built; the unused owner/group/SACL are null.
             unsafe {
                 SetSecurityInfo(
                     file.as_raw_handle(),
@@ -186,6 +214,8 @@ impl Profile {
         } else {
             status
         };
+        // SAFETY: `descriptor` (GetSecurityInfo) and `acl` (SetEntriesInAclW) were
+        // allocated with LocalAlloc and are freed once; `owner` is not used after.
         unsafe {
             LocalFree(descriptor.cast());
             if !acl.is_null() {
@@ -226,6 +256,8 @@ impl Profile {
             );
         }
         let mut actual = vec![0u16; 32768];
+        // SAFETY: `file` keeps its handle open; the buffer pointer and the length
+        // passed both describe `actual`, which outlives the call.
         let length = unsafe {
             GetFinalPathNameByHandleW(
                 file.as_raw_handle(),
@@ -267,6 +299,8 @@ fn change(
     let mut previous = null_mut();
     let handle = file.as_raw_handle();
     // Buffers remain alive until SetSecurityInfo has copied the updated ACL.
+    // SAFETY: `file` keeps `handle` open; `previous` and `descriptor` are valid
+    // out-pointers and the unused ones are null, which is allowed.
     let status = unsafe {
         GetSecurityInfo(
             handle,
@@ -274,9 +308,9 @@ fn change(
             DACL_SECURITY_INFORMATION,
             null_mut(),
             null_mut(),
-            &mut previous,
+            &raw mut previous,
             null_mut(),
-            &mut descriptor,
+            &raw mut descriptor,
         )
     };
     if status != 0 {
@@ -296,8 +330,12 @@ fn change(
         },
     };
     let mut updated = null_mut();
-    let status = unsafe { SetEntriesInAclW(1, &entry, previous, &mut updated) };
+    // SAFETY: `entry` is one element whose SID the caller keeps alive; `previous`
+    // points into `descriptor`, still allocated; `updated` is a valid out-pointer.
+    let status = unsafe { SetEntriesInAclW(1, &raw const entry, previous, &raw mut updated) };
     let result = if status == 0 {
+        // SAFETY: `handle` is still open through `file`; `updated` is the valid ACL
+        // SetEntriesInAclW just built; the unused owner/group/SACL are null.
         unsafe {
             SetSecurityInfo(
                 handle,
@@ -312,6 +350,8 @@ fn change(
     } else {
         status
     };
+    // SAFETY: `descriptor` and `updated` were allocated with LocalAlloc by the
+    // calls above and are freed once; `previous` is not used afterwards.
     unsafe {
         LocalFree(descriptor.cast());
         if !updated.is_null() {
@@ -328,7 +368,8 @@ fn change(
 
 fn file_identity(file: &File) -> Result<[u32; 3], CompileError> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+    // SAFETY: `file` keeps its handle open; `info` is a valid, initialised out-struct.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) } == 0 {
         return Err(failure("Cannot identify compiler runtime"));
     }
     Ok([
@@ -341,7 +382,9 @@ fn file_identity(file: &File) -> Result<[u32; 3], CompileError> {
 pub(super) fn recover_profile(moniker: &str, grants: &[Grant]) -> Result<(), CompileError> {
     let name = wide(OsStr::new(moniker))?;
     let mut sid = null_mut();
-    let status = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    // SAFETY: `name` is a NUL-terminated UTF-16 string alive for the call; `sid` is
+    // a valid out-pointer.
+    let status = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &raw mut sid) };
     if status < 0 {
         return Err(CompileError::IsolationUnavailable(format!(
             "Cannot recover compiler identity: {status:#x}"
@@ -361,6 +404,7 @@ pub(super) fn recover_profile(moniker: &str, grants: &[Grant]) -> Result<(), Com
         // finishes terminating that job and releases the profile registry hive.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
+            // SAFETY: `name` is a NUL-terminated UTF-16 string alive for the call.
             let status = unsafe { DeleteAppContainerProfile(name.as_ptr()) };
             if status >= 0 {
                 return Ok(());
@@ -373,6 +417,8 @@ pub(super) fn recover_profile(moniker: &str, grants: &[Grant]) -> Result<(), Com
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     })();
+    // SAFETY: the derived SID must be released with FreeSid; the closure that used
+    // it has finished, and it is freed exactly once here.
     unsafe {
         FreeSid(sid);
     }
@@ -402,6 +448,7 @@ impl Drop for Profile {
             }
         }
         self.grants.clear();
+        // SAFETY: `self.name` is a NUL-terminated UTF-16 string alive for the call.
         let status = unsafe { DeleteAppContainerProfile(self.name.as_ptr()) };
         if status < 0 {
             clean = false;

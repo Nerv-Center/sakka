@@ -39,6 +39,18 @@ export const AdminMediaEntry = /* @__PURE__ */ (() => (Type.Object(
     ),
     uploaded_by_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     url: Type.String(),
+    used_in: Type.Object({
+      count: Type.Number({ format: "uint32", minimum: 0 }),
+      posts: Type.Array(
+        Type.Object({
+          category: Type.String(),
+          in_draft: Type.Boolean(),
+          slug: Type.String(),
+          space: Type.String(),
+          title: Type.String(),
+        })
+      ),
+    }),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -48,6 +60,38 @@ export const AdminMediaEntry = /* @__PURE__ */ (() => (Type.Object(
           'Discriminator for the underlying backend type. The wire format\n(Serialize) maps to lowercase strings `"local"` / `"s3"`.',
         type: "string",
         enum: ["local", "s3"],
+      },
+      MediaUsage: {
+        type: "object",
+        properties: {
+          category: { type: "string" },
+          in_draft: { type: "boolean" },
+          slug: { type: "string" },
+          space: { type: "string" },
+          title: { type: "string" },
+        },
+        required: ["space", "category", "slug", "title", "in_draft"],
+      },
+      MediaUseSummary: {
+        type: "object",
+        properties: {
+          count: { type: "integer", format: "uint32", minimum: 0 },
+          posts: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                category: { type: "string" },
+                in_draft: { type: "boolean" },
+                slug: { type: "string" },
+                space: { type: "string" },
+                title: { type: "string" },
+              },
+              required: ["space", "category", "slug", "title", "in_draft"],
+            },
+          },
+        },
+        required: ["count", "posts"],
       },
     },
     $id: "AdminMediaEntry",

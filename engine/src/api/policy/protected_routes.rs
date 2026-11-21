@@ -65,6 +65,26 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
+        path: "/post-documents/{postId}/versions",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/versions/published/{version}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/versions/drafts/{slot}",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
+        path: "/post-documents/{postId}/live",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::GET,
         path: "/post-documents/{postId}/history/{revision}",
         auth: Auth,
     },
@@ -109,23 +129,18 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Auth,
     },
     RoutePolicy {
-        method: Method::DELETE,
-        path: "/post-documents/{postId}",
-        auth: Auth,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/post-documents/{postId}/proposals",
-        auth: Auth,
-    },
-    RoutePolicy {
-        method: Method::GET,
-        path: "/post-documents/{postId}/proposals/{sourceHash}",
+        method: Method::POST,
+        path: "/post-documents/{postId}/unpublish",
         auth: Auth,
     },
     RoutePolicy {
         method: Method::POST,
-        path: "/post-documents/{postId}/proposals/{sourceHash}/accept",
+        path: "/post-documents/{postId}/discard",
+        auth: Auth,
+    },
+    RoutePolicy {
+        method: Method::DELETE,
+        path: "/post-documents/{postId}",
         auth: Auth,
     },
     RoutePolicy {

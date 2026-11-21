@@ -35,7 +35,7 @@ pub async fn list_retained_documents(
 ) -> Result<Vec<RetainedDocumentSummary>, DocumentError> {
     let mut tx = pool.begin().await?;
     let sql = format!(
-        "SELECT h.post_id,h.space,h.category,h.slug,h.owner_id,h.draft_revision,h.published_revision,h.deleted_at,{} \
+        "SELECT {JOINED_HEAD_COLUMNS},{} \
          FROM post_document_heads h {} \
          JOIN spaces s ON s.slug=h.space \
          JOIN space_permissions p ON p.space_slug=h.space AND p.user_id=$1 \
@@ -60,7 +60,7 @@ pub async fn list_retained_documents(
             post_id: head.post_id.clone(),
             location: head.location(),
             revision: head.draft_revision.to_string(),
-            deleted_at: head.deleted_at.unwrap(),
+            deleted_at: head.deleted_at.expect("query selects deleted heads only"),
             metadata,
         });
     }
@@ -87,8 +87,17 @@ pub async fn list_documents(
     valid_stored_location(&location)?;
     let mut tx = pool.begin().await?;
     authorize(&mut tx, actor.user_id, &location, None).await?;
-    let rows:Vec<Head>=sqlx::query_as(sq("SELECT post_id,space,category,slug,owner_id,draft_revision,published_revision,deleted_at FROM post_document_heads WHERE space=$1 AND deleted_at IS NULL AND post_id>$2 AND (owner_id=$3 OR EXISTS(SELECT 1 FROM users WHERE id=$4 AND role='admin')) ORDER BY post_id LIMIT $5"))
-        .bind(space).bind(after.unwrap_or("")).bind(actor.user_id).bind(actor.user_id).bind(i64::from(limit)).fetch_all(&mut *tx).await?;
+    let sql = format!(
+        "SELECT {HEAD_COLUMNS} FROM post_document_heads WHERE space=$1 AND deleted_at IS NULL AND post_id>$2 AND (owner_id=$3 OR EXISTS(SELECT 1 FROM users WHERE id=$4 AND role='admin')) ORDER BY post_id LIMIT $5"
+    );
+    let rows: Vec<Head> = sqlx::query_as(sq(&sql))
+        .bind(space)
+        .bind(after.unwrap_or(""))
+        .bind(actor.user_id)
+        .bind(actor.user_id)
+        .bind(i64::from(limit))
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(rows
         .into_iter()
@@ -277,11 +286,16 @@ mod tests {
             &p,
             a.grant(),
             CreateDocumentRequest {
+                mode: crate::post_documents::SaveMode {
+                    kind: crate::post_documents::SaveKind::Explicit,
+                    edit_session: None,
+                },
                 space: "news".into(),
                 request_id: uuid::Uuid::new_v4().to_string(),
                 draft_session_id: uuid::Uuid::new_v4().to_string(),
                 category: "articles".into(),
-                slug: "private".into(),
+                slug: Some("private".into()),
+                title_slug: None,
                 document: d,
             },
         )

@@ -1,6 +1,10 @@
-//! Legacy writes cannot claim locations retained by managed authoring or publication.
+//! Record moves retain published identity; legacy writes cannot claim managed routes.
+//! Publication indexing carries existing rows without deleting another address's data.
 use crate::content_references::Connection;
+use crate::post_documents::{DocumentError, PostLocation};
+use crate::posts::PostRow;
 use crate::sq;
+use sakka_content::content::published_inputs::PublishedPostInput;
 use sakka_content::navigation::routes::portable_key;
 /// Return the retained document identity, including tombstones and public route claims.
 pub async fn managed_at_in(
@@ -32,29 +36,353 @@ pub async fn guard_legacy_in(
     );
     Ok(())
 }
+pub(crate) async fn carry_record_in(
+    conn: &mut Connection,
+    from: &PostLocation,
+    to: &PostLocation,
+) -> Result<Option<String>, DocumentError> {
+    let post: Option<String> = sqlx::query_scalar(sq(
+        "SELECT post_id FROM post_document_heads WHERE space=$1 AND category=$2 AND slug=$3 AND deleted_at IS NULL",
+    ))
+    .bind(&from.space).bind(&from.category).bind(&from.slug)
+    .fetch_optional(&mut *conn).await?;
+    let Some(post) = post else {
+        return if managed_at_in(conn, &from.space, &from.category, &from.slug)
+            .await?
+            .is_none()
+        {
+            Ok(None)
+        } else {
+            Err(DocumentError::Conflict)
+        };
+    };
+    if from.space != to.space {
+        return Err(DocumentError::CrossSpaceMove);
+    }
+    let pending: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM publication_operations o JOIN post_publication_resources r ON r.id=o.resource_id WHERE o.resource_kind='post' AND r.post_id=$1 AND o.status IN ('queued','building')",
+    )).bind(&post).fetch_one(&mut *conn).await?;
+    if pending != 0 {
+        return Err(DocumentError::PublishingInProgress);
+    }
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET category=$1,slug=$2,category_key=$3,slug_key=$4,address_follows_title=FALSE WHERE post_id=$5",
+    )).bind(&to.category).bind(&to.slug).bind(portable_key(&to.category)).bind(portable_key(&to.slug))
+        .bind(&post).execute(&mut *conn).await?;
+    let (published_revision, baseline): (Option<i64>, Option<i64>) = sqlx::query_as(sq(
+        "SELECT published_revision,legacy_baseline_revision FROM post_document_heads WHERE post_id=$1",
+    )).bind(&post).fetch_one(&mut *conn).await?;
+    let mut reserve_destination = false;
+    if published_revision.is_none()
+        && let Some(old) = baseline
+    {
+        let next = crate::post_documents::allocate_revision_on(conn, &post).await?;
+        sqlx::query(sq(
+            "INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) SELECT post_id,$1,$2,$3,$4,raw_post,source_hash,created_by,created_at FROM post_document_revisions WHERE post_id=$5 AND revision=$6",
+        )).bind(next).bind(&to.space).bind(&to.category).bind(&to.slug).bind(&post).bind(old).execute(&mut *conn).await?;
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET legacy_baseline_revision=$1 WHERE post_id=$2",
+        ))
+        .bind(next)
+        .bind(&post)
+        .execute(&mut *conn)
+        .await?;
+        reserve_destination = true;
+    }
+    let published: Option<String> = sqlx::query_scalar(sq(
+        "SELECT input_json FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&post)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(json) = published {
+        let json = published_input_at(&json, to)?;
+        sqlx::query(sq(
+            "UPDATE post_published_sources SET category=$1,slug=$2,input_json=$3 WHERE post_id=$4",
+        ))
+        .bind(&to.category)
+        .bind(&to.slug)
+        .bind(json)
+        .bind(&post)
+        .execute(&mut *conn)
+        .await?;
+        reserve_destination = true;
+    }
+    if reserve_destination {
+        sqlx::query(sq(
+            "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(space,category,slug) DO NOTHING",
+        )).bind(&to.space).bind(&to.category).bind(&to.slug).bind(&post)
+            .bind(portable_key(&to.category)).bind(portable_key(&to.slug)).execute(&mut *conn).await?;
+    }
+    Ok(Some(post))
+}
+
+fn published_input_at(json: &str, to: &PostLocation) -> Result<String, DocumentError> {
+    let mut input: PublishedPostInput =
+        serde_json::from_str(json).map_err(|e| DocumentError::Storage(e.into()))?;
+    input.location = to.clone();
+    input.validate()?;
+    serde_json::to_string(&input).map_err(|e| DocumentError::Storage(e.into()))
+}
+
+/// Carry a category's retained editor identities under the caller's write transaction.
+/// Published inputs and Trash addresses follow; immutable history keeps its identity.
+pub async fn carry_category_records_in(
+    conn: &mut Connection,
+    space: &str,
+    from: &str,
+    to: &str,
+) -> Result<u64, DocumentError> {
+    let heads: Vec<(String, String, Option<i64>, Option<i64>, Option<i64>)> = sqlx::query_as(sq(
+        "SELECT post_id,slug,deleted_at,published_revision,legacy_baseline_revision FROM post_document_heads WHERE space=$1 AND (category_key=$2 OR category=$3)",
+    )).bind(space).bind(portable_key(from)).bind(from).fetch_all(&mut *conn).await?;
+    let reservations: Vec<(String, String, String)> = sqlx::query_as(sq(
+        "SELECT category,slug,post_id FROM post_route_reservations WHERE space=$1 AND (category_key=$2 OR category=$3)",
+    )).bind(space).bind(portable_key(from)).bind(from).fetch_all(&mut *conn).await?;
+    if category_is_publishing_in(conn, space, from).await? {
+        return Err(DocumentError::PublishingInProgress);
+    }
+    for (post, slug, deleted, _, _) in &heads {
+        if managed_at_in(conn, space, to, slug)
+            .await?
+            .is_some_and(|held| held != *post)
+        {
+            return Err(DocumentError::AddressInUse);
+        }
+        let rows: i64 = sqlx::query_scalar(sq(
+            "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind(space)
+        .bind(to)
+        .bind(slug)
+        .fetch_one(&mut *conn)
+        .await?;
+        if rows != 0
+            || (deleted.is_some()
+                && crate::content_references::owned(
+                    &mut *conn,
+                    "post",
+                    space,
+                    to,
+                    slug,
+                    crate::content_references::ReferenceState::Trashed,
+                )
+                .await?
+                .is_some())
+        {
+            return Err(DocumentError::AddressInUse);
+        }
+    }
+    for (post, slug, deleted, published, baseline) in &heads {
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET category=$1,category_key=$2 WHERE post_id=$3",
+        ))
+        .bind(to)
+        .bind(portable_key(to))
+        .bind(post)
+        .execute(&mut *conn)
+        .await?;
+        if published.is_none()
+            && let Some(old) = baseline
+        {
+            let stored: String = sqlx::query_scalar(sq(
+                "SELECT category FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
+            ))
+            .bind(post)
+            .bind(old)
+            .fetch_one(&mut *conn)
+            .await?;
+            if stored == from {
+                let next = crate::post_documents::allocate_revision_on(conn, post).await?;
+                sqlx::query(sq(
+                    "INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) SELECT post_id,$1,$2,$3,$4,raw_post,source_hash,created_by,created_at FROM post_document_revisions WHERE post_id=$5 AND revision=$6",
+                )).bind(next).bind(space).bind(to).bind(slug).bind(post).bind(old).execute(&mut *conn).await?;
+                sqlx::query(sq(
+                    "UPDATE post_document_heads SET legacy_baseline_revision=$1 WHERE post_id=$2",
+                ))
+                .bind(next)
+                .bind(post)
+                .execute(&mut *conn)
+                .await?;
+            }
+        }
+        if deleted.is_some()
+            && let Some(reference) = crate::content_references::owned(
+                &mut *conn,
+                "post",
+                space,
+                from,
+                slug,
+                crate::content_references::ReferenceState::Trashed,
+            )
+            .await?
+        {
+            let result = sqlx::query(sq(
+                "UPDATE content_references SET category=$1 WHERE key=$2 AND state=1",
+            ))
+            .bind(to)
+            .bind(&reference.key)
+            .execute(&mut *conn)
+            .await?;
+            if result.rows_affected() != 1 {
+                return Err(DocumentError::Storage(anyhow::anyhow!(
+                    "Trash reference changed during category move"
+                )));
+            }
+        }
+    }
+    let categories: Vec<String> = sqlx::query_scalar(sq(
+        "SELECT DISTINCT category FROM post_published_sources WHERE space=$1",
+    ))
+    .bind(space)
+    .fetch_all(&mut *conn)
+    .await?;
+    let from_key = portable_key(from);
+    for category in categories {
+        if category != from && portable_key(&category) != from_key {
+            continue;
+        }
+        let sources: Vec<(String, String, String)> = sqlx::query_as(sq(
+            "SELECT post_id,slug,input_json FROM post_published_sources WHERE space=$1 AND category=$2",
+        ))
+        .bind(space)
+        .bind(category)
+        .fetch_all(&mut *conn)
+        .await?;
+        for (post, slug, json) in sources {
+            let json = published_input_at(
+                &json,
+                &PostLocation {
+                    space: space.into(),
+                    category: to.into(),
+                    slug,
+                },
+            )?;
+            sqlx::query(sq(
+                "UPDATE post_published_sources SET category=$1,input_json=$2 WHERE post_id=$3",
+            ))
+            .bind(to)
+            .bind(json)
+            .bind(post)
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
+    for (category, slug, post) in reservations {
+        let owns_destination: bool = sqlx::query_scalar(sq(
+            "WITH destination AS (SELECT $1 AS post_id,$2 AS space,$3 AS category,$4 AS slug)
+ SELECT EXISTS(SELECT 1 FROM post_document_heads h CROSS JOIN destination d WHERE h.post_id=d.post_id AND h.space=d.space AND h.category=d.category AND h.slug=d.slug)
+ OR EXISTS(SELECT 1 FROM post_published_sources s CROSS JOIN destination d WHERE s.post_id=d.post_id AND s.space=d.space AND s.category=d.category AND s.slug=d.slug)",
+        ))
+        .bind(&post)
+        .bind(space)
+        .bind(to)
+        .bind(&slug)
+        .fetch_one(&mut *conn)
+        .await?;
+        if owns_destination {
+            sqlx::query(sq(
+                "INSERT INTO post_route_reservations(space,category,slug,post_id,category_key,slug_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(space,category,slug) DO NOTHING",
+            )).bind(space).bind(to).bind(&slug).bind(&post).bind(portable_key(to)).bind(portable_key(&slug)).execute(&mut *conn).await?;
+            sqlx::query(sq("DELETE FROM post_route_reservations WHERE space=$1 AND category=$2 AND slug=$3 AND post_id=$4"))
+                .bind(space).bind(category).bind(slug).bind(post).execute(&mut *conn).await?;
+        }
+    }
+    Ok(heads.len() as u64)
+}
+
+/// Active editor slugs in a category, including records with no content file.
+/// The caller holds the content-write transaction for relocation.
+pub async fn active_heads_in_category_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(sq(
+        "SELECT slug FROM post_document_heads WHERE space=$1 AND (category_key=$2 OR category=$3) AND deleted_at IS NULL ORDER BY slug",
+    )).bind(space).bind(portable_key(category)).bind(category).fetch_all(conn).await
+}
+
+/// Exact active-head file state; the caller holds current content-write authority.
+pub async fn read_move_file_state_in(
+    conn: &mut Connection,
+    from: &PostLocation,
+) -> Result<Option<(Option<i64>, bool)>, sqlx::Error> {
+    sqlx::query_as(sq(
+        "SELECT live_version,file_removed FROM post_document_heads WHERE space=$1 AND category=$2 AND slug=$3 AND deleted_at IS NULL",
+    )).bind(&from.space).bind(&from.category).bind(&from.slug).fetch_optional(conn).await
+}
+
+/// Retain all indexed fields when moving a source that has no file.
+/// The caller holds current content-write authority for this address.
+pub async fn read_move_row_in(
+    conn: &mut Connection,
+    from: &PostLocation,
+) -> Result<PostRow, sqlx::Error> {
+    sqlx::query_as(sq(
+        "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&from.space)
+    .bind(&from.category)
+    .bind(&from.slug)
+    .fetch_one(conn)
+    .await
+}
+
+/// Draft source supplies a fileless move's response without replacing its index.
+/// The caller holds current content-write authority for this address.
+pub async fn read_move_draft_source_in(
+    conn: &mut Connection,
+    from: &PostLocation,
+) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar(sq(
+        "SELECT r.raw_post FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.draft_revision WHERE h.space=$1 AND h.category=$2 AND h.slug=$3 AND h.deleted_at IS NULL",
+    )).bind(&from.space).bind(&from.category).bind(&from.slug).fetch_one(conn).await
+}
+
 pub(crate) async fn guard_category_in(
     conn: &mut Connection,
     space: &str,
     category: &str,
 ) -> Result<(), sqlx::Error> {
-    let n: i64 = sqlx::query_scalar(sq("WITH requested AS (SELECT $1 AS space,$2 AS category,$3 AS category_key)
- SELECT COUNT(*) FROM (
- SELECT h.post_id FROM requested q CROSS JOIN post_document_heads h WHERE h.space=q.space AND (h.category_key=q.category_key OR h.category=q.category)
- UNION SELECT r.post_id FROM requested q CROSS JOIN post_route_reservations r WHERE r.space=q.space AND (r.category_key=q.category_key OR r.category=q.category)
- ) managed"))
-        .bind(space).bind(category).bind(portable_key(category)).fetch_one(conn).await?;
-    if n != 0 {
+    if category_is_publishing_in(conn, space, category).await? {
         return Err(sqlx::Error::Protocol(
-            "Managed posts require individual document moves".into(),
+            "A post in this category is being published. Try again in a moment.".into(),
         ));
     }
     Ok(())
 }
 
-/// Publication alone replaces the disposable metadata row from its exact captured source.
+async fn category_is_publishing_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar(sq("WITH requested AS (SELECT $1 AS space,$2 AS category,$3 AS category_key)
+ SELECT COUNT(*) FROM publication_operations o JOIN post_publication_resources resource ON resource.id=o.resource_id
+ WHERE o.resource_kind='post' AND o.status IN ('queued','building') AND resource.post_id IN (
+ SELECT h.post_id FROM requested q CROSS JOIN post_document_heads h WHERE h.space=q.space AND (h.category_key=q.category_key OR h.category=q.category)
+ UNION SELECT r.post_id FROM requested q CROSS JOIN post_route_reservations r WHERE r.space=q.space AND (r.category_key=q.category_key OR r.category=q.category)
+ )"))
+        .bind(space).bind(category).bind(portable_key(category)).fetch_one(conn).await?;
+    Ok(n != 0)
+}
+
+pub(crate) async fn category_has_heads_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM post_document_heads WHERE space=$1 AND (category_key=$2 OR category=$3)",
+    )).bind(space).bind(portable_key(category)).bind(category).fetch_one(conn).await?;
+    Ok(n != 0)
+}
+
+/// Publication indexes captured source while preserving address-bound access identity.
 pub(crate) async fn index_published_in(
     conn: &mut Connection,
-    input: &sakka_content::content::published_inputs::PublishedPostInput,
+    input: &PublishedPostInput,
 ) -> anyhow::Result<()> {
     input.validate()?;
     let owner: Option<i64> = sqlx::query_scalar(sq(
@@ -72,14 +400,36 @@ pub(crate) async fn index_published_in(
                 &input.location.slug,
             )
         {
-            sqlx::query(sq(
-                "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+            if managed_at_in(conn, &space, &category, &slug)
+                .await?
+                .as_deref()
+                != Some(input.post_id.as_str())
+            {
+                continue;
+            }
+            let old_row: Option<PostRow> = sqlx::query_as(sq(
+                "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
             ))
-            .bind(space)
-            .bind(category)
-            .bind(slug)
-            .execute(&mut *conn)
+            .bind(&space)
+            .bind(&category)
+            .bind(&slug)
+            .fetch_optional(&mut *conn)
             .await?;
+            let target: Option<String> = sqlx::query_scalar(sq(
+                "SELECT slug FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+            ))
+            .bind(&input.location.space)
+            .bind(&input.location.category)
+            .bind(&input.location.slug)
+            .fetch_optional(&mut *conn)
+            .await?;
+            if let Some(mut row) = old_row.filter(|_| target.is_none()) {
+                row.space = input.location.space.clone();
+                row.category = input.location.category.clone();
+                row.slug = input.location.slug.clone();
+                crate::posts::mutations::relocate_row_in(conn, &space, &category, &slug, &row)
+                    .await?;
+            }
         }
     }
     let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(input.envelope.raw())?;

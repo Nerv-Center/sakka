@@ -17,9 +17,8 @@ async fn held_totp_verify_cannot_claim_code_or_session_after_wan_deny() {
     )
     .await
     .unwrap();
-    let encoded = match Secret::Raw(vec![0x65; 20]).to_encoded() {
-        Secret::Encoded(value) => value,
-        _ => unreachable!(),
+    let Secret::Encoded(encoded) = Secret::Raw(vec![0x65; 20]).to_encoded() else {
+        unreachable!()
     };
     sakka_db::totp::set_secret(&pool, user_id, &encoded)
         .await

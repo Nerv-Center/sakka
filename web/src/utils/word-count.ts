@@ -1,3 +1,5 @@
+import { diffLines } from './line-diff'
+
 /**
  * Count words in Typst source text.
  *
@@ -11,7 +13,12 @@
  * only counts tokens that contain at least one Unicode letter or digit.
  */
 export function countWords(text: string): number {
-  if (!text) return 0
+  return words(text).length
+}
+
+/** The words of Typst source text, in order, as `countWords` counts them. */
+export function words(text: string): string[] {
+  if (!text) return []
 
   let stripped = text
 
@@ -23,6 +30,10 @@ export function countWords(text: string): number {
 
   // Inline code (` ... `)
   stripped = stripped.replace(/`[^`\n]*`/g, ' ')
+
+  // Import statements (#import "sakka.typ": media) — drop entirely, with a
+  // parenthesised name list that spans lines
+  stripped = stripped.replace(/#import\b[^\n(]*(?:\([^)]*\))?[^\n]*/g, ' ')
 
   // Typst function calls: #func[content], #func(args)[content], #func(args)
   // Match the function name and its immediately-following [..] / (..) blocks.
@@ -39,6 +50,17 @@ export function countWords(text: string): number {
   // Tokenize: a "word" must start with a Unicode letter or digit and may
   // contain internal letters/digits, apostrophes (don't), hyphens
   // (state-of-the-art counts as one), and underscores.
-  const matches = stripped.match(/[\p{L}\p{N}][\p{L}\p{N}'\-_]*/gu)
-  return matches ? matches.length : 0
+  return stripped.match(/[\p{L}\p{N}][\p{L}\p{N}'\-_]*/gu) ?? []
+}
+
+/** A comparison that takes longer than this returns a coarser count, so a large rewrite is counted quickly. */
+const COMPARISON_TIME_LIMIT_MS = 250
+
+/**
+ * How many words `after` adds to `before` and removes from it. Each word is compared as one line, so line breaks
+ * and spacing are not changes. A comparison that hits its time limit counts a coarser, larger change.
+ */
+export function changedWords(before: string, after: string): { added: number; removed: number } {
+  const { lines } = diffLines(words(before).join('\n'), words(after).join('\n'), { timeoutMs: COMPARISON_TIME_LIMIT_MS })
+  return { added: lines.filter(line => line.kind === 'added').length, removed: lines.filter(line => line.kind === 'removed').length }
 }

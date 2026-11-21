@@ -151,6 +151,7 @@ pub fn validate_media_cap(
     let payload_bytes = &wire[..sep_pos];
     let signature_bytes = &wire[sep_pos + 1..];
 
+    #[allow(clippy::unwrap_in_result, reason = "HMAC accepts keys of any length")]
     let mut mac = HmacSha256::new_from_slice(secret).expect("HMAC accepts any key length");
     mac.update(payload_bytes);
     mac.verify_slice(signature_bytes)

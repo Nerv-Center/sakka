@@ -10,9 +10,7 @@ pub(super) enum ManagedWrite {
     Save,
     SaveOnce,
     Restore,
-    Move,
     Tombstone,
-    AcceptProposal,
     Purge,
     Publish,
     Schedule,
@@ -20,13 +18,11 @@ pub(super) enum ManagedWrite {
     Removal,
 }
 
-pub(super) const ALL_WRITES: [ManagedWrite; 11] = [
+pub(super) const ALL_WRITES: [ManagedWrite; 9] = [
     ManagedWrite::Save,
     ManagedWrite::SaveOnce,
     ManagedWrite::Restore,
-    ManagedWrite::Move,
     ManagedWrite::Tombstone,
-    ManagedWrite::AcceptProposal,
     ManagedWrite::Purge,
     ManagedWrite::Publish,
     ManagedWrite::Schedule,
@@ -54,7 +50,6 @@ impl ManagedWrite {
 pub(super) struct Target {
     pub(super) post: String,
     document: DocumentDraft,
-    proposal: String,
 }
 
 impl Target {
@@ -99,7 +94,7 @@ pub(super) async fn prepare(
         p,
         owner.grant(),
         CreateDocumentRequest {
-            slug: slug.into(),
+            slug: Some(slug.into()),
             ..request()
         },
     )
@@ -107,21 +102,11 @@ pub(super) async fn prepare(
     .unwrap();
     let mut changed = created.document.clone();
     changed.body.push_str("Changed\n");
-    let saved = save_document(p, owner.grant(), &created.post_id, "1", changed)
+    let saved = save_document(p, owner.grant(), &created.post_id, "1", changed, None)
         .await
         .unwrap();
     let post = saved.post_id;
-    let mut proposal = String::new();
     match write {
-        ManagedWrite::AcceptProposal => {
-            let external = RAW.replace("Original", "External");
-            let mut tx = crate::content_references::begin_write(p).await.unwrap();
-            proposals::observe_in(&mut tx, &post, &saved.location, &external)
-                .await
-                .unwrap();
-            tx.commit().await.unwrap();
-            proposal = hash(external.as_bytes());
-        }
         ManagedWrite::Purge => {
             tombstone_document(p, owner.grant(), &post, "2")
                 .await
@@ -142,7 +127,6 @@ pub(super) async fn prepare(
     Target {
         post,
         document: saved.document,
-        proposal,
     }
 }
 
@@ -156,30 +140,24 @@ pub(super) async fn run(
     let post = target.post.as_str();
     let request_id = uuid::Uuid::new_v4().to_string();
     match write {
-        ManagedWrite::Save => save_document(p, actor, post, "2", target.document.clone())
+        ManagedWrite::Save => save_document(p, actor, post, "2", target.document.clone(), None)
             .await
             .map(drop),
-        ManagedWrite::SaveOnce => {
-            save_document_once(p, actor, post, "2", &request_id, target.document.clone())
-                .await
-                .map(drop)
-        }
+        ManagedWrite::SaveOnce => save_document_once(
+            p,
+            actor,
+            post,
+            "2",
+            &request_id,
+            target.document.clone(),
+            SaveMode::default(),
+            None,
+        )
+        .await
+        .map(drop),
         ManagedWrite::Restore => restore_revision(p, actor, post, "2", "1").await.map(drop),
-        ManagedWrite::Move => {
-            let location = PostLocation {
-                space: "news".into(),
-                category: "moved".into(),
-                slug: post.into(),
-            };
-            move_document(p, actor, post, "2", location).await.map(drop)
-        }
         ManagedWrite::Tombstone => tombstone_document(p, actor, post, "2").await,
-        ManagedWrite::AcceptProposal => {
-            accept_external_proposal(p, actor, post, &target.proposal, "2")
-                .await
-                .map(drop)
-        }
-        ManagedWrite::Purge => purge_retained_document(p, actor, post, "2").await,
+        ManagedWrite::Purge => purge_retained_document(p, actor, post, "2").await.map(drop),
         ManagedWrite::Publish => enqueue_post(p, actor, post, "2", &request_id)
             .await
             .map(drop),

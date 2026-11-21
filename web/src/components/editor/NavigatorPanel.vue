@@ -85,8 +85,8 @@ function onPickerSelect(body: string) {
   const route = pendingPickerRoute.value
   pendingPickerRoute.value = null
   if (!route) return
-  // Pass the template body via sessionStorage so EditorPage can pick it up.
-  // This avoids coupling NavigatorPanel to EditorPage's internals.
+  // Pass the template body via sessionStorage; usePostEditor reads it when the
+  // note opens. This avoids coupling NavigatorPanel to the editor's internals.
   if (body) {
     const key = `sakka:template-body:${props.spaceSlug}/${route.category}/${route.slug}`
     sessionStorage.setItem(key, body)

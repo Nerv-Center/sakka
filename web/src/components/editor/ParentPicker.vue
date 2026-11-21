@@ -4,19 +4,32 @@ import { useI18n } from 'vue-i18n'
 import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   spaceSlug:       string
   currentSlug:     string
   currentCategory: string
   parentCategory:  string | null
   parentSlug:      string | null
-}>()
+  /** Only the search field and the list, open on mount with the search focused; the first option clears the parent. Escape emits `close`. */
+  listOnly?:       boolean
+  /** Name and placeholder of the search field. */
+  searchLabel?:    string
+  /** Shown when no post matches the search. */
+  emptyLabel?:     string
+  /** The list-only option that clears the parent. */
+  noneLabel?:      string
+}>(), { listOnly: false })
 
 const emit = defineEmits<{
   'update:parent': [v: { category: string | null; slug: string | null }]
+  close: []
 }>()
 
 const { t } = useI18n()
+const searchText = computed(() => props.searchLabel ?? t('editor.settingsTab.identity.searchParents'))
+const emptyText = computed(() => props.emptyLabel ?? t('editor.settingsTab.identity.noParentCandidates'))
+/** A parent written without its category is in this post's own category. */
+const parentKey = computed(() => props.parentSlug ? `${props.parentCategory ?? props.currentCategory}/${props.parentSlug}` : null)
 const spaceSlugRef = toRef(props, 'spaceSlug')
 const cache = useSpaceNotesCache(spaceSlugRef)
 
@@ -58,15 +71,25 @@ const candidates = computed(() => {
   })
 })
 
-const { listId, listEl, activeIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => candidates.value, p => p.title)
+/** The listed options: in list-only mode a first option that clears the parent, then the candidates. */
+type Entry = { key: string; title: string; category: string | null; slug: string | null }
+const entries = computed<Entry[]>(() => [
+  ...(props.listOnly ? [{ key: '', title: props.noneLabel ?? t('editor.settingsTab.identity.noParent'), category: null, slug: null }] : []),
+  ...candidates.value.map(n => ({ key: `${n.category_slug}/${n.slug}`, title: n.title, category: n.category_slug, slug: n.slug })),
+])
+const isChosen = (entry: Entry) => entry.slug === null ? !parentKey.value : entry.key === parentKey.value
+
+const { listId, listEl, activeIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => entries.value, p => p.title)
 
 function _closeDropdown(restoreFocus = false) {
+  if (props.listOnly) { emit('close'); return }
   dropdownOpen.value = false
   _resetNavigation()
   if (restoreFocus) nextTick(() => triggerEl.value?.focus())
 }
 
 function _handleFocusOut(event: FocusEvent) {
+  if (props.listOnly) return
   if (!rootEl.value?.contains(event.relatedTarget as Node | null)) _closeDropdown()
 }
 
@@ -75,8 +98,8 @@ function _handleKey(event: KeyboardEvent) {
   if (_handleNavigation(event, true)) return
   if (event.key === 'Enter') {
     event.preventDefault()
-    const parent = candidates.value[activeIndex.value]
-    if (parent) selectParent(parent.category_slug, parent.slug)
+    const parent = entries.value[activeIndex.value]
+    if (parent) selectParent(parent.category, parent.slug)
   } else if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
@@ -102,9 +125,9 @@ async function toggleDropdown() {
   searchEl.value?.focus()
 }
 
-function selectParent(category: string, slug: string) {
+function selectParent(category: string | null, slug: string | null) {
   emit('update:parent', { category, slug })
-  _closeDropdown(true)
+  if (!props.listOnly) _closeDropdown(true)
 }
 
 function clearParent() {
@@ -113,7 +136,7 @@ function clearParent() {
 }
 
 function handleClickOutside(e: MouseEvent) {
-  if (!dropdownOpen.value) return
+  if (!dropdownOpen.value || props.listOnly) return
   if (rootEl.value && !rootEl.value.contains(e.target as Node)) {
     _closeDropdown()
   }
@@ -121,6 +144,7 @@ function handleClickOutside(e: MouseEvent) {
 
 onMounted(() => {
   document.addEventListener('mousedown', handleClickOutside)
+  if (props.listOnly) void toggleDropdown()
 })
 
 onBeforeUnmount(() => {
@@ -129,8 +153,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="parent-picker" @focusout="_handleFocusOut">
-    <template v-if="parentSlug && currentParentPost">
+  <div ref="rootEl" class="parent-picker" :class="{ 'list-only': listOnly }" @focusout="_handleFocusOut">
+    <template v-if="listOnly"></template>
+    <template v-else-if="parentSlug && currentParentPost">
       <span data-testid="parent-picker-chip" class="chip">
         {{ currentParentPost.title }}
         <button
@@ -168,30 +193,30 @@ onBeforeUnmount(() => {
       <input
         ref="searchEl"
         v-model="search" role="combobox" aria-autocomplete="list" autocomplete="off"
-        :aria-label="t('editor.settingsTab.identity.searchParents')"
+        :aria-label="searchText"
         :aria-expanded="dropdownOpen" :aria-controls="listId" :aria-activedescendant="activeId"
-        :placeholder="t('editor.settingsTab.identity.searchParents')"
+        :placeholder="searchText"
         class="search-input"
         @keydown="_handleKey"
       />
-      <ul ref="listEl" :id="listId" class="options" role="listbox" :aria-label="t('editor.settingsTab.identity.searchParents')">
+      <ul ref="listEl" :id="listId" class="options" role="listbox" :aria-label="searchText">
         <li
-          v-for="(opt, index) in candidates"
-          :id="optionId(index)" role="option" :aria-selected="opt.slug === parentSlug && opt.category_slug === parentCategory"
+          v-for="(opt, index) in entries"
+          :id="optionId(index)" role="option" :aria-selected="isChosen(opt)"
           :class="{ highlighted: index === activeIndex }"
           @mousemove="activeIndex = index"
           @mousedown.prevent
-          :key="`${opt.category_slug}/${opt.slug}`"
-          :data-testid="`parent-picker-option-${opt.slug}`"
+          :key="opt.key"
+          :data-testid="`parent-picker-option-${opt.slug ?? 'none'}`"
           class="option"
-          @click="selectParent(opt.category_slug, opt.slug)"
+          @click="selectParent(opt.category, opt.slug)"
         >
           <span class="option-title">{{ opt.title }}</span>
-          <span class="option-path">{{ opt.category_slug }} / {{ opt.slug }}</span>
+          <span v-if="opt.slug" class="option-path">{{ opt.category }} / {{ opt.slug }}</span>
         </li>
       </ul>
       <p v-if="candidates.length === 0" class="option-empty" role="status">
-        {{ t('editor.settingsTab.identity.noParentCandidates') }}
+        {{ emptyText }}
       </p>
     </div>
   </div>
@@ -230,6 +255,8 @@ onBeforeUnmount(() => {
   border-radius: 4px; padding: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);
   margin-top: 4px;
 }
+.list-only .dropdown { position: static; flex: 1 1 100%; margin-top: 0; box-shadow: none; }
+@media (max-width: 700px) { .list-only .option, .list-only .search-input { min-height: 44px; box-sizing: border-box; } .list-only .option { justify-content: center; } }
 .search-input {
   width: 100%; padding: 4px 8px; font-size: 13px;
   border: 1px solid var(--admin-border); border-radius: 3px;

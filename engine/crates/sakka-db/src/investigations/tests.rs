@@ -177,7 +177,7 @@ async fn original_media_and_space_visibility_changes_end_grants_atomically() {
         .execute(&pool)
         .await
         .unwrap();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let grant = create(&pool, request(actor, now), now).await.unwrap();
     sqlx::query("UPDATE spaces SET visibility='public' WHERE slug='vault'")
         .execute(&pool)
@@ -213,7 +213,7 @@ async fn content_change_rolls_back_if_its_end_event_cannot_be_saved() {
     let (pool, actor) = fixture().await;
     sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('vault','general','secret','Original','2026-01-01',1)").execute(&pool).await.unwrap();
     let original = revision(&pool, "post:vault/general/secret").await.unwrap();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let grant = create(&pool, request(actor, now), now).await.unwrap();
     reject_events(&pool).await;
     assert!(

@@ -1,16 +1,20 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { openGate } from '../../composables/visual-post/session-gate'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { EditorView } from '@codemirror/view'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { createRecoveryStore } from '../../editor/visual/recovery'
 import { useVisualPostDocument } from '../../composables/useVisualPostDocument'
 import { documentFixture, postFixture, memoryStorage, ids } from '../../composables/visual-post/test-fixtures'
 import ManagedSourceEditor from './ManagedSourceEditor.vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 function mountSource(session: ReturnType<typeof createSourceSession>) {
-  const wrapper = mount(ManagedSourceEditor, { props: { session, active: true, space: 'blog', category: 'journal', slug: 'a-story' }, attachTo: document.body })
+  const wrapper = mount(ManagedSourceEditor, { props: { session, active: true, lsp: { enabled: false, projectRootUri: '', space: 'blog', documentPath: 'content/blog/journal/a-story.typ' } }, attachTo: document.body })
   wrappers.push(wrapper)
   const view = EditorView.findFromDOM(wrapper.element.querySelector('.cm-content')!)!
   return { wrapper, view }
@@ -20,7 +24,7 @@ function compose(view: EditorView, type: 'compositionstart' | 'compositionend') 
 }
 it('waits for canonical composition after native compositionend before Save and a visual edit', async () => {
   const transport = vi.fn(async flight => postFixture(flight.requested.document, '2'))
-  const owner = await useVisualPostDocument({ userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(documentFixture('a')), recovery: createRecoveryStore(memoryStorage()), transport })
+  const owner = await useVisualPostDocument({ gate: openGate, editSession: 'test-session', userId: '7', space: 'blog', target: { kind: 'post', postId: ids.post }, initial: postFixture(documentFixture('a')), recovery: createRecoveryStore(memoryStorage()), transport })
   const { wrapper, view } = mountSource(owner.session)
   compose(view, 'compositionstart')
   view.dispatch({ changes: { from: 0, insert: 'に' }, userEvent: 'input.type.compose' })

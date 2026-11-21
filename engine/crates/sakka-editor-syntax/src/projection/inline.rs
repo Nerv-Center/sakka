@@ -129,7 +129,9 @@ impl<'a> InlineBuilder<'a> {
         }
         let range = ByteRange { from, to };
         match node.kind() {
-            K::Text => {
+            // A typed apostrophe or quote is its own source text; Typst only
+            // chooses its curly form when rendering.
+            K::Text | K::SmartQuote => {
                 self.literal = true;
                 self.text(&self.source[from..to], range, MapKind::Identity, marks);
             }
@@ -149,7 +151,11 @@ impl<'a> InlineBuilder<'a> {
             K::Escape => {
                 self.literal = true;
                 self.text(
-                    &node.cast::<ast::Escape>().unwrap().get().to_string(),
+                    &node
+                        .cast::<ast::Escape>()
+                        .expect("an Escape node casts to ast::Escape")
+                        .get()
+                        .to_string(),
                     range,
                     MapKind::Escape,
                     marks,
@@ -158,7 +164,11 @@ impl<'a> InlineBuilder<'a> {
             K::Shorthand => {
                 self.literal = true;
                 self.text(
-                    &node.cast::<ast::Shorthand>().unwrap().get().to_string(),
+                    &node
+                        .cast::<ast::Shorthand>()
+                        .expect("a Shorthand node casts to ast::Shorthand")
+                        .get()
+                        .to_string(),
                     range,
                     MapKind::Escape,
                     marks,
@@ -171,9 +181,13 @@ impl<'a> InlineBuilder<'a> {
             }
             K::Strong | K::Emph => {
                 let body = if node.kind() == K::Strong {
-                    node.cast::<ast::Strong>().unwrap().body()
+                    node.cast::<ast::Strong>()
+                        .expect("a Strong node casts to ast::Strong")
+                        .body()
                 } else {
-                    node.cast::<ast::Emph>().unwrap().body()
+                    node.cast::<ast::Emph>()
+                        .expect("an Emph node casts to ast::Emph")
+                        .body()
                 };
                 self.marked(
                     node,
@@ -234,7 +248,7 @@ impl<'a> InlineBuilder<'a> {
                 if call_name(node) == Some("linebreak")
                     && node
                         .cast::<ast::FuncCall>()
-                        .unwrap()
+                        .expect("call_name matched, so the node is a function call")
                         .args()
                         .items()
                         .next()
@@ -266,7 +280,6 @@ impl<'a> InlineBuilder<'a> {
             _ => self.opaque(from, to),
         }
     }
-    #[allow(clippy::too_many_arguments)]
     fn marked(
         &mut self,
         node: &SyntaxNode,
@@ -304,7 +317,7 @@ impl<'a> InlineBuilder<'a> {
             content_range: content,
             href,
         });
-        if body.len() == 0 {
+        if body.is_empty() {
             self.literal = true;
             self.text("", ByteRange { from, to: from }, MapKind::Identity, &next);
         } else {

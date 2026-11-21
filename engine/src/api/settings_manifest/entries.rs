@@ -836,6 +836,16 @@ pub static MANIFEST: &[SettingDef] = &[
         store: Store::UserPref,
         ..BASE
     },
+    SettingDef {
+        key: "paste-mode",
+        scope: SettingScope::User,
+        section: "editor",
+        ty: SettingType::Enum {
+            allowed: &["formatted", "plain"],
+        },
+        store: Store::UserPref,
+        ..BASE
+    },
     // --- accessibility ---
     SettingDef {
         key: "tab-moves-focus",

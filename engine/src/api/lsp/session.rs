@@ -31,17 +31,14 @@ pub(super) async fn proxy_lsp(
 ) {
     let cancel = CancelSignal::default();
     let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
-    let (modules, permit) = match tokio::time::timeout(
+    let Ok(Ok((modules, permit))) = tokio::time::timeout(
         transport::INITIALIZE_TIMEOUT,
         capture_sources(project, &pool, &scope, permit),
     )
     .await
-    {
-        Ok(Ok(snapshot)) => snapshot,
-        _ => {
-            close(&mut socket, "Language server is unavailable").await;
-            return;
-        }
+    else {
+        close(&mut socket, "Language server is unavailable").await;
+        return;
     };
     let initialized = Arc::new(AtomicBool::new(false));
     let (input, reader) = mpsc::channel(transport::QUEUE_MESSAGES);
@@ -66,12 +63,9 @@ pub(super) async fn proxy_lsp(
         }
         result
     });
-    let ready = match tokio::time::timeout(transport::INITIALIZE_TIMEOUT, receive).await {
-        Ok(Ok(ready)) => ready,
-        _ => {
-            close(&mut socket, "Language server is unavailable").await;
-            return;
-        }
+    let Ok(Ok(ready)) = tokio::time::timeout(transport::INITIALIZE_TIMEOUT, receive).await else {
+        close(&mut socket, "Language server is unavailable").await;
+        return;
     };
     let workspace = match VirtualWorkspace::new(root, ready.workspace.clone(), ready.modules) {
         Ok(workspace) => workspace,

@@ -16,7 +16,7 @@ async fn activated_owned_exports_roll_back_when_recovery_commit_fails() {
     generation.publish().unwrap();
     let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
     crate::mutation_store::test_support::fail_file_commits(&pool).await;
-    let result = reconcile(&pool, &next, tmp.path()).await;
+    let result = reconcile(&pool, &next, tmp.path(), &mut Vec::new()).await;
     let mirror = tmp.path().join(format!(
         "content/game/_pages/{}.json",
         snapshots.pages[0].key.as_str()
@@ -38,7 +38,9 @@ async fn activated_owned_exports_roll_back_when_recovery_commit_fails() {
         .execute(&pool)
         .await
         .unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert!(mirror.exists());
 }
 use sakka_content::{
@@ -101,7 +103,9 @@ async fn activated_owned_page_exports_captured_revision_and_recovers_after_resta
     std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
     generation.publish().unwrap();
     let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     let export: SpacePageExport = serde_json::from_slice(
         &std::fs::read(tmp.path().join(format!(
             "content/game/_pages/{}.json",
@@ -121,7 +125,9 @@ async fn activated_owned_page_exports_captured_revision_and_recovers_after_resta
             .title,
         "New draft"
     );
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         publications::get(&pool, &op.id)
             .await
@@ -153,7 +159,11 @@ async fn owned_export_conflict_is_recoverable_and_never_overwrites_user_file() {
     std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
     generation.publish().unwrap();
     let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-    assert!(reconcile(&pool, &next, tmp.path()).await.is_err());
+    assert!(
+        reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+            .await
+            .is_err()
+    );
     assert_eq!(std::fs::read_to_string(&destination).unwrap(), "user data");
     assert_eq!(
         publications::get(&pool, &op.id)
@@ -164,7 +174,9 @@ async fn owned_export_conflict_is_recoverable_and_never_overwrites_user_file() {
         "building"
     );
     std::fs::remove_file(destination).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     assert_eq!(
         publications::get(&pool, &op.id)
             .await
@@ -269,7 +281,9 @@ async fn portal_receipt_recovers_the_captured_reference_metadata() {
     std::fs::write(stage.path().join("index.html"), "Captured").unwrap();
     stage.publish().unwrap();
     let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    reconcile(&pool, &next, tmp.path(), &mut Vec::new())
+        .await
+        .unwrap();
     let export: PortalExport = serde_json::from_slice(
         &std::fs::read(tmp.path().join("content/news/_portal.json")).unwrap(),
     )

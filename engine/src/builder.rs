@@ -11,7 +11,7 @@ mod markup;
 mod og_images;
 mod pipeline;
 #[cfg(feature = "serve")]
-mod publications;
+pub(crate) mod publications;
 #[cfg(feature = "serve")]
 mod queue;
 mod render;
@@ -29,7 +29,8 @@ pub use pipeline::build;
 #[cfg(feature = "serve")]
 pub use queue::BuildQueue;
 
-#[cfg(all(test, feature = "serve"))]
+#[cfg(test)]
+#[cfg(feature = "serve")]
 mod tests;
 
 /// Standalone page data passed from the async build layer.

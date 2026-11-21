@@ -33,7 +33,6 @@ pub async fn begin_operator_write(
 
 impl PageWrite {
     /// Insert a legacy block or code page while operator authority is held.
-    #[allow(clippy::too_many_arguments)]
     pub async fn create(
         &mut self,
         slug: &str,
@@ -70,7 +69,6 @@ impl PageWrite {
     }
 
     /// Update a legacy page while operator authority is held.
-    #[allow(clippy::too_many_arguments)]
     pub async fn update(
         &mut self,
         slug: &str,
@@ -224,7 +222,6 @@ pub async fn list_full(pool: &Pool) -> Result<Vec<Page>, sqlx::Error> {
     Ok(pages)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn create(
     pool: &Pool,
     slug: &str,
@@ -245,7 +242,6 @@ pub async fn create(
     Ok(id)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn create_in(
     tx: &mut sqlx::Transaction<'_, Db>,
     slug: &str,
@@ -257,7 +253,7 @@ async fn create_in(
     nav_order: i32,
     template: Option<&str>,
 ) -> Result<i64, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let row = sqlx::query_scalar::<_, i64>(
         crate::sq("INSERT INTO pages (slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -294,7 +290,6 @@ pub async fn update(
     Ok(updated)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn update_in(
     tx: &mut sqlx::Transaction<'_, Db>,
     slug: &str,
@@ -305,7 +300,7 @@ async fn update_in(
     in_nav: bool,
     nav_order: i32,
 ) -> Result<bool, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let result = sqlx::query(crate::sq(
         "UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
             in_nav = $5, nav_order = $6, updated_at = $7

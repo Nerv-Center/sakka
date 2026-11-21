@@ -16,21 +16,30 @@ const props = withDefaults(defineProps<{
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
+  /** Id of the visible label; the dropdown is announced as that label, then the chosen licence. */
+  ariaLabelledby?: string
+  /** Offer a button that clears the licence back to the empty option. */
+  clearable?: boolean
+  /** Stretch the dropdown to the width of its container. */
+  fullWidth?: boolean
 }>(), {
   size: 'small',
   placeholder: 'None',
   disabled: false,
+  clearable: true,
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+/** A licence outside the presets is listed under its own text, after the empty option, so it shows as chosen. */
 const options = computed(() => [
   {
     name: props.placeholder,
     slug: '',
   },
+  ...(props.modelValue && !LICENSE_OPTIONS.some(o => o.slug === props.modelValue) ? [{ name: props.modelValue, slug: props.modelValue }] : []),
   ...LICENSE_OPTIONS.filter(o => o.slug !== ''),
 ])
 
@@ -42,7 +51,7 @@ const description = computed(() => {
 
 const isCustom = computed(() => {
   if (!props.modelValue) return false
-  return !options.value.some(o => o.slug === props.modelValue)
+  return !LICENSE_OPTIONS.some(o => o.slug === props.modelValue)
 })
 
 function handleSelect(val: string) {
@@ -61,6 +70,9 @@ function handleSelect(val: string) {
       :aria-describedby="ariaDescribedby"
       :aria-busy="ariaBusy"
       :aria-invalid="ariaInvalid"
+      :aria-labelledby="ariaLabelledby"
+      :clearable="clearable"
+      :full-width="fullWidth"
       @update:model-value="handleSelect($event as string)"
     />
 

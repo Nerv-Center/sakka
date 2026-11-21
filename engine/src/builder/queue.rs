@@ -6,10 +6,12 @@ use crate::builder::{BuildOperation, jobs::Jobs};
 use crate::builder::{pipeline, publications};
 use anyhow::Result;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::oneshot;
 
 type Completion = std::result::Result<BuildReport, String>;
+
+pub(crate) const BUILD_ATTEMPTS: u32 = 3;
 
 #[derive(Default)]
 struct Requests {
@@ -55,6 +57,9 @@ pub struct BuildQueue {
     output_dir: PathBuf,
     pool: sakka_db::Pool,
     requests: Mutex<Requests>,
+    commits: OnceLock<sakka_git::CommitQueue>,
+    #[cfg(test)]
+    attempts: std::sync::atomic::AtomicU32,
 }
 
 impl BuildQueue {
@@ -64,11 +69,23 @@ impl BuildQueue {
             output_dir,
             pool,
             requests: Mutex::new(Requests::default()),
+            commits: OnceLock::new(),
+            #[cfg(test)]
+            attempts: std::sync::atomic::AtomicU32::new(0),
         })
     }
 
+    /// Attach the source commit queue once; later calls retain the first queue.
+    pub fn set_commits(&self, commits: sakka_git::CommitQueue) {
+        let _ = self.commits.set(commits);
+    }
+
     fn request(self: &Arc<Self>) -> oneshot::Receiver<Completion> {
-        let (rx, start) = self.requests.lock().unwrap().enqueue();
+        let (rx, start) = self
+            .requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .enqueue();
         self.start_worker(start);
         rx
     }
@@ -82,7 +99,10 @@ impl BuildQueue {
             let monitor = Arc::clone(self);
             tokio::spawn(async move {
                 if let Err(error) = handle.await {
-                    let mut requests = monitor.requests.lock().unwrap();
+                    let mut requests = monitor
+                        .requests
+                        .lock()
+                        .expect("build queue requests poisoned");
                     let through = requests.next;
                     requests.complete(through, Err(format!("Build worker failed: {error}")));
                 }
@@ -93,7 +113,11 @@ impl BuildQueue {
     /// Accept a manual rebuild without waiting for the writer or rendering.
     /// Capacity is checked before adding any work to the queue.
     pub fn start_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
-        let mut requests = self.requests.lock().unwrap();
+        let mut requests = self.requests.lock().expect("build queue requests poisoned");
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a u64 counter that grows by one per build request cannot reach its maximum"
+        )]
         let ticket = requests
             .next
             .checked_add(1)
@@ -109,7 +133,11 @@ impl BuildQueue {
     /// track its result for `operation` when there is room. The rebuild is
     /// requested either way; `None` means its result is not tracked.
     pub fn build_background_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
-        let mut requests = self.requests.lock().unwrap();
+        let mut requests = self.requests.lock().expect("build queue requests poisoned");
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a u64 counter that grows by one per build request cannot reach its maximum"
+        )]
         let ticket = requests
             .next
             .checked_add(1)
@@ -122,7 +150,11 @@ impl BuildQueue {
     }
 
     pub fn operation(&self, id: &str) -> Option<BuildOperation> {
-        self.requests.lock().unwrap().jobs.get(id)
+        self.requests
+            .lock()
+            .expect("build queue requests poisoned")
+            .jobs
+            .get(id)
     }
 
     /// How many builds have been requested since the queue was created,
@@ -132,30 +164,63 @@ impl BuildQueue {
         self.requests.lock().unwrap().next
     }
 
+    #[cfg(test)]
+    pub(crate) fn attempts(&self) -> u32 {
+        self.attempts.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     async fn run(self: Arc<Self>) {
         loop {
-            // Waiting for another process must happen before the ticket snapshot
-            // and all source/DB reads. Requests received while waiting are covered.
-            let generation = pipeline::begin(self.output_dir.clone()).await;
-            let began = generation.is_ok();
-            let before = sakka_db::publications::next_queued_id(&self.pool)
-                .await
-                .ok()
-                .flatten();
-            let through = {
-                let mut requests = self.requests.lock().unwrap();
-                let through = requests.next;
-                requests.jobs.building(through);
-                through
-            };
-            let result = match generation {
-                Ok(generation) => {
-                    publications::build(self.project_dir.clone(), generation, self.pool.clone())
+            let mut attempt = 1;
+            let (began, before, through, result) = loop {
+                #[cfg(test)]
+                self.attempts
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                // Waiting for another process must happen before the ticket snapshot
+                // and all source/DB reads. Requests received while waiting are covered.
+                let generation = pipeline::begin(self.output_dir.clone()).await;
+                let began = generation.is_ok();
+                let before = sakka_db::publications::next_queued_id(&self.pool)
+                    .await
+                    .ok()
+                    .flatten();
+                let through = {
+                    let mut requests = self.requests.lock().expect("build queue requests poisoned");
+                    let through = requests.next;
+                    requests.jobs.building(through);
+                    through
+                };
+                let mut succeeded = Vec::new();
+                let result = match generation {
+                    Ok(generation) => {
+                        publications::build(
+                            self.project_dir.clone(),
+                            generation,
+                            self.pool.clone(),
+                            &mut succeeded,
+                            attempt == BUILD_ATTEMPTS,
+                        )
                         .await
+                    }
+                    Err(error) => Err(error),
+                };
+                publications::commits::commit_succeeded(self.commits.get(), &self.pool, &succeeded)
+                    .await;
+                if result
+                    .as_ref()
+                    .is_err_and(sakka_db::build_revision::public_input_changed)
+                    && attempt < BUILD_ATTEMPTS
+                {
+                    tracing::info!(
+                        attempt = attempt + 1,
+                        "Public content changed during the build; building again"
+                    );
+                    attempt += 1;
+                    continue;
                 }
-                Err(error) => Err(error),
-            }
-            .map_err(|error| format!("{error:#}"));
+                break (began, before, through, result);
+            };
+            let result = result.map_err(|error| format!("{error:#}"));
             // Accepted jobs from a previous process have no in-memory waiter.
             // Drain them too, without opening a second concurrent worker.
             let queued = if began {
@@ -171,7 +236,7 @@ impl BuildQueue {
             } else {
                 false
             };
-            let mut requests = self.requests.lock().unwrap();
+            let mut requests = self.requests.lock().expect("build queue requests poisoned");
             let more = requests.complete(through, result);
             requests.running = more || queued;
             if !requests.running {

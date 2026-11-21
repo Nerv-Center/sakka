@@ -61,12 +61,12 @@ test('visual typing advances immediately through delayed real parser replies', a
   expect(result.cancelled).toMatchObject({ kind: 'rejected', code: 'stale_revision' })
   expect(result.after).toEqual(result.before)
   const immediate = await page.evaluate(() => (window as any).syntaxProof.snapshot())
-  expect(immediate.body).toBe('Hello\\#😀\\!')
+  expect(immediate.body).toBe('Hello\\#😀!')
   expect(immediate.revision).toBe(3)
   expect(immediate.latest.revision).toBe(0)
   expect(immediate.visual.revision).toBe(3)
   expect(immediate.visualCursor).toBe(9)
-  expect(immediate.selection).toMatchObject({ anchor: 13, head: 13 })
+  expect(immediate.selection).toMatchObject({ anchor: 12, head: 12 })
   await expect(page.getByLabel('Visual projection')).toHaveText('Hello#😀!')
   await expect.poll(async () => (await page.evaluate(() => (window as any).syntaxProof.snapshot())).latest.revision).toBe(3)
   await page.waitForTimeout(800)
@@ -87,7 +87,8 @@ test('raw Unicode and mixed separators survive the real worker; large source fal
   expect(large.byteLength).toBe(4 * 1024 * 1024)
 })
 
-test('parser proof measures desktop budgets on representative source', async ({ page }, testInfo) => {
+// Tagged @timing: scripts/_editor_browser.py runs these budgets after the other tests, with one worker.
+test('parser proof measures desktop budgets on representative source', { tag: '@timing' }, async ({ page }, testInfo) => {
   const result = await page.evaluate(() => (window as any).syntaxProof.benchmark(100 * 1024, 30))
   const p95 = (values: number[]) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1]!
   const environment = await page.evaluate(() => ({ userAgent: navigator.userAgent, cores: navigator.hardwareConcurrency }))
@@ -200,8 +201,9 @@ test('reopening ordinary prose does not retain two syntax trees', async ({ page 
   expect(snapshot.metrics.every((metric: { wasmBytes: number }) => metric.wasmBytes <= 48 * 1024 * 1024)).toBe(true)
 })
 
+// Tagged @timing: scripts/_editor_browser.py runs these budgets after the other tests, with one worker.
 for (const rate of [1, 4]) {
-  test('actual source typing reaches the next frame within budget at ' + rate + 'x', async ({ page }, testInfo) => {
+  test('actual source typing reaches the next frame within budget at ' + rate + 'x', { tag: '@timing' }, async ({ page }, testInfo) => {
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Emulation.setCPUThrottlingRate', { rate })
     const text = 'Hello words and source.\n\n'.repeat(4_000)

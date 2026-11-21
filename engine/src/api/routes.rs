@@ -255,7 +255,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         )
         .route(
             "/spaces/{space}/post-documents/resolve/{category}/{slug}",
-            get(crate::api::post_documents::resolve).post(crate::api::post_documents::adopt),
+            get(crate::api::post_documents::resolve).post(crate::api::post_documents::first_save),
         )
         .route(
             "/post-documents/{postId}/location",
@@ -270,16 +270,12 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             post(crate::api::post_documents::publish_post),
         )
         .route(
-            "/post-documents/{postId}/proposals",
-            get(crate::api::post_documents::proposals),
+            "/post-documents/{postId}/unpublish",
+            post(crate::api::post_documents::unpublish_post),
         )
         .route(
-            "/post-documents/{postId}/proposals/{sourceHash}",
-            get(crate::api::post_documents::proposal),
-        )
-        .route(
-            "/post-documents/{postId}/proposals/{sourceHash}/accept",
-            post(crate::api::post_documents::accept_proposal),
+            "/post-documents/{postId}/discard",
+            post(crate::api::post_documents::discard_draft),
         )
         .route(
             "/post-documents/{postId}/export",
@@ -292,6 +288,22 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route(
             "/post-documents/{postId}/history",
             get(crate::api::post_documents::history),
+        )
+        .route(
+            "/post-documents/{postId}/versions",
+            get(crate::api::post_documents::list_versions),
+        )
+        .route(
+            "/post-documents/{postId}/versions/published/{version}",
+            get(crate::api::post_documents::published_version_source),
+        )
+        .route(
+            "/post-documents/{postId}/versions/drafts/{slot}",
+            get(crate::api::post_documents::draft_slot_source),
+        )
+        .route(
+            "/post-documents/{postId}/live",
+            get(crate::api::post_documents::live_comparison),
         )
         .route(
             "/post-documents/{postId}/history/{revision}",

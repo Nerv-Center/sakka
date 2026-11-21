@@ -15,6 +15,7 @@ export type EncodingRecipe = import('./generated').EncodingCatalog['templates'][
 export type PostVisibility = import('./generated').PostInfo['visibility']
 import type {
   UserInfo,
+  PostStatus,
   InvitationListResponse as GenInvitationList,
   UserProfileResponse as GenUserProfile,
 } from './generated'
@@ -162,6 +163,7 @@ export interface ContributorsResponse {
 export interface PostEntry extends PostInfo {
   space: string
   category: string
+  status?: PostStatus
 }
 
 // NOTE: PostFull is re-exported from ./generated (the flat generated type).
@@ -257,6 +259,11 @@ export interface SpaceMediaEntry {
   is_private: boolean
 }
 
+export interface MediaUseSummary {
+  count: number
+  posts: MediaUsage[]
+}
+
 export interface AdminMediaEntry {
   filename: string
   content_type: string
@@ -269,6 +276,7 @@ export interface AdminMediaEntry {
   backend: string
   backend_kind: 'local' | 's3'
   is_private: boolean
+  used_in?: MediaUseSummary
 }
 
 export interface MediaUsage {
@@ -276,6 +284,7 @@ export interface MediaUsage {
   category: string
   slug: string
   title: string
+  in_draft: boolean
 }
 
 // --- Settings ---

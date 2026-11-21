@@ -10,6 +10,12 @@ use sakka_db::grant_authority::GrantActor;
 use sakka_db::post_documents::{self as store, DocumentReader, PostDocumentState};
 use std::sync::Arc;
 mod contracts;
+mod draft_actions;
+pub(crate) use draft_actions::{discard_draft, unpublish_post};
+mod versions;
+pub(crate) use versions::{
+    draft_slot_source, list_versions, live_comparison, published_version_source,
+};
 pub(crate) mod errors;
 pub(crate) use contracts::DocumentPreview;
 use contracts::*;
@@ -70,21 +76,50 @@ pub(crate) async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    Ok(PrivateJson(
-        store::create_document(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            store::CreateDocumentRequest {
-                space,
-                request_id: body.request_id,
-                draft_session_id: body.draft_session_id,
-                category: body.category,
-                slug: body.slug,
-                document: body.document,
+    let title_slug = title_slug(&body.document.metadata.title).ok();
+    let explicit = matches!(body.kind, SaveKindJson::Explicit);
+    let document = store::create_document(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        store::CreateDocumentRequest {
+            mode: store::SaveMode {
+                kind: body.kind.into(),
+                edit_session: body.edit_session,
             },
+            space,
+            request_id: body.request_id,
+            draft_session_id: body.draft_session_id,
+            category: body.category,
+            slug: body.slug.filter(|slug| !slug.is_empty()),
+            title_slug,
+            document: body.document,
+        },
+    )
+    .await?;
+    if explicit {
+        let location = &document.location;
+        crate::api::posts::record_contributor(
+            &state,
+            &user,
+            &location.space,
+            &location.category,
+            &location.slug,
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(PrivateJson(document))
+}
+/// The slug a first save without one gets, transliterated the same way as the
+/// legacy create path so titles in any script produce an address.
+fn title_slug(title: &str) -> Result<String, AuthoringError> {
+    let slug = slug::slugify(title);
+    if slug.is_empty() {
+        return Err(AuthoringError::invalid(
+            "This title cannot be used as an address. Enter a slug in Settings.",
+        ));
+    }
+    crate::api::validate_slug(&slug).map_err(|_| AuthoringError::invalid("Invalid slug"))?;
+    Ok(slug)
 }
 pub(crate) async fn get(
     State(state): State<Arc<AppState>>,
@@ -102,17 +137,34 @@ pub(crate) async fn save(
     headers: HeaderMap,
     Json(body): Json<SaveRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    Ok(PrivateJson(
-        store::save_document_once(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            &post,
-            &body.expected_revision,
-            &body.request_id,
-            body.document,
+    let title_slug = title_slug(&body.document.metadata.title).ok();
+    let explicit = matches!(body.kind, SaveKindJson::Explicit);
+    let document = store::save_document_once(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        &post,
+        &body.expected_revision,
+        &body.request_id,
+        body.document,
+        store::SaveMode {
+            kind: body.kind.into(),
+            edit_session: body.edit_session,
+        },
+        title_slug,
+    )
+    .await?;
+    if explicit {
+        let location = &document.location;
+        crate::api::posts::record_contributor(
+            &state,
+            &user,
+            &location.space,
+            &location.category,
+            &location.slug,
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(PrivateJson(document))
 }
 pub(crate) async fn list(
     State(state): State<Arc<AppState>>,
@@ -177,18 +229,32 @@ pub(crate) async fn restore(
     headers: HeaderMap,
     Json(body): Json<RestoreRequest>,
 ) -> Result<PrivateJson<PostDocumentState>, AuthoringError> {
-    Ok(PrivateJson(
-        store::restore_revision(
-            &state.pool,
-            writer(&state, &user, &headers)?.actor(),
-            &post,
-            &body.expected_revision,
-            &body.revision,
-        )
-        .await?,
-    ))
+    let source = match (body.revision, body.published_version, body.draft_slot) {
+        (Some(r), None, None) => store::RestoreSource::Revision(r),
+        (None, Some(v), None) => store::RestoreSource::PublishedVersion(v),
+        (None, None, Some(s)) => store::RestoreSource::DraftSlot(s),
+        _ => {
+            return Err(AuthoringError::invalid(
+                "Restore needs exactly one of revision, publishedVersion or draftSlot",
+            ));
+        }
+    };
+    let (document, operation) = store::restore_version(
+        &state.pool,
+        writer(&state, &user, &headers)?.actor(),
+        &post,
+        &body.expected_revision,
+        source,
+    )
+    .await?;
+    if operation.is_some_and(|operation| matches!(operation.status.as_str(), "queued" | "building"))
+    {
+        state.build_queue.build_background();
+    }
+    Ok(PrivateJson(document))
 }
 mod preview;
+mod preview_page;
 pub(crate) use preview::{preview, preview_new};
 #[cfg(test)]
 mod inflight_tests;
@@ -202,9 +268,9 @@ pub(crate) use schedule::{cancel_schedule, schedule_post};
 mod preview_context_tests;
 
 mod resolve;
-pub(crate) use resolve::{adopt, move_document, resolve, tombstone};
-mod proposals;
-pub(crate) use proposals::{accept_proposal, proposal, proposals};
+#[cfg(test)]
+pub(crate) use resolve::ResolvedPost;
+pub(crate) use resolve::{first_save, move_document, resolve, tombstone};
 mod publish;
 pub(crate) use publish::publish_post;
 

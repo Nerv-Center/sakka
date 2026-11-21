@@ -1,36 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Editor } from '@tiptap/core'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import type { Editor } from '@tiptap/core'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import VisualDocument from '../../components/editor/VisualDocument.vue'
-import { TextSelection } from '@tiptap/pm/state'
-import { attachVisualEditor } from './tiptap-adapter'
-import { visualExtensions } from './tiptap-presentation'
-import { createSourceSession } from './source-session'
-import type { DocumentDraft } from './document-types'
-import type { EditableNode, Projection } from './types'
+import { modKey } from './shortcut-keys'
+import { testMedia } from './test-labels'
+import { projectionFixture } from './test-projections'
+import { destroyFixtures, fixture, key, prose, range, select, type } from './tiptap-adapter-test-support'
+import type { EditableNode, LiteralRun, Projection } from './types'
+import { inlineNodes, verifyRun } from './projection'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 const wrappers: VueWrapper[] = []
-const live: { editor: Editor; destroy(): void }[] = []
-const bytes = (text: string) => new TextEncoder().encode(text).length
-const range = (from: number, to: number) => ({ from, to })
-function prose(text: string, revision = 0): Projection {
-  return { revision, mode: 'visual', byteLength: bytes(text), nodes: [{ kind: 'editable', range: range(0, bytes(text)), text }], diagnostics: [] }
+afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); destroyFixtures() })
+function ctrl(editor: Editor, name: string) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, ctrlKey: true, bubbles: true, cancelable: true })) }
+function paste(editor: Editor, text: string, html = '', files = false): Event {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? html : type === 'text/plain' ? text : '',
+    files: files ? [new File(['x'], 'x.png')] : [], types: files ? ['Files'] : ['text/plain', 'text/html'] } })
+  editor.view.dom.dispatchEvent(event)
+  return event
 }
-function fixture(body = 'Hello', initial = prose(body)) {
-  const doc: DocumentDraft = { body, frontmatter: { raw: 'unknown = 1\r\n', bodySeparator: '\r\n\r\n' }, metadata: { title: 'Title', tags: [], summary: '', byline: '', draft: true, date: '', publishAt: null,
-    visibility: 'public', sticky: false, parentCategory: null, parentSlug: null, license: null, cover: null }, tableSources: [] }
-  const session = createSourceSession(doc)
-  let projection = initial
-  const editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: visualExtensions(), content: '', injectCSS: false, enableInputRules: false, enablePasteRules: false })
-  const rejected = vi.fn(), bridge = attachVisualEditor(editor, session, () => projection, { onRejected: rejected })
-  const destroy = () => { const element = editor.options.element as HTMLElement; bridge.destroy(); editor.destroy(); element.remove() }
-  live.push({ editor, destroy })
-  return { editor, session, bridge, rejected, parse(next: Projection) { projection = next; return bridge.updateProjection() } }
-}
-afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); for (const item of live.splice(0)) item.destroy(); vi.useRealTimers() })
-function type(editor: Editor, text: string) { editor.view.dispatch(editor.state.tr.insertText(text)) }
-function select(editor: Editor, from: number, to = from) { editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to))) }
-function key(editor: Editor, name: string, shiftKey = false) { editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true })) }
 
 describe('canonical-source visual editor bridge', () => {
   it('types into a new empty document immediately and commits before the view update', () => {
@@ -49,7 +40,6 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe('Hello\\#😀\\*')
     expect(editor.getText()).toBe('Hello#😀*')
     expect(editor.state.selection.head).toBe(10)
-    expect(bridge.run({ kind: 'heading', level: 1 })).toBe(false)
     expect(parse(prose('Hello', 0))).toBe(false)
     expect(editor.getText()).toBe('Hello#😀*')
     expect(editor.state.selection.head).toBe(10)
@@ -85,9 +75,9 @@ describe('canonical-source visual editor bridge', () => {
       { kind: 'text', range: range(15, 21), text: ' right', marks: [], maps: [{ kind: 'identity', range: range(15, 21), display: range(0, 6) }] },
     ] }
     const { editor, bridge, session } = fixture(body, { ...prose(body), nodes: [node] })
-    select(editor, 1, 3)
+    select(editor, 1, 5)
     expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
-    expect(session.snapshot().document.body).toBe('*le*ft #custom(9) right')
+    expect(session.snapshot().document.body).toBe('*left* #custom(9) right')
     const atom = editor.state.doc.child(0).child(2)
     expect(bridge.requestSource(Number(atom.attrs.block), Number(atom.attrs.inline))).toEqual(range(7, 17))
   })
@@ -102,6 +92,39 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe(body)
     expect(editor.state.selection.eq(selected)).toBe(true)
     expect(editor.state.doc.child(0).firstChild?.marks.map(mark => mark.type.name)).toEqual(['bold'])
+  })
+  it('focuses with the caret at the start of the body when asked', () => {
+    const { editor, bridge } = fixture('Hello')
+    select(editor, 4)
+    bridge.focus('start')
+    expect(bridge.selection()).toEqual({ anchor: 0, head: 0, affinity: 'after' })
+    expect(editor.view.hasFocus()).toBe(true)
+    type(editor, 'X')
+    expect(editor.state.doc.textContent).toBe('XHello')
+  })
+  it('writes a typed trailing space plainly when Shift+Enter follows it', () => {
+    const body = 'The boats leave early.\n\nNext.'
+    const { editor, session, rejected, parse, bridge } = fixture(body, { revision: 0, mode: 'visual', byteLength: 29, diagnostics: [], nodes: [
+      { kind: 'editable', range: range(0, 22), text: 'The boats leave early.' }, { kind: 'opaque', range: range(22, 24), reason: 'paragraph_separator' },
+      { kind: 'editable', range: range(24, 29), text: 'Next.' }] })
+    select(editor, 23); type(editor, ' ')
+    expect(session.snapshot().document.body).toBe('The boats leave early.\\u{20}\n\nNext.')
+    parse({ revision: session.snapshot().revision, mode: 'visual', byteLength: 35, diagnostics: [], nodes: [
+      { kind: 'editable', range: range(0, 28), text: 'The boats leave early. ', children: [{ kind: 'text', range: range(0, 28), text: 'The boats leave early. ', marks: [],
+        maps: [{ kind: 'identity', range: range(0, 22), display: range(0, 22) }, { kind: 'escape', range: range(22, 28), display: range(22, 23) }] }] },
+      { kind: 'opaque', range: range(28, 30), reason: 'paragraph_separator' }, { kind: 'editable', range: range(30, 35), text: 'Next.' }] })
+    key(editor, 'Enter', true)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.snapshot().document.body).toBe('The boats leave early. #linebreak()\n\nNext.')
+    // The view shows the result without a parse, with source maps that match the new body exactly.
+    const shown = bridge.frame.projection.nodes[0] as EditableNode, raw = new TextEncoder().encode(session.snapshot().document.body)
+    expect(inlineNodes(shown).filter((child): child is LiteralRun => child.kind === 'text').every(run => verifyRun(run, raw))).toBe(true)
+    // A key that changes the text before the break is planned on those maps.
+    select(editor, 1); type(editor, 'X')
+    expect(session.snapshot().document.body).toBe('XThe boats leave early. #linebreak()\n\nNext.')
+    select(editor, 26)
+    type(editor, 'Tides')
+    expect(session.snapshot().document.body).toBe('XThe boats leave early. #linebreak()Tides\n\nNext.')
   })
   it('uses paragraph and forced-break source syntax for Enter and Shift+Enter', () => {
     const paragraph = fixture('ab'), line = fixture('ab')
@@ -155,12 +178,12 @@ describe('canonical-source visual editor bridge', () => {
     const heading = fixture('Hello')
     expect(heading.bridge.run({ kind: 'heading', level: 2 })).toBe(true)
     select(heading.editor, 6); type(heading.editor, '!')
-    expect(heading.session.snapshot().document.body).toBe('== Hello\\!')
-    const marked = fixture('Hello')
-    select(marked.editor, 2, 5)
+    expect(heading.session.snapshot().document.body).toBe('== Hello!')
+    const marked = fixture('Hi all')
+    select(marked.editor, 4, 7)
     expect(marked.bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'add' })).toBe(true)
-    select(marked.editor, 3); type(marked.editor, '#')
-    expect(marked.session.snapshot().document.body).toBe('H*e\\#ll*o')
+    select(marked.editor, 5); type(marked.editor, '#')
+    expect(marked.session.snapshot().document.body).toBe('Hi *a\\#ll*')
     expect(marked.editor.state.doc.child(0).child(1).marks[0]?.type.name).toBe('bold')
   })
   it('types outside a literal link at its non-inclusive start and end boundaries', () => {
@@ -168,10 +191,10 @@ describe('canonical-source visual editor bridge', () => {
     select(editor, 1, 5)
     expect(bridge.run({ kind: 'link', href: 'https://example.test' })).toBe(true)
     select(editor, 5); type(editor, '!')
-    expect(session.snapshot().document.body).toBe('#link("https://example.test")[link]\\!')
+    expect(session.snapshot().document.body).toBe('#link("https://example.test")[link]!')
     expect(editor.state.doc.child(0).lastChild?.marks.length).toBe(0)
     select(editor, 1); type(editor, '>')
-    expect(session.snapshot().document.body).toBe('\\>#link("https://example.test")[link]\\!')
+    expect(session.snapshot().document.body).toBe('>#link("https://example.test")[link]!')
     expect(editor.state.doc.child(0).firstChild?.marks.length).toBe(0)
   })
   it('maps a replaced supplementary scalar without splitting its UTF-16 pair', () => {
@@ -266,6 +289,19 @@ describe('canonical-source visual editor bridge', () => {
     type(editor, 'Y')
     expect(session.snapshot().document.body).toBe('#link("https://example.test")[XabcY]')
   })
+  it('refuses deleting the space after bold text inside one run', () => {
+    // `*b*c` would read the closing `*` as text.
+    const { body, projection } = projectionFixture('short-bold-then-word')
+    const { editor, session, rejected } = fixture(body, projection)
+    select(editor, 3)
+    const before = editor.state.doc
+    // The transaction the browser's Backspace makes for the space, which lies inside the run ` c`.
+    editor.view.dispatch(editor.state.tr.delete(2, 3))
+    expect(session.snapshot().document.body).toBe('*b* c')
+    expect(editor.getText()).toBe('b c')
+    expect(editor.state.doc.eq(before)).toBe(true)
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
   it('rejects unsupported structural transactions without source or cursor loss', () => {
     const { editor, session, rejected } = fixture()
     select(editor, 3)
@@ -276,6 +312,60 @@ describe('canonical-source visual editor bridge', () => {
     expect(editor.state.selection.eq(selection)).toBe(true)
     expect(rejected).toHaveBeenCalled()
   })
+  it('toggles bold across runs with Ctrl+B and removes it again after the parse', () => {
+    const { body, projection } = projectionFixture('italic-in-paragraph')
+    const { editor, session, parse, rejected } = fixture(body, projection)
+    // "ab " and the italic "cd".
+    select(editor, 1, 6); ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe('*ab *_*cd*_ ef')
+    expect(editor.state.doc.child(0).child(1).marks.map(mark => mark.type.name)).toEqual(['bold', 'italic'])
+    expect([editor.state.selection.from, editor.state.selection.to]).toEqual([1, 6])
+    expect(parse({ ...projectionFixture('bold-across-italic').projection, revision: 1 })).toBe(true)
+    ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('italicises with Ctrl+I and leaves Ctrl+Shift+B to the editor', () => {
+    const { editor, session } = fixture('one two')
+    select(editor, 1, 4); ctrl(editor, 'i')
+    expect(session.snapshot().document.body).toBe('_one_ two')
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    expect(session.snapshot().document.body).toBe('_one_ two')
+  })
+  it('Ctrl+B on a selected space inside bold changes nothing and reports nothing', () => {
+    const { body, projection } = projectionFixture('bold-pair-merged')
+    const { editor, session, rejected } = fixture(body, projection)
+    select(editor, 2, 3); ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('Bold with a collapsed caret reports the refusal', () => {
+    const { editor, session, rejected } = fixture('one two')
+    select(editor, 2, 2); ctrl(editor, 'b')
+    expect(session.snapshot().document.body).toBe('one two')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ kind: 'rejected', code: 'unsupported_edit' }))
+  })
+  it('Mod-b uses Cmd on macOS', () => {
+    const control = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true }), command = new KeyboardEvent('keydown', { key: 'b', metaKey: true })
+    expect([modKey(control), modKey(command)]).toEqual([true, false])
+    // The editor's own keymap reads the platform once when it loads, so Ctrl+B on a stubbed
+    // Mac still reaches it; Cmd+B shows that this handler follows the platform.
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    try {
+      expect([modKey(control), modKey(command)]).toEqual([false, true])
+      const { editor, session } = fixture('one two')
+      select(editor, 1, 4)
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', metaKey: true, bubbles: true, cancelable: true }))
+      expect(session.snapshot().document.body).toBe('*one* two')
+    } finally { platform.mockRestore() }
+  })
+  it('reports a mark edit refused inside a word', () => {
+    const { editor, session, bridge, rejected } = fixture('abc')
+    select(editor, 2, 3)
+    expect(bridge.run({ kind: 'inlineMark', mark: 'strong', action: 'toggle' })).toBe(false)
+    expect(session.snapshot().document.body).toBe('abc')
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported_edit' }))
+  })
   it('routes formatting through guarded source edits instead of serializing the document', () => {
     const { editor, session, bridge } = fixture('Hello')
     select(editor, 1, 6)
@@ -283,6 +373,110 @@ describe('canonical-source visual editor bridge', () => {
     expect(session.snapshot().document.body).toBe('*Hello*')
     expect(editor.state.doc.child(0).child(0).marks[0]?.type.name).toBe('bold')
     expect(session.undo()?.document.body).toBe('Hello')
+  })
+})
+
+describe('paste', () => {
+  const html = '<p><b>x</b></p><p>y</p>'
+  it('pastes HTML paragraphs and formatting at the caret as one undo step', () => {
+    const { editor, session, rejected } = fixture('A B')
+    select(editor, 3)
+    expect(paste(editor, 'x\ny', html).defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('A *x*\n\nyB')
+    // The caret sits after the pasted content, before the text that followed it.
+    expect(editor.state.doc.childCount).toBe(2)
+    expect(editor.state.selection.head).toBe(editor.state.doc.child(0).nodeSize + 2)
+    expect(rejected).not.toHaveBeenCalled()
+    expect(session.undo()?.document.body).toBe('A B')
+  })
+  // A heading tells the modes apart: formatted writes `== `, plain writes a paragraph.
+  const blocks = '<p>x</p><h2>y</h2>'
+  const shortcut = () => new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })
+  it('Ctrl+Shift+V pastes plain text even when HTML is present', () => {
+    const { editor, session } = fixture('AB')
+    select(editor, 2)
+    const event = shortcut()
+    editor.view.dom.dispatchEvent(event)
+    // The browser's own paste follows the shortcut.
+    expect(event.defaultPrevented).toBe(false)
+    paste(editor, 'x\ny', blocks)
+    expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+  })
+  it('the paste after a plain paste is formatted again', () => {
+    const { editor, session, parse } = fixture('AB')
+    select(editor, 2)
+    editor.view.dom.dispatchEvent(shortcut())
+    paste(editor, 'x\ny', blocks)
+    expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+    expect(parse({ revision: 1, mode: 'visual', byteLength: 6, diagnostics: [], nodes: [{ kind: 'editable', range: range(0, 2), text: 'Ax' },
+      { kind: 'opaque', range: range(2, 4), reason: 'paragraph_separator' }, { kind: 'editable', range: range(4, 6), text: 'yB' }] })).toBe(true)
+    select(editor, 1)
+    paste(editor, 'z\nw', '<p>z</p><h2>w</h2>')
+    expect(session.snapshot().document.body).toBe('z\n\n== wAx\n\nyB')
+  })
+  it('a key after Ctrl+Shift+V clears the plain paste', () => {
+    const { editor, session } = fixture('A B')
+    select(editor, 3)
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    key(editor, 'ArrowLeft'); select(editor, 3)
+    paste(editor, 'x\ny', html)
+    expect(session.snapshot().document.body).toBe('A *x*\n\nyB')
+  })
+  it('a mouse press or leaving the editor after Ctrl+Shift+V clears the plain paste', () => {
+    for (const event of [new MouseEvent('mousedown', { bubbles: true, cancelable: true }), new FocusEvent('blur')]) {
+      const { editor, session } = fixture('AB')
+      select(editor, 2)
+      editor.view.dom.dispatchEvent(shortcut())
+      editor.view.dom.dispatchEvent(event)
+      select(editor, 2)
+      paste(editor, 'x\ny', blocks)
+      expect(session.snapshot().document.body, event.type).toBe('Ax\n\n== yB')
+    }
+  })
+  it('pastes plain text when the paste mode is plain', () => {
+    const { editor, session } = fixture('AB', prose('AB'), { pasteMode: () => 'plain' })
+    select(editor, 2)
+    paste(editor, 'x\ny', blocks)
+    expect(session.snapshot().document.body).toBe('Ax\n\nyB')
+  })
+  it('pastes formatted text when the paste mode is formatted', () => {
+    const { editor, session } = fixture('AB', prose('AB'), { pasteMode: () => 'formatted' })
+    select(editor, 2)
+    paste(editor, 'x\ny', blocks)
+    expect(session.snapshot().document.body).toBe('Ax\n\n== yB')
+  })
+  it('does nothing for files alone without a file handler or an empty clipboard, and reports a paste over the limit', () => {
+    const { editor, session, rejected } = fixture('AB')
+    select(editor, 2)
+    expect(paste(editor, '', '', true).defaultPrevented).toBe(true)
+    expect(paste(editor, '  \n ').defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('AB')
+    expect(rejected).not.toHaveBeenCalled()
+    paste(editor, 'x'.repeat(1048577))
+    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'limit' }))
+    expect(session.snapshot().document.body).toBe('AB')
+  })
+  it('a paste of control characters only does nothing', () => {
+    const { editor, session, rejected } = fixture('AB')
+    select(editor, 2)
+    expect(paste(editor, '\u0001\u0002').defaultPrevented).toBe(true)
+    expect(session.snapshot().document.body).toBe('AB')
+    expect(rejected).not.toHaveBeenCalled()
+  })
+  it('pastes text when files come with it', () => {
+    const { editor, session } = fixture('AB')
+    select(editor, 2)
+    paste(editor, 'x', '', true)
+    expect(session.snapshot().document.body).toBe('AxB')
+  })
+  it('drops a paste on a locally built block without a message', () => {
+    const { editor, session, rejected } = fixture('AB')
+    select(editor, 2)
+    paste(editor, 'x\ny')
+    const body = session.snapshot().document.body
+    paste(editor, 'z\nw')
+    expect(session.snapshot().document.body).toBe(body)
+    expect(rejected).not.toHaveBeenCalled()
   })
 })
 
@@ -313,7 +507,7 @@ describe('native composition boundary', () => {
     expect(bridge.undo()).toBe(true)
     expect(session.snapshot().document.body).toBe('a')
   })
-  it('defers an external source update until composition ends and rejects its stale buffer', async () => {
+  it('defers an external source update until composition ends and writes the composition after it', async () => {
     vi.useFakeTimers()
     const { editor, session, bridge, parse, rejected } = fixture('a')
     select(editor, 2)
@@ -325,12 +519,12 @@ describe('native composition boundary', () => {
     expect(editor.getText()).toBe('aに')
     editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
     await vi.advanceTimersByTimeAsync(100)
-    expect(editor.getText()).toBe('b')
-    expect(session.snapshot().document.body).toBe('b')
+    expect(editor.getText()).toBe('bに')
+    expect(session.snapshot().document.body).toBe('bに')
     expect(bridge.composing).toBe(false)
-    expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ code: 'stale_revision' }))
+    expect(rejected).not.toHaveBeenCalled()
   })
-  it('discards a stale composition buffer while awaiting the new source projection', async () => {
+  it('keeps a composition that ends while an outside change waits for its parse, and writes it once the parse arrives', async () => {
     vi.useFakeTimers()
     const { editor, session, parse } = fixture('a')
     select(editor, 2)
@@ -340,12 +534,11 @@ describe('native composition boundary', () => {
       selection: { anchor: 0, head: 1, affinity: 'after' }, historyGroup: 'external' })
     editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { data: 'に', bubbles: true }))
     await vi.advanceTimersByTimeAsync(100)
-    expect(editor.getText()).toBe('a')
-    expect(editor.isEditable).toBe(false)
+    expect(editor.isEditable).toBe(true)
     expect(session.snapshot().document.body).toBe('b')
     expect(parse(prose('b', 1))).toBe(true)
-    expect(editor.getText()).toBe('b')
-    expect(editor.isEditable).toBe(true)
+    expect(session.snapshot().document.body).toBe('bに')
+    expect(editor.getText()).toBe('bに')
   })
   it('keeps a restarted native composition buffered until its final end', async () => {
     vi.useFakeTimers()
@@ -383,7 +576,7 @@ describe('isolated visual document surface', () => {
   it('shows exact projected content and exposes composition settling for save and mode switches', async () => {
     vi.useFakeTimers()
     const { session } = fixture('Hello')
-    const wrapper = mount(VisualDocument, { props: { session, projection: prose('Hello'), preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection: prose('Hello'), preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     const textbox = wrapper.get('[role="textbox"]')
     expect(textbox.attributes('aria-label')).toBe('Document body')
@@ -398,10 +591,24 @@ describe('isolated visual document surface', () => {
     expect(settled).toBe(true)
     expect(wrapper.vm.composing).toBe(false)
   })
+  it('reports the style of the block holding the caret as it moves', async () => {
+    const { body, projection } = projectionFixture('heading-and-paragraph')
+    const { session } = fixture(body, projection)
+    const styles: string[] = []
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media: testMedia, onBlockStyle: (style: string) => styles.push(style) }, attachTo: document.body })
+    wrappers.push(wrapper); await nextTick(); await nextTick()
+    const editor = (wrapper.get('[role="textbox"]').element as HTMLElement & { editor: Editor }).editor
+    select(editor, 2)
+    expect(styles.at(-1)).toBe('h1')
+    select(editor, editor.state.doc.content.size - 1)
+    expect(styles.at(-1)).toBe('paragraph')
+    select(editor, 3)
+    expect(styles.at(-1)).toBe('h1')
+  })
   it('waits for composition before attaching a replacement source session', async () => {
     vi.useFakeTimers()
     const first = fixture('first'), second = fixture('second')
-    const wrapper = mount(VisualDocument, { props: { session: first.session, projection: prose('first'), preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session: first.session, projection: prose('first'), preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     const textbox = wrapper.get('[role="textbox"]')
     await textbox.trigger('compositionstart')
@@ -413,10 +620,22 @@ describe('isolated visual document surface', () => {
     expect(wrapper.get('[role="textbox"]').text()).toBe('second')
     expect(first.session.snapshot().document.body).toBe('first')
   })
+  it('reports no selected picture once it is unmounted', async () => {
+    const { body, projection } = projectionFixture('media-edit-remove')
+    const { session } = fixture(body, projection)
+    const reported: unknown[] = []
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media: testMedia, onMediaSelection: (value: unknown) => reported.push(value) }, attachTo: document.body })
+    await nextTick(); await nextTick()
+    await wrapper.get('figure.visual-media').trigger('mousedown', { button: 0 }); await nextTick()
+    expect(reported.at(-1)).toMatchObject({ state: { name: 'x.jpg' } })
+    wrapper.unmount()
+    expect(reported.at(-1)).toBeUndefined()
+    expect(reported.length).toBeGreaterThan(1)
+  })
   it('keeps a source-only fallback accessible without fabricating editable content', async () => {
     const body = '#custom(9)', projection: Projection = { ...prose(body), mode: 'source', nodes: [] }
     const { session } = fixture(body, projection)
-    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'idle' }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     expect(wrapper.get('[role="textbox"]').attributes('contenteditable')).toBe('false')
     await wrapper.get('button').trigger('click')
@@ -426,7 +645,7 @@ describe('isolated visual document surface', () => {
   it('makes opaque source keyboard-accessible and leaves whole-document preview rendering outside', async () => {
     const body = '#custom(9)', projection: Projection = { ...prose(body), nodes: [{ kind: 'opaque', range: range(0, 10), reason: 'unsupported_syntax' }] }
     const { session } = fixture(body, projection)
-    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'current', revision: 0, dependencyKey: 'preview', lastGood: { revision: 0, dependencyKey: 'preview', html: '<p>Compiler output</p>' } } }, attachTo: document.body })
+    const wrapper = mount(VisualDocument, { props: { session, projection, preview: { status: 'current', revision: 0, dependencyKey: 'preview', lastGood: { revision: 0, dependencyKey: 'preview', html: '<p>Compiler output</p>' } }, media: testMedia }, attachTo: document.body })
     wrappers.push(wrapper); await nextTick(); await nextTick()
     const button = wrapper.get('button')
     expect(button.text()).toBe('Edit source')

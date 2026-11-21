@@ -202,8 +202,7 @@ fn virtual_csv_rejects_document_and_combined_budgets_before_compiling() {
     let mut request = input("x".repeat(4 * 1024 * 1024 + 1), b"");
     assert!(matches!(
         compile_document(&request)
-            .err()
-            .expect("input should be rejected")
+            .expect_err("input should be rejected")
             .downcast_ref::<SourceError>(),
         Some(SourceError::Limit)
     ));
@@ -212,8 +211,7 @@ fn virtual_csv_rejects_document_and_combined_budgets_before_compiling() {
     request.data = vec![file(b"x")];
     assert!(matches!(
         compile_document(&request)
-            .err()
-            .expect("input should be rejected")
+            .expect_err("input should be rejected")
             .downcast_ref::<SourceError>(),
         Some(SourceError::Limit)
     ));
@@ -231,8 +229,7 @@ fn virtual_csv_rejects_module_aliases_duplicates_and_reserved_paths() {
         request.modules = modules;
         assert!(matches!(
             compile_document(&request)
-                .err()
-                .expect("input should be rejected")
+                .expect_err("input should be rejected")
                 .downcast_ref::<SourceError>(),
             Some(SourceError::Invalid(_))
         ));

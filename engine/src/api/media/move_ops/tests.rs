@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod records;
 mod reference_access;
 
 fn writable_test_spaces() -> std::collections::HashSet<String> {

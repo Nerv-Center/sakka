@@ -2,7 +2,7 @@
 use super::*;
 use storage::Tx;
 pub(super) async fn validate_bindings(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     actor: &WriteActor,
     space: &str,
     post: &str,
@@ -16,7 +16,7 @@ pub(super) async fn validate_bindings(
         post,
         session,
         &document.table_sources,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await
     .map_err(Into::into)

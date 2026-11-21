@@ -1,6 +1,9 @@
 //! LPAC workers start suspended, join a bounded job, then resume.
 //! Only their three pipe handles are inherited; dropping the job kills the child.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "creates pipes, job objects and suspended processes through the Win32 API in windows-sys"
+)]
 
 use crate::compiler_process::os::{
     windows_journal,
@@ -39,6 +42,7 @@ pub(crate) struct OwnedProcess {
 impl OwnedProcess {
     #[cfg(any(feature = "serve", test))]
     pub fn id(&self) -> u32 {
+        // SAFETY: `self.process` owns an open process handle for as long as `self`.
         unsafe { GetProcessId(self.process.as_raw_handle()) }
     }
     #[cfg(any(feature = "serve", test))]
@@ -76,13 +80,16 @@ impl OwnedProcess {
     }
     fn inspect(&self) -> Result<ProcessObservation, CompileError> {
         let handle = self.process.as_raw_handle();
+        // SAFETY: `handle` is borrowed from `self.process`, which keeps it open.
         let wait = unsafe { WaitForSingleObject(handle, 0) };
         if wait != WAIT_OBJECT_0 && wait != WAIT_TIMEOUT {
             return Err(failure("Cannot observe compiler"));
         }
         let exited = wait == WAIT_OBJECT_0;
         let mut exit_code = 0;
-        if exited && unsafe { GetExitCodeProcess(handle, &mut exit_code) } == 0 {
+        // SAFETY: `handle` is open (owned by `self.process`); `exit_code` is a
+        // valid out-pointer.
+        if exited && unsafe { GetExitCodeProcess(handle, &raw mut exit_code) } == 0 {
             return Err(failure("Cannot read compiler exit status"));
         }
         let (mut created, mut ended, mut kernel, mut user) = (
@@ -91,7 +98,17 @@ impl OwnedProcess {
             FILETIME::default(),
             FILETIME::default(),
         );
-        if unsafe { GetProcessTimes(handle, &mut created, &mut ended, &mut kernel, &mut user) } == 0
+        // SAFETY: `handle` is open (owned by `self.process`); the four FILETIME
+        // out-pointers are valid, initialised locals.
+        if unsafe {
+            GetProcessTimes(
+                handle,
+                &raw mut created,
+                &raw mut ended,
+                &raw mut kernel,
+                &raw mut user,
+            )
+        } == 0
         {
             return Err(failure("Cannot read compiler CPU usage"));
         }
@@ -109,12 +126,16 @@ impl OwnedProcess {
         })
     }
     pub fn terminate_and_reap(&mut self) -> Result<(), CompileError> {
+        // SAFETY: `self.process` and `self.job` own open process and job handles
+        // for as long as `self`; both calls only use the handles.
         if unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) } != WAIT_OBJECT_0
+            // SAFETY: same as above; `self.job` is an open job object handle.
             && unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) } == 0
         {
             return Err(failure("Cannot terminate compiler job"));
         }
         // Retain ownership until death is confirmed, before recycling capacity.
+        // SAFETY: `self.process` owns an open process handle for as long as `self`.
         if unsafe { WaitForSingleObject(self.process.as_raw_handle(), INFINITE) } != WAIT_OBJECT_0 {
             return Err(failure("Cannot reap compiler process"));
         }
@@ -131,11 +152,19 @@ impl Drop for OwnedProcess {
     }
 }
 
-fn owned(handle: HANDLE, operation: &str) -> Result<OwnedHandle, CompileError> {
+/// Take ownership of a handle a Win32 call returned, or fail with `operation`
+/// when it is null or `INVALID_HANDLE_VALUE`.
+///
+/// # Safety
+///
+/// `handle` must be null, `INVALID_HANDLE_VALUE`, or an open handle that
+/// nothing else owns or closes.
+unsafe fn owned(handle: HANDLE, operation: &str) -> Result<OwnedHandle, CompileError> {
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         return Err(failure(operation));
     }
-    // Each successful Win32 creation transfers precisely one handle here.
+    // SAFETY: null and INVALID_HANDLE_VALUE were rejected above, so by this
+    // function's contract `handle` is open and owned by nothing else.
     Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
 }
 
@@ -146,16 +175,22 @@ fn pipe(parent_reads: bool) -> Result<(File, OwnedHandle), CompileError> {
         bInheritHandle: 1,
     };
     let (mut read, mut write) = (null_mut(), null_mut());
-    if unsafe { CreatePipe(&mut read, &mut write, &security, 0) } == 0 {
+    // SAFETY: `read` and `write` are valid out-pointers; `security` is a fully
+    // initialised SECURITY_ATTRIBUTES with a correct `nLength`, alive for the call.
+    if unsafe { CreatePipe(&raw mut read, &raw mut write, &raw const security, 0) } == 0 {
         return Err(failure("Cannot create compiler pipe"));
     }
-    let read = owned(read, "Invalid read pipe")?;
-    let write = owned(write, "Invalid write pipe")?;
+    // SAFETY: CreatePipe succeeded, so `read` and `write` are two new pipe
+    // handles that nothing else owns.
+    let read = unsafe { owned(read, "Invalid read pipe") }?;
+    // SAFETY: as above.
+    let write = unsafe { owned(write, "Invalid write pipe") }?;
     let (parent, child) = if parent_reads {
         (read, write)
     } else {
         (write, read)
     };
+    // SAFETY: `parent` owns an open pipe handle that stays open for the call.
     if unsafe { SetHandleInformation(parent.as_raw_handle(), HANDLE_FLAG_INHERIT, 0) } == 0 {
         return Err(failure("Cannot restrict pipe inheritance"));
     }
@@ -166,15 +201,19 @@ struct Attributes<'a>(Vec<usize>, std::marker::PhantomData<&'a ()>);
 impl<'a> Attributes<'a> {
     fn new() -> Result<Self, CompileError> {
         let mut bytes = 0;
+        // SAFETY: a null list with a valid `bytes` out-pointer is the documented
+        // way to query the required size; nothing is written to the list.
         unsafe {
-            InitializeProcThreadAttributeList(null_mut(), 3, 0, &mut bytes);
+            InitializeProcThreadAttributeList(null_mut(), 3, 0, &raw mut bytes);
         }
         if bytes == 0 {
             return Err(failure("Cannot size process attributes"));
         }
         let mut storage = vec![0usize; bytes.div_ceil(size_of::<usize>())];
+        // SAFETY: `storage` is a usize-aligned buffer of at least `bytes` bytes, as
+        // the sizing call requested for 3 attributes, and `bytes` holds that size.
         if unsafe {
-            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 3, 0, &mut bytes)
+            InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 3, 0, &raw mut bytes)
         } == 0
         {
             return Err(failure("Cannot initialize process attributes"));
@@ -185,7 +224,9 @@ impl<'a> Attributes<'a> {
         self.0.as_mut_ptr().cast()
     }
     fn set<T>(&mut self, attribute: usize, value: &'a T) -> Result<(), CompileError> {
-        // The caller retains every value until after CreateProcessW.
+        // SAFETY: the list was initialised in `new`; `value` points to `size_of::<T>()`
+        // readable bytes and is borrowed for `'a`, so it outlives the list (the
+        // caller retains every value until after CreateProcessW).
         if unsafe {
             UpdateProcThreadAttribute(
                 self.pointer(),
@@ -205,6 +246,8 @@ impl<'a> Attributes<'a> {
 }
 impl Drop for Attributes<'_> {
     fn drop(&mut self) {
+        // SAFETY: `Attributes` exists only after InitializeProcThreadAttributeList
+        // succeeded on this storage, and the list is deleted once, before it is freed.
         unsafe {
             DeleteProcThreadAttributeList(self.pointer());
         }
@@ -215,9 +258,9 @@ fn command_line(image: &OsStr, args: &[OsString]) -> Result<Vec<u16>, CompileErr
     let mut result = Vec::new();
     for argument in std::iter::once(image).chain(args.iter().map(OsString::as_os_str)) {
         if !result.is_empty() {
-            result.push(b' ' as u16);
+            result.push(u16::from(b' '));
         }
-        result.push(b'"' as u16);
+        result.push(u16::from(b'"'));
         let mut slashes = 0;
         for unit in argument.encode_wide() {
             if unit == 0 {
@@ -225,21 +268,21 @@ fn command_line(image: &OsStr, args: &[OsString]) -> Result<Vec<u16>, CompileErr
                     "NUL in compiler argument".into(),
                 ));
             }
-            if unit == b'\\' as u16 {
+            if unit == u16::from(b'\\') {
                 slashes += 1;
                 continue;
             }
-            let count = if unit == b'"' as u16 {
+            let count = if unit == u16::from(b'"') {
                 slashes * 2 + 1
             } else {
                 slashes
             };
-            result.extend(std::iter::repeat_n(b'\\' as u16, count));
+            result.extend(std::iter::repeat_n(u16::from(b'\\'), count));
             slashes = 0;
             result.push(unit);
         }
-        result.extend(std::iter::repeat_n(b'\\' as u16, slashes * 2));
-        result.push(b'"' as u16);
+        result.extend(std::iter::repeat_n(u16::from(b'\\'), slashes * 2));
+        result.push(u16::from(b'"'));
     }
     result.push(0);
     Ok(result)
@@ -348,10 +391,12 @@ pub(super) fn spawn_with_journal(
         &opt_out,
     )?;
     attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, &handles)?;
-    let job = owned(
-        unsafe { CreateJobObjectW(null(), null()) },
-        "Cannot create compiler job",
-    )?;
+    // SAFETY: null attributes and a null name create an unnamed job object
+    // with the default security descriptor.
+    let job = unsafe { CreateJobObjectW(null(), null()) };
+    // SAFETY: CreateJobObjectW returns null on failure, otherwise a new job
+    // handle that nothing else owns.
+    let job = unsafe { owned(job, "Cannot create compiler job") }?;
     let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
         BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
             LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -376,11 +421,13 @@ pub(super) fn spawn_with_journal(
             .map_err(|_| failure("Memory limit overflow"))?,
         ..Default::default()
     };
+    // SAFETY: `job` is an open job handle; the pointer and length both describe
+    // `limits`, the JOBOBJECT_EXTENDED_LIMIT_INFORMATION this class expects.
     if unsafe {
         SetInformationJobObject(
             job.as_raw_handle(),
             JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+            (&raw const limits).cast(),
             size_of_val(&limits) as u32,
         )
     } == 0
@@ -403,6 +450,11 @@ pub(super) fn spawn_with_journal(
         | CREATE_UNICODE_ENVIRONMENT
         | CREATE_NO_WINDOW
         | EXTENDED_STARTUPINFO_PRESENT;
+    // SAFETY: image, cwd and the mutable command line are NUL-terminated UTF-16
+    // buffers; `environment` is a double-NUL-terminated UTF-16 block, matching
+    // CREATE_UNICODE_ENVIRONMENT; `startup` is a STARTUPINFOEXW whose attribute
+    // list, handles and the values they reference all outlive this call;
+    // `information` is a valid out-struct.
     if unsafe {
         CreateProcessW(
             image_wide.as_ptr(),
@@ -413,17 +465,22 @@ pub(super) fn spawn_with_journal(
             flags,
             environment.as_ptr().cast(),
             cwd.as_ptr(),
-            &startup.StartupInfo,
-            &mut information,
+            &raw const startup.StartupInfo,
+            &raw mut information,
         )
     } == 0
     {
         return Err(failure("Cannot create isolated compiler"));
     }
-    let process = owned(information.hProcess, "Invalid process handle")?;
-    let thread = owned(information.hThread, "Invalid thread handle")?;
+    // SAFETY: CreateProcessW succeeded, so `information` holds new process and
+    // thread handles that nothing else owns.
+    let process = unsafe { owned(information.hProcess, "Invalid process handle") }?;
+    // SAFETY: as above.
+    let thread = unsafe { owned(information.hThread, "Invalid thread handle") }?;
+    // SAFETY: `job` and `process` own open job and process handles.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()) } == 0 {
         let error = failure("Cannot assign compiler job");
+        // SAFETY: `process` owns an open process handle until it drops after return.
         unsafe {
             TerminateProcess(process.as_raw_handle(), 1);
             WaitForSingleObject(process.as_raw_handle(), INFINITE);
@@ -440,6 +497,7 @@ pub(super) fn spawn_with_journal(
         cpu_limit_exceeded: false,
         _profile: profile,
     };
+    // SAFETY: `thread` owns the open primary-thread handle CreateProcessW returned.
     if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
         return Err(failure("Cannot resume isolated compiler"));
     }

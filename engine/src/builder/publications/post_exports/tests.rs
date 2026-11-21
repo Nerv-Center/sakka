@@ -1,5 +1,10 @@
 use super::*;
 fn input(visibility: &str) -> PublishedPostInput {
+    input_from(&format!(
+        "---\ntitle='A'\ndate='2026-10-27'\nvisibility='{visibility}'\n---\nA"
+    ))
+}
+fn input_from(raw: &str) -> PublishedPostInput {
     PublishedPostInput::new(
         uuid::Uuid::new_v4().to_string(),
         "1".into(),
@@ -8,10 +13,7 @@ fn input(visibility: &str) -> PublishedPostInput {
             category: "articles".into(),
             slug: "entry".into(),
         },
-        sakka_content::content::source_envelope::SourceEnvelope::parse(format!(
-            "---\ntitle='A'\ndate='2026-10-27'\nvisibility='{visibility}'\n---\nA"
-        ))
-        .unwrap(),
+        sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into()).unwrap(),
     )
     .unwrap()
 }
@@ -20,23 +22,6 @@ fn overlay(input: PublishedPostInput) -> PublishedInputOverlay {
         suppressed: BTreeSet::from([input.location.clone()]),
         posts: vec![input],
     }
-}
-#[test]
-fn mirror_private_input_is_never_written_even_if_receipt_is_wrong() {
-    let tmp = tempfile::tempdir().unwrap();
-    let source = overlay(input("private"));
-    let ids = BTreeSet::from([source.posts[0].post_id.clone()]);
-    assert!(
-        prepare(
-            tmp.path(),
-            Arc::new(source.clone()),
-            &ids,
-            None,
-            &Default::default()
-        )
-        .is_err()
-    );
-    assert!(!tmp.path().join("content").exists());
 }
 #[test]
 fn mirror_unknown_bytes_survive_and_exact_old_export_can_be_removed() {
@@ -49,16 +34,15 @@ fn mirror_unknown_bytes_survive_and_exact_old_export_can_be_removed() {
         exported_post_ids: BTreeSet::from([source.posts[0].post_id.clone()]),
         finalized: true,
     };
-    assert!(
-        prepare(
-            tmp.path(),
-            Arc::default(),
-            &Default::default(),
-            Some(&previous),
-            &source
-        )
-        .is_err()
-    );
+    let skipped = prepare(
+        tmp.path(),
+        Arc::default(),
+        &Default::default(),
+        Some(&previous),
+        &source,
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), skipped).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "unknown external data");
     fs::write(&path, source.posts[0].envelope.raw()).unwrap();
     let prepared = prepare(
@@ -111,36 +95,119 @@ fn mirror_rejects_symlink_parent() {
 }
 
 #[tokio::test]
-async fn mirror_eligibility_requires_explicit_publication_and_readable_space() {
+async fn mirror_eligibility_requires_explicit_publication() {
     let pool = sakka_db::test_support::pool().await;
     let source = overlay(input("public"));
     let post = &source.posts[0].post_id;
-    let spaces = BTreeSet::from(["news".into()]);
-    assert!(
-        exported_ids(&pool, &source, None, &spaces)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        exported_ids(&pool, &source, Some(post), &BTreeSet::new())
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(exported_ids(&pool, &source, None).await.unwrap().is_empty());
     assert_eq!(
-        exported_ids(&pool, &source, Some(post), &spaces)
-            .await
-            .unwrap(),
+        exported_ids(&pool, &source, Some(post)).await.unwrap(),
         BTreeSet::from([post.clone()])
     );
-    let private = overlay(input("private"));
-    let post = &private.posts[0].post_id;
+    let deleted = overlay(input_from(
+        "---\ntitle='Deleted'\ndate='2026-10-27'\ndeleted_at='2026-10-28T00:00:00Z'\n---\nA",
+    ));
+    let post = &deleted.posts[0].post_id;
     assert!(
-        exported_ids(&pool, &private, Some(post), &spaces)
+        exported_ids(&pool, &deleted, Some(post))
             .await
             .unwrap()
             .is_empty()
+    );
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn private_unlisted_and_draft_marked_live_copies_are_exported() {
+    let pool = sakka_db::test_support::pool().await;
+    let tmp = tempfile::tempdir().unwrap();
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let owner = sakka_db::users::create(&pool, "writer", "test", sakka_db::users::Role::User)
+        .await
+        .unwrap();
+    let mut posts = [
+        ("a", "visibility='private'"),
+        ("b", "visibility='unlisted'"),
+        ("c", "draft=true"),
+    ]
+    .into_iter()
+    .map(|(slug, metadata)| {
+        let mut post = input_from(&format!(
+            "---\ntitle='A'\ndate='2026-10-27'\n{metadata}\n---\nExact {slug}\r\n"
+        ));
+        post.location.slug = slug.into();
+        post
+    })
+    .collect::<Vec<_>>();
+    for post in posts.iter_mut().take(2) {
+        post.post_id = sakka_db::test_support::insert_baseline_head(
+            &pool,
+            &post.location,
+            post.envelope.raw(),
+            Some(owner),
+            owner,
+        )
+        .await;
+        sqlx::query("UPDATE post_document_heads SET published_revision=1 WHERE post_id=$1")
+            .bind(&post.post_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO post_published_sources(post_id,revision,input_json,space,category,slug) VALUES($1,1,$2,$3,$4,$5)")
+            .bind(&post.post_id).bind(serde_json::to_string(post).unwrap())
+            .bind(&post.location.space).bind(&post.location.category).bind(&post.location.slug)
+            .execute(&pool).await.unwrap();
+    }
+    let source = PublishedInputOverlay {
+        suppressed: posts.iter().map(|post| post.location.clone()).collect(),
+        posts,
+    };
+    let ids = source
+        .posts
+        .iter()
+        .map(|post| post.post_id.clone())
+        .collect();
+    let selected = exported_ids(&pool, &source, Some(&source.posts[2].post_id))
+        .await
+        .unwrap();
+    assert_eq!(selected, ids);
+    let prepared = prepare(
+        tmp.path(),
+        Arc::new(source.clone()),
+        &ids,
+        None,
+        &Default::default(),
+    )
+    .unwrap();
+    finalize_plan(tmp.path(), prepared).unwrap();
+    for post in &source.posts {
+        assert_eq!(
+            fs::read(
+                tmp.path()
+                    .join(format!("content/news/articles/{}.typ", post.location.slug))
+            )
+            .unwrap(),
+            post.envelope.raw().as_bytes()
+        );
+    }
+    sakka_db::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn posts_in_private_spaces_are_exported() {
+    let pool = sakka_db::test_support::pool().await;
+    let mut post = input("public");
+    post.location.space = "secret".into();
+    let source = overlay(post);
+    let id = &source.posts[0].post_id;
+    assert!(
+        exported_ids(&pool, &source, Some(id))
+            .await
+            .unwrap()
+            .contains(id)
     );
     sakka_db::test_support::cleanup(pool).await;
 }
@@ -307,7 +374,7 @@ fn mirror_site_above_64_mib_prepares_without_copying_all_mirrors() {
 }
 
 #[test]
-fn mirror_rejects_one_file_over_document_limit() {
+fn mirror_skips_one_file_over_document_limit() {
     let tmp = tempfile::tempdir().unwrap();
     let source = overlay(input("public"));
     let path = checked_path(tmp.path(), &source.posts[0].location, true).unwrap();
@@ -316,16 +383,16 @@ fn mirror_rejects_one_file_over_document_limit() {
         .set_len(8 * 1024 * 1024 + 1)
         .unwrap();
     let ids = source.posts.iter().map(|p| p.post_id.clone()).collect();
-    let error = prepare(
+    let prepared = prepare(
         tmp.path(),
         Arc::new(source),
         &ids,
         None,
         &Default::default(),
     )
-    .err()
     .unwrap();
-    assert!(error.to_string().contains("document limits"), "{error:#}");
+    assert!(prepared.mutations.is_empty());
+    finalize_plan(tmp.path(), prepared).unwrap();
     assert_eq!(fs::metadata(path).unwrap().len(), 8 * 1024 * 1024 + 1);
 }
 

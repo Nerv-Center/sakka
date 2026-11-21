@@ -106,7 +106,7 @@ pub async fn get_all_in_scope(pool: &Pool, scope: &str) -> Result<Vec<(String, S
 
 /// Set (upsert) a config blob for a theme/scope/key.
 pub async fn set(pool: &Pool, theme: &str, scope: &str, key: &str, config: &Value) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let json_str = serde_json::to_string(config)?;
     sqlx::query(crate::sq(
         "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
@@ -142,7 +142,7 @@ pub(crate) async fn replace_theme_in(
     theme: &str,
     rows: &[ThemeConfigRow],
 ) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1"))
         .bind(theme)
         .execute(&mut **tx)

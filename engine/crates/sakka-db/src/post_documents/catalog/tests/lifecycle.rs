@@ -12,7 +12,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
         category: "drafts".into(),
         slug: "moved".into(),
     };
-    let moved = move_document(&p, a.grant(), &first.post_id, "1", location.clone())
+    crate::test_support::move_record(&p, &first.post_id, &location)
         .await
         .unwrap();
     let inventory = rows(&p, &a, Some("news")).await.unwrap();
@@ -22,7 +22,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
     };
     assert_eq!(summary.location, location);
     assert_eq!(summary.metadata.title, "Original private");
-    tombstone_document(&p, a.grant(), &first.post_id, &moved.draft_revision)
+    tombstone_document(&p, a.grant(), &first.post_id, &first.draft_revision)
         .await
         .unwrap();
     assert!(rows(&p, &a, None).await.unwrap().is_empty());
@@ -41,7 +41,7 @@ async fn private_catalog_moves_tombstones_recreated_identity_and_reindex_preserv
     let recreated = create_document(&p, other.grant(), request).await.unwrap();
     assert_ne!(recreated.post_id, first.post_id);
     // A stale/disposable index can still contain a public route for the new active identity.
-    sqlx::query(sq("INSERT INTO posts(space,category,slug,title,date,draft,visibility,author_id,file_mtime) VALUES('news','drafts','moved','Public row','2026-01-01',FALSE,'public',$1,0)"))
+    sqlx::query(sq("UPDATE posts SET title='Public row',date='2026-01-01',draft=FALSE,visibility='public',author_id=$1,file_mtime=0 WHERE space='news' AND category='drafts' AND slug='moved'"))
         .bind(other.user_id).execute(&p).await.unwrap();
     assert_eq!(
         titles(rows(&p, &other, Some("news")).await.unwrap()),

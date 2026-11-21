@@ -17,6 +17,26 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type PortalCatalog = Static<typeof PortalCatalog>;
 export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
   {
@@ -101,20 +121,65 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
         publish_at: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         slug: Type.String(),
         space: Type.String(),
+        status: Type.Optional(
+          Type.Object(
+            {
+              draftDiffers: Type.Boolean(),
+              draftSavedAt: Type.Union([
+                Type.Number({ format: "int64" }),
+                Type.Null({ format: "int64" }),
+              ]),
+              live: Type.Union([
+                Type.Object(
+                  {
+                    publishedAt: Type.Number({ format: "int64" }),
+                    publishedBy: Type.Union([
+                      Type.Object(
+                        {
+                          id: Type.Number({ format: "int64" }),
+                          name: Type.String(),
+                        },
+                        { additionalProperties: false }
+                      ),
+                      Type.Null(),
+                    ]),
+                    version: Type.Number({ format: "int64" }),
+                  },
+                  { additionalProperties: false }
+                ),
+                Type.Null(),
+              ]),
+              liveChanged: Type.Boolean(),
+              scheduledFor: Type.Union([Type.String(), Type.Null()]),
+              state: Type.Union([
+                Type.Literal("published"),
+                Type.Literal("draft"),
+                Type.Literal("scheduled"),
+              ]),
+            },
+            { additionalProperties: false }
+          )
+        ),
         sticky: Type.Boolean(),
         summary: Type.Union([Type.String(), Type.Null()]),
         tags: Type.Array(Type.String()),
         title: Type.String(),
-        visibility: Type.Union(
+        visibility: OneOf(
           [
-            Type.Literal("public"),
-            Type.Literal("unlisted"),
-            Type.Literal("private"),
+            Type.Literal("public", {
+              description:
+                "Listed, and readable by anyone who can read the post's space.",
+            }),
+            Type.Literal("unlisted", {
+              description:
+                "Readable by anyone who can read the post's space, but left out of listings.",
+            }),
+            Type.Literal("private", {
+              description:
+                "Readable only with a grant, a share or a share link.",
+            }),
           ],
-          {
-            description:
-              "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-          }
+          { description: "Who can read a post." }
         ),
       })
     ),
@@ -303,6 +368,29 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
         },
         required: ["name", "label", "field_type"],
       },
+      LiveInfo: {
+        type: "object",
+        properties: {
+          publishedAt: { type: "integer", format: "int64" },
+          publishedBy: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  id: { type: "integer", format: "int64" },
+                  name: { type: "string" },
+                },
+                additionalProperties: false,
+                required: ["id", "name"],
+              },
+              { type: "null" },
+            ],
+          },
+          version: { type: "integer", format: "int64" },
+        },
+        additionalProperties: false,
+        required: ["version", "publishedAt", "publishedBy"],
+      },
       ManagedSnippet: {
         type: "object",
         properties: {
@@ -327,6 +415,15 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           "sort_order",
           "placement",
         ],
+      },
+      Person: {
+        type: "object",
+        properties: {
+          id: { type: "integer", format: "int64" },
+          name: { type: "string" },
+        },
+        additionalProperties: false,
+        required: ["id", "name"],
       },
       PostEntry: {
         type: "object",
@@ -381,15 +478,82 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           publish_at: { type: ["string", "null"] },
           slug: { type: "string" },
           space: { type: "string" },
+          status: {
+            type: "object",
+            properties: {
+              draftDiffers: { type: "boolean" },
+              draftSavedAt: { type: ["integer", "null"], format: "int64" },
+              live: {
+                anyOf: [
+                  {
+                    type: "object",
+                    properties: {
+                      publishedAt: { type: "integer", format: "int64" },
+                      publishedBy: {
+                        anyOf: [
+                          {
+                            type: "object",
+                            properties: {
+                              id: { type: "integer", format: "int64" },
+                              name: { type: "string" },
+                            },
+                            additionalProperties: false,
+                            required: ["id", "name"],
+                          },
+                          { type: "null" },
+                        ],
+                      },
+                      version: { type: "integer", format: "int64" },
+                    },
+                    additionalProperties: false,
+                    required: ["version", "publishedAt", "publishedBy"],
+                  },
+                  { type: "null" },
+                ],
+              },
+              liveChanged: { type: "boolean" },
+              scheduledFor: { type: ["string", "null"] },
+              state: {
+                type: "string",
+                enum: ["published", "draft", "scheduled"],
+              },
+            },
+            additionalProperties: false,
+            required: [
+              "state",
+              "scheduledFor",
+              "draftDiffers",
+              "liveChanged",
+              "live",
+              "draftSavedAt",
+            ],
+          },
           sticky: { type: "boolean" },
           summary: { type: ["string", "null"] },
           tags: { type: "array", items: { type: "string" } },
           title: { type: "string" },
           visibility: {
-            description:
-              "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-            type: "string",
-            enum: ["public", "unlisted", "private"],
+            description: "Who can read a post.",
+            oneOf: [
+              {
+                description:
+                  "Listed, and readable by anyone who can read the post's space.",
+                type: "string",
+                const: "public",
+              },
+              {
+                description:
+                  "Readable by anyone who can read the post's space, but left out of listings.",
+                type: "string",
+                const: "unlisted",
+              },
+              {
+                description:
+                  "Readable only with a grant, a share or a share link.",
+                type: "string",
+                const: "private",
+              },
+            ],
           },
         },
         required: [
@@ -406,11 +570,75 @@ export const PortalCatalog = /* @__PURE__ */ (() => (Type.Object(
           "category",
         ],
       },
+      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostStatus: {
+        type: "object",
+        properties: {
+          draftDiffers: { type: "boolean" },
+          draftSavedAt: { type: ["integer", "null"], format: "int64" },
+          live: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  publishedAt: { type: "integer", format: "int64" },
+                  publishedBy: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          id: { type: "integer", format: "int64" },
+                          name: { type: "string" },
+                        },
+                        additionalProperties: false,
+                        required: ["id", "name"],
+                      },
+                      { type: "null" },
+                    ],
+                  },
+                  version: { type: "integer", format: "int64" },
+                },
+                additionalProperties: false,
+                required: ["version", "publishedAt", "publishedBy"],
+              },
+              { type: "null" },
+            ],
+          },
+          liveChanged: { type: "boolean" },
+          scheduledFor: { type: ["string", "null"] },
+          state: { type: "string", enum: ["published", "draft", "scheduled"] },
+        },
+        additionalProperties: false,
+        required: [
+          "state",
+          "scheduledFor",
+          "draftDiffers",
+          "liveChanged",
+          "live",
+          "draftSavedAt",
+        ],
+      },
       PostVisibility: {
-        description:
-          "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
-        type: "string",
-        enum: ["public", "unlisted", "private"],
+        description: "Who can read a post.",
+        oneOf: [
+          {
+            description:
+              "Listed, and readable by anyone who can read the post's space.",
+            type: "string",
+            const: "public",
+          },
+          {
+            description:
+              "Readable by anyone who can read the post's space, but left out of listings.",
+            type: "string",
+            const: "unlisted",
+          },
+          {
+            description: "Readable only with a grant, a share or a share link.",
+            type: "string",
+            const: "private",
+          },
+        ],
       },
       SectionTypeDef: {
         description:

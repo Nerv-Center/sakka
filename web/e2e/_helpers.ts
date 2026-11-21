@@ -5,6 +5,7 @@
 // and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
+import { writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { deflateSync } from 'zlib'
 import type { Locator, Page } from '@playwright/test'
@@ -67,6 +68,17 @@ export function apiFetch(path: string, init: RequestInit = {}) {
   })
 }
 
+/**
+ * Create a notes space with a `general` category, owned by the bootstrap admin.
+ * A 409 means an earlier run made it. Notes open in the Typst editor at /write.
+ */
+export async function ensureNotesSpace(slug: string, name: string) {
+  const response = await apiFetch('/spaces', { method: 'POST', body: JSON.stringify({ name, slug, space_type: 'notes' }) })
+  if (!response.ok && response.status !== 409) {
+    throw new Error(`ensureNotesSpace(${slug}) failed: ${response.status} ${await response.text()}`)
+  }
+}
+
 export interface SeedPostOptions {
   space?: string
   category?: string
@@ -86,6 +98,23 @@ export async function seedPost(slug: string, title: string, opts: SeedPostOption
     }),
   })
   if (!response.ok) throw new Error(`seedPost(${slug}) failed: ${response.status} ${await response.text()}`)
+}
+
+/**
+ * Create a draft post through the API, then overwrite its file the way an edit
+ * outside sakka would, with a settings block closed by `----` instead of
+ * `---`. The visual editor cannot read that file, so /write opens the post in
+ * the Typst editor. Defaults to `example/general`.
+ */
+export async function seedUnreadablePost(slug: string, title: string, body: string, opts: Omit<SeedPostOptions, 'body' | 'draft'> = {}) {
+  const space = opts.space ?? 'example'
+  const category = opts.category ?? 'general'
+  await seedPost(slug, title, { space, category, draft: true })
+  const date = new Date().toISOString().slice(0, 10)
+  writeFileSync(
+    join(dirname(workerServer().dbPath), 'content', space, category, `${slug}.typ`),
+    `---\ntitle = ${JSON.stringify(title)}\ndate = "${date}"\ndraft = true\n----\n${body}`,
+  )
 }
 
 /**

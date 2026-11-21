@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LiveComparison",
+  "type": "object",
+  "properties": {
+    "baseSource": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "baseVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "draftSource": {
+      "type": "string"
+    },
+    "liveChanged": {
+      "type": "boolean"
+    },
+    "liveSource": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "liveVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "draftSource",
+    "liveSource",
+    "baseSource",
+    "liveVersion",
+    "baseVersion",
+    "liveChanged"
+  ]
+}

@@ -18,6 +18,7 @@
 import type { SettingsSearchEntry } from '@/settings/search-entry'
 import { SETTINGS_MANIFEST, type SettingsManifestType, type SettingsManifestEntry } from '@/api/generated/settings-manifest'
 import { settingsSections } from '@/pages/settings/sections'
+import { USER_SETTINGS_SECTIONS } from '@/settings/user-sections'
 
 // vue-i18n's ComposerTranslation is a family of overloads (plurals, named
 // interpolation, TranslateOptions<Locales>) generic over the exact message
@@ -257,6 +258,7 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'split-ratio', sectionId: 'layout', label: t('settings.fields.split-ratio.label'), keywords: ['percentage', 'width', 'editor pane'], typeChip: chipFor('split-ratio', { min: 15, max: 85, unit: '%' }), covers: ['split-ratio'] },
 
     // ── Editor ──────────────────────────────────────────────────────────
+    { id: 'paste-mode', sectionId: 'editor', label: t('settings.fields.paste-mode.label'), keywords: ['paste', 'clipboard', 'plain text', 'formatting', 'links', 'Ctrl+V'], typeChip: chipFor('paste-mode'), covers: ['paste-mode'] },
     { id: 'word-wrap', sectionId: 'editor', label: t('settings.fields.word-wrap.label'), keywords: ['wrap', 'long lines', 'horizontal scroll'], typeChip: chipFor('word-wrap'), covers: ['word-wrap'] },
     { id: 'line-numbers', sectionId: 'editor', label: t('settings.fields.line-numbers.label'), keywords: ['gutter', 'line number'], typeChip: chipFor('line-numbers'), covers: ['line-numbers'] },
     { id: 'tab-size', sectionId: 'editor', label: t('settings.fields.tab-size.label'), keywords: ['indent', '2', '4', '8', 'spaces', 'tab character'], typeChip: chipFor('tab-size'), covers: ['tab-size'] },
@@ -273,13 +275,8 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'admin-font-display', sectionId: 'appearance', label: t('settings.fields.admin-font-display.label'), keywords: ['serif', 'sans', 'typography', 'font', 'title'], covers: ['admin-font-display'] },
     { id: 'admin-rail-style', sectionId: 'appearance', label: t('settings.fields.admin-rail-style.label'), keywords: ['sidebar', 'rail', 'dark'], covers: ['admin-rail-style'] },
     { id: 'editor-theme-override', sectionId: 'appearance', label: t('settings.fields.editor-theme-override.label'), keywords: ['codemirror', 'cm6', 'match app', 'always light', 'always dark'], covers: ['editor-theme-override'] },
-    // Lives on ProfilePage.vue today, not EditorSettingsDialog — the old
-    // dialog's settingsIndex predates this manifest key and never covered
-    // it. Grouped under Appearance (matches the manifest's own `section`)
-    // since it's a display/UI preference like its neighbors. Carries
-    // `route: '/profile'` since its control isn't in this shell's DOM at
-    // all, so the jump handler navigates there instead of scrolling.
-    { id: 'editor_fab_visible', sectionId: 'appearance', label: t('settings.fields.editor_fab_visible.label'), keywords: ['floating action button', 'floating button', 'new post', 'quick post', 'public page', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
+    // Its control is in the Profile section (ProfileSection.vue).
+    { id: 'editor_fab_visible', sectionId: 'profile', label: t('settings.fields.editor_fab_visible.label'), keywords: ['floating action button', 'floating button', 'new post', 'quick post', 'public page', 'profile'], typeChip: chipFor('editor_fab_visible'), covers: ['editor_fab_visible'] },
 
     // ── Accessibility ───────────────────────────────────────────────────
     { id: 'admin-contrast', sectionId: 'accessibility', label: t('settings.fields.admin-contrast.label'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast', 'high contrast', 'black', 'white'], covers: ['admin-contrast'] },
@@ -291,12 +288,9 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
 
 /** Builds the user-scope search index for the editor settings surface. */
 export function buildEditorIndex(t: Translate): SettingsIndexEntry[] {
-  const sectionLabels: Record<string, string> = {
-    layout: t('editor.editorSettingsDialog.catLayout'),
-    editor: t('editor.editorSettingsDialog.catEditor'),
-    appearance: t('editor.editorSettingsDialog.catAppearance'),
-    accessibility: t('editor.editorSettingsDialog.catAccessibility'),
-  }
+  const sectionLabels: Record<string, string> = Object.fromEntries(
+    USER_SETTINGS_SECTIONS.map(section => [section.id, t(section.labelKey)]),
+  )
   return editorEntries(t).map(entry => ({
     ...entry,
     sectionLabel: sectionLabels[entry.sectionId] ?? entry.sectionId,

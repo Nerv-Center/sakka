@@ -94,7 +94,7 @@ pub async fn create(
     }
     validate_transforms(&body.transforms)?;
 
-    let transforms_str = serde_json::to_string(&body.transforms).unwrap();
+    let transforms_str = serde_json::to_string(&body.transforms)?;
     let writer = begin_current_write(&state, &user, &headers).await?;
     let id = writer
         .create(&body.filename, &body.label, &transforms_str)
@@ -128,7 +128,7 @@ pub async fn update(
     }
     validate_transforms(&body.transforms)?;
 
-    let transforms_str = serde_json::to_string(&body.transforms).unwrap();
+    let transforms_str = serde_json::to_string(&body.transforms)?;
     let writer = begin_current_write(&state, &user, &headers).await?;
     let updated = writer
         .update(id, &body.label, &transforms_str)

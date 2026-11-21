@@ -2,7 +2,7 @@ use crate::content::graph::{ContentGraph, ContentId, SpaceId, type_prefix};
 
 fn rss_date(iso_date: &str) -> String {
     crate::publication_date::parse(iso_date)
-        .map(|d| d.to_utc().format("%a, %d %b %Y %H:%M:%S GMT").to_string())
+        .map(|date| date.to_rss())
         .unwrap_or_else(|| iso_date.to_string())
 }
 
@@ -155,6 +155,13 @@ mod tests {
         }]);
         assert!(rendered.contains("&lt;/pubDate&gt;&lt;injected&gt;"));
         assert!(!rendered.contains("<injected>"));
+    }
+
+    #[test]
+    fn rss_dates_match_chrono() {
+        for (input, expected) in crate::dates::chrono_cases::PUBLICATION {
+            assert_eq!(rss_date(input), expected.rss, "{input:?}");
+        }
     }
 
     proptest! {

@@ -116,6 +116,7 @@ async fn admin_media_pages_count_only_visible_rows() {
             }),
             Query(AdminMediaQuery {
                 uploader: None,
+                post: None,
                 space: None,
                 backend: None,
                 limit: Some(1),
@@ -174,7 +175,7 @@ async fn place_media_file(
             content_type: "image/png".into(),
             size: bytes.len() as i64,
             sha256: sha,
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by,
             backend: "local".into(),
             is_private,
@@ -401,7 +402,7 @@ async fn list_admin_clamps_negative_limit() {
                 content_type: "image/png".into(),
                 size: 100,
                 sha256: format!("sha{i}"),
-                uploaded_at: 1000 + i as i64,
+                uploaded_at: 1000 + i64::from(i),
                 uploaded_by: None,
                 backend: "local".into(),
                 is_private: false,
@@ -421,6 +422,7 @@ async fn list_admin_clamps_negative_limit() {
         }),
         Query(AdminMediaQuery {
             uploader: None,
+            post: None,
             space: None,
             backend: None,
             limit: Some(-1),

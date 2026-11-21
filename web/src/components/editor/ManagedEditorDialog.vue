@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
-defineProps<{ title: string; wide?: boolean }>()
+/** The `heading` slot replaces the title; it gets `titleId`, the id its own title must carry. */
+defineProps<{ title: string; closeLabel: string; wide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>(), titleId = useId()
 let returnFocus: HTMLElement | undefined
@@ -9,7 +10,7 @@ onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) ret
 </script>
 <template>
   <dialog ref="dialog" class="managed-dialog" :class="{ wide }" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
-    <div class="dialog-heading"><h2 :id="titleId">{{ title }}</h2><button type="button" class="close-button" :aria-label="`Close ${title.toLowerCase()}`" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
+    <div class="dialog-heading"><slot name="heading" :title-id="titleId"><h2 :id="titleId">{{ title }}</h2></slot><button type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
     <slot></slot>
   </dialog>
 </template>
@@ -19,7 +20,8 @@ onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) ret
 .managed-dialog::backdrop { background: rgb(7 16 30 / .55); }
 .managed-dialog .dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
 .managed-dialog h2 { margin: 0; font: 600 23px/1.25 var(--admin-font-display); }
-.managed-dialog button { min-height: 38px; padding: 7px 15px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; cursor: pointer; }
+/* A switch keeps its own track and knob. */
+.managed-dialog button:not(:where([role='switch'])) { min-height: 38px; padding: 7px 15px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-fg); font: inherit; cursor: pointer; }
 .managed-dialog button:disabled { opacity: .55; cursor: default; }
 .managed-dialog button:focus-visible, .managed-dialog input:focus-visible, .managed-dialog textarea:focus-visible, .managed-dialog select:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .managed-dialog .close-button { display: grid; place-items: center; width: 38px; padding: 0; border: 0; background: transparent; }
@@ -33,5 +35,5 @@ onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) ret
 .managed-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; }
 .managed-dialog dt { color: var(--admin-muted); }
 .managed-dialog dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 700px) { .managed-dialog { padding: 20px; } .managed-dialog button, .managed-dialog .close-button, .managed-dialog input, .managed-dialog select { min-height: 44px; } .managed-dialog .close-button { width: 44px; } }
+@media (max-width: 700px) { .managed-dialog { padding: 20px; } .managed-dialog button:not(:where([role='switch'])), .managed-dialog .close-button, .managed-dialog input:not([type='checkbox']), .managed-dialog select { min-height: 44px; } .managed-dialog .close-button { width: 44px; } }
 </style>

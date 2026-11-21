@@ -313,9 +313,8 @@ async fn enroll_totp_interactive(
     let mut secret_bytes = [0u8; 20];
     rand::rng().fill(&mut secret_bytes);
 
-    let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
-        Secret::Encoded(s) => s,
-        _ => unreachable!(),
+    let Secret::Encoded(base32) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
+        unreachable!()
     };
 
     let issuer = SiteConfig::load(project_dir)
@@ -442,9 +441,8 @@ mod setup_tests {
 
         // Generate a known secret
         let secret_bytes = b"12345678901234567890"; // 20 bytes
-        let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
-            Secret::Encoded(s) => s,
-            _ => unreachable!(),
+        let Secret::Encoded(base32) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
+            unreachable!()
         };
 
         // Generate a valid code from the same secret

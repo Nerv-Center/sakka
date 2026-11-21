@@ -241,12 +241,9 @@ pub(crate) fn spawn_workers(state: &Arc<AppState>) {
             // The producer caps new events per minute and the queue capacity.
             // One writer performs bounded work; no task is spawned per request.
             for event in state.collection_observer.drain(10) {
-                let detail = match serde_json::to_string(&event) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        state.collection_observer.record_delivery_failure();
-                        continue;
-                    }
+                let Ok(detail) = serde_json::to_string(&event) else {
+                    state.collection_observer.record_delivery_failure();
+                    continue;
                 };
                 if let Err(error) = sakka_db::audit::log(
                     &state.pool,

@@ -20,8 +20,7 @@ impl LegacySourceGuard {
 }
 
 /// Resolve the current address and authorize before any filesystem inspection.
-/// A managed address always returns its canonical saved revision, never a mirror
-/// or externally observed proposal.
+/// A managed address always returns its canonical saved revision.
 pub async fn select_source(
     pool: &Pool,
     actor: &DocumentReader,
@@ -47,30 +46,6 @@ pub async fn select_source(
         return Ok(SourceSelection::Saved(bytes));
     }
 
-    // A retained external alias still belongs to the managed identity. Its
-    // observed raw source is not an authorized saved revision.
-    let alias: Option<String> = sqlx::query_scalar(sq(
-        "SELECT post_id FROM post_document_external_aliases WHERE space=$1 AND category=$2 AND slug=$3",
-    ))
-    .bind(&location.space)
-    .bind(&location.category)
-    .bind(&location.slug)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if let Some(post) = alias {
-        let head = load_retained_head(&mut tx, &post).await?;
-        authorize(
-            &mut tx,
-            actor.user_id,
-            &head.location(),
-            Some(head.owner_id),
-        )
-        .await?;
-        let bytes = saved_bytes(&mut tx, &head).await?;
-        tx.commit().await?;
-        return Ok(SourceSelection::Saved(bytes));
-    }
-
     let row: Option<(Option<i64>,)> = sqlx::query_as(sq(
         "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
@@ -79,39 +54,11 @@ pub async fn select_source(
     .bind(&location.slug)
     .fetch_optional(&mut **tx)
     .await?;
-    // Case-insensitive storage hosts can resolve a differently cased URL to
-    // the same file. Preserve the managed identity instead of reading a mirror.
-    let category_key = sakka_content::navigation::routes::portable_key(&location.category);
-    let slug_key = sakka_content::navigation::routes::portable_key(&location.slug);
-    let aliases: Vec<(String, String, String)> = sqlx::query_as(sq(
-        "SELECT post_id,category,slug FROM post_document_external_aliases WHERE space=$1",
-    ))
-    .bind(&location.space)
-    .fetch_all(&mut **tx)
-    .await?;
-    if let Some((post, _, _)) = aliases.into_iter().find(|(_, category, slug)| {
-        sakka_content::navigation::routes::portable_key(category) == category_key
-            && sakka_content::navigation::routes::portable_key(slug) == slug_key
-    }) {
-        let head = load_retained_head(&mut tx, &post).await?;
-        authorize(
-            &mut tx,
-            actor.user_id,
-            &head.location(),
-            Some(head.owner_id),
-        )
-        .await?;
-        let bytes = saved_bytes(&mut tx, &head).await?;
-        tx.commit().await?;
-        return Ok(SourceSelection::Saved(bytes));
-    }
-    if let Some(post) = crate::posts::managed_at_in(
-        &mut **tx,
-        &location.space,
-        &location.category,
-        &location.slug,
-    )
-    .await?
+    // Case-insensitive storage hosts can resolve another spelling to the same
+    // managed file; return its saved source rather than reading the mirror.
+    if let Some(post) =
+        crate::posts::managed_at_in(&mut tx, &location.space, &location.category, &location.slug)
+            .await?
     {
         let head = load_retained_head(&mut tx, &post).await?;
         // A deleted identity's exact old address can be reused by a new
@@ -166,7 +113,7 @@ pub async fn select_source(
     Ok(SourceSelection::Legacy(LegacySourceGuard { tx }))
 }
 
-async fn saved_bytes(tx: &mut storage::Tx, head: &Head) -> Result<Vec<u8>, DocumentError> {
+async fn saved_bytes(tx: &mut storage::Tx<'_>, head: &Head) -> Result<Vec<u8>, DocumentError> {
     let row: Option<(String, String)> = sqlx::query_as(sq(
         "SELECT raw_post,source_hash FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
     ))

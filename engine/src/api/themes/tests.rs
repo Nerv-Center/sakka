@@ -216,8 +216,7 @@ async fn a_theme_assigned_to_a_space_cannot_be_deleted() {
         operator_headers(&state).await,
     )
     .await
-    .err()
-    .expect("an assigned theme is not deleted");
+    .expect_err("an assigned theme is not deleted");
 
     assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
     assert!(

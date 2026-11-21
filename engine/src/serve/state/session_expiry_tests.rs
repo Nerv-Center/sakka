@@ -62,7 +62,7 @@ async fn session_expired_during_identity_lookup_is_not_inserted() {
                     role: "admin".into(),
                 },
                 generation,
-                chrono::Utc::now().timestamp() - 1,
+                sakka_content::dates::now_seconds() - 1,
             )
             .await
     );

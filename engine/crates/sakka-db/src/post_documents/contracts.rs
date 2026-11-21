@@ -54,16 +54,36 @@ pub struct PostDocumentState {
     pub published_revision: Option<String>,
     pub document: DocumentDraft,
     pub schedule: Option<PostSchedule>,
+    pub status: crate::post_documents::PostStatus,
+    pub live_version: Option<i64>,
+    pub address_follows_title: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateDocumentRequest {
+    pub mode: SaveMode,
     pub space: String,
     pub request_id: String,
     pub draft_session_id: String,
     pub category: String,
-    pub slug: String,
+    pub slug: Option<String>,
+    pub title_slug: Option<String>,
     pub document: DocumentDraft,
+}
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub enum SaveKind {
+    Automatic,
+    #[default]
+    Explicit,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveMode {
+    pub kind: SaveKind,
+    pub edit_session: Option<String>,
 }
 #[derive(Debug)]
 pub enum DocumentError {
@@ -73,6 +93,17 @@ pub enum DocumentError {
     Expired,
     SourceChanged,
     Conflict,
+    FileChanged,
+    LiveChanged,
+    NotPublished,
+    PublishingInProgress,
+    CrossSpaceMove,
+    UnsupportedSource(String),
+    /// A first save names an address another post already uses. Unlike
+    /// `Conflict`, the request can succeed once the author picks another slug.
+    AddressInUse,
+    /// Pages or menus still link to this post, so it cannot be deleted.
+    InUse,
     Invalid(String),
     InvalidLegacy,
     Limit,
@@ -107,6 +138,14 @@ impl std::fmt::Display for DocumentError {
             Self::Expired => "Source snapshot expired",
             Self::SourceChanged => "Source configuration changed",
             Self::Conflict => "Document changed",
+            Self::FileChanged => "File changed",
+            Self::LiveChanged => "Live copy changed",
+            Self::NotPublished => "Post is not published",
+            Self::PublishingInProgress => "Publication is in progress",
+            Self::CrossSpaceMove => "Cannot move a post across spaces",
+            Self::UnsupportedSource(message) => message,
+            Self::AddressInUse => "Address already in use",
+            Self::InUse => "Other pages or menus link to this post. Remove those links first.",
             Self::Invalid(s) => s,
             Self::InvalidLegacy => "Invalid legacy source",
             Self::Limit => "Document limit exceeded",

@@ -8,13 +8,16 @@ impl From<ManagementPost> for PostEntry {
             ManagementPost::Legacy(row) => Self::from(row),
             ManagementPost::Managed(row) => {
                 let m = row.metadata;
-                let visibility = PostVisibility::from_stored(&m.visibility);
+                let visibility = PostVisibility::from_stored(
+                    row.live_visibility.as_deref().unwrap_or(&m.visibility),
+                );
                 Self {
                     space: row.location.space,
                     category: row.location.category,
+                    status: Some(row.status),
                     info: PostInfo {
                         slug: row.location.slug,
-                        title: m.title,
+                        title: row.live_title.unwrap_or(m.title),
                         date: m.date,
                         tags: m.tags,
                         summary: (!m.summary.is_empty()).then_some(m.summary),
@@ -28,7 +31,10 @@ impl From<ManagementPost> for PostEntry {
                         parent_slug: m.parent_slug,
                         license: m.license,
                         cover: m.cover,
-                        modified: (row.saved_at > 0).then_some(row.saved_at.saturating_mul(1000)),
+                        modified: row
+                            .modified
+                            .filter(|s| *s > 0)
+                            .map(|s| s.saturating_mul(1000)),
                         last_editor: None,
                     },
                 }

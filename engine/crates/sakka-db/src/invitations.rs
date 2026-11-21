@@ -81,7 +81,7 @@ pub async fn create_if_authorized(
 }
 
 async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let expires_at = now + p.ttl_secs;
 
     sqlx::query(crate::sq(
@@ -113,7 +113,7 @@ async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>)
 /// Find an invitation that is valid: not expired, not fully used.
 /// For multi-use tokens, checks `use_count < max_uses` instead of `used_at IS NULL`.
 pub async fn find_valid(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
         "SELECT * FROM invitations
@@ -135,7 +135,7 @@ pub async fn find_valid(pool: &Pool, token_hash: &str) -> Result<Option<Invitati
 ///
 /// Returns `Some(row)` if valid and successfully claimed, `None` otherwise.
 pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
         "UPDATE invitations
@@ -204,7 +204,7 @@ pub async fn claim_and_create_user(
         MacDecision::Allow(_) => {}
     }
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let invitation = sqlx::query_as::<_, InvitationRow>(crate::sq(
         "UPDATE invitations
          SET use_count = use_count + 1,
@@ -313,7 +313,7 @@ pub async fn find_by_identity(
     identity_type: &str,
     identity_value: &str,
 ) -> Result<Option<InvitationRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
         "SELECT * FROM invitations
@@ -623,7 +623,7 @@ pub async fn delete_expired_authorized(
         GrantStatus::Current => {}
         denied => return Ok(denied),
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq("DELETE FROM invitations WHERE expires_at <= $1"))
         .bind(now)
         .execute(&mut **tx)
@@ -633,7 +633,7 @@ pub async fn delete_expired_authorized(
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq("DELETE FROM invitations WHERE expires_at <= $1"))
         .bind(now)
         .execute(pool)
@@ -680,7 +680,7 @@ pub async fn list_for_scope(
 
 /// Count invitations by status for the admin summary.
 pub async fn count_by_status(pool: &Pool) -> Result<StatusCounts> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, StatusCounts>(
         crate::sq("SELECT
@@ -722,7 +722,7 @@ pub async fn record_redemption(
     user_id: i64,
     ip_addr: Option<&str>,
 ) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
          VALUES ($1, $2, $3, $4)",

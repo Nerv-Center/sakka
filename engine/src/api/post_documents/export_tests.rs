@@ -27,11 +27,16 @@ async fn export_tests_private_source_is_exact_protected_and_never_written_to_con
             .await
             .grant(),
         CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             category: "articles".into(),
-            slug: "private".into(),
+            slug: Some("private".into()),
+            title_slug: None,
             document: doc,
         },
     )
@@ -111,11 +116,16 @@ Historical A
         &state.pool,
         actor.grant(),
         CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             category: "articles".into(),
-            slug: "original".into(),
+            slug: Some("original".into()),
+            title_slug: None,
             document: SourceEnvelope::parse(raw).unwrap().draft(),
         },
     )
@@ -123,7 +133,7 @@ Historical A
     .unwrap();
     let mut newer = first.document.clone();
     newer.body = "Private B\n".into();
-    store::save_document(&state.pool, actor.grant(), &first.post_id, "1", newer)
+    store::save_document(&state.pool, actor.grant(), &first.post_id, "1", newer, None)
         .await
         .unwrap();
     let router = crate::api::router(state.clone());

@@ -7,9 +7,11 @@ use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_db::publications;
 use std::path::PathBuf;
+pub(super) mod commits;
 mod exports;
+pub(crate) mod file_edits;
 pub(super) mod owned_exports;
-pub(super) mod post_exports;
+pub(crate) mod post_exports;
 
 pub(in crate::builder) fn mutation_error(error: crate::api::ApiError) -> anyhow::Error {
     anyhow::anyhow!("Source coordination failed (HTTP {})", error.status())
@@ -40,6 +42,7 @@ pub(super) async fn reconcile(
     pool: &sakka_db::Pool,
     generation: &BuildGeneration,
     project: &std::path::Path,
+    succeeded: &mut Vec<publications::SucceededPost>,
 ) -> Result<()> {
     let probe = generation.activation_probe();
     let active = tokio::task::spawn_blocking(move || probe.active_id()).await??;
@@ -80,8 +83,13 @@ pub(super) async fn reconcile(
                 .map_err(mutation_error)?;
             if let Some(post) = post {
                 post_exports::apply_plan(&operation, &source_project, post).await?;
-                sakka_db::post_exports::finish_in(&mut tx, source_active.as_deref().unwrap())
-                    .await?;
+                sakka_db::post_exports::finish_in(
+                    &mut tx,
+                    source_active
+                        .as_deref()
+                        .expect("a recovery plan exists only for an active export"),
+                )
+                .await?;
             }
             if let Some(owned) = owned {
                 owned_exports::apply_snapshot(&operation, &source_project, owned).await?;
@@ -101,7 +109,9 @@ pub(super) async fn reconcile(
     .await?;
     for op in operations {
         if op.generation.is_some() && op.generation == active {
-            publications::succeed(pool, &op.id).await?;
+            if let Some(post) = publications::succeed(pool, &op.id).await? {
+                succeeded.push(post);
+            }
         } else {
             publications::terminal(
                 pool,
@@ -135,11 +145,14 @@ pub(super) async fn build(
     project: PathBuf,
     generation: BuildGeneration,
     pool: sakka_db::Pool,
+    succeeded: &mut Vec<publications::SucceededPost>,
+    last_attempt: bool,
 ) -> Result<BuildReport> {
     let writer = generation.keep_writer();
     let activation_probe = generation.activation_probe();
     let generation_id = generation.id().to_owned();
-    reconcile(&pool, &generation, &project).await?;
+    reconcile(&pool, &generation, &project, succeeded).await?;
+    file_edits::record_changed_files(&pool, &project).await?;
     let op = match publications::next_queued_id(&pool).await? {
         Some(id) => publications::get(&pool, &id).await?,
         None => None,
@@ -153,7 +166,7 @@ pub(super) async fn build(
             match input.await {
                 Ok(input) => Some(input),
                 Err(error) => {
-                    publications::terminal(&pool, &op.as_ref().unwrap().id, "failed", "The requested document is unavailable. Check the document and publish again.").await?;
+                    publications::terminal(&pool, &op.as_ref().expect("input exists only for an operation").id, "failed", "The requested document is unavailable. Check the document and publish again.").await?;
                     return Err(error);
                 }
             }
@@ -222,17 +235,23 @@ pub(super) async fn build(
                     },
                 )
                 .await?;
-                publications::succeed(&pool, &op.id).await?;
+                if let Some(post) = publications::succeed(&pool, &op.id).await? {
+                    succeeded.push(post);
+                }
             }
             Err(error) => {
-                tracing::error!(operation = %op.id, "Publication build failed: {error:#}");
-                publications::terminal(
-                    &pool,
-                    &op.id,
-                    "failed",
-                    "Site build failed before activation. Check the server logs and publish again.",
-                )
-                .await?;
+                if sakka_db::build_revision::public_input_changed(error) && !last_attempt {
+                    publications::requeue(&pool, &op.id).await?;
+                } else {
+                    tracing::error!(operation = %op.id, "Publication build failed: {error:#}");
+                    publications::terminal(
+                        &pool,
+                        &op.id,
+                        "failed",
+                        "Site build failed before activation. Check the server logs and publish again.",
+                    )
+                    .await?;
+                }
             }
         }
     }

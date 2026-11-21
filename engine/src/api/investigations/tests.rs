@@ -338,7 +338,7 @@ async fn ordinary_members_anonymous_and_invalid_admission_are_denied() {
         ));
     }
     for (reason, expiry) in [
-        ("short", chrono::Utc::now().timestamp() + 3600),
+        ("short", sakka_content::dates::now_seconds() + 3600),
         ("A sufficiently long reason for access", 1),
         ("A sufficiently long reason for access", i64::MAX),
     ] {
@@ -391,7 +391,7 @@ async fn failed_request_audit_creates_no_grant_and_global_tokens_are_not_people(
     )
     .await;
     let (status, _, bytes) = f.send(Some(&f.token), "POST", "/admin/investigations", serde_json::json!({
-        "url":"/blogs/vault/general/secret/", "reason":"Report 817: exact private item review", "expires_at":chrono::Utc::now().timestamp()+3600
+        "url":"/blogs/vault/general/secret/", "reason":"Report 817: exact private item review", "expires_at":sakka_content::dates::now_seconds()+3600
     })).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(!String::from_utf8_lossy(&bytes).contains("Test content."));

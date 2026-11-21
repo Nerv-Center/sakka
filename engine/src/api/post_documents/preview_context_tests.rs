@@ -7,13 +7,17 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 #[tokio::test]
-async fn adoption_captures_only_recovered_legacy_source() {
+async fn first_save_captures_only_recovered_legacy_source() {
     use crate::api::rbac_http_test::post_request;
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     seed_space(&state.pool, tmp.path(), "news", "public").await;
-    let (uid, token) =
-        create_test_user(&state.pool, "adoption-reader", sakka_db::users::Role::User).await;
+    let (uid, token) = create_test_user(
+        &state.pool,
+        "first-save-reader",
+        sakka_db::users::Role::User,
+    )
+    .await;
     grant_space_role(&state.pool, uid, "news", "author").await;
     crate::api::rbac_http_test::seed_post_with_file(
         &state.pool,
@@ -39,10 +43,16 @@ async fn adoption_captures_only_recovered_legacy_source() {
         "legacy-adoption-capture",
         &state.project_dir.to_string_lossy(),
     );
+    let raw = "---\ntitle = 'Recovered'\ndate = '2026-11-11'\n---\nRecovered body";
+    let payload = serde_json::json!({
+        "requestId": uuid::Uuid::new_v4().to_string(),
+        "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": sakka_db::post_documents::source_hash(raw),
+        "document": sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into()).unwrap().draft(),
+    });
     let reading = tokio::spawn(crate::api::router(state).oneshot(post_request(
         "/spaces/news/post-documents/resolve/general/entry",
         Some(&token),
-        serde_json::json!({}),
+        payload,
     )));
     let premature = tokio::time::timeout(std::time::Duration::from_millis(150), &mut captured)
         .await
@@ -57,7 +67,7 @@ async fn adoption_captures_only_recovered_legacy_source() {
     resume.send(()).unwrap();
     let response = reading.await.unwrap().unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(!premature, "adoption froze an unresolved source");
+    assert!(!premature, "first save froze an unresolved source");
 }
 
 #[tokio::test]

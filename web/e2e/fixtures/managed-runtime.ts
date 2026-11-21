@@ -10,5 +10,5 @@ const initial = await fetch(`/api/post-documents/${runtime.postId}`).then(respon
 const editor = ref<InstanceType<typeof ManagedPostEditor>>()
 let backEvents = 0
 useAdminTheme()
-createApp({ setup() { return () => h(ManagedPostEditor, { ref: editor, userId: String(runtime.userId), author: 'Runtime Writer', space: 'example', spaceName: 'Example', category: 'general', categories: [{ slug: 'general', name: 'General' }], draftSessionId: runtime.draftSessionId, initial, onBack: () => { backEvents++ } }) } }).mount('#app')
+createApp({ setup() { return () => h(ManagedPostEditor, { ref: editor, userId: String(runtime.userId), author: 'Runtime Writer', space: 'example', spaceName: 'Example', category: 'general', categories: [{ slug: 'general', name: 'General' }], defaultLicense: 'CC BY 4.0', draftSessionId: runtime.draftSessionId, initial, onBack: () => { backEvents++ } }) } }).mount('#app')
 Object.assign(window, { managedRuntime: { snapshot: () => editor.value?.owner?.snapshot.value, saved: () => editor.value?.owner?.saved.value, backEvents: () => backEvents } })

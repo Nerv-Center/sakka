@@ -141,7 +141,6 @@ pub const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
 /// Handlers map these to their framework's error type (e.g. ApiError)
 /// via `From` or `.map_err()`. This keeps auth logic portable across
 /// axum handlers, CLI tools, plugin sandboxes, and federation endpoints.
-#[allow(dead_code)] // Variants used as more auth methods are added
 #[derive(Debug)]
 pub enum AuthError {
     /// Credentials are invalid (wrong password, expired token, etc.)

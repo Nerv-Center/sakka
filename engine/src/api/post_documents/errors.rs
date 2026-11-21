@@ -59,6 +59,16 @@ impl From<DocumentError> for AuthoringError {
                 "conflict",
                 "Document changed. Reload before saving.",
             ),
+            DocumentError::AddressInUse => Self::new(
+                StatusCode::CONFLICT,
+                "address_in_use",
+                "This address is already in use. Change the slug in Settings.",
+            ),
+            DocumentError::InUse => Self::new(
+                StatusCode::CONFLICT,
+                "in_use",
+                "Other pages or menus link to this post. Remove those links first.",
+            ),
             DocumentError::Expired => Self::new(
                 StatusCode::CONFLICT,
                 "expired",
@@ -78,11 +88,53 @@ impl From<DocumentError> for AuthoringError {
                 Self::invalid("Invalid legacy source. Download the source to repair it.")
             }
             DocumentError::Invalid(message) => Self::invalid(message),
+            DocumentError::FileChanged => Self::new(
+                StatusCode::CONFLICT,
+                "file_changed",
+                "File changed. Reload before saving.",
+            ),
+            DocumentError::LiveChanged => {
+                Self::new(StatusCode::CONFLICT, "live_changed", "Live copy changed")
+            }
+            DocumentError::NotPublished => Self::new(
+                StatusCode::CONFLICT,
+                "not_published",
+                "Post is not published",
+            ),
+            DocumentError::PublishingInProgress => Self::new(
+                StatusCode::CONFLICT,
+                "publishing_in_progress",
+                "Publication is in progress",
+            ),
+            DocumentError::CrossSpaceMove => Self::new(
+                StatusCode::CONFLICT,
+                "cross_space_move",
+                "Cannot move a post across spaces",
+            ),
+            DocumentError::UnsupportedSource(message) => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "unsupported_source",
+                message,
+            ),
             DocumentError::Storage(_) => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "unavailable",
                 "Document storage failed. Try again.",
             ),
         }
+    }
+}
+impl From<crate::api::ApiError> for AuthoringError {
+    fn from(error: crate::api::ApiError) -> Self {
+        let mut mapped = match error.status() {
+            StatusCode::UNAUTHORIZED => Self::credential_revoked(),
+            StatusCode::FORBIDDEN => Self::new(StatusCode::FORBIDDEN, "denied", ""),
+            StatusCode::NOT_FOUND => Self::new(StatusCode::NOT_FOUND, "missing", ""),
+            StatusCode::CONFLICT => Self::new(StatusCode::CONFLICT, "conflict", ""),
+            StatusCode::BAD_REQUEST => Self::invalid(""),
+            _ => Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", ""),
+        };
+        mapped.message = error.1;
+        mapped
     }
 }

@@ -1,5 +1,5 @@
 //! Best-effort media reference batches use current authority and reversible writes.
-//! Managed source mirrors remain immutable; only legacy sources are rewritten.
+//! Editor posts are rewritten through their record: the live copy is recorded as an edit and its file rewritten, and a draft that still names the file gets a new draft slot.
 use super::BulkMoveEntry;
 use crate::{
     api::{ApiError, auth::AuthUser},
@@ -7,7 +7,12 @@ use crate::{
     serve::AppState,
 };
 use axum::http::HeaderMap;
-use std::{collections::HashSet, io::Read, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashSet,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 pub(super) async fn update(
     state: Arc<AppState>,
@@ -15,6 +20,14 @@ pub(super) async fn update(
     headers: HeaderMap,
     renames: Vec<BulkMoveEntry>,
 ) -> Result<(), ApiError> {
+    let draft_state = state.clone();
+    let draft_user = user.clone();
+    let draft_headers = headers.clone();
+    let draft_renames: Vec<_> = renames
+        .iter()
+        .filter(|r| r.from != r.to)
+        .map(|r| (r.from.clone(), r.to.clone()))
+        .collect();
     crate::api::mutation::run(state.clone(), move |operation| async move {
         let user = crate::api::web_host::SakkaWebHost::new(state.clone())
             .source_principal(user, &headers)
@@ -31,6 +44,15 @@ pub(super) async fn update(
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
+        rewrite_records(
+            &mut tx,
+            &operation,
+            &state.project_dir,
+            &user,
+            &writable,
+            &renames,
+        )
+        .await?;
         rewrite(
             &operation,
             state.project_dir.clone(),
@@ -41,7 +63,109 @@ pub(super) async fn update(
         .await?;
         operation.finish(tx.commit().await).await
     })
+    .await?;
+    let actor = crate::api::post_documents::writer(&draft_state, &draft_user, &draft_headers)
+        .map_err(|error| ApiError(error.status, error.message))?;
+    let drafts = sakka_db::post_documents::rewrite_draft_media(
+        &draft_state.pool,
+        actor.actor(),
+        &draft_renames,
+    )
     .await
+    .map_err(crate::api::posts::managed::record_write_error)?;
+    for (location, error) in drafts.failed {
+        let sakka_db::post_documents::PostLocation {
+            space,
+            category,
+            slug,
+        } = location;
+        tracing::warn!(space, category, slug, %error, "media rename could not update a draft");
+    }
+    Ok(())
+}
+
+async fn rewrite_records(
+    tx: &mut sakka_db::Transaction<'_>,
+    operation: &Operation,
+    project: &Path,
+    user: &AuthUser,
+    writable: &HashSet<String>,
+    renames: &[BulkMoveEntry],
+) -> Result<(), ApiError> {
+    use sakka_db::post_documents::{
+        FileEditOutcome, FileEditSource, live_sources_naming_in, record_file_edit_in,
+    };
+    let names: Vec<_> = renames.iter().map(|rename| rename.from.clone()).collect();
+    let sources = live_sources_naming_in(tx, &names)
+        .await
+        .map_err(crate::api::posts::managed::record_write_error)?;
+    for (location, raw) in sources {
+        let sakka_db::post_documents::PostLocation {
+            space,
+            category,
+            slug,
+        } = &location;
+        if !writable.contains(space) {
+            continue;
+        }
+        let mut updated = raw;
+        for rename in renames.iter().filter(|rename| rename.from != rename.to) {
+            updated = updated.replace(
+                &format!("\"{}\"", rename.from),
+                &format!("\"{}\"", rename.to),
+            );
+        }
+        let mut savepoint = sakka_db::savepoint(tx).await?;
+        match record_file_edit_in(
+            &mut savepoint,
+            &location,
+            &updated,
+            Some(user.id).filter(|id| *id != 0),
+            sakka_content::dates::now_seconds(),
+            FileEditSource::Request,
+        )
+        .await
+        {
+            Ok(FileEditOutcome::Recorded { .. }) => {
+                savepoint.commit().await?;
+                operation
+                    .write(
+                        &project
+                            .join("content")
+                            .join(space)
+                            .join(category)
+                            .join(format!("{slug}.typ")),
+                        updated.as_bytes(),
+                    )
+                    .await?;
+            }
+            Ok(
+                FileEditOutcome::Unchanged
+                | FileEditOutcome::NoRecord
+                | FileEditOutcome::Removed { .. },
+            ) => {
+                savepoint.commit().await?;
+            }
+            Ok(FileEditOutcome::Ignored(reason)) => {
+                savepoint.rollback().await?;
+                tracing::warn!(
+                    space,
+                    category,
+                    slug,
+                    reason,
+                    "media rename could not update an editor post"
+                );
+            }
+            Err(error) => {
+                savepoint.rollback().await?;
+                if error.is_database_failure() {
+                    return Err(crate::api::posts::managed::record_write_error(error));
+                }
+                tracing::warn!(space, category, slug, %error, "media rename could not update an editor post");
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn rewrite(

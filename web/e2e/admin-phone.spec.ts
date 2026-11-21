@@ -1,0 +1,67 @@
+import { test, expect } from './fixtures'
+import { deleteMedia, png } from './_helpers'
+import { createRecordPost, deleteRecordPost, publishAndWait, saveDraft } from './support/post-documents-api'
+import { expectFitsPhone, expectNoSidewaysScroll, PHONE } from './support/phone'
+import type { PostDocumentState } from '../src/editor/visual/save-flight'
+
+test.use({ viewport: PHONE })
+
+test('the Posts list status pill stays inside its row on a phone', async ({ page }) => {
+  const title = `Gate rota ${Date.now()}`
+  const created = await createRecordPost(page, { space: 'example', category: 'general', title, body: 'Two guards from 22:00.' })
+  const post = await saveDraft(page, await publishAndWait(page, created), 'Three guards from 22:00.')
+  try {
+    await page.goto('/_kanri/posts')
+    const row = page.getByRole('row').filter({ hasText: title })
+    const pill = row.locator('.status-cell .status-pill')
+    await expect(pill).toContainText('Changes not published')
+    await expect(pill.getByRole('button')).toHaveCount(0)
+    // The row is wider than the column the pill sits in, so the pill is measured against its own cell.
+    const inside = await row.locator('.status-cell').evaluate((cell, pill) => {
+      const outer = cell.getBoundingClientRect(), inner = pill!.getBoundingClientRect()
+      return inner.left >= outer.left && inner.right <= outer.right
+    }, await pill.elementHandle())
+    expect.soft(inside, 'the pill reaches past its cell').toBe(true)
+    await expectFitsPhone(page, { bounds: [pill] })
+  } finally { await deleteRecordPost(page, post) }
+})
+
+test('the media usage controls are tappable on a phone', async ({ page }) => {
+  const suffix = `${Date.now()}-${process.pid}`
+  const used = `phone-used-${suffix}.png`, unused = `phone-unused-${suffix}.png`
+  await page.goto('/_kanri/media')
+  await expect(page.getByText('Loading media...')).toHaveCount(0)
+  const posts: PostDocumentState[] = []
+  try {
+    // Uploaded inside the try, so a failed check after the upload still deletes both files.
+    await page.getByRole('button', { name: 'Upload' }).click()
+    const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
+    await page.locator('input[type="file"]').setInputFiles([used, unused].map(name => ({ name, mimeType: 'image/png', buffer: png(4, 4) })))
+    expect((await uploaded).ok()).toBe(true)
+    // Three posts use the image, so its card shows the "Used in 3 posts" button instead of links.
+    for (const name of ['north', 'south', 'east']) {
+      posts.push(await createRecordPost(page, { space: 'example', category: 'general', title: `Yard lights ${name} ${suffix}`, body: `#import "sakka.typ": media\n\n#media("${used}")\n` }))
+    }
+    await page.reload()
+    const usedCard = page.locator('.media-card').filter({ hasText: used })
+    await expect(page.locator('.media-card').filter({ hasText: unused }).getByTestId('media-used')).toHaveText('Not used')
+    await expectFitsPhone(page, { tap: [
+      page.getByTestId('media-post-filter').getByRole('button', { name: 'Post All posts' }),
+      page.getByRole('button', { name: /^Not used/ }),
+      usedCard.getByRole('button', { name: 'Used in 3 posts' }),
+    ] })
+  } finally {
+    for (const post of posts) await deleteRecordPost(page, post)
+    await deleteMedia(used)
+    await deleteMedia(unused)
+  }
+})
+
+test('Your settings does not scroll sideways, and the paste choice is tappable, on a phone', async ({ page }) => {
+  await page.goto('/_kanri/settings/editor?section=profile')
+  await expect(page.getByRole('heading', { name: 'Profile', level: 2 })).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await page.goto('/_kanri/settings/editor?section=editor')
+  await expect(page.getByRole('heading', { name: 'Editor', level: 2, exact: true })).toBeVisible()
+  await expectFitsPhone(page, { tap: [page.getByRole('radiogroup', { name: 'Ctrl+V pastes' }).getByRole('radio')] })
+})

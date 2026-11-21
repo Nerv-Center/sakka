@@ -1,0 +1,2 @@
+# unwrap is allowed in #[test] functions and #[cfg(test)] modules.
+allow-unwrap-in-tests = true

@@ -1,9 +1,8 @@
 //! Exact managed source mirrors from activated generation receipts. Filesystem
-//! bytes never select public input; unknown edits are preserved as conflicts.
+//! bytes never select public input; unknown edits are preserved and skipped.
 use anyhow::{Context, Result, ensure};
-use sakka_content::content::{
-    post_visibility::PostVisibility,
-    published_inputs::{PostLocation, PublishedInputOverlay, PublishedPostInput},
+use sakka_content::content::published_inputs::{
+    PostLocation, PublishedInputOverlay, PublishedPostInput,
 };
 use sakka_db::post_exports::PostExportReceipt;
 use sha2::{Digest, Sha256};
@@ -19,17 +18,15 @@ pub(in crate::builder) async fn exported_ids(
     pool: &sakka_db::Pool,
     overlay: &PublishedInputOverlay,
     active_post: Option<&str>,
-    public_spaces: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>> {
     let published = sakka_db::publications::posts::published_post_ids(pool).await?;
+    let removed = sakka_db::post_documents::removed_file_ids(pool).await?;
     let mut selected = BTreeSet::new();
     for input in &overlay.posts {
         let fm = input.envelope.frontmatter()?;
-        if public_spaces.contains(&input.location.space)
-            && fm.visibility != PostVisibility::Private
-            && !fm.draft
-            && fm.deleted_at.is_none()
-            && (active_post == Some(input.post_id.as_str()) || published.contains(&input.post_id))
+        if fm.deleted_at.is_none()
+            && (active_post == Some(input.post_id.as_str())
+                || (published.contains(&input.post_id) && !removed.contains(&input.post_id)))
         {
             selected.insert(input.post_id.clone());
         }
@@ -148,11 +145,6 @@ fn prepare(
     for id in exported {
         let index = *inputs.get(id).context("Exported post input is missing")?;
         let input = &overlay.posts[index];
-        let fm = input.envelope.frontmatter()?;
-        ensure!(
-            fm.visibility != PostVisibility::Private && !fm.draft && fm.deleted_at.is_none(),
-            "Private post cannot be exported"
-        );
         if exportable_key(&input.location).is_some() {
             desired.insert(input.location.clone(), index);
         }
@@ -190,33 +182,40 @@ fn prepare(
             );
             continue;
         }
-        let path = checked_path(project, &location, false)?;
-        let existing = fingerprint(&path)?;
+        let observed = checked_path(project, &location, false)
+            .and_then(|path| fingerprint(&path).map(|hash| (path, hash)));
+        let (path, existing) = match observed {
+            Ok(observed) => observed,
+            Err(error) => {
+                tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
+                    "Post export skipped: {error:#}");
+                continue;
+            }
+        };
         let target = desired.remove(&location);
         let target_hash =
             target.map(|index| source_hash(overlay.posts[index].envelope.raw().as_bytes()));
         let key = path_key(&location)?;
         // The portable route key is conservative. Only the filesystem can
         // prove two spellings currently identify the same file.
-        if target.is_none() && existing.is_some() {
-            if let Some(destination) = desired_locations.get(&key) {
-                let destination = checked_path(project, destination, false)?;
-                if metadata(&destination)?.is_some()
-                    && fs::canonicalize(&path)? == fs::canonicalize(destination)?
-                {
-                    continue;
-                }
+        if target.is_none()
+            && existing.is_some()
+            && let Some(destination) = desired_locations.get(&key)
+        {
+            let destination = checked_path(project, destination, false)?;
+            if metadata(&destination)?.is_some()
+                && fs::canonicalize(&path)? == fs::canonicalize(destination)?
+            {
+                continue;
             }
         }
-        if let Some(hash) = &existing {
-            ensure!(
-                target_hash.as_ref() == Some(hash)
-                    || known.get(&key).is_some_and(|old| old.contains(hash)),
-                "Published source export conflicts with external changes: {}/{}/{}",
-                location.space,
-                location.category,
-                location.slug
-            );
+        if let Some(hash) = &existing
+            && target_hash.as_ref() != Some(hash)
+            && !known.get(&key).is_some_and(|old| old.contains(hash))
+        {
+            tracing::warn!(space = %location.space, category = %location.category, slug = %location.slug,
+                "Post export skipped: its file has changes that were not recorded");
+            continue;
         }
         if existing != target_hash {
             mutations.push(Mutation {
@@ -287,7 +286,7 @@ fn ordinary(meta: &fs::Metadata) -> Result<()> {
     }
     Ok(())
 }
-fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(super) fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             ordinary(&meta)?;
@@ -297,7 +296,11 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
         Err(e) => Err(e.into()),
     }
 }
-fn checked_path(project: &Path, location: &PostLocation, create: bool) -> Result<PathBuf> {
+pub(crate) fn checked_path(
+    project: &Path,
+    location: &PostLocation,
+    create: bool,
+) -> Result<PathBuf> {
     path_key(location)?;
     let mut path = project.to_owned();
     for segment in ["content", &location.space, &location.category] {

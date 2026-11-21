@@ -1,6 +1,9 @@
 //! Preserve Linux source ownership and ACLs while preparing private replacements.
 //! Extended attributes are bounded and included in recovery fingerprints.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "reads and writes extended attributes with the f*xattr calls in libc"
+)]
 
 use anyhow::{Result, ensure};
 use std::ffi::CString;
@@ -37,6 +40,8 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
         return Ok(Vec::new());
     }
     let mut names = vec![0_u8; size];
+    // SAFETY: file keeps the descriptor open, and names is valid for the
+    // names.len() bytes passed.
     let read = returned(unsafe {
         libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len())
     })?;
@@ -52,6 +57,8 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
             "Invalid attribute inventory"
         );
         let name = CString::new(name)?;
+        // SAFETY: size query: file keeps the descriptor open, name is NUL
+        // terminated, and a null buffer with length 0 is allowed.
         let size = returned(unsafe {
             libc::fgetxattr(file.as_raw_fd(), name.as_ptr(), std::ptr::null_mut(), 0)
         })?;
@@ -61,6 +68,8 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
             "Extended attributes exceed limit"
         );
         let mut bytes = vec![0_u8; size];
+        // SAFETY: file keeps the descriptor open, name is NUL terminated, and
+        // bytes is valid for the bytes.len() bytes passed.
         let read = returned(unsafe {
             libc::fgetxattr(
                 file.as_raw_fd(),
@@ -80,8 +89,8 @@ fn set_attributes(file: &File, expected: &Attributes) -> Result<()> {
     let current = attributes(file)?;
     for (name, _) in &current {
         if expected.iter().all(|(wanted, _)| wanted != name) {
-            // SAFETY: file owns a live descriptor and name is NUL terminated.
             returned(
+                // SAFETY: file owns a live descriptor and name is NUL terminated.
                 unsafe { libc::fremovexattr(file.as_raw_fd(), name.as_ptr()) } as libc::ssize_t,
             )?;
         }
@@ -148,7 +157,9 @@ fn creation_identity() -> Result<(u32, u32)> {
 
 fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
     ensure!(
-        bytes.len() >= 4 && (bytes.len() - 4) % 8 == 0 && bytes[..4] == 2_u32.to_le_bytes(),
+        bytes.len() >= 4
+            && (bytes.len() - 4).is_multiple_of(8)
+            && bytes[..4] == 2_u32.to_le_bytes(),
         "Invalid default ACL"
     );
     let has_mask = bytes[4..]
@@ -168,7 +179,7 @@ fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
             let permissions =
                 u16::from_le_bytes([entry[2], entry[3]]) & ((mode & mask) >> shift) as u16;
             entry[2..4].copy_from_slice(&permissions.to_le_bytes());
-            effective |= (permissions as u32) << shift;
+            effective |= u32::from(permissions) << shift;
         }
     }
     Ok((bytes, effective))
@@ -241,7 +252,10 @@ fn apply_metadata(file: &File, destination: &Path, parent: &Path, directory: boo
 }
 
 pub(crate) fn finish_file(file: &File, destination: &Path) -> Result<()> {
-    apply_metadata(file, destination, destination.parent().unwrap(), false)
+    let parent = destination
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Staged destination has no parent directory"))?;
+    apply_metadata(file, destination, parent, false)
 }
 
 pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -> Result<()> {
@@ -256,9 +270,13 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
         let target = destination.join(relative);
         let stage = prepared.join(relative);
         let parent = if relative.as_os_str().is_empty() {
-            destination.parent().unwrap()
+            destination
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("Prepared destination has no parent directory"))?
         } else {
-            stage.parent().unwrap()
+            stage
+                .parent()
+                .expect("a path joined with a non-empty relative path has a parent")
         };
         if metadata.is_dir() {
             fs::create_dir(&stage)?;

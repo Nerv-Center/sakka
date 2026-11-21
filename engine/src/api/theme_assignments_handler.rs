@@ -170,8 +170,7 @@ mod tests {
             }),
         )
         .await
-        .err()
-        .expect("a homepage assignment is refused");
+        .expect_err("a homepage assignment is refused");
 
         assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
         assert!(
@@ -248,8 +247,7 @@ mod tests {
             }),
         )
         .await
-        .err()
-        .expect("an invalid theme name is refused");
+        .expect_err("an invalid theme name is refused");
         assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -301,8 +299,7 @@ mod tests {
             }),
         )
         .await
-        .err()
-        .expect("a default assignment is refused");
+        .expect_err("a default assignment is refused");
         let clear = delete_assignment(
             State(state.clone()),
             actor(),
@@ -310,8 +307,7 @@ mod tests {
             Path("default".into()),
         )
         .await
-        .err()
-        .expect("clearing the default is refused");
+        .expect_err("clearing the default is refused");
 
         for error in [set, clear] {
             assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);

@@ -263,9 +263,8 @@ fn flatten_tokens(json: &str) -> Result<BTreeMap<String, RawToken>> {
         if group_name.starts_with('$') {
             continue;
         }
-        let group_obj = match group_val.as_object() {
-            Some(o) => o,
-            None => continue,
+        let Some(group_obj) = group_val.as_object() else {
+            continue;
         };
 
         for (token_name, token_val) in group_obj {
@@ -498,7 +497,12 @@ fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
                 format!(
                     "  {}: {};",
                     t.css_var,
-                    decl_value(t.dark.as_deref().unwrap(), t.css_string)
+                    decl_value(
+                        t.dark
+                            .as_deref()
+                            .expect("filtered to tokens with a dark value"),
+                        t.css_string
+                    )
                 )
             })
             .collect();

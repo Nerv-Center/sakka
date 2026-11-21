@@ -203,3 +203,235 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
         );
     }
 }
+
+async fn http_fixture(root: &std::path::Path) -> Arc<AppState> {
+    std::fs::write(
+        root.join("sakka.toml"),
+        "title = 'Upload test'\nbase_url = ''\n",
+    )
+    .unwrap();
+    let (state, _, _, _) = fixture(root).await;
+    sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
+        .await
+        .unwrap();
+    state
+}
+
+fn picture(blue: bool) -> Vec<u8> {
+    // One RGBA pixel, with distinct red and blue IDAT chunks and their CRCs.
+    let mut png = vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54,
+    ];
+    png.extend_from_slice(if blue {
+        &[
+            0x78, 0x9c, 0x63, 0x60, 0x60, 0xf8, 0xff, 0x1f, 0x00, 0x03, 0x02, 0x01, 0xff, 0xe6,
+            0x77, 0x0b, 0xae,
+        ]
+    } else {
+        &[
+            0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89,
+            0x99, 0x3d, 0x1d,
+        ]
+    });
+    png.extend_from_slice(&[
+        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    sakka_media::convert::sanitize_image(&png, "photo.png")
+        .unwrap()
+        .unwrap()
+}
+
+async fn upload_picture(state: &Arc<AppState>, space: &str, picture: &[u8]) -> serde_json::Value {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let boundary = "numbered-upload-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"space\"\r\n\r\n{space}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\n\
+         Content-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(picture);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/media")
+        .header("cookie", "sakka_session=owned-upload-test-session")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn uploading_the_same_file_twice_returns_the_first_file() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let data = picture(false);
+    let first = upload_picture(&state, "vault", &data).await;
+    let second = upload_picture(&state, "vault", &data).await;
+    assert_eq!(first[0]["name"], "vault/photo.png");
+    assert_eq!(second, first);
+    let row = sakka_db::media::find(&state.pool, "vault/photo.png")
+        .await
+        .unwrap()
+        .unwrap();
+    let count: (i64,) =
+        sqlx::query_as(sakka_db::sq("SELECT COUNT(*) FROM media WHERE sha256 = $1"))
+            .bind(&row.sha256)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(count.0, 1);
+    assert_eq!(
+        std::fs::read_dir(temporary.path().join("media/vault"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert_eq!(state.conversion_semaphore.available_permits(), 1);
+}
+
+#[tokio::test]
+async fn a_different_file_with_a_taken_name_is_stored_as_name_2() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let first = picture(false);
+    let second = picture(true);
+    assert_ne!(first, second);
+    upload_picture(&state, "vault", &first).await;
+    let uploaded = upload_picture(&state, "vault", &second).await;
+    assert_eq!(uploaded[0]["name"], "vault/photo-2.png");
+    for (name, bytes) in [("vault/photo.png", first), ("vault/photo-2.png", second)] {
+        assert!(
+            sakka_db::media::find(&state.pool, name)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            std::fs::read(temporary.path().join("media").join(name)).unwrap(),
+            bytes
+        );
+    }
+}
+
+#[tokio::test]
+async fn identical_file_in_another_space_is_not_reused() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let data = picture(false);
+    upload_picture(&state, "vault", &data).await;
+    let uploaded = upload_picture(&state, "newspace", &data).await;
+    assert_eq!(uploaded[0]["name"], "newspace/photo.png");
+    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM media")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(count.0, 2);
+}
+
+#[tokio::test]
+async fn identical_private_file_is_not_reused_for_a_public_upload() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let data = picture(false);
+    upload_picture(&state, "vault", &data).await;
+    sqlx::query("UPDATE media SET is_private = TRUE WHERE filename = 'vault/photo.png'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    let uploaded = upload_picture(&state, "vault", &data).await;
+    assert_eq!(uploaded[0]["name"], "vault/photo-2.png");
+    let original = sakka_db::media::find(&state.pool, "vault/photo.png")
+        .await
+        .unwrap()
+        .unwrap();
+    let new = sakka_db::media::find(&state.pool, "vault/photo-2.png")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(original.is_private);
+    assert!(!new.is_private);
+}
+
+#[tokio::test]
+async fn a_file_with_an_upload_claim_is_not_reused() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let data = picture(false);
+    upload_picture(&state, "vault", &data).await;
+    sqlx::query(
+        "INSERT INTO media_uploads (filename, token, uploaded_by, pending, retain_authority)
+         SELECT filename, 'claimed-upload', uploaded_by, TRUE, FALSE FROM media
+         WHERE filename = 'vault/photo.png'",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let uploaded = upload_picture(&state, "vault", &data).await;
+    assert_eq!(uploaded[0]["name"], "vault/photo-2.png");
+    for name in ["vault/photo.png", "vault/photo-2.png"] {
+        assert!(
+            sakka_db::media::find(&state.pool, name)
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[tokio::test]
+async fn retrying_an_uncertain_upload_keeps_its_name() {
+    use sha2::{Digest, Sha256};
+
+    let temporary = tempfile::TempDir::new().unwrap();
+    let state = http_fixture(temporary.path()).await;
+    let data = picture(false);
+    let (user_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE username = 'uploader'")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+    let row = MediaRow {
+        filename: "vault/photo.png".into(),
+        content_type: "image/png".into(),
+        size: data.len() as i64,
+        sha256: Sha256::digest(&data)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        uploaded_at: sakka_content::dates::now_seconds(),
+        uploaded_by: Some(user_id),
+        backend: "local".into(),
+        is_private: false,
+        probe_json: None,
+    };
+    let (claim, _) = uploads::reserve(&state.pool, &row, Some(user_id), false)
+        .await
+        .unwrap()
+        .unwrap();
+    claim.uncertain().await.unwrap();
+
+    let uploaded = upload_picture(&state, "vault", &data).await;
+    assert_eq!(uploaded[0]["name"], "vault/photo.png");
+    assert!(
+        sakka_db::media::find(&state.pool, "vault/photo-2.png")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

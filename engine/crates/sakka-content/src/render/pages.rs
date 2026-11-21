@@ -492,7 +492,8 @@ fn license_meta(slug: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+static TAG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("tag pattern is valid"));
 
 /// Strip HTML tags and count words, then divide by 200 WPM (ceil).
 fn read_time(html: &str) -> usize {
@@ -563,8 +564,9 @@ fn slugify(text: &str) -> String {
 
 /// Extract headings (h2–h4) from HTML, inject `id` attributes, return
 /// the modified HTML and a list of TOC entries.
-static HEADING_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<(h[2-4])([^>]*)>(.*?)</h[2-4]>").unwrap());
+static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<(h[2-4])([^>]*)>(.*?)</h[2-4]>").expect("heading pattern is valid")
+});
 
 fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
     let mut toc = Vec::new();
@@ -575,7 +577,9 @@ fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
         let attrs = &caps[2];
         let inner_html = &caps[3];
         let text = TAG_RE.replace_all(inner_html, "").trim().to_string();
-        let level: usize = tag[1..].parse().unwrap();
+        let level: usize = tag[1..]
+            .parse()
+            .expect("heading pattern matches only h2 to h4");
 
         let base_id = slugify(&text);
         let count = seen_ids.entry(base_id.clone()).or_insert(0);
@@ -584,7 +588,7 @@ fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
         } else {
             format!("{}-{}", base_id, count)
         };
-        *seen_ids.get_mut(&base_id).unwrap() += 1;
+        *count += 1;
 
         toc.push(TocEntry {
             level,

@@ -155,7 +155,7 @@ async fn progress(
 ) -> Result<StatusCode, HubError> {
     let token = claim_token(&headers)?;
     claimed(&state, id, kid, token).await?;
-    let pct = (body.percent.min(100)) as i64;
+    let pct = i64::from(body.percent.min(100));
     if !crate::db::jobs::set_progress_claimed(&state.pool, id, kid, token, pct).await? {
         return Err(HubError(
             StatusCode::FORBIDDEN,

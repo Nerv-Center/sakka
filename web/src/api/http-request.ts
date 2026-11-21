@@ -1,4 +1,4 @@
-import { HttpError } from './http-error'
+import { HttpError, SignedOutError, UserChangedError } from './http-error'
 import type { ApiError } from './types'
 import { removeToken } from '@/utils/auth'
 import { type TSchema, type Static } from '@sinclair/typebox'
@@ -53,15 +53,12 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
     headers: {
       'Content-Type': 'application/json',
       ...options.headers,
+      ...expectedUserHeaders(),
     },
   })
 
   if (!res.ok) {
-    if (res.status === 401) {
-      removeToken() // clean up stale localStorage entries
-      import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Your session has ended. Sign in again.')
-    }
+    if (res.status === 401) throw signedOutBy(await res.json().catch(() => null))
 
     const body: ApiError & { code?: unknown } = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
@@ -72,3 +69,55 @@ export async function requestResponse(path: string, options: RequestInit = {}): 
   return res
 }
 
+/** Pages now shown that offer sign-in themselves after a 401 and must not be navigated away from. */
+let pagesKeptOpen = 0
+
+/**
+ * Keeps the current page open after a 401 until the returned release is called: the page shows its own
+ * signed-out state and Sign in. Call the release when the page goes away; calling it again does nothing.
+ */
+export function keepPageOpenWhenSignedOut(): () => void {
+  pagesKeptOpen++
+  let released = false
+  return () => { if (!released) { released = true; pagesKeptOpen-- } }
+}
+
+/** The users that pages now shown expect their requests to run as, oldest first. */
+const expectedUsers: { id: string }[] = []
+
+/**
+ * Until the returned release is called, every request names `userId` in `X-Sakka-Expected-User`. The server refuses
+ * a request whose session belongs to anyone else with a 401, so a page holding work for one user is signed out
+ * instead of sending it as another. When two pages register, the latest one is named. Calling the release again
+ * does nothing.
+ */
+export function expectSignedInUser(userId: string): () => void {
+  const entry = { id: userId }
+  expectedUsers.push(entry)
+  return () => {
+    const at = expectedUsers.indexOf(entry)
+    if (at >= 0) expectedUsers.splice(at, 1)
+  }
+}
+
+/** The `X-Sakka-Expected-User` header while a page registers a user (`expectSignedInUser`), else nothing. */
+export function expectedUserHeaders(): Record<string, string> {
+  const latest = expectedUsers.at(-1)
+  return latest ? { 'X-Sakka-Expected-User': latest.id } : {}
+}
+
+/**
+ * Ends the stale session after a 401: clears the stored token, opens sign-in and returns the error to throw.
+ * While a page keeps itself open (`keepPageOpenWhenSignedOut`), sign-in is left to that page.
+ */
+export function signedOut(error: SignedOutError = new SignedOutError()): SignedOutError {
+  removeToken() // clean up stale localStorage entries
+  if (pagesKeptOpen === 0) import('../router').then(m => m.router.push('/login')).catch(() => {})
+  return error
+}
+
+/** `signedOut` for a 401 answer whose JSON body is `body`: `UserChangedError` when the server says `user_changed`. */
+export function signedOutBy(body: unknown): SignedOutError {
+  const changed = typeof body === 'object' && body !== null && 'code' in body && body.code === 'user_changed'
+  return signedOut(changed ? new UserChangedError() : new SignedOutError())
+}

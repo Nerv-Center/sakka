@@ -143,7 +143,6 @@ pub async fn enqueue(
 
 /// Enqueue a pending job attributed to `created_by` (the requesting user), so
 /// per-user quotas can bound queue/worker flooding. Returns the new job id.
-#[allow(clippy::too_many_arguments)]
 pub async fn enqueue_attributed(
     pool: &Pool,
     media_filename: &str,
@@ -178,7 +177,6 @@ pub async fn enqueue_attributed(
 /// `created_by` is a Sakka USER id (basis for the per-user upload quota);
 /// `created_by_key` is a baitai SUBMIT-KEY id (basis for the per-key control-plane
 /// ceiling). They index separate id spaces and must not be conflated.
-#[allow(clippy::too_many_arguments)]
 pub async fn enqueue_with_refs(
     pool: &Pool,
     media_filename: &str,
@@ -212,7 +210,6 @@ pub async fn enqueue_with_refs(
 }
 
 /// Insert a job under a caller-held write transaction.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn enqueue_with_refs_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     media_filename: &str,
@@ -226,7 +223,7 @@ pub(crate) async fn enqueue_with_refs_in(
     download_url: Option<&str>,
     outputs_json: Option<&str>,
 ) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json, source_version)
@@ -301,7 +298,7 @@ pub async fn claim_next(
     lease_secs: i64,
     kinds: &[String],
 ) -> Result<Option<JobRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let cutoff = now - lease_secs;
 
     // Build an optional `AND kind IN ($5, $6, …)` clause when kinds is non-empty.
@@ -369,7 +366,7 @@ pub async fn claim_next(
 /// Update progress and renew the lease (so a slow but live job isn't reclaimed).
 /// No-op if the job is not currently `processing`.
 pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
           WHERE id=$3 AND status='processing'",
@@ -390,7 +387,7 @@ pub async fn set_progress_claimed(
     claim_token: &str,
     percent: i64,
 ) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let result = sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
           WHERE id=$3 AND status='processing' AND claimed_by=$4 AND claim_token=$5
@@ -412,7 +409,7 @@ pub async fn set_progress_claimed(
 
 /// Mark a job done.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
     let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
@@ -439,7 +436,7 @@ pub async fn mark_done_claimed(
     worker: i64,
     claim_token: &str,
 ) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
     let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
@@ -497,7 +494,6 @@ pub async fn mark_failed_detailed(
 }
 
 /// Record failure only for the current claim held by an active worker token.
-#[allow(clippy::too_many_arguments)]
 pub async fn mark_failed_detailed_claimed(
     pool: &Pool,
     id: i64,
@@ -522,7 +518,6 @@ pub async fn mark_failed_detailed_claimed(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn mark_failed_detailed_inner(
     pool: &Pool,
     id: i64,
@@ -566,7 +561,7 @@ async fn mark_failed_detailed_inner(
 
     entries.push(AttemptFailure {
         attempt,
-        at: chrono::Utc::now().timestamp(),
+        at: sakka_content::dates::now_seconds(),
         stage: stage.chars().take(MAX_FAILURE_STAGE_CHARS).collect(),
         exit_code,
         summary: summary.clone(),
@@ -614,7 +609,7 @@ async fn mark_failed_detailed_inner(
             .bind(worker)
             .bind(token)
             .bind(worker)
-            .bind(chrono::Utc::now().timestamp());
+            .bind(sakka_content::dates::now_seconds());
     }
     let changed = query.execute(pool).await?.rows_affected() == 1;
     if changed && attempt >= max_attempts {

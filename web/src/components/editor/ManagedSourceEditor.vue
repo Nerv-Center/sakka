@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { EditorSelection } from '@codemirror/state'
-import { useCodemirror } from '../../composables/useCodemirror'
+import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
+import { useCodemirror, type LspConfig } from '../../composables/useCodemirror'
 import { createCoordinates } from '../../editor/visual/source-coordinates'
 import type { EditRejected, RawSelection, SourceSession } from '../../editor/visual/document-types'
-const props = defineProps<{ session: SourceSession; active: boolean; space: string; category: string; slug: string; lsp?: { enabled: boolean; projectRootUri: string } }>()
+const { t } = useWritingEditorI18n()
+const props = defineProps<{ session: SourceSession; active: boolean; lsp?: LspConfig }>()
 const emit = defineEmits<{ selection: [value: RawSelection]; rejected: [error: EditRejected]; save: [] }>()
 const body = ref(props.session.snapshot().document.body), sourceSession = shallowRef<SourceSession | null>(props.session)
 const cm = useCodemirror({ body, sourceSession, onDocChanged() {}, onSave: () => { emit('save'); return true },
@@ -25,14 +27,19 @@ function restoreSelection(value: RawSelection) {
 }
 const settled = () => cm.settled()
 onMounted(async () => {
-  await cm.init({ enabled: props.lsp?.enabled ?? false, projectRootUri: props.lsp?.projectRootUri ?? '', space: props.space, category: props.category, slug: props.slug })
-  cm.editorView.value?.contentDOM.setAttribute('aria-label', 'Typst source')
+  await cm.init(props.lsp ?? { enabled: false, projectRootUri: '', space: '', documentPath: '' })
+  cm.editorView.value?.contentDOM.setAttribute('aria-label', t('view.sourceContent'))
 })
 watch(() => props.active, async active => { if (active) { await nextTick(); cm.editorView.value?.requestMeasure() } })
 onBeforeUnmount(cm.destroy)
-defineExpose({ selection, restoreSelection, settled, composing: cm.composing, focus: () => cm.editorView.value?.focus() })
+/** The text of the line holding the caret, or undefined before the editor is ready. */
+function caretLine(): string | undefined {
+  const state = cm.editorView.value?.state
+  return state?.doc.lineAt(state.selection.main.head).text
+}
+defineExpose({ selection, restoreSelection, settled, composing: cm.composing, focus: () => cm.editorView.value?.focus(), caretLine })
 </script>
-<template><section class="managed-source" aria-label="Typst source editor"><div ref="editorRef" class="source-content"></div></section></template>
+<template><section class="managed-source" :aria-label="t('view.sourceEditor')"><div ref="editorRef" class="source-content"></div></section></template>
 <style scoped>
 .managed-source { height: 100%; min-height: 400px; min-width: 0; }
 .source-content { height: 100%; min-height: 400px; }

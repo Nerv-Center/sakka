@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * Editor tab content for the editor settings page — extracted from
- * EditorSettingsDialog.vue's `activeTab === 'editor'` pane (code editor
- * behavior + the preview cache clear action). Every data-setting-id matches
+ * Editor tab content for the editor settings page: the Writing card (what
+ * Ctrl+V pastes in the writing view), then the code editor behavior and the
+ * preview cache clear action extracted from EditorSettingsDialog.vue's
+ * `activeTab === 'editor'` pane. Every data-setting-id matches
  * buildEditorIndex()'s 'editor' entries (web/src/settings/search-index.ts).
  */
 import { inject, ref, computed, watch, type Ref } from 'vue'
@@ -19,9 +20,10 @@ const { t } = useI18n()
 
 const {
   wordWrap, lineNumbersOn, tabSize, showWhitespace, vimModeOn, spellCheckOn,
-  autosaveInterval, fontSize,
+  autosaveInterval, fontSize, pasteMode,
   setWordWrap, setLineNumbersOn, setTabSize, setShowWhitespace, setVimMode,
   setSpellCheck, setAutosaveInterval, previewFontSize: previewFontSizePreference, setFontSize,
+  setPasteMode,
 } = useEditorPrefs()
 
 interface SettingsSearchContext {
@@ -36,6 +38,10 @@ const searchCtx = inject<SettingsSearchContext>('settingsSearchContext', {
 })
 const isSettingVisible = searchCtx.isSettingVisible
 
+const pasteModeOptions = computed(() => [
+  { value: 'formatted', label: t('settings.fields.paste-mode.options.formatted') },
+  { value: 'plain', label: t('settings.fields.paste-mode.options.plain') },
+])
 const tabSizeOptions = [2, 4, 8].map(n => ({ value: String(n), label: String(n) }))
 const autosaveOptions = computed(() => [
   { value: '500', label: t('editor.editorSettingsDialog.autosaveFast') },
@@ -88,6 +94,14 @@ function handleClearAll() {
 
 <template>
   <div class="space-y-5">
+    <SectionCard :title="t('editor.editorSettingsDialog.writingTitle')">
+      <SettingRow v-show="isSettingVisible('paste-mode')" key-name="paste-mode" :scope="USER_SCOPE" :initial-value="pasteMode" commit-mode="atomic" :commit-fn="next => setPasteMode(next === 'plain' ? 'plain' : 'formatted')">
+        <template #default="{ value, commit, disabled, controlAttrs }">
+          <SegmentedControl :model-value="String(value)" :options="pasteModeOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+        </template>
+      </SettingRow>
+    </SectionCard>
+
     <SectionCard :title="t('editor.editorSettingsDialog.sectionCodeEditor')">
       <div class="space-y-4">
         <SettingRow v-show="isSettingVisible('word-wrap')" key-name="word-wrap" :scope="USER_SCOPE" :initial-value="wordWrap" :commit-fn="next => setWordWrap(Boolean(next))" />

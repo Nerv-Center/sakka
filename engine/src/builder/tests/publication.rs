@@ -53,7 +53,7 @@ fn hooks(project: &Path, command: &str) {
 }
 
 #[tokio::test]
-async fn activation_rejects_concurrent_public_edits_but_allows_private_drafts() {
+async fn a_concurrent_public_edit_builds_again_and_a_private_draft_does_not() {
     for public_change in [false, true] {
         let tmp = project();
         let output = tmp.path().join("public");
@@ -74,7 +74,10 @@ async fn activation_rejects_concurrent_public_edits_but_allows_private_drafts() 
         hooks(tmp.path(), &command);
         let queue =
             crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool.clone());
-        let build = tokio::spawn(async move { queue.build().await });
+        let build = tokio::spawn({
+            let queue = queue.clone();
+            async move { queue.build().await }
+        });
         tokio::time::timeout(std::time::Duration::from_secs(30), async {
             while !tmp.path().join("ready").exists() {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -85,8 +88,8 @@ async fn activation_rejects_concurrent_public_edits_but_allows_private_drafts() 
         if public_change {
             sakka_db::settings::set(
                 &pool,
-                sakka_db::settings::SITE_CUSTOM_CSS,
-                ".changed {color:blue}",
+                sakka_db::settings::SITE_CUSTOM_SNIPPETS,
+                r#"[{"enabled":true,"type":"css","code":".changed {color:blue}"}]"#,
             )
             .await
             .unwrap();
@@ -104,15 +107,18 @@ async fn activation_rejects_concurrent_public_edits_but_allows_private_drafts() 
         fs::write(tmp.path().join("release"), "release").unwrap();
         let result = build.await.unwrap();
         if public_change {
+            result.unwrap();
+            assert_eq!(queue.attempts(), 2);
+            let after = Snapshot::open(&output).unwrap();
+            assert_ne!(after.path(), before.path());
             assert!(
-                result
-                    .unwrap_err()
-                    .to_string()
-                    .contains("Public content changed")
+                fs::read_to_string(after.path().join("static/style.css"))
+                    .unwrap()
+                    .contains(".changed")
             );
-            assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
         } else {
             result.unwrap();
+            assert_eq!(queue.attempts(), 1);
             assert_ne!(Snapshot::open(&output).unwrap().path(), before.path());
         }
     }

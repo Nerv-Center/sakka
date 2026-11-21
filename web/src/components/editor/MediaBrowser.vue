@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MediaEntry } from '@/api/types'
-import { uploadMedia } from '@/api/client'
+import { uploadMedia } from '@/api/media'
 import { isImageFile } from '@/utils/mediaTypes'
 
 const props = defineProps<{

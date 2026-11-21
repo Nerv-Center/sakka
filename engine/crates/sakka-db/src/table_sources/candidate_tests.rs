@@ -3,7 +3,7 @@ use crate::test_support::{cleanup, pool, reject_write};
 use sakka_content::content::{source_envelope::SourceEnvelope, table_sources::*};
 // Creating a document checks snapshot expiry against the real clock, so issue
 // snapshots from the same clock instead of a fixed date.
-static NOW: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| chrono::Utc::now().timestamp());
+static NOW: std::sync::LazyLock<i64> = std::sync::LazyLock::new(sakka_content::dates::now_seconds);
 async fn acting(pool: &crate::Pool, id: i64) -> crate::test_support::TestWriter {
     crate::test_support::writer(pool, id).await
 }
@@ -78,9 +78,14 @@ fn create(c: &SnapshotCandidate) -> crate::post_documents::CreateDocumentRequest
             .draft();
     document.table_sources = vec![binding(c)];
     crate::post_documents::CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "articles".into(),
-        slug: "draft".into(),
+        slug: Some("draft".into()),
+        title_slug: None,
         draft_session_id,
         request_id: uuid::Uuid::new_v4().to_string(),
         document,
@@ -143,6 +148,57 @@ async fn candidates_create_adopts_session_and_receipt_atomically() {
     );
     cleanup(p).await;
 }
+#[tokio::test]
+async fn candidates_first_save_from_a_file_adopts_its_draft_session() {
+    let (p, a) = fixture().await;
+    let candidate = fetch(&p, a, request()).await;
+    let mut request = create(&candidate);
+    let raw = "---\ntitle = \"Draft\"\ndate = \"2026-10-27\"\n---\nBody";
+    let location = crate::post_documents::PostLocation {
+        space: "news".into(),
+        category: "articles".into(),
+        slug: "file".into(),
+    };
+    sqlx::query(crate::sq("INSERT INTO posts(space,category,slug,title,date,file_mtime,author_id) VALUES('news','articles','file','Draft','2026-10-27',0,$1)"))
+        .bind(a).execute(&p).await.unwrap();
+    request.document.body =
+        format!("#table(columns: 2, ..csv(\"/sakka-data/{BIND}.csv\").flatten())");
+    let target: (Option<String>, Option<String>) = sqlx::query_as(crate::sq(
+        "SELECT post_id,draft_session_id FROM table_source_candidates WHERE id=$1",
+    ))
+    .bind(&candidate.snapshot.id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(target, (None, Some(request.draft_session_id.clone())));
+    let actor = acting(&p, a).await;
+    let result = crate::post_documents::create_from_file(
+        &p,
+        actor.grant(),
+        crate::post_documents::CreateFromFileRequest {
+            draft_session_id: request.draft_session_id.clone(),
+            location,
+            file_raw: raw.into(),
+            expected_source_hash: crate::post_documents::source_hash(raw),
+            request_id: request.request_id,
+            mode: request.mode,
+            document: request.document.clone(),
+        },
+    )
+    .await;
+    assert!(
+        result.is_ok(),
+        "first save should adopt its draft session: {result:?}"
+    );
+    let saved = result.unwrap();
+    assert_eq!(saved.document.body, request.document.body);
+    assert_eq!(saved.document.table_sources, vec![binding(&candidate)]);
+    let adopted: Option<String> = sqlx::query_scalar(crate::sq("SELECT adopted_post_id FROM authoring_sessions WHERE owner_id=$1 AND space_slug='news' AND draft_session_id=$2"))
+        .bind(a).bind(&request.draft_session_id).fetch_one(&p).await.unwrap();
+    assert_eq!(adopted, Some(saved.post_id));
+    cleanup(p).await;
+}
+
 #[tokio::test]
 async fn candidates_issue_rechecks_config_and_access_after_fetch() {
     for mode in 0..4 {
@@ -449,9 +505,10 @@ async fn candidates_current_config_required_until_saved_then_history_survives_di
         .unwrap();
     let mut d = first.document.clone();
     d.body = "After disable".into();
-    let second = crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d)
-        .await
-        .unwrap();
+    let second =
+        crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d, None)
+            .await
+            .unwrap();
     assert_eq!(second.document.table_sources, first.document.table_sources);
     sqlx::query(crate::sq(
         "DELETE FROM table_source_connections WHERE id=$1",
@@ -462,7 +519,7 @@ async fn candidates_current_config_required_until_saved_then_history_survives_di
     .unwrap();
     let mut d = second.document;
     d.body = "After deletion".into();
-    crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "2", d)
+    crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "2", d, None)
         .await
         .unwrap();
     cleanup(p).await;
@@ -510,9 +567,10 @@ async fn candidates_post_starting_snapshot_matches_saved_binding_and_prepared_is
     .unwrap();
     let mut d = first.document.clone();
     d.table_sources = vec![binding(&next)];
-    let second = crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d)
-        .await
-        .unwrap();
+    let second =
+        crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d, None)
+            .await
+            .unwrap();
     assert_eq!(second.document.table_sources[0].snapshot, next.snapshot);
     assert!(matches!(
         prepare_snapshot(
@@ -588,7 +646,7 @@ async fn candidates_cross_post_copy_and_changed_retained_bytes_are_denied() {
         .await
         .unwrap();
     let mut r = create(&c);
-    r.slug = "another".into();
+    r.slug = Some("another".into());
     r.request_id = uuid::Uuid::new_v4().to_string();
     r.draft_session_id = uuid::Uuid::new_v4().to_string();
     r.document.table_sources.clear();
@@ -733,7 +791,7 @@ async fn candidates_expired_create_fails_but_receipt_replay_keeps_captured_respo
         .unwrap();
     let mut d = first.document.clone();
     d.body = "Later edit".into();
-    crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d)
+    crate::post_documents::save_document(&p, actor.grant(), &first.post_id, "1", d, None)
         .await
         .unwrap();
     sqlx::query("UPDATE table_source_candidates SET expires_at=0")
@@ -815,9 +873,10 @@ async fn candidates_retained_bindings_load_each_immutable_revision_once() {
     .unwrap();
     let mut d = saved.document;
     d.table_sources[1] = binding(&newer);
-    let updated = crate::post_documents::save_document(&p, actor.grant(), &saved.post_id, "1", d)
-        .await
-        .unwrap();
+    let updated =
+        crate::post_documents::save_document(&p, actor.grant(), &saved.post_id, "1", d, None)
+            .await
+            .unwrap();
     assert_eq!(
         super::candidates::retained_source_read_count(
             &p,

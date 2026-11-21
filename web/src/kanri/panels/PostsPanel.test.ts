@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RouterLinkStub, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import type { PostEntry } from '@/api/types'
+import { SignedOutError } from '@/api/http-error'
+import PostsPanel from './PostsPanel.vue'
+
+const api = vi.hoisted(() => ({
+  listReadablePosts: vi.fn(), listSpacePosts: vi.fn(), listSpaces: vi.fn(), listTags: vi.fn(),
+  deletePost: vi.fn(), movePost: vi.fn(), updatePost: vi.fn(), getMySpacePermission: vi.fn(),
+}))
+vi.mock('@/api/client', () => api)
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
+
+enableAutoUnmount(afterEach)
+
+// The move dialog loads spaces and categories itself; the stub only hands the
+// chosen destination back the way the real dialog does.
+const MoveModalStub = defineComponent({
+  name: 'MoveModal',
+  props: { posts: { type: Array, required: true }, loading: Boolean },
+  emits: ['confirm', 'close'],
+  template: '<div class="move-modal-stub" />',
+})
+
+function post(slug: string, title: string): PostEntry {
+  return {
+    slug, title, category: 'general', space: 'news',
+    date: '2026-01-01', tags: [], draft: false, summary: null,
+    content_type: 'post', publish_at: null, visibility: 'public',
+    sticky: false, parent_category: null, parent_slug: null,
+    license: null, cover: null, modified: null, last_editor: null,
+  } as PostEntry
+}
+
+async function render() {
+  api.listReadablePosts.mockResolvedValue([post('a', 'A title'), post('b', 'B title'), post('c', 'C title')])
+  api.listTags.mockResolvedValue([])
+  api.listSpaces.mockResolvedValue([])
+  const wrapper = mount(PostsPanel, {
+    global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+      stubs: { Teleport: true, RouterLink: RouterLinkStub, MoveModal: MoveModalStub },
+    },
+  })
+  await flushPromises()
+  for (const title of ['A title', 'B title', 'C title'])
+    await wrapper.get(`input[aria-label="Select ${title}"]`).setValue(true)
+  return wrapper
+}
+
+const rowTitles = (wrapper: Awaited<ReturnType<typeof render>>) =>
+  wrapper.findAll('tr.post-row .post-title').map(link => link.text())
+
+beforeEach(() => { vi.clearAllMocks() })
+
+describe('PostsPanel bulk actions', () => {
+  it('deletes the other posts when one delete fails and lists the failure', async () => {
+    api.deletePost.mockImplementation(async (_space: string, _category: string, slug: string) => {
+      if (slug === 'b') throw new Error('Locked')
+      return { deleted: slug }
+    })
+    const wrapper = await render()
+    await wrapper.findAll('.post-selection button').find(b => b.text() === 'Trash')!.trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(api.deletePost.mock.calls.map(call => call[2])).toEqual(['a', 'b', 'c'])
+    expect(rowTitles(wrapper)).toEqual(['B title'])
+    expect(wrapper.find('[data-testid="confirm-modal-confirm"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('1 post could not be deleted.')
+    expect(wrapper.findAll('li').map(li => li.text())).toEqual(['B title: Locked'])
+  })
+
+  it('moves the other posts when one move fails and lists the failure', async () => {
+    api.movePost.mockImplementation(async (space: string, category: string, slug: string) => {
+      if (slug === 'b') throw new Error('Locked')
+      return { ...post(slug, slug), space, category }
+    })
+    const wrapper = await render()
+    await wrapper.findAll('.post-selection button').find(b => b.text() === 'Move')!.trigger('click')
+    wrapper.getComponent(MoveModalStub).vm.$emit('confirm', 'archive', 'old')
+    await flushPromises()
+
+    expect(api.movePost.mock.calls.map(call => call[2])).toEqual(['a', 'b', 'c'])
+    const location = (title: string) => wrapper.findAll('tr.post-row')
+      .find(row => row.find('.post-title').text() === title)!.get('.post-category').text()
+    expect(location('A title')).toBe('archive/old')
+    expect(location('B title')).toBe('news/general')
+    expect(location('C title')).toBe('archive/old')
+    expect(wrapper.findComponent(MoveModalStub).exists()).toBe(false)
+    expect(wrapper.text()).toContain('1 post could not be moved.')
+    expect(wrapper.findAll('li').map(li => li.text())).toEqual(['B title: Locked'])
+  })
+
+  it('stops at the first signed-out answer and lists every post it did not delete', async () => {
+    api.deletePost.mockImplementation(async (_space: string, _category: string, slug: string) => {
+      if (slug === 'b') throw new SignedOutError()
+      return { deleted: slug }
+    })
+    const wrapper = await render()
+    await wrapper.findAll('.post-selection button').find(b => b.text() === 'Trash')!.trigger('click')
+    await wrapper.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(api.deletePost.mock.calls.map(call => call[2])).toEqual(['a', 'b'])
+    expect(rowTitles(wrapper)).toEqual(['B title', 'C title'])
+    expect(wrapper.text()).toContain('2 posts could not be deleted.')
+    const reason = new SignedOutError().message
+    expect(wrapper.findAll('li').map(li => li.text())).toEqual([`B title: ${reason}`, `C title: ${reason}`])
+  })
+})

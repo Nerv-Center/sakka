@@ -44,9 +44,13 @@ pub(super) fn start(
             interval.tick().await; // skip immediate first tick
             loop {
                 interval.tick().await;
-                if let Err(error) =
-                    crate::post_schedules::run_tick(&proj, &sched_pool, &queue, chrono::Utc::now())
-                        .await
+                if let Err(error) = crate::post_schedules::run_tick(
+                    &proj,
+                    &sched_pool,
+                    &queue,
+                    sakka_content::dates::now(),
+                )
+                .await
                 {
                     tracing::error!("Scheduled publication failed: {error:#}");
                 }
@@ -73,7 +77,8 @@ pub(super) fn start(
                     );
                 }
                 if let Err(e) =
-                    db::investigations::cleanup(&cleanup_pool, chrono::Utc::now().timestamp()).await
+                    db::investigations::cleanup(&cleanup_pool, sakka_content::dates::now_seconds())
+                        .await
                 {
                     tracing::warn!("Investigation cleanup error: {e}");
                 }
@@ -100,7 +105,7 @@ pub(super) fn start(
                             ),
                             Ok(_) => {}
                             Err(e) => {
-                                tracing::warn!("Variant cache eviction error on '{name}': {e}")
+                                tracing::warn!("Variant cache eviction error on '{name}': {e}");
                             }
                         }
                     }
@@ -326,7 +331,7 @@ pub(super) fn start(
                             &flush_pool,
                             &pending.ip,
                             pending.reason.as_str(),
-                            pending.score.map(|s| s as i64),
+                            pending.score.map(i64::from),
                             pending.provider,
                             pending.country.as_deref(),
                             pending.occurrences,

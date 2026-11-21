@@ -101,10 +101,10 @@ pub async fn create(
     let raw_token = uuid::Uuid::new_v4().to_string();
     let token_hash = sha256_hex(&raw_token);
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let expires_at = payload
         .expires_in_days
-        .map(|days| now + (days as i64) * 86400);
+        .map(|days| now + i64::from(days) * 86400);
 
     let presenting_hash =
         super::presented_credential_hash(&headers, state.is_https).ok_or_else(|| {

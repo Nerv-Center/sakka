@@ -223,7 +223,7 @@ pub async fn verify(
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(build_auth_response(token, &user)),
     )
         .into_response())
@@ -264,9 +264,8 @@ pub async fn setup_start(
     rand::rng().fill(&mut secret_bytes);
 
     // Encode as base32 for storage and display
-    let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
-        Secret::Encoded(s) => s,
-        _ => unreachable!(),
+    let Secret::Encoded(base32) = Secret::Raw(secret_bytes.to_vec()).to_encoded() else {
+        unreachable!()
     };
 
     // Load site title for the otpauth URI issuer field
@@ -742,11 +741,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state).await;
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         sakka_db::totp::set_secret(&state.pool, uid, "JBSWY3DPEHPK3PXP")
             .await
             .unwrap();
-        let after = chrono::Utc::now().timestamp();
+        let after = sakka_content::dates::now_seconds();
 
         let resp = status(State(state), Extension(make_auth_user(uid)))
             .await

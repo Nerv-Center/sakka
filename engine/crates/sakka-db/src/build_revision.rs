@@ -46,21 +46,52 @@ pub async fn mark_published_in(
     }
 }
 
+#[derive(Debug)]
+pub struct PublicInputChanged;
+
+impl std::fmt::Display for PublicInputChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Public content changed during this build. Rebuild to publish the current content.",
+        )
+    }
+}
+
+impl std::error::Error for PublicInputChanged {}
+
 pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<sqlx::Transaction<'_, Db>> {
     let mut tx = content_references::begin_write(pool).await?;
     let actual:Option<i64>=sqlx::query_scalar(crate::sq("UPDATE public_build_state SET revision=revision WHERE id=1 AND revision=$1 RETURNING revision"))
         .bind(expected).fetch_optional(&mut *tx).await?;
-    anyhow::ensure!(
-        actual == Some(expected),
-        "Public content changed during this build. Rebuild to publish the current content."
-    );
+    if actual != Some(expected) {
+        return Err(anyhow::Error::new(PublicInputChanged));
+    }
     Ok(tx)
+}
+
+pub fn public_input_changed(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| cause.is::<PublicInputChanged>())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::{cleanup, pool, seed, space_write};
+
+    #[tokio::test]
+    async fn a_changed_revision_is_reported_as_public_input_changed() {
+        let pool = pool().await;
+        let actual = read(&pool).await.unwrap();
+        let error = guard(&pool, actual - 1).await.unwrap_err();
+        assert!(public_input_changed(&error));
+        assert_eq!(
+            error.to_string(),
+            "Public content changed during this build. Rebuild to publish the current content."
+        );
+        assert!(public_input_changed(&error.context("outer")));
+        assert!(!public_input_changed(&anyhow::anyhow!("other")));
+        cleanup(pool).await;
+    }
 
     #[tokio::test]
     async fn privacy_change_requires_a_matching_published_revision() {

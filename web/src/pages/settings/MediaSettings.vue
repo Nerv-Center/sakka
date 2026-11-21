@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia, getInstanceSettings } from '@/api/client'
+import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
+import { getInstanceSettings } from '@/api/client'
 import type { MediaConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'

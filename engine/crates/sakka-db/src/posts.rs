@@ -57,8 +57,11 @@ mod managed;
 mod mutations;
 mod portable;
 pub(crate) use date_order::backfill as backfill_date_order;
-pub(crate) use managed::{guard_category_in, index_published_in};
-pub use managed::{guard_legacy_in, managed_at_in};
+pub use managed::{
+    active_heads_in_category_in, carry_category_records_in, guard_legacy_in, managed_at_in,
+    read_move_draft_source_in, read_move_file_state_in, read_move_row_in,
+};
+pub(crate) use managed::{category_has_heads_in, guard_category_in, index_published_in};
 pub(crate) use portable::backfill as backfill_portable_keys;
 #[cfg(test)]
 mod date_order_tests;
@@ -72,6 +75,9 @@ pub use mutations::{
 };
 pub use mutations::{
     forget_trashed_in, relocate_in, remove_in, restore_in, update_file_mtime_in, upsert_in,
+};
+pub(crate) use mutations::{
+    forget_trashed_row_in, relocate_row_in, remove_row_in, restore_row_in, upsert_index_in,
 };
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
@@ -636,7 +642,7 @@ async fn reconcile_contributors_from_git(
 }
 
 mod sync;
-pub use sync::sync_from_dir;
+pub use sync::{list_sources, sync_from_dir};
 
 /// Return the file's last-modified time as Unix milliseconds.
 pub fn file_mtime_ms(path: &Path) -> Result<i64> {
@@ -851,6 +857,10 @@ pub async fn cascade_category_rename(
     Ok(())
 }
 
+#[cfg(test)]
+mod category_record_tests;
+#[cfg(test)]
+mod record_move_tests;
 #[cfg(test)]
 mod row_tests;
 #[cfg(test)]

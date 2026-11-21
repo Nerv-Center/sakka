@@ -105,14 +105,12 @@ pub async fn list_for_post(
             None => {
                 // No share token: check the published-post bitfield.
                 let mut allowed = false;
-                if let Some(ref u) = auth_user {
-                    if let Some(bit_idx) =
+                if let Some(ref u) = auth_user
+                    && let Some(bit_idx) =
                         sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
                             .await?
-                    {
-                        allowed =
-                            sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                    }
+                {
+                    allowed = sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
                 }
                 if !allowed {
                     return Err(ApiError::forbidden(

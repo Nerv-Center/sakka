@@ -258,7 +258,7 @@ impl SpaceWrite {
         match theme {
             ThemeChange::Unchanged => {}
             ThemeChange::Set(theme) => {
-                let now = chrono::Utc::now().timestamp();
+                let now = sakka_content::dates::now_seconds();
                 sqlx::query(sq(
                     "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
                      VALUES ($1,$2,$3) ON CONFLICT(scope) DO UPDATE

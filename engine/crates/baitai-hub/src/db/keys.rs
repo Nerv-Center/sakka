@@ -19,7 +19,7 @@ pub struct ApiKey {
 
 /// Insert a key. `key_hash` must be `hex(sha256(raw))`. Returns the new id.
 pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(super::sq(
         "INSERT INTO baitai_api_keys (key_hash, role, label, created_at) \
          VALUES ($1, $2, $3, $4) RETURNING id",
@@ -60,7 +60,7 @@ pub async fn is_active(pool: &Pool, id: i64, role: &str) -> Result<bool> {
 
 /// Bump `last_used_at` to now (called on each authenticated request).
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     sqlx::query(super::sq(
         "UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2",
     ))
@@ -119,7 +119,7 @@ mod tests {
     async fn touch_sets_last_used() {
         let pool = init_in_memory().await.unwrap();
         let id = create(&pool, "h-w", "worker", "w1").await.unwrap();
-        let before = chrono::Utc::now().timestamp();
+        let before = crate::db::now_seconds();
         touch_last_used(&pool, id).await.unwrap();
         let k = find_by_hash(&pool, "h-w").await.unwrap().unwrap();
         assert!(k.last_used_at.unwrap() >= before);
@@ -141,7 +141,7 @@ mod tests {
 
         // A worker poll registers.
         let worker = create(&pool, "h-w", "worker", "w1").await.unwrap();
-        let before = chrono::Utc::now().timestamp();
+        let before = crate::db::now_seconds();
         touch_last_used(&pool, worker).await.unwrap();
         assert!(latest_worker_used_at(&pool).await.unwrap().unwrap() >= before);
     }

@@ -257,7 +257,7 @@ fn let_reader_through(fifo: &Path) -> bool {
 /// until the watchdog removes the lease, and this panics. Unlike a FIFO, the
 /// file stays a regular file with its contents.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "takes a write lease on the file with fcntl(2)")]
 pub(crate) async fn assert_opens_file_off_runtime<T: Send + 'static>(
     path: &Path,
     request: impl Future<Output = T> + Send + 'static,

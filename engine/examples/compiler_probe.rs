@@ -1,12 +1,21 @@
 //! Non-shipped process fixtures for compiler isolation and build hooks.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "probe code; a failed setup should abort the probe"
+)]
+
 #[path = "compiler_probe/build_hook.rs"]
 mod build_hook;
 #[path = "compiler_probe/lsp.rs"]
 mod compiler_probe_lsp;
 #[path = "../src/compiler_process/mod.rs"]
 // This non-shipped harness exercises only selected parts of the production module.
-#[allow(dead_code, unused_imports)]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the probe compiles the whole compiler_process module but uses only part of it"
+)]
 mod compiler_process;
 #[cfg(target_os = "linux")]
 #[path = "../src/sandbox.rs"]
@@ -150,7 +159,10 @@ fn fault_worker(operation: &str) {
 }
 
 // The frame stays live across the call, so this cannot become a loop.
-#[allow(unconditional_recursion)]
+#[allow(
+    unconditional_recursion,
+    reason = "overflows the stack on purpose for the stack fault probe"
+)]
 fn recurse(depth: u64) -> u64 {
     let frame = std::hint::black_box([depth; 64]);
     recurse(frame[0] + 1) + std::hint::black_box(frame[63])
@@ -257,12 +269,18 @@ fn probe() {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "reads an inherited Win32 file handle through windows-sys"
+)]
 fn read_inherited_handle(handle: u64) -> bool {
     use std::io::{Read, Seek};
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::Storage::FileSystem::*;
     let handle = handle as usize as windows_sys::Win32::Foundation::HANDLE;
+    // SAFETY: the handle is used only after it is found open in this
+    // single-threaded probe's handle table, and ManuallyDrop keeps the File from
+    // closing a handle it does not own.
     unsafe {
         // Under LPAC, querying an invalid handle can raise STATUS_INVALID_HANDLE
         // instead of returning an error. Inspect our own table first, so a
@@ -282,21 +300,27 @@ fn read_inherited_handle(handle: u64) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "walks this process's handle table with the Win32 process snapshot API"
+)]
 fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
     use windows_sys::Win32::{
         Foundation::ERROR_NO_MORE_ITEMS,
         System::{Diagnostics::ProcessSnapshotting::*, Threading::GetCurrentProcess},
     };
+    // SAFETY: out-parameters are live locals, each walk writes at most
+    // size_of_val(&entry) bytes into entry, and the marker and snapshot are each
+    // freed once after their last use.
     unsafe {
         let process = GetCurrentProcess();
         let mut snapshot = std::ptr::null_mut();
         assert_eq!(
-            PssCaptureSnapshot(process, PSS_CAPTURE_HANDLES, 0, &mut snapshot),
+            PssCaptureSnapshot(process, PSS_CAPTURE_HANDLES, 0, &raw mut snapshot),
             0
         );
         let mut marker = std::ptr::null_mut();
-        let status = PssWalkMarkerCreate(std::ptr::null(), &mut marker);
+        let status = PssWalkMarkerCreate(std::ptr::null(), &raw mut marker);
         if status != 0 {
             PssFreeSnapshot(process, snapshot);
             panic!("Handle walk setup failed: {status}");
@@ -309,7 +333,7 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
                 snapshot,
                 PSS_WALK_HANDLES,
                 marker,
-                (&mut entry as *mut PSS_HANDLE_ENTRY).cast(),
+                (&raw mut entry).cast(),
                 std::mem::size_of_val(&entry) as u32,
             );
             if status != 0 {
@@ -330,16 +354,26 @@ fn handle_present(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
     }
 }
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "reads an inherited file descriptor with pread(2)"
+)]
 fn read_inherited_handle(handle: u64) -> bool {
     let mut bytes = [0; 128];
+    // SAFETY: the buffer is valid for bytes.len() bytes; an invalid descriptor
+    // only makes pread fail with EBADF.
     let count = unsafe { libc::pread(handle as i32, bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     count == 16 && &bytes[..16] == b"inherited canary"
 }
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "opens another process with OpenProcess and closes the handle"
+)]
 fn open_other_process(pid: u32) -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
+    // SAFETY: OpenProcess takes no pointers, and a non-null handle it returns is
+    // owned here and closed exactly once.
     unsafe {
         let handle = OpenProcess(PROCESS_VM_READ | PROCESS_DUP_HANDLE, 0, pid);
         if handle.is_null() {
@@ -351,7 +385,6 @@ fn open_other_process(pid: u32) -> bool {
     }
 }
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
 fn open_other_process(pid: u32) -> bool {
     // Reading proc memory requires authority over the target. No ptrace
     // attachment or signal is used, so the positive control cannot stop it.
@@ -359,13 +392,18 @@ fn open_other_process(pid: u32) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "queries this process's token with OpenProcessToken and GetTokenInformation"
+)]
 fn appcontainer() -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, Security::*, System::Threading::*};
     let mut token = std::ptr::null_mut();
-    // This probe inspects its own token and owns the returned token handle.
+    // SAFETY: this probe inspects its own token and owns the returned token
+    // handle, closing it once; TokenIsAppContainer writes one DWORD into the
+    // 4-byte value, and the out-parameters are live locals.
     unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
             return false;
         }
         let mut value = 0u32;
@@ -373,9 +411,9 @@ fn appcontainer() -> bool {
         let result = GetTokenInformation(
             token,
             TokenIsAppContainer,
-            (&mut value as *mut u32).cast(),
+            (&raw mut value).cast(),
             4,
-            &mut length,
+            &raw mut length,
         );
         CloseHandle(token);
         result != 0 && value != 0
@@ -388,13 +426,17 @@ fn appcontainer() -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "calls WSAStartup to record a native network denial"
+)]
 fn network_init() -> i32 {
     use windows_sys::Win32::Networking::WinSock::*;
     let mut data = WSADATA::default();
     // Rust's network initialization panics on WSAStartup failure. Record the
     // native denial instead, without changing the worker's capabilities.
-    unsafe { WSAStartup(0x0202, &mut data) }
+    // SAFETY: data is a live WSADATA for WSAStartup to fill.
+    unsafe { WSAStartup(0x0202, &raw mut data) }
 }
 
 #[cfg(not(windows))]
@@ -403,11 +445,16 @@ fn network_init() -> i32 {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "commits and releases memory with VirtualAlloc and VirtualFree"
+)]
 fn allocate_memory(bytes: usize) -> bool {
     use windows_sys::Win32::System::Memory::*;
     // Reserve committed address space without touching a gigabyte of RAM.
     // Windows job limits account committed bytes, not resident pages.
+    // SAFETY: the region is never accessed, and MEM_RELEASE with size 0 frees
+    // the whole allocation at the base address VirtualAlloc returned.
     unsafe {
         let memory = VirtualAlloc(
             std::ptr::null(),
@@ -424,7 +471,10 @@ fn allocate_memory(bytes: usize) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "creates and writes a volatile registry key through the Win32 registry API"
+)]
 fn registry_write(path: &str) -> bool {
     use windows_sys::Win32::System::Registry::*;
     assert!(path.starts_with("Software\\SakkaIsolationTest-"));
@@ -432,6 +482,9 @@ fn registry_write(path: &str) -> bool {
     let value: Vec<_> = "Canary".encode_utf16().chain(Some(0)).collect();
     let mut key = std::ptr::null_mut();
     // A volatile, uniquely named test key; the parent owns exact cleanup.
+    // SAFETY: name and value are NUL-terminated UTF-16 that outlive the calls,
+    // the 4-byte data temporary lives to the end of its statement, optional
+    // arguments are null, and the opened key is closed once.
     unsafe {
         if RegCreateKeyExW(
             HKEY_CURRENT_USER,
@@ -441,7 +494,7 @@ fn registry_write(path: &str) -> bool {
             REG_OPTION_VOLATILE,
             KEY_SET_VALUE,
             std::ptr::null(),
-            &mut key,
+            &raw mut key,
             std::ptr::null_mut(),
         ) != 0
         {
@@ -461,8 +514,13 @@ fn registry_write(path: &str) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "maps and unmaps anonymous memory with mmap(2) and munmap(2)"
+)]
 fn allocate_memory(bytes: usize) -> bool {
+    // SAFETY: a fresh anonymous mapping is never accessed and is unmapped once
+    // with the same address and length.
     unsafe {
         let memory = libc::mmap(
             std::ptr::null_mut(),

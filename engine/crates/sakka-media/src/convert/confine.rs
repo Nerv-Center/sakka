@@ -543,7 +543,10 @@ where
 
 /// Whether the running kernel supports landlock (ABI >= 1). On non-Linux, false.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)] // FFI: non-destructive landlock_create_ruleset probe.
+#[allow(
+    unsafe_code,
+    reason = "FFI: non-destructive landlock_create_ruleset probe"
+)]
 pub(crate) fn landlock_available() -> bool {
     // Ask the kernel which landlock ABI it supports WITHOUT creating a ruleset
     // or restricting this process: landlock_create_ruleset(NULL, 0,
@@ -551,6 +554,8 @@ pub(crate) fn landlock_available() -> bool {
     // ENOSYS/EOPNOTSUPP when landlock is absent/disabled. The landlock crate's
     // own query (LandlockStatus::current) is private, so we make the same call.
     const LANDLOCK_CREATE_RULESET_VERSION: libc::c_ulong = 1;
+    // SAFETY: with the VERSION flag the kernel requires a null attribute pointer
+    // and size 0, reads no memory and creates no descriptor.
     let abi = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -615,7 +620,10 @@ fn warn_running_unconfined() {
 /// `want_landlock` requests the jail; `fail_closed` (Enforced) turns a
 /// ruleset-build failure into an `Err` instead of a best-effort downgrade.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)] // FFI: CommandExt::pre_exec (no safe wrapper) + setrlimit(2).
+#[allow(
+    unsafe_code,
+    reason = "FFI: CommandExt::pre_exec (no safe wrapper) + setrlimit(2)"
+)]
 fn apply_os_confinement(
     cmd: &mut Command,
     spec: &ConfineSpec,
@@ -661,22 +669,41 @@ fn apply_os_confinement(
     let rlimits = spec.rlimits;
     let mut ruleset = ruleset; // moved into the FnMut; `.take()`n once in the child
     // SAFETY: `pre_exec` runs this closure in the forked child, between fork()
-    // and execve(). It performs ONLY async-signal-safe work on the success path:
-    // a handful of setrlimit(2) calls and one landlock_restrict_self(2) via a
-    // ruleset FD that was fully constructed in the parent (no allocation after
-    // fork). It touches no shared lock and calls no non-reentrant libc, so the
-    // classic malloc-after-fork deadlock cannot occur.
+    // and execve(). It performs ONLY async-signal-safe work: a handful of
+    // setrlimit(2) calls, prctl(2) and one landlock_restrict_self(2) via a
+    // ruleset FD that was fully constructed in the parent. Failures travel as
+    // raw OS error codes, so neither path allocates; it touches no shared lock
+    // and calls no non-reentrant libc, so the malloc-after-fork deadlock cannot
+    // occur.
     unsafe {
         cmd.pre_exec(move || {
             apply_rlimits(&rlimits)?;
             if let Some(rs) = ruleset.take() {
-                rs.restrict_self()
-                    .map_err(|e| io::Error::other(e.to_string()))?;
+                rs.restrict_self().map_err(|e| os_error(&e))?;
             }
             Ok(())
         });
     }
     Ok(())
+}
+
+/// The OS error behind a failed landlock call, found without allocating: it
+/// runs in the forked child, and std's spawn passes only the raw OS error of a
+/// failed `pre_exec` hook back to the parent. `EINVAL` when there is none,
+/// which is what std reports for an error without one.
+#[cfg(target_os = "linux")]
+fn os_error(error: &(dyn std::error::Error + 'static)) -> io::Error {
+    let mut current = Some(error);
+    while let Some(error) = current {
+        if let Some(code) = error
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::raw_os_error)
+        {
+            return io::Error::from_raw_os_error(code);
+        }
+        current = error.source();
+    }
+    io::Error::from_raw_os_error(libc::EINVAL)
 }
 
 /// Non-Linux: deliberately unconfined. Sakka runs in production on Linux, where
@@ -751,7 +778,7 @@ fn try_build_ruleset(
 /// Apply the spec's rlimits to the current (child) process. Child-side: only
 /// `setrlimit(2)` syscalls, no allocation.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)] // FFI: setrlimit(2).
+#[allow(unsafe_code, reason = "FFI: setrlimit(2)")]
 fn apply_rlimits(r: &Rlimits) -> io::Result<()> {
     // Each RLIMIT_* constant already has the exact integer type this platform's
     // `setrlimit` expects (gnu vs musl differ), so no cast on the resource arg.
@@ -761,6 +788,7 @@ fn apply_rlimits(r: &Rlimits) -> io::Result<()> {
                 rlim_cur: $value as libc::rlim_t,
                 rlim_max: $value as libc::rlim_t,
             };
+            // SAFETY: lim is a live rlimit for the duration of the call.
             if unsafe { libc::setrlimit($resource, &lim) } != 0 {
                 return Err(io::Error::last_os_error());
             }

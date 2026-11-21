@@ -9,7 +9,8 @@ import { icons as simpleIcons } from '@iconify-json/simple-icons'
 // through a dynamic :class, so no scanned source contains those names. Read
 // them from the engine's registry, so a component added there gets its icon
 // rule without an edit here.
-const componentRegistry = resolve(dirname(fileURLToPath(import.meta.url)), '../engine/src/api/components.rs')
+const webRoot = dirname(fileURLToPath(import.meta.url)).replaceAll('\\', '/')
+const componentRegistry = resolve(webRoot, '../engine/src/api/components.rs')
 const componentRegistryIcons = Array.from(
   readFileSync(componentRegistry, 'utf8').matchAll(/\bicon:\s*"(i-[^"]+)"/g),
   (match) => match[1]!,
@@ -32,10 +33,15 @@ export default defineConfig({
         // only for classes that arrive at runtime (API-sourced registries,
         // computed/concatenated :class values).
         'src/**/*.ts',
+        // Relative patterns resolve against the Vite root. The same sources
+        // from this file's directory, for builds rooted elsewhere (the e2e
+        // fixture builds).
+        `${webRoot}/src/**/*.ts`,
       ],
       exclude: [
         /[\\/]node_modules[\\/]/,
         'src/**/*.test.ts',
+        `${webRoot}/src/**/*.test.ts`,
       ],
     },
   },

@@ -11,7 +11,8 @@ mod restore_authority_tests;
 #[cfg(test)]
 mod config_revocation_tests;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod held_git_tests;
 
 use axum::Extension;

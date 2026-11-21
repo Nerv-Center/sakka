@@ -3,6 +3,11 @@
 //! destination and fixed-cardinality manifest outside the measured operation.
 //! Scratch occupancy is bounded below 160 MiB; results go to Cargo's target.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "benchmark code; a failed setup should abort the run"
+)]
+
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use sakka_media::{MediaBackend, local::LocalBackend};
 use std::{

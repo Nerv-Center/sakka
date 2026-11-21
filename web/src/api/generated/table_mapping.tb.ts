@@ -42,17 +42,25 @@ export const TableMappingV1 = /* @__PURE__ */ (() => (OneOf(
   [
     Type.Object(
       {
-        delimiter: Type.Union([Type.Literal(","), Type.Literal("	")], {
-          description: "Explicit CSV source delimiter.",
+        delimiter: OneOf(
+          [
+            Type.Literal(",", { description: "Comma-separated values." }),
+            Type.Literal("	", { description: "Tab-separated values." }),
+          ],
+          { description: "The character between cells." }
+        ),
+        header: Type.Boolean({
+          description: "Whether the first row holds column titles.",
         }),
-        header: Type.Boolean(),
         kind: Type.Literal("csv"),
       },
-      { additionalProperties: false }
+      { description: "CSV or TSV text.", additionalProperties: false }
     ),
     Type.Object(
       {
-        arrayPointer: Type.String(),
+        arrayPointer: Type.String({
+          description: "Literal RFC6901 pointer to the array of rows.",
+        }),
         columns: Type.Array(
           Type.Object(
             {
@@ -68,15 +76,32 @@ export const TableMappingV1 = /* @__PURE__ */ (() => (OneOf(
               description: "Literal JSON column pointer and display title.",
               additionalProperties: false,
             }
-          )
+          ),
+          { description: "The cells of each row, in order." }
         ),
-        header: Type.Boolean(),
-        kind: Type.Literal("json"),
-        missing: Type.Union([Type.Literal("empty"), Type.Literal("error")], {
-          description: "Missing JSON property policy.",
+        header: Type.Boolean({
+          description:
+            "Whether the table starts with a row of the column titles.",
         }),
+        kind: Type.Literal("json"),
+        missing: OneOf(
+          [
+            Type.Literal("empty", {
+              description:
+                "A row without the column's property gets an empty cell.",
+            }),
+            Type.Literal("error", {
+              description:
+                "A row without the column's property fails the whole table.",
+            }),
+          ],
+          { description: "What a row without a column's property gets." }
+        ),
       },
-      { additionalProperties: false }
+      {
+        description: "An array of JSON values, one row each.",
+        additionalProperties: false,
+      }
     ),
   ],
   {
@@ -85,8 +110,14 @@ export const TableMappingV1 = /* @__PURE__ */ (() => (OneOf(
     $defs: {
       CsvDelimiter: {
         description: "Explicit CSV source delimiter.",
-        type: "string",
-        enum: [",", "\t"],
+        oneOf: [
+          {
+            description: "Comma-separated values.",
+            type: "string",
+            const: ",",
+          },
+          { description: "Tab-separated values.", type: "string", const: "\t" },
+        ],
       },
       JsonColumn: {
         description: "Literal JSON column pointer and display title.",
@@ -106,8 +137,20 @@ export const TableMappingV1 = /* @__PURE__ */ (() => (OneOf(
       },
       MissingCell: {
         description: "Missing JSON property policy.",
-        type: "string",
-        enum: ["empty", "error"],
+        oneOf: [
+          {
+            description:
+              "A row without the column's property gets an empty cell.",
+            type: "string",
+            const: "empty",
+          },
+          {
+            description:
+              "A row without the column's property fails the whole table.",
+            type: "string",
+            const: "error",
+          },
+        ],
       },
     },
     $id: "TableMappingV1",

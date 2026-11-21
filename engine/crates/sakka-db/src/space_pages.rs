@@ -75,16 +75,16 @@ pub(crate) async fn create_in(
     draft.validate(space)?;
     let mut draft = draft.clone();
     draft.document.space = None;
-    require_blog(&mut **tx, space).await?;
-    check_category_route(&mut **tx, space, &draft.slug).await?;
-    let owner = references::ensure(&mut **tx, "space", "", "", space).await?;
-    let key = references::ensure(&mut **tx, "page", &owner.key, "", &draft.slug)
+    require_blog(tx, space).await?;
+    check_category_route(tx, space, &draft.slug).await?;
+    let owner = references::ensure(tx, "space", "", "", space).await?;
+    let key = references::ensure(tx, "page", &owner.key, "", &draft.slug)
         .await?
         .key;
     let json = serde_json::to_string(&draft)?;
     let id:i64=sqlx::query_scalar(sq("INSERT INTO space_pages(page_key,space_slug,draft_slug,draft_title,draft_json) VALUES($1,$2,$3,$4,$5) RETURNING id"))
         .bind(&key).bind(space).bind(&draft.slug).bind(&draft.title).bind(json).fetch_one(&mut **tx).await?;
-    reserve(&mut **tx, id).await?;
+    reserve(tx, id).await?;
     Ok(StoredSpacePage {
         id,
         key: ContentKey::try_from(key)?,
@@ -107,20 +107,20 @@ pub(crate) async fn save_state_in(
     draft.validate(space)?;
     let mut draft = draft.clone();
     draft.document.space = None;
-    require_blog(&mut **tx, space).await?;
+    require_blog(tx, space).await?;
     // Check the revision before reserving or changing a route.
     let current:Option<Row>=sqlx::query_as(sq("SELECT id,page_key,space_slug,draft_json,revision,published_revision,published_slug FROM space_pages WHERE space_slug=$1 AND page_key=$2 AND revision=$3"))
         .bind(space).bind(key).bind(expected).fetch_optional(&mut **tx).await?;
     let Some(current) = current else {
         return Ok(None);
     };
-    check_category_route(&mut **tx, space, &draft.slug).await?;
+    check_category_route(tx, space, &draft.slug).await?;
     sqlx::query(sq("UPDATE space_pages SET draft_slug=$1,draft_title=$2,draft_json=$3,revision=revision+1 WHERE id=$4"))
         .bind(&draft.slug).bind(&draft.title).bind(serde_json::to_string(&draft)?).bind(current.id).execute(&mut **tx).await?;
-    reserve(&mut **tx, current.id).await?;
-    let owner = references::ensure(&mut **tx, "space", "", "", space).await?;
+    reserve(tx, current.id).await?;
+    let owner = references::ensure(tx, "space", "", "", space).await?;
     references::rekey(
-        &mut **tx,
+        tx,
         key,
         &owner.key,
         "",

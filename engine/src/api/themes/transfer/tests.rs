@@ -643,8 +643,7 @@ async fn import_rejects_a_malformed_settings_file_and_writes_nothing() {
         upload("badsettings.zip", &bad).await,
     )
     .await
-    .err()
-    .expect("the import fails");
+    .expect_err("the import fails");
 
     assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
     assert!(!state.project_dir.join("themes/badsettings").exists());

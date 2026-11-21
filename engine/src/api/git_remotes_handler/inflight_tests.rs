@@ -49,7 +49,7 @@ async fn fixture_for(
 }
 
 async fn seed_remote(state: &crate::serve::AppState) {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sakka_db::git_remotes::insert(
         &state.pool,
         &sakka_db::git_remotes::GitRemoteRow {

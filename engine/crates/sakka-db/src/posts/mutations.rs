@@ -2,6 +2,7 @@
 
 use super::PostRow;
 use crate::content_references::{self as references, Connection, ReferenceState};
+use crate::post_documents::DocumentError;
 use crate::{Pool, sq};
 use anyhow::{Context, Result, ensure};
 
@@ -64,7 +65,16 @@ pub async fn remove_in(
     state: ReferenceState,
 ) -> Result<()> {
     super::managed::guard_legacy_in(conn, space, category, slug).await?;
+    remove_row_in(conn, space, category, slug, state).await
+}
 
+pub(crate) async fn remove_row_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    state: ReferenceState,
+) -> Result<()> {
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -96,6 +106,11 @@ pub async fn restore(pool: &Pool, row: &PostRow) -> Result<()> {
 }
 
 pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+    restore_row_in(conn, row).await
+}
+
+pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     let exists: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
@@ -117,7 +132,7 @@ pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     {
         references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
     }
-    upsert_in(&mut *conn, row).await?;
+    upsert_index_in(&mut *conn, row).await?;
     Ok(())
 }
 
@@ -128,7 +143,15 @@ pub async fn forget_trashed_in(
     slug: &str,
 ) -> Result<()> {
     super::managed::guard_legacy_in(conn, space, category, slug).await?;
+    forget_trashed_row_in(conn, space, category, slug).await
+}
 
+pub(crate) async fn forget_trashed_row_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<()> {
     if let Some(record) = references::owned(
         &mut *conn,
         "post",
@@ -179,9 +202,52 @@ pub async fn relocate_in(
     slug: &str,
     row: &PostRow,
 ) -> Result<()> {
-    super::managed::guard_legacy_in(conn, space, category, slug).await?;
-    super::managed::guard_legacy_in(conn, &row.space, &row.category, &row.slug).await?;
+    let record = crate::posts::managed::managed_at_in(conn, space, category, slug).await?;
+    let target =
+        crate::posts::managed::managed_at_in(conn, &row.space, &row.category, &row.slug).await?;
+    if target.is_some() && target != record {
+        return Err(anyhow::Error::new(
+            crate::post_documents::DocumentError::AddressInUse,
+        ));
+    }
+    if row.space != space || row.category != category || row.slug != slug {
+        let occupied: i64 = sqlx::query_scalar(sq(
+            "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+        ))
+        .bind(&row.space)
+        .bind(&row.category)
+        .bind(&row.slug)
+        .fetch_one(&mut *conn)
+        .await?;
+        if occupied != 0 {
+            return Err(anyhow::Error::new(DocumentError::AddressInUse));
+        }
+    }
+    crate::posts::managed::carry_record_in(
+        conn,
+        &crate::post_documents::PostLocation {
+            space: space.into(),
+            category: category.into(),
+            slug: slug.into(),
+        },
+        &crate::post_documents::PostLocation {
+            space: row.space.clone(),
+            category: row.category.clone(),
+            slug: row.slug.clone(),
+        },
+    )
+    .await
+    .map_err(anyhow::Error::new)?;
+    relocate_row_in(conn, space, category, slug, row).await
+}
 
+pub(crate) async fn relocate_row_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    row: &PostRow,
+) -> Result<()> {
     references::ensure_owned(&mut *conn, "post", space, category, slug).await?;
     let record = references::owned(
         &mut *conn,
@@ -224,7 +290,7 @@ pub async fn relocate_in(
         sqlx::query(sq("UPDATE posts SET parent_category=$1,parent_slug=$2 WHERE space=$3 AND parent_category=$4 AND parent_slug=$5"))
             .bind(&row.category).bind(&row.slug).bind(space).bind(category).bind(slug).execute(&mut *conn).await?;
     }
-    upsert_in(conn, row).await?;
+    upsert_index_in(conn, row).await?;
     Ok(())
 }
 
@@ -242,7 +308,21 @@ pub(crate) async fn rename_category_in(
     new: &str,
 ) -> Result<u64, sqlx::Error> {
     super::managed::guard_category_in(conn, space, old).await?;
-    super::managed::guard_category_in(conn, space, new).await?;
+    super::managed::carry_category_records_in(conn, space, old, new)
+        .await
+        .map_err(|error| match error {
+            DocumentError::PublishingInProgress => sqlx::Error::Protocol(
+                "A post in this category is being published. Try again in a moment.".into(),
+            ),
+            DocumentError::AddressInUse => {
+                sqlx::Error::Protocol("A post already exists at one of the new addresses".into())
+            }
+            DocumentError::Storage(error) => match error.downcast::<sqlx::Error>() {
+                Ok(error) => error,
+                Err(error) => sqlx::Error::Decode(error.into()),
+            },
+            other => sqlx::Error::Decode(anyhow::Error::new(other).into()),
+        })?;
     let result = sqlx::query(sq(
         "UPDATE posts SET category=$1,history_start_oid=NULL WHERE space=$2 AND category=$3",
     ))
@@ -284,7 +364,16 @@ pub async fn move_category_posts(
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     super::managed::guard_category_in(&mut tx, from_space, from_cat).await?;
-    super::managed::guard_category_in(&mut tx, to_space, to_cat).await?;
+    if from_space != to_space
+        && super::managed::category_has_heads_in(&mut tx, from_space, from_cat).await?
+    {
+        return Err(anyhow::Error::new(DocumentError::CrossSpaceMove));
+    }
+    if from_space == to_space {
+        super::managed::carry_category_records_in(&mut tx, from_space, from_cat, to_cat)
+            .await
+            .map_err(anyhow::Error::new)?;
+    }
     if from_space != to_space
         && references::at_address(&mut *tx, "space", "", "", from_space)
             .await?
@@ -331,7 +420,7 @@ pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     upsert_index_in(conn, row).await
 }
 
-pub(super) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     let tags: Vec<String> = serde_json::from_str(&row.tags).context("Invalid post tags")?;
     #[cfg(feature = "sqlite")]
     let tags = serde_json::to_string(&tags)?;
@@ -340,8 +429,8 @@ pub(super) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
         .as_deref()
         .filter(|date| !date.is_empty())
         .is_some_and(|date| {
-            chrono::DateTime::parse_from_rfc3339(date)
-                .map_or(true, |date| date > chrono::Utc::now())
+            sakka_content::dates::parse_rfc3339(date)
+                .map_or(true, |date| date.is_after(sakka_content::dates::now()))
         });
     if (row.draft || !row.visibility.is_readable_without_grant() || scheduled)
         && let Some(reference) = references::owned(

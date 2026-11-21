@@ -43,15 +43,27 @@ kill target="all":
     {{python}} scripts/_processes.py kill {{target}}
 
 # `just test` (all), `just test engine` (Rust), `just test web` (Vitest),
-# `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL).
+# `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL),
+# `just test editor-browser` (editor specs in Chromium on fixture pages built
+# for the run; needs web/node_modules and Playwright's Chromium).
 
 # Run test suites.
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
 
-# Run the complete local Woodpecker release checks before creating a tag.
+# `just check release` (default) runs the complete local Woodpecker release
+# checks before creating a tag. `just check clippy` runs clippy with each
+# feature set CI builds; it lints only code that compiles on this OS.
+
+# Run local checks: release or clippy.
 check subject="release":
-    {{python}} scripts/_check_release.py "{{subject}}"
+    just _check-{{subject}}
+
+_check-release:
+    {{python}} scripts/_check_release.py release
+
+_check-clippy:
+    {{python}} scripts/_clippy.py
 
 # Criterion micro-benchmarks include graph loading and image work.
 # Args pass through to cargo, so selection and baselines
@@ -78,7 +90,7 @@ clean:
 tinymist *args:
     {{python}} scripts/_tinymist.py {{args}}
 
-# Build the pinned parser-only editor worker (requires matching wasm-bindgen-cli).
+# Build the editor's parser and post file WASM modules (requires matching wasm-bindgen-cli).
 editor-syntax:
     {{python}} scripts/_editor_syntax.py
 

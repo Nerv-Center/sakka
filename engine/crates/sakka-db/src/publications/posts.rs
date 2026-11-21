@@ -2,6 +2,7 @@
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_head};
+use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
     frontmatter::Frontmatter,
@@ -13,6 +14,48 @@ use sakka_content::navigation::routes::portable_key;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 type Tx<'a> = sqlx::Transaction<'a, Db>;
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PublishOptions<'a> {
+    pub expected_live_version: Option<i64>,
+    pub note: Option<&'a str>,
+}
+
+pub fn normalize_note(note: Option<&str>) -> Result<Option<String>, DocumentError> {
+    let Some(note) = note else {
+        return Ok(None);
+    };
+    let note = note.replace("\r\n", "\n");
+    let note = note.trim();
+    if note
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(DocumentError::Invalid(
+            "The note can only contain text, tabs and line breaks.".into(),
+        ));
+    }
+    if note.is_empty() {
+        return Ok(None);
+    }
+    if note.chars().count() > 500 {
+        return Err(DocumentError::Invalid(
+            "The note can be at most 500 characters.".into(),
+        ));
+    }
+    Ok(Some(note.to_owned()))
+}
+
+pub(crate) enum CaptureForm {
+    Publish,
+    AsIs,
+}
+
+pub(crate) struct Admission {
+    pub form: CaptureForm,
+    pub expected_live_version: Option<i64>,
+    pub note: Option<String>,
+}
 fn id(value: &str) -> Result<(), DocumentError> {
     if uuid::Uuid::parse_str(value)
         .ok()
@@ -44,7 +87,7 @@ fn hash(raw: &str) -> String {
 fn stored(message: &str) -> DocumentError {
     DocumentError::Storage(anyhow::anyhow!("{message}"))
 }
-fn decode(json: &str) -> Result<PublishedPostInput, DocumentError> {
+pub(crate) fn decode(json: &str) -> Result<PublishedPostInput, DocumentError> {
     let input: PublishedPostInput =
         serde_json::from_str(json).map_err(|e| DocumentError::Storage(e.into()))?;
     input
@@ -63,13 +106,13 @@ pub(crate) async fn authorize(
     }
     Ok(())
 }
-fn publicly_readable(frontmatter: &Frontmatter) -> bool {
+pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
     !frontmatter.draft
         && frontmatter.visibility.is_readable_without_grant()
         && !is_future_publish_at(frontmatter)
 }
 /// Whether the source readers get for this post today needs no grant.
-async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
+pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {
     let published: Option<String> = sqlx::query_scalar(sq("SELECT s.input_json FROM post_published_sources s JOIN post_document_heads h ON h.post_id=s.post_id AND h.published_revision=s.revision WHERE s.post_id=$1 AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id)")).bind(post).fetch_optional(&mut **tx).await?;
     if let Some(json) = published {
         return Ok(publicly_readable(&decode(&json)?.envelope.frontmatter()?));
@@ -85,7 +128,7 @@ async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentE
 /// the post withdrawn. Call last in the transaction: the gate takes the revision
 /// that this transaction's public changes end on.
 async fn withdraw_public_source(tx: &mut Tx<'_>, post: &str) -> Result<(), DocumentError> {
-    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(sakka_content::dates::now_millis()).execute(&mut **tx).await?;
     crate::build_revision::mark_privacy_change_in(tx).await?;
     Ok(())
 }
@@ -103,11 +146,44 @@ pub async fn enqueue_post(
     expected: &str,
     request: &str,
 ) -> Result<Operation, DocumentError> {
+    enqueue_post_with(
+        pool,
+        actor,
+        post,
+        expected,
+        request,
+        PublishOptions::default(),
+    )
+    .await
+}
+
+pub async fn enqueue_post_with(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    request: &str,
+    options: PublishOptions<'_>,
+) -> Result<Operation, DocumentError> {
+    let note = normalize_note(options.note)?;
     let mut tx = begin_write(pool).await?;
     let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(&mut tx).await?;
     let actor = WriteActor::hold(&mut tx, actor).await?;
-    let (operation, _) = admit_in(&mut tx, &actor, now, post, expected, request).await?;
+    let (operation, _) = admit_in(
+        &mut tx,
+        &actor,
+        now,
+        post,
+        expected,
+        request,
+        Admission {
+            form: CaptureForm::Publish,
+            expected_live_version: options.expected_live_version,
+            note,
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(operation)
 }
@@ -125,8 +201,45 @@ pub(crate) async fn enqueue_scheduled_in(
     let expected = valid_admission(post, expected, request)?;
     let now = crate::sidebars::lock_queue(tx).await?;
     let actor = WriteActor::stored_requester(requested_by);
-    admit_in(tx, &actor, now, post, expected, request).await
+    admit_in(
+        tx,
+        &actor,
+        now,
+        post,
+        expected,
+        request,
+        Admission {
+            form: CaptureForm::Publish,
+            expected_live_version: None,
+            note: None,
+        },
+    )
+    .await
 }
+pub(crate) async fn republish_in(
+    tx: &mut Tx<'_>,
+    actor: &WriteActor,
+    post: &str,
+    revision: i64,
+) -> Result<Operation, DocumentError> {
+    let now = crate::sidebars::lock_queue(tx).await?;
+    let (operation, _) = admit_in(
+        tx,
+        actor,
+        now,
+        post,
+        revision,
+        &uuid::Uuid::new_v4().to_string(),
+        Admission {
+            form: CaptureForm::Publish,
+            expected_live_version: None,
+            note: None,
+        },
+    )
+    .await?;
+    Ok(operation)
+}
+
 async fn admit_in(
     tx: &mut Tx<'_>,
     actor: &WriteActor,
@@ -134,6 +247,7 @@ async fn admit_in(
     post: &str,
     expected: i64,
     request: &str,
+    admission: Admission,
 ) -> Result<(Operation, bool), DocumentError> {
     authorize(tx, actor, post).await?;
     sqlx::query(sq("INSERT INTO post_publication_resources(post_id) VALUES($1) ON CONFLICT(post_id) DO NOTHING")).bind(post).execute(&mut **tx).await?;
@@ -158,13 +272,36 @@ async fn admit_in(
         {
             return Err(DocumentError::Conflict);
         }
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+        ))
+        .bind(post)
+        .execute(&mut **tx)
+        .await?;
         return Ok((op, false));
+    }
+    if let Some(expected_live) = admission.expected_live_version {
+        let live: Option<i64> = sqlx::query_scalar(sq(
+            "SELECT live_version FROM post_document_heads WHERE post_id=$1",
+        ))
+        .bind(post)
+        .fetch_one(&mut **tx)
+        .await?;
+        if live != Some(expected_live) {
+            return Err(DocumentError::LiveChanged);
+        }
     }
     let pending:Option<Operation>=sqlx::query_as(sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='post' AND resource_id=$1 AND status IN ('queued','building')")).bind(resource).fetch_optional(&mut **tx).await?;
     if let Some(op) = pending {
         if op.revision != expected {
             return Err(DocumentError::Conflict);
         }
+        sqlx::query(sq(
+            "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+        ))
+        .bind(post)
+        .execute(&mut **tx)
+        .await?;
         return Ok((op, false));
     }
     let count: i64 = sqlx::query_scalar(
@@ -175,16 +312,16 @@ async fn admit_in(
     if count >= 64 {
         return Err(DocumentError::Conflict);
     }
-    let source:Option<(String,String,String,String,String)>=sqlx::query_as(sq("SELECT raw_post,source_hash,space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2")).bind(post).bind(expected).fetch_optional(&mut **tx).await?;
+    let source:Option<(String,String,String,String,String)>=sqlx::query_as(sq("SELECT r.raw_post,r.source_hash,h.space,h.category,h.slug FROM post_document_revisions r JOIN post_document_heads h ON h.post_id=r.post_id WHERE r.post_id=$1 AND r.revision=$2")).bind(post).bind(expected).fetch_optional(&mut **tx).await?;
     let (raw, source_hash, space, category, slug) = source.ok_or(DocumentError::Missing)?;
     if hash(&raw) != source_hash {
         return Err(stored("Stored source hash mismatch"));
     }
     let original = SourceEnvelope::parse(raw)?;
-    let mut document = original.draft();
-    document.metadata.draft = false;
-    document.metadata.publish_at = None;
-    let envelope = original.apply(&document)?;
+    let envelope = match admission.form {
+        CaptureForm::Publish => crate::post_documents::publish_form(&original)?,
+        CaptureForm::AsIs => original,
+    };
     let input = PublishedPostInput::new(
         post.into(),
         expected.to_string(),
@@ -208,7 +345,7 @@ async fn admit_in(
         details: None,
     };
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
-    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug,note) VALUES($1,$2,$3,$4,$5,$6,$7)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).bind(admission.note).execute(&mut **tx).await?;
     if currently_public(tx, post).await? && !publicly_readable(&input.envelope.frontmatter()?) {
         crate::posts::index_published_in(tx, &input)
             .await
@@ -218,6 +355,12 @@ async fn admit_in(
             })?;
         withdraw_public_source(tx, post).await?;
     }
+    sqlx::query(sq(
+        "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
+    ))
+    .bind(post)
+    .execute(&mut **tx)
+    .await?;
     Ok((op, true))
 }
 /// Decode only the operation's immutable capture, never a draft head or file.
@@ -289,7 +432,7 @@ pub(crate) async fn reserve_route(
 async fn required_routes(
     tx: &mut Tx<'_>,
 ) -> Result<Vec<(String, String, String, String)>, DocumentError> {
-    Ok(sqlx::query_as("SELECT s.post_id,s.space,s.category,s.slug FROM post_published_sources s WHERE NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id) UNION SELECT h.post_id,r.space,r.category,r.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id) UNION SELECT c.post_id,c.space,c.category,c.slug FROM post_publication_claims c JOIN publication_operations o ON o.id=c.operation_id WHERE o.status IN ('queued','building') UNION SELECT post_id,space,category,slug FROM post_document_external_aliases UNION SELECT e.post_id,e.space,e.category,e.slug FROM post_export_routes e JOIN post_export_generations g ON g.generation=e.generation WHERE g.finalized=FALSE OR e.generation=(SELECT active_generation FROM post_export_state WHERE id=1)").fetch_all(&mut **tx).await?)
+    Ok(sqlx::query_as("SELECT s.post_id,s.space,s.category,s.slug FROM post_published_sources s WHERE NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=s.post_id) UNION SELECT h.post_id,r.space,r.category,r.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision WHERE h.published_revision IS NULL AND NOT EXISTS(SELECT 1 FROM post_public_retirements t WHERE t.post_id=h.post_id) UNION SELECT c.post_id,c.space,c.category,c.slug FROM post_publication_claims c JOIN publication_operations o ON o.id=c.operation_id WHERE o.status IN ('queued','building') UNION SELECT e.post_id,e.space,e.category,e.slug FROM post_export_routes e JOIN post_export_generations g ON g.generation=e.generation WHERE g.finalized=FALSE OR e.generation=(SELECT active_generation FROM post_export_state WHERE id=1)").fetch_all(&mut **tx).await?)
 }
 /// Drop only claims unreferenced by published, pending, active or unfinished exports.
 pub(crate) async fn reconcile_routes(tx: &mut Tx<'_>) -> Result<(), DocumentError> {
@@ -380,7 +523,7 @@ pub async fn list_published_inputs(
     tx.commit().await?;
     Ok(overlay)
 }
-pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<()> {
+pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<SucceededPost> {
     let value: serde_json::Value = serde_json::from_str(&op.snapshot_json)?;
     if value.get("kind").is_some() {
         let input: PostRemovalInput = serde_json::from_value(value)?;
@@ -411,9 +554,48 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<(
         "Post exports are not finalized for this input"
     );
     crate::posts::index_published_in(tx, &input).await?;
+    let previous: Option<(String, String, String)> = sqlx::query_as(sq(
+        "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&input.post_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let previous_location = previous
+        .map(|(space, category, slug)| PostLocation {
+            space,
+            category,
+            slug,
+        })
+        .filter(|location| location != &input.location);
     sqlx::query(sq("INSERT INTO post_published_sources(post_id,revision,input_json,operation_id,generation,space,category,slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(post_id) DO UPDATE SET revision=excluded.revision,input_json=excluded.input_json,operation_id=excluded.operation_id,generation=excluded.generation,space=excluded.space,category=excluded.category,slug=excluded.slug")).bind(&input.post_id).bind(op.revision).bind(&op.snapshot_json).bind(&op.id).bind(generation).bind(&input.location.space).bind(&input.location.category).bind(&input.location.slug).execute(&mut **tx).await?;
+    let (by, note): (i64, Option<String>) = sqlx::query_as(sq(
+        "SELECT requested_by,note FROM post_publication_claims WHERE operation_id=$1",
+    ))
+    .bind(&op.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let draft = input.envelope.metadata().draft;
+    crate::post_documents::versions::record_version_in(
+        tx,
+        crate::post_documents::NewVersion {
+            post: &input.post_id,
+            revision: op.revision,
+            raw: input.envelope.raw(),
+            origin: if draft {
+                crate::post_documents::VersionOrigin::Unpublish
+            } else {
+                crate::post_documents::VersionOrigin::Editor
+            },
+            draft,
+            note: note.as_deref(),
+            by: Some(by),
+            now: sakka_content::dates::now_seconds(),
+            moves_base: true,
+        },
+    )
+    .await?;
     let changed = sqlx::query(sq(
-        "UPDATE post_document_heads SET published_revision=$1 WHERE post_id=$2",
+        "UPDATE post_document_heads SET published_revision=$1,file_removed=FALSE WHERE post_id=$2",
     ))
     .bind(op.revision)
     .bind(&input.post_id)
@@ -427,18 +609,31 @@ pub(super) async fn promote(tx: &mut Tx<'_>, op: &Operation) -> anyhow::Result<(
         .bind(&input.post_id)
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    Ok(SucceededPost {
+        title: input.envelope.metadata().title.clone(),
+        post_id: input.post_id,
+        location: input.location,
+        previous_location,
+        action: if draft {
+            PostAction::Unpublish
+        } else {
+            PostAction::Publish
+        },
+        note,
+    })
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 mod publication_reads;
 pub use publication_reads::published_post_ids;
 
 mod removal;
+mod unpublish;
 pub use removal::{
     PostRemovalInput, PostRemovalKind, enqueue_post_removal, operation_for_actor, removal_input,
 };
+pub use unpublish::enqueue_unpublish;
 
 mod public_reads;
 pub use public_reads::read_public_inputs;

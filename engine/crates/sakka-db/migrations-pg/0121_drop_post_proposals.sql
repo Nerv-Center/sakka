@@ -1,0 +1,2 @@
+DROP TABLE post_document_external_aliases;
+DROP TABLE post_document_external_proposals;

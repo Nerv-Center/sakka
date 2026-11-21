@@ -388,4 +388,26 @@ describe('useEditorPrefs — typed setters', () => {
     expect(localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_SIZE)).toBe('8')
     expect(localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL)).toBe('5000')
   })
+
+  it('paste mode defaults to formatted and keeps plain', async () => {
+    const prefs = useEditorPrefs()
+    await prefs.load()
+    expect(prefs.pasteMode.value).toBe('formatted')
+
+    localStorage.setItem('sakka-editor-paste-mode', 'plain')
+    await prefs.load()
+    expect(prefs.pasteMode.value).toBe('plain')
+
+    localStorage.setItem('sakka-editor-paste-mode', 'bold')
+    await prefs.load()
+    expect(prefs.pasteMode.value).toBe('formatted')
+
+    const saved = prefs.setPasteMode('plain')
+    expect(localStorage.getItem('sakka-editor-paste-mode')).toBe('plain')
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+    expect(prefs.pasteMode.value).toBe('plain')
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock).toHaveBeenCalledWith({ 'paste-mode': 'plain' })
+  })
 })

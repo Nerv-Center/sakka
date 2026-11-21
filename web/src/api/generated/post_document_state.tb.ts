@@ -17,9 +17,30 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type PostDocumentState = Static<typeof PostDocumentState>;
 export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
   {
+    addressFollowsTitle: Type.Boolean(),
     document: Type.Object(
       {
         body: Type.String({ description: "Exact raw Typst body." }),
@@ -111,8 +132,17 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
               id: Type.String({
                 description: "Canonical lowercase hyphenated UUID.",
               }),
-              resolution: Type.Union(
-                [Type.Literal("linked"), Type.Literal("unresolved")],
+              resolution: OneOf(
+                [
+                  Type.Literal("linked", {
+                    description:
+                      "The binding's connection is resolved in the current space.",
+                  }),
+                  Type.Literal("unresolved", {
+                    description:
+                      "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                  }),
+                ],
                 {
                   description:
                     "Whether the old connection has been resolved in the current space.",
@@ -158,6 +188,10 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       }
     ),
     draftRevision: Type.String(),
+    liveVersion: Type.Union([
+      Type.Number({ format: "int64" }),
+      Type.Null({ format: "int64" }),
+    ]),
     location: Type.Object(
       { category: Type.String(), slug: Type.String(), space: Type.String() },
       {
@@ -186,6 +220,40 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       ),
       Type.Null(),
     ]),
+    status: Type.Object(
+      {
+        draftDiffers: Type.Boolean(),
+        draftSavedAt: Type.Union([
+          Type.Number({ format: "int64" }),
+          Type.Null({ format: "int64" }),
+        ]),
+        live: Type.Union([
+          Type.Object(
+            {
+              publishedAt: Type.Number({ format: "int64" }),
+              publishedBy: Type.Union([
+                Type.Object(
+                  { id: Type.Number({ format: "int64" }), name: Type.String() },
+                  { additionalProperties: false }
+                ),
+                Type.Null(),
+              ]),
+              version: Type.Number({ format: "int64" }),
+            },
+            { additionalProperties: false }
+          ),
+          Type.Null(),
+        ]),
+        liveChanged: Type.Boolean(),
+        scheduledFor: Type.Union([Type.String(), Type.Null()]),
+        state: Type.Union([
+          Type.Literal("published"),
+          Type.Literal("draft"),
+          Type.Literal("scheduled"),
+        ]),
+      },
+      { additionalProperties: false }
+    ),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -194,8 +262,20 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
       BindingResolution: {
         description:
           "A restored binding can keep data without a resolved connection.",
-        type: "string",
-        enum: ["linked", "unresolved"],
+        oneOf: [
+          {
+            description:
+              "The binding's connection is resolved in the current space.",
+            type: "string",
+            const: "linked",
+          },
+          {
+            description:
+              "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+            type: "string",
+            const: "unresolved",
+          },
+        ],
       },
       DocumentDraft: {
         description: "One coherent body, metadata and captured-data revision.",
@@ -318,8 +398,20 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
                 resolution: {
                   description:
                     "Whether the old connection has been resolved in the current space.",
-                  type: "string",
-                  enum: ["linked", "unresolved"],
+                  oneOf: [
+                    {
+                      description:
+                        "The binding's connection is resolved in the current space.",
+                      type: "string",
+                      const: "linked",
+                    },
+                    {
+                      description:
+                        "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                      type: "string",
+                      const: "unresolved",
+                    },
+                  ],
                 },
                 snapshot: {
                   description: "Immutable data captured with this binding.",
@@ -384,6 +476,38 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
         },
         additionalProperties: false,
         required: ["raw", "bodySeparator"],
+      },
+      LiveInfo: {
+        type: "object",
+        properties: {
+          publishedAt: { type: "integer", format: "int64" },
+          publishedBy: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  id: { type: "integer", format: "int64" },
+                  name: { type: "string" },
+                },
+                additionalProperties: false,
+                required: ["id", "name"],
+              },
+              { type: "null" },
+            ],
+          },
+          version: { type: "integer", format: "int64" },
+        },
+        additionalProperties: false,
+        required: ["version", "publishedAt", "publishedBy"],
+      },
+      Person: {
+        type: "object",
+        properties: {
+          id: { type: "integer", format: "int64" },
+          name: { type: "string" },
+        },
+        additionalProperties: false,
+        required: ["id", "name"],
       },
       PostEditableMetadata: {
         description: "Editable semantic fields matching the browser contract.",
@@ -488,6 +612,54 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
         type: "string",
         enum: ["waiting", "blocked", "cancelled", "admitted"],
       },
+      PostState: { type: "string", enum: ["published", "draft", "scheduled"] },
+      PostStatus: {
+        type: "object",
+        properties: {
+          draftDiffers: { type: "boolean" },
+          draftSavedAt: { type: ["integer", "null"], format: "int64" },
+          live: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  publishedAt: { type: "integer", format: "int64" },
+                  publishedBy: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          id: { type: "integer", format: "int64" },
+                          name: { type: "string" },
+                        },
+                        additionalProperties: false,
+                        required: ["id", "name"],
+                      },
+                      { type: "null" },
+                    ],
+                  },
+                  version: { type: "integer", format: "int64" },
+                },
+                additionalProperties: false,
+                required: ["version", "publishedAt", "publishedBy"],
+              },
+              { type: "null" },
+            ],
+          },
+          liveChanged: { type: "boolean" },
+          scheduledFor: { type: ["string", "null"] },
+          state: { type: "string", enum: ["published", "draft", "scheduled"] },
+        },
+        additionalProperties: false,
+        required: [
+          "state",
+          "scheduledFor",
+          "draftDiffers",
+          "liveChanged",
+          "live",
+          "draftSavedAt",
+        ],
+      },
       TableBindingV1: {
         description:
           "Binding IDs identify resources; they never authorize access.",
@@ -508,8 +680,20 @@ export const PostDocumentState = /* @__PURE__ */ (() => (Type.Object(
           resolution: {
             description:
               "Whether the old connection has been resolved in the current space.",
-            type: "string",
-            enum: ["linked", "unresolved"],
+            oneOf: [
+              {
+                description:
+                  "The binding's connection is resolved in the current space.",
+                type: "string",
+                const: "linked",
+              },
+              {
+                description:
+                  "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+                type: "string",
+                const: "unresolved",
+              },
+            ],
           },
           snapshot: {
             description: "Immutable data captured with this binding.",

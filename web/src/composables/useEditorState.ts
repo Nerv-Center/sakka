@@ -26,13 +26,13 @@ const parentSlug = ref<string | null>(null)
 const license = ref<string | null>(null)
 const cover = ref<string | null>(null)
 
-// Reference data (loaded by EditorPage, consumed by blocks)
+// Reference data (loaded by usePostEditor, consumed by blocks)
 const allSpaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
 const allTags = ref<TagInfo[]>([])
 const siteConfig = ref<SiteConfig | null>(null)
 
-// CodeMirror editor instance (set by EditorPage, read by blocks like LibraryBlock)
+// CodeMirror editor instance (set by usePostEditor, read by blocks like LibraryBlock)
 const editorView = shallowRef<EditorView | null>(null)
 
 const isNew = ref(true)
@@ -63,7 +63,7 @@ const effectiveSlug = computed(() => {
 })
 
 export function useEditorState() {
-  /** Initialize from route params. Call once in EditorPage onMounted. */
+  /** Reset every field, then initialize from route params. */
   function init(params: { space?: string; category?: string; slug?: string }) {
     reset()
     selectedSpace.value = params.space ?? ''

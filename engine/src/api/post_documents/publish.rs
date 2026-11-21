@@ -2,7 +2,7 @@
 use crate::{
     api::{
         auth::AuthUser,
-        post_documents::{PrivateJson, errors::AuthoringError, writer},
+        post_documents::{PrivateJson, errors::AuthoringError, reader, writer},
     },
     serve::AppState,
 };
@@ -12,12 +12,15 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use sakka_content::publication_operation::PublicationOperation;
+use sakka_db::post_documents as store;
 use std::sync::Arc;
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PublishPostRequest {
     pub expected_revision: String,
     pub request_id: String,
+    pub expected_live_version: Option<i64>,
+    pub note: Option<String>,
 }
 pub(crate) async fn publish_post(
     State(state): State<Arc<AppState>>,
@@ -27,18 +30,37 @@ pub(crate) async fn publish_post(
     Json(request): Json<PublishPostRequest>,
 ) -> Result<(StatusCode, PrivateJson<PublicationOperation>), AuthoringError> {
     let credential = writer(&state, &user, &headers)?;
+    let user = user.clone();
     // The worker wakeup survives an HTTP requester disconnect after admission.
     tokio::spawn(async move {
-        let operation = sakka_db::publications::posts::enqueue_post(
+        let operation = sakka_db::publications::posts::enqueue_post_with(
             &state.pool,
             credential.actor(),
             &post,
             &request.expected_revision,
             &request.request_id,
+            sakka_db::publications::posts::PublishOptions {
+                expected_live_version: request.expected_live_version,
+                note: request.note.as_deref(),
+            },
         )
         .await?;
         if matches!(operation.status.as_str(), "queued" | "building") {
             state.build_queue.build_background();
+        }
+        match store::get_document(&state.pool, &reader(&user), &post).await {
+            Ok(document) => {
+                let location = &document.location;
+                crate::api::posts::record_contributor(
+                    &state,
+                    &user,
+                    &location.space,
+                    &location.category,
+                    &location.slug,
+                )
+                .await;
+            }
+            Err(error) => tracing::warn!(%error, post, "post contributor write failed"),
         }
         let response = operation.response().map_err(|_| {
             AuthoringError::new(

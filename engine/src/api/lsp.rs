@@ -64,15 +64,12 @@ pub async fn lsp_ws_handler(
     // Resolve the credential's scope. Dev mode (no api_token_hash) keeps the
     // project-wide root, matching auth_middleware.
     let scope = if state.api_token_hash.is_some() {
-        let token = match params.get("token").map(String::as_str) {
-            Some(t) => t,
-            None => {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    serde_json::json!({ "error": "missing token" }).to_string(),
-                )
-                    .into_response();
-            }
+        let Some(token) = params.get("token").map(String::as_str) else {
+            return (
+                StatusCode::UNAUTHORIZED,
+                serde_json::json!({ "error": "missing token" }).to_string(),
+            )
+                .into_response();
         };
         match authenticate_lsp_token(&state, token).await {
             Some(a) => a,
@@ -89,26 +86,20 @@ pub async fn lsp_ws_handler(
     };
 
     // Reject if no permits are available (too many concurrent LSP connections).
-    let permit = match state.lsp_semaphore.clone().try_acquire_owned() {
-        Ok(p) => p,
-        Err(_) => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                serde_json::json!({ "error": "too many concurrent LSP connections" }).to_string(),
-            )
-                .into_response();
-        }
+    let Ok(permit) = state.lsp_semaphore.clone().try_acquire_owned() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({ "error": "too many concurrent LSP connections" }).to_string(),
+        )
+            .into_response();
     };
 
-    let config = match crate::site_config::load(&state.project_dir).await {
-        Ok(c) => c,
-        Err(_) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                serde_json::json!({ "error": "failed to load config" }).to_string(),
-            )
-                .into_response();
-        }
+    let Ok(config) = crate::site_config::load(&state.project_dir).await else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "error": "failed to load config" }).to_string(),
+        )
+            .into_response();
     };
 
     if !config.editor.tinymist_lsp {
@@ -138,19 +129,16 @@ pub async fn lsp_ws_handler(
     // The space slug was validate_slug'd at ticket issuance, so it cannot escape
     // `content/`. Canonicalize for the proxy's containment checks; refuse if the
     // space has no content dir yet (LSP needs a real working directory).
-    let root = match root.canonicalize() {
-        Ok(p) => p,
-        Err(_) => {
-            let err_msg = match &scope {
-                LspAuth::Space { .. } => "space has no content directory yet",
-                LspAuth::Operator => "project directory does not exist",
-            };
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                serde_json::json!({ "error": err_msg }).to_string(),
-            )
-                .into_response();
-        }
+    let Ok(root) = root.canonicalize() else {
+        let err_msg = match &scope {
+            LspAuth::Space { .. } => "space has no content directory yet",
+            LspAuth::Operator => "project directory does not exist",
+        };
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({ "error": err_msg }).to_string(),
+        )
+            .into_response();
     };
     ws.max_message_size(MAX_LSP_MSG_BYTES)
         .max_frame_size(MAX_LSP_MSG_BYTES)

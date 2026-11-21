@@ -45,7 +45,7 @@ const emit = defineEmits<{ close: [] }>()
   </Teleport>
 
   <!-- Pinned: in-flow aside in the page-level flex, outside the editor column.
-       The parent EditorPage arranges the page-level flex so pinned-left/right
+       The parent EditorDocument arranges the page-level flex so pinned-left/right
        sit beside the main editor column. -->
   <aside
     v-else
@@ -89,7 +89,7 @@ const emit = defineEmits<{ close: [] }>()
 .editor-sidebar-floating.side-left  { left: 52px; }
 .editor-sidebar-floating.side-right { right: 0; }
 
-/* Pinned aside is a flex child of EditorPage's row-flex root, so it
+/* Pinned aside is a flex child of EditorDocument's row-flex root, so it
    stretches to full viewport height automatically. Make it an inner
    flex column so its slotted content (OutlinePanel, EditorMetaRail,
    NavigatorPanel) can fill the height instead of collapsing to

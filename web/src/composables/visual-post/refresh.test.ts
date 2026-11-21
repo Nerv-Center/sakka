@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { openGate } from './session-gate'
 import { createTableRefresh } from './refresh'
 import { createSourceSession } from '../../editor/visual/source-session'
 import { documentFixture, deferred, ids } from './test-fixtures'
@@ -12,7 +13,7 @@ async function fixture() {
 }
 it('holds a stale refresh until an explicit retry and preserves newer prose metadata', async () => {
   const { session, candidate } = await fixture(), wait = deferred<SnapshotCandidate>(), fetch = vi.fn().mockReturnValue(wait.promise)
-  const refresh = createTableRefresh({ session, space: 'blog', target: () => candidate.target, composing: () => false, selection: () => ({ anchor: 2, head: 2, affinity: 'after' }), fetch })
+  const refresh = createTableRefresh({ gate: openGate, session, space: 'blog', target: () => candidate.target, composing: () => false, selection: () => ({ anchor: 2, head: 2, affinity: 'after' }), fetch })
   const loading = refresh.refresh(ids.binding)
   session.transact({ baseRevision: 0, origin: 'metadata', edits: [], envelope: { metadata: { title: 'Later' } }, selection: { anchor: 2, head: 2, affinity: 'after' }, historyGroup: 'later' })
   wait.resolve(candidate); await loading
@@ -26,7 +27,7 @@ it('holds a stale refresh until an explicit retry and preserves newer prose meta
 it('does not accept a response into another target or during composition', async () => {
   const { session, candidate } = await fixture(), wait = deferred<SnapshotCandidate>()
   let composing = false
-  const refresh = createTableRefresh({ session, space: 'blog', target: () => candidate.target, composing: () => composing, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), fetch: () => wait.promise })
+  const refresh = createTableRefresh({ gate: openGate, session, space: 'blog', target: () => candidate.target, composing: () => composing, selection: () => ({ anchor: 0, head: 0, affinity: 'after' }), fetch: () => wait.promise })
   const loading = refresh.refresh(ids.binding); composing = true; wait.resolve(candidate); await loading
   expect(session.snapshot().document.tableSources[0]!.snapshot.csvUtf8).toBe('A\n')
   composing = false; await refresh.refresh(ids.binding)

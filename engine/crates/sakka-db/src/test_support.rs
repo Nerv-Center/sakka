@@ -1,6 +1,12 @@
 //! Isolated, migrated database fixtures for both supported backends.
 //! PostgreSQL tests require a disposable database; its owner removes any
 //! schemas left by a panic or tests that rely on database teardown.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "test fixtures; a failed setup should fail the test"
+)]
+
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
@@ -86,6 +92,15 @@ pub async fn concurrent_pool(project_dir: &std::path::Path) -> crate::Pool {
         let _ = project_dir;
         pool().await
     }
+}
+
+/// A write transaction holding the publication queue lock, which every
+/// post file edit takes first. On SQLite the write transaction alone blocks
+/// other writers; on PostgreSQL only the row lock does. Drop it to release.
+pub async fn hold_publication_queue(pool: &crate::Pool) -> crate::WriteTransaction {
+    let mut tx = crate::begin_write(pool).await.unwrap();
+    crate::sidebars::lock_queue(&mut tx).await.unwrap();
+    tx
 }
 
 /// Open the database behind `pool` again, as a second or restarted server
@@ -223,6 +238,32 @@ pub async fn seed(pool: &crate::Pool) {
     crate::content_references::backfill(pool).await.unwrap();
 }
 
+/// Move database identity in fixtures that do not exercise filesystem operations.
+pub async fn move_record(
+    pool: &crate::Pool,
+    post: &str,
+    to: &crate::post_documents::PostLocation,
+) -> anyhow::Result<()> {
+    let from: (String, String, String) = sqlx::query_as(crate::sq(
+        "SELECT space,category,slug FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(to.space, from.0);
+    let mut row: crate::posts::PostRow = sqlx::query_as(crate::sq(
+        "SELECT * FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&from.0)
+    .bind(&from.1)
+    .bind(&from.2)
+    .fetch_one(pool)
+    .await?;
+    row.category = to.category.clone();
+    row.slug = to.slug.clone();
+    crate::posts::relocate(pool, &from.0, &from.1, &from.2, &row).await
+}
+
 /// Reject a write inside the database so callers must exercise rollback paths.
 pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
     create_rejection(pool, table, event, None).await;
@@ -313,6 +354,43 @@ pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
         user_id,
         presenting_hash: sakka_auth::sha256_hex(&token),
     }
+}
+
+/// Record an indexed file without changing its text before a fixture edits it.
+pub async fn post_from_file(
+    pool: &crate::Pool,
+    actor: crate::grant_authority::GrantActor<'_>,
+    location: &crate::post_documents::PostLocation,
+    raw: &str,
+) -> Result<crate::post_documents::PostDocumentState, crate::post_documents::DocumentError> {
+    use crate::post_documents::{CreateFromFileRequest, SaveMode, create_from_file, source_hash};
+    let document =
+        sakka_content::content::source_envelope::SourceEnvelope::parse(raw.into())?.draft();
+    create_from_file(
+        pool,
+        actor,
+        CreateFromFileRequest {
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            location: location.clone(),
+            file_raw: raw.into(),
+            expected_source_hash: source_hash(raw),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            mode: SaveMode::default(),
+            document,
+        },
+    )
+    .await
+}
+
+/// Seed pre-existing baseline storage, keeping ownership separate from attribution.
+pub async fn insert_baseline_head(
+    pool: &crate::Pool,
+    location: &crate::post_documents::PostLocation,
+    raw: &str,
+    owner: Option<i64>,
+    created_by: i64,
+) -> String {
+    crate::post_documents::insert_baseline_fixture(pool, location, raw, owner, created_by).await
 }
 
 /// Open the authority transaction a request holds for a space write, presenting

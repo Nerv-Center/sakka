@@ -237,8 +237,8 @@ async fn every_writable_key_round_trips_through_its_scope() {
 
     let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
     assert_eq!(
-        total_keys, 95,
-        "round-trip coverage drifted from 95 keys (56 instance + 15 space + 24 user); \
+        total_keys, 96,
+        "round-trip coverage drifted from 96 keys (56 instance + 15 space + 25 user); \
          a manifest key was added or removed — update this pin once the new count is confirmed intentional",
     );
 

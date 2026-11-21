@@ -108,7 +108,10 @@ async fn panic_unwinds_sql_then_restores_files_before_propagating() {
                 .execute(&mut *tx)
                 .await?;
             panic!("original mutation panic");
-            #[allow(unreachable_code)]
+            #[allow(
+                unreachable_code,
+                reason = "the closure panics on purpose; the Ok only fixes its return type"
+            )]
             Ok::<(), ApiError>(())
         }
     }));

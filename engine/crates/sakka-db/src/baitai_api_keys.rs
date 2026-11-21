@@ -49,7 +49,6 @@ impl SubmitWrite {
     }
 
     /// Insert a job in the same transaction that holds the key's row lock.
-    #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_job(
         &mut self,
         media_filename: &str,
@@ -98,7 +97,7 @@ pub struct BaitaiApiKey {
 /// Insert a key. `key_hash` must be `hex(sha256(raw))` — never store raw keys.
 /// Returns the new id.
 pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_api_keys (key_hash, role, label, created_at) \
          VALUES ($1, $2, $3, $4) RETURNING id",
@@ -126,7 +125,7 @@ pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<BaitaiAp
 
 /// Bump `last_used_at` to now (called on each authenticated request).
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2",
     ))
@@ -176,7 +175,7 @@ mod tests {
     async fn touch_sets_last_used() {
         let pool = test_database().await;
         let id = create(&pool, "th", "worker", "w").await.unwrap();
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         touch_last_used(&pool, id).await.unwrap();
         let k = find_by_hash(&pool, "th").await.unwrap().unwrap();
         assert!(k.last_used_at.unwrap() >= before);

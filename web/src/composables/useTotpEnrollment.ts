@@ -3,7 +3,7 @@ import { startTotpSetup, confirmTotpSetup } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
 
 /**
- * The TOTP enrollment flow shared by ProfilePage and MfaSetupPage: request a
+ * The TOTP enrollment flow shared by ProfileSection and MfaSetupPage: request a
  * secret (+ otpauth URI), show it for the user to add to their
  * authenticator app, then confirm with a 6-digit code. `onEnrolled` is how
  * the two callers diverge — Profile flips its local `totpEnabled` flag, Mfa

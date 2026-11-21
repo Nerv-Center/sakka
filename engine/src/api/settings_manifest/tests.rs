@@ -111,6 +111,7 @@ fn user_prefs_cover_the_known_frontend_keys() {
         "split-ratio",
         "vim-mode",
         "autosave-interval",
+        "paste-mode",
         "admin-theme-mode",
         "editor-theme-override",
         "editor_fab_visible",
@@ -119,6 +120,17 @@ fn user_prefs_cover_the_known_frontend_keys() {
             find(SettingScope::User, k).is_some(),
             "missing user pref {k}"
         );
+    }
+}
+
+#[test]
+fn paste_mode_is_a_user_enum_in_the_editor_section() {
+    let paste_mode = find(SettingScope::User, "paste-mode").expect("paste-mode entry");
+    assert_eq!(paste_mode.section, "editor");
+    assert_eq!(paste_mode.store, Store::UserPref);
+    match paste_mode.ty {
+        SettingType::Enum { allowed } => assert_eq!(allowed, &["formatted", "plain"]),
+        other => panic!("paste-mode has unexpected type: {other:?}"),
     }
 }
 
@@ -510,7 +522,7 @@ fn manifest_meta_json_roundtrips() {
         .iter()
         .find(|e| e["key"] == "media.convert.video.max_height")
         .expect("max_height present");
-    assert_eq!(max_height["type"]["max"], u32::MAX as u64);
+    assert_eq!(max_height["type"]["max"], u64::from(u32::MAX));
 
     // Float bounds are always both present (no sentinel-omission rule for Float).
     let split_ratio = entries

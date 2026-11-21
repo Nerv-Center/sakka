@@ -39,7 +39,8 @@ fn main() {
     // pre-built frontend still compile. The stub serves as a clear signal
     // that the frontend hasn't been built, instead of a cryptic RustEmbed
     // error.
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .expect("cargo sets CARGO_MANIFEST_DIR for build scripts");
     let dist_dir = Path::new(&manifest_dir).join("..").join("web").join("dist");
 
     if !dist_dir.exists() {

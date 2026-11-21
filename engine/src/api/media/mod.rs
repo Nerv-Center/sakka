@@ -8,6 +8,7 @@ mod operations;
 #[cfg(test)]
 mod revocation_tests;
 mod upload;
+mod usage_scan;
 pub mod validation;
 
 use std::io::{Cursor, Write};
@@ -165,12 +166,12 @@ const MAX_PENDING_JOBS_PER_USER: i64 = 50;
 fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str, i64)> {
     let mut jobs = Vec::new();
     if config.avif_enabled {
-        jobs.push(("avif", config.avif_quality as i64));
+        jobs.push(("avif", i64::from(config.avif_quality)));
     }
     if config.jxl_enabled {
         // ConvertConfig has a single shared quality (avif_quality); JXL ignores quality in v1,
         // so this is a uniform placeholder.
-        jobs.push(("jxl", config.avif_quality as i64));
+        jobs.push(("jxl", i64::from(config.avif_quality)));
     }
     jobs
 }
@@ -651,134 +652,40 @@ pub struct MediaUsage {
     pub category: String,
     pub slug: String,
     pub title: String,
+    pub in_draft: bool,
 }
 
-/// `GET /api/media/{filename}/usage`
+/// `GET /admin/media/usage/{filename}`
 ///
-/// Scans all `.typ` content files for references to the given filename.
-/// Returns a list of posts that contain the quoted filename string, which
-/// catches all Typst helpers (`#media`, `#web-img`, `#carousel`, `#compare`).
+/// Find visible posts naming the file in their live file, an openable draft
+/// or a waiting scheduled revision.
 pub async fn usage(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<Vec<MediaUsage>>, ApiError> {
-    let content_dir = state.project_dir.join("content");
-    if !content_dir.exists() {
-        return Ok(Json(vec![]));
-    }
-
-    let needle = format!("\"{}\"", filename);
-
-    let results = tokio::task::spawn_blocking(move || {
-        let mut results = Vec::new();
-        for entry in walkdir::WalkDir::new(&content_dir)
-            .into_iter()
-            .filter_map(|e| e.ok())
-        {
-            let path = entry.path();
-            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
-                continue;
-            }
-
-            let content = match std::fs::read_to_string(path) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-
-            if !content.contains(&needle) {
-                continue;
-            }
-
-            let rel = match path.strip_prefix(&content_dir) {
-                Ok(r) => r,
-                Err(_) => continue,
-            };
-            let components: Vec<_> = rel.components().collect();
-            if components.len() != 3 {
-                continue;
-            }
-
-            let space = components[0].as_os_str().to_string_lossy().to_string();
-            let category = components[1].as_os_str().to_string_lossy().to_string();
-            let slug = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default();
-
-            let title = content
-                .lines()
-                .find(|l| l.starts_with("// title:"))
-                .map(|l| l.trim_start_matches("// title:").trim().to_string())
-                .unwrap_or_else(|| slug.clone());
-
-            results.push(MediaUsage {
-                space,
-                category,
-                slug,
-                title,
-            });
-        }
-        results
-    })
+    let content = state.project_dir.join("content");
+    let names = std::collections::HashSet::from([filename.clone()]);
+    let files = tokio::task::spawn_blocking(move || usage_scan::scan_files(&content, &names))
+        .await
+        .map_err(ApiError::internal_fault)?;
+    let locations = sakka_db::post_documents::drafts_using(
+        &state.pool,
+        &sakka_db::post_documents::DocumentReader::new(auth_user.id),
+        &filename,
+    )
     .await
-    .map_err(|e| ApiError::internal_fault(format!("usage scan failed: {}", e)))?;
-
-    // The raw content scan sees private spaces and drafts. Match the post
-    // listing's discovery policy before returning filenames or titles.
-    let keys: Vec<_> = results
-        .iter()
-        .map(|item| (item.space.clone(), item.category.clone(), item.slug.clone()))
-        .collect();
-    let metadata = sakka_db::posts::find_post_metadata_many(&state.pool, &keys).await?;
-    let mut space_access = std::collections::HashMap::new();
-    let mut candidates: std::collections::HashMap<String, Vec<_>> =
-        std::collections::HashMap::new();
-    for item in &results {
-        let key = (item.space.clone(), item.category.clone(), item.slug.clone());
-        let Some(meta) = metadata.get(&key) else {
-            continue;
-        };
-        let allowed = match space_access.get(&item.space) {
-            Some(allowed) => *allowed,
-            None => {
-                let allowed =
-                    crate::api::access::can_read_space(&state, Some(&auth_user), &item.space)
-                        .await?;
-                space_access.insert(item.space.clone(), allowed);
-                allowed
-            }
-        };
-        if allowed {
-            candidates.entry(item.space.clone()).or_default().push((
-                item.category.clone(),
-                item.slug.clone(),
-                meta.visibility,
-                meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()),
-            ));
-        }
-    }
-    let mut visible = std::collections::HashSet::new();
-    for (space, posts) in candidates {
-        for (category, slug) in crate::api::access::discoverable_post_keys_in_space(
-            &state,
-            Some(&auth_user),
-            &space,
-            &posts,
-        )
-        .await?
-        {
-            visible.insert((space.clone(), category, slug));
-        }
-    }
-    Ok(Json(
-        results
+    .map_err(ApiError::internal_fault)?;
+    let drafts = std::collections::HashMap::from([(
+        filename.clone(),
+        locations
             .into_iter()
-            .filter(|item| {
-                visible.contains(&(item.space.clone(), item.category.clone(), item.slug.clone()))
-            })
+            .map(|location| (location.space, location.category, location.slug))
             .collect(),
-    ))
+    )]);
+    let mut uses =
+        usage_scan::visible_uses(&state, &auth_user, usage_scan::merge(files, drafts)).await?;
+    Ok(Json(uses.remove(&filename).unwrap_or_default()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -915,6 +822,6 @@ use listing::apply_presigned_url;
 #[cfg(all(test, feature = "s3"))]
 use listing::resolve_media_url;
 #[cfg(test)]
-pub use listing::{AdminMediaEntry, AdminMediaQuery, SpaceMediaEntry};
+pub use listing::{AdminMediaEntry, AdminMediaQuery, MediaUseSummary, SpaceMediaEntry};
 pub use listing::{list, list_admin, list_for_space};
 pub use upload::upload;

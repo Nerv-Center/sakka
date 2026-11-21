@@ -244,10 +244,11 @@ fn validate_response(response: &Response, format: TableFormat) -> Result<(), Fet
         }
         charset_seen = true;
     }
-    if let Some(encoding) = header(response, "content-encoding")? {
-        if !encoding.eq_ignore_ascii_case("gzip") && !encoding.eq_ignore_ascii_case("identity") {
-            return Err(FetchError::Invalid);
-        }
+    if let Some(encoding) = header(response, "content-encoding")?
+        && !encoding.eq_ignore_ascii_case("gzip")
+        && !encoding.eq_ignore_ascii_case("identity")
+    {
+        return Err(FetchError::Invalid);
     }
     if let Some(length) = header(response, "content-length")? {
         let length = length.parse::<u64>().map_err(|_| FetchError::Invalid)?;

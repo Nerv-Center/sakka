@@ -115,3 +115,11 @@ fn linux_acl_changes_without_mode_changes_affect_fingerprints() {
     );
     assert_ne!(state(&path).unwrap(), before, "ACL-only edit was invisible");
 }
+
+#[test]
+fn finishing_a_file_for_a_destination_without_a_parent_is_an_error() {
+    let scratch = tempfile::tempdir().unwrap();
+    let file = fs::File::create(scratch.path().join("staged")).unwrap();
+    let error = crate::project_lock::linux::finish_file(&file, Path::new("")).unwrap_err();
+    assert!(error.to_string().contains("parent"), "{error}");
+}

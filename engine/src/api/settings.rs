@@ -346,7 +346,7 @@ pub async fn export_settings(
         extra.insert(key.clone(), value.clone());
     }
 
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = sakka_content::dates::utc_rfc3339(sakka_content::dates::now());
 
     Ok(Json(SettingsExport {
         version: EXPORT_VERSION,

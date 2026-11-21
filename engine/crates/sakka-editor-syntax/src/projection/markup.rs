@@ -4,6 +4,7 @@ use crate::projection::inline::{
     InlineBuilder, ProjectionBudget, call_body, call_name, locate, shadows_supported_calls,
     supported_rule,
 };
+use crate::projection::media::MediaScope;
 use crate::projection::{
     BlockRole, Capability, InlineNode, MapKind, NodeDetails, Projection, ProjectionMode,
     ProjectionNode, SourceDiagnostic,
@@ -21,6 +22,7 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
     let mut offset = 0;
     let mut named_calls = true;
     let mut table_insertion_end = source.text().len();
+    let mut media = MediaScope::default();
     let mut children = source.root().children().peekable();
     while let Some(node) = children.next() {
         if budget.exhausted.get() {
@@ -56,6 +58,13 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
             }
             named_calls = false;
         }
+        media.observe(expression, from, offset - expression.len());
+        let media_call =
+            if expression.kind() == K::FuncCall && standalone(source.text(), from, offset) {
+                crate::projection::media::standalone(expression, offset - expression.len(), &media)
+            } else {
+                None
+            };
         let table = if named_calls
             && expression.kind() == K::FuncCall
             && standalone(source.text(), from, offset)
@@ -71,6 +80,8 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
         };
         let role = if table.is_some() {
             Some(BlockRole::Table)
+        } else if media_call.is_some() {
+            Some(BlockRole::Media)
         } else {
             match expression.kind() {
                 K::Heading => Some(BlockRole::Heading),
@@ -129,6 +140,23 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
                         ..NodeDetails::default()
                     })),
                 });
+            } else if let Some(details) = media_call {
+                if budget.charge(1 + details.arguments.len()) {
+                    nodes.push(ProjectionNode::Editable {
+                        range: ByteRange { from, to: offset },
+                        text: String::new(),
+                        details: Some(Box::new(NodeDetails {
+                            role: Some(BlockRole::Media),
+                            content_range: Some(ByteRange {
+                                from: offset,
+                                to: offset,
+                            }),
+                            capabilities: Some(vec![]),
+                            media: Some(details),
+                            ..NodeDetails::default()
+                        })),
+                    });
+                }
             } else if let Some(role) = role {
                 block(
                     source,
@@ -169,6 +197,10 @@ pub(super) fn project(source: &Source, revision: u64) -> Projection {
         can_append_table: mode == ProjectionMode::Visual
             && named_calls
             && !source.root().diagnosis().errors,
+        sakka_import: media.import.filter(|_| mode == ProjectionMode::Visual),
+        media_insertion_end: media
+            .insertion_end
+            .filter(|_| mode == ProjectionMode::Visual),
     }
 }
 
@@ -262,7 +294,6 @@ fn empty_paragraph(nodes: &mut Vec<ProjectionNode>, at: usize) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn block(
     source: &Source,
     node: &SyntaxNode,
@@ -296,7 +327,9 @@ fn block(
     }
     let body = match role {
         BlockRole::Heading => {
-            let heading = node.cast::<ast::Heading>().unwrap();
+            let heading = node
+                .cast::<ast::Heading>()
+                .expect("the heading role is given only to Heading nodes");
             let level = heading.depth().get();
             if level > 3 {
                 opaque(nodes, from, to);
@@ -311,11 +344,16 @@ fn block(
                 details.number = item.number();
                 item.body().to_untyped()
             } else {
-                node.cast::<ast::ListItem>().unwrap().body().to_untyped()
+                node.cast::<ast::ListItem>()
+                    .expect("the list item role is given only to list and enum items")
+                    .body()
+                    .to_untyped()
             }
         }
-        BlockRole::Quote => call_body(node, "quote").unwrap().to_untyped(),
-        BlockRole::Rule | BlockRole::Table => unreachable!(),
+        BlockRole::Quote => call_body(node, "quote")
+            .expect("the quote role is given only when the quote call has a body")
+            .to_untyped(),
+        BlockRole::Rule | BlockRole::Table | BlockRole::Media => unreachable!(),
     };
     let Some(content) = locate(node, to - node.len(), body).map(|from| ByteRange {
         from,
@@ -340,8 +378,8 @@ fn block(
             to: content.from,
         });
     }
-    let mut builder = InlineBuilder::new(source.text(), &budget);
-    builder.literal = body.len() == 0;
+    let mut builder = InlineBuilder::new(source.text(), budget);
+    builder.literal = body.is_empty();
     builder.children(body, content.from, &[], named_calls, 0);
     if role == BlockRole::Quote {
         builder.comments_outside(node, to - node.len(), &content);
@@ -389,7 +427,11 @@ fn finish(
         && matches!(&builder.runs[0], InlineNode::Text { range, maps, marks, .. }
         if *range == content && marks.is_empty() && maps.len() == 1 && maps[0].kind == MapKind::Identity);
     let text = if compact {
-        let InlineNode::Text { text, .. } = builder.runs.pop().unwrap() else {
+        let InlineNode::Text { text, .. } = builder
+            .runs
+            .pop()
+            .expect("compact holds only when there is exactly one run")
+        else {
             unreachable!()
         };
         text

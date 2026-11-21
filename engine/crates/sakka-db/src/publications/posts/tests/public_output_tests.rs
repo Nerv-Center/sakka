@@ -3,7 +3,7 @@
 use super::*;
 use crate::build_revision::{guard, mark_published_in, public_pages_ready, read};
 
-async fn publish(
+pub(crate) async fn publish(
     p: &Pool,
     a: &crate::test_support::TestWriter,
     post: &str,
@@ -155,10 +155,11 @@ async fn removing_a_legacy_baseline_closes_public_output_on_admission() {
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted =
-        post_documents::adopt_legacy_post(&p, a.grant(), &location, &raw, chrono::Utc::now())
-            .await
-            .unwrap();
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, &raw, None, a.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
+        .await
+        .unwrap();
     activate_generation(&p).await;
 
     enqueue_post_removal(
@@ -196,7 +197,8 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     let raw = RAW
         .replace("draft = true\r\n", "")
         .replace("publish_at = \"2030-01-01T12:00:00Z\"\r\n", "");
-    let adopted = post_documents::adopt_legacy_post(&p, a.grant(), &old, &raw, chrono::Utc::now())
+    let post_id = crate::test_support::insert_baseline_head(&p, &old, &raw, None, a.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &a.reader(), &post_id)
         .await
         .unwrap();
     sqlx::query(crate::sq(
@@ -205,18 +207,17 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
     .execute(&p)
     .await
     .unwrap();
-    let moved = post_documents::move_document(
-        &p,
-        a.grant(),
-        &adopted.post_id,
-        &adopted.draft_revision,
-        PostLocation {
-            slug: "moved".into(),
-            ..first.location.clone()
-        },
-    )
+    sqlx::query(crate::sq(
+        "UPDATE post_document_heads SET slug='moved',slug_key=$1 WHERE post_id=$2",
+    ))
+    .bind(sakka_content::navigation::routes::portable_key("moved"))
+    .bind(&adopted.post_id)
+    .execute(&p)
     .await
     .unwrap();
+    let moved = post_documents::get_document(&p, &a.reader(), &adopted.post_id)
+        .await
+        .unwrap();
     let mut private = moved.document.clone();
     private.metadata.visibility = "private".into();
     let saved = post_documents::save_document(
@@ -225,10 +226,18 @@ async fn publishing_a_moved_baseline_private_drops_the_metadata_row_at_its_publi
         &adopted.post_id,
         &moved.draft_revision,
         private,
+        None,
     )
     .await
     .unwrap();
 
+    let before: Vec<(String, String)> = sqlx::query_as(
+        "SELECT slug,visibility FROM posts WHERE space='news' AND slug IN ('legacy','moved')",
+    )
+    .fetch_all(&p)
+    .await
+    .unwrap();
+    assert_eq!(before, vec![("legacy".into(), "public".into())]);
     enqueue_post(
         &p,
         a.grant(),
@@ -329,10 +338,16 @@ async fn requests_that_change_no_public_reach_leave_public_output_open() {
     activate_generation(&p).await;
     let mut edit = first.document.clone();
     edit.metadata.title = "A edited".into();
-    let edited =
-        post_documents::save_document(&p, a.grant(), &first.post_id, &first.draft_revision, edit)
-            .await
-            .unwrap();
+    let edited = post_documents::save_document(
+        &p,
+        a.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        edit,
+        None,
+    )
+    .await
+    .unwrap();
     enqueue_post(
         &p,
         a.grant(),

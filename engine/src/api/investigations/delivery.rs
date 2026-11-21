@@ -87,7 +87,7 @@ pub async fn read_content(
     }
     current_admin(&state, &user).await?;
     let hint = owned(store::get(&state.pool, &id).await?, &user)?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     if hint.ended_at.is_some() || now >= hint.expires_at {
         store::end(&state.pool, &id, None, None, "expired", now)
             .await
@@ -128,7 +128,7 @@ async fn read_post(
                 None,
                 None,
                 "changed",
-                chrono::Utc::now().timestamp(),
+                sakka_content::dates::now_seconds(),
             )
             .await
             .map_err(audit_error)?;
@@ -144,7 +144,7 @@ async fn read_post(
             None,
             None,
             "changed",
-            chrono::Utc::now().timestamp(),
+            sakka_content::dates::now_seconds(),
         )
         .await
         .map_err(audit_error)?;
@@ -154,9 +154,14 @@ async fn read_post(
     // Serialization happens before admission too, so no local response failure
     // follows the successful audit commit.
     let bytes = serde_json::to_vec(&snapshot.post)?;
-    let allowed = store::record_view_in(&mut tx, &grant, user.id, chrono::Utc::now().timestamp())
-        .await
-        .map_err(audit_error)?;
+    let allowed = store::record_view_in(
+        &mut tx,
+        &grant,
+        user.id,
+        sakka_content::dates::now_seconds(),
+    )
+    .await
+    .map_err(audit_error)?;
     tx.commit().await.map_err(audit_error)?;
     if !allowed {
         return Err(gone());
@@ -205,7 +210,7 @@ async fn read_media(
             None,
             None,
             "changed",
-            chrono::Utc::now().timestamp(),
+            sakka_content::dates::now_seconds(),
         )
         .await
         .map_err(audit_error)?;
@@ -252,17 +257,21 @@ async fn read_media(
                 None,
                 None,
                 "changed",
-                chrono::Utc::now().timestamp(),
+                sakka_content::dates::now_seconds(),
             )
             .await
             .map_err(audit_error)?;
             tx.commit().await.map_err(audit_error)?;
             return Err(gone());
         }
-        let allowed =
-            store::record_view_in(&mut tx, &grant, user.id, chrono::Utc::now().timestamp())
-                .await
-                .map_err(audit_error)?;
+        let allowed = store::record_view_in(
+            &mut tx,
+            &grant,
+            user.id,
+            sakka_content::dates::now_seconds(),
+        )
+        .await
+        .map_err(audit_error)?;
         tx.commit().await.map_err(audit_error)?;
         if !allowed {
             return Err(gone());

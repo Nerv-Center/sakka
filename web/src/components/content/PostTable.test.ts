@@ -6,6 +6,7 @@ import PostTable from './PostTable.vue'
 import postTableSource from './PostTable.vue?raw'
 import Badge from '@/components/ui/Badge.vue'
 import type { PostEntry } from '@/api/types'
+import { DEFAULT_POST_COLUMNS } from './post-columns'
 
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
 enableAutoUnmount(afterEach)
@@ -113,10 +114,38 @@ describe('PostTable interactions', () => {
     expect(status('Second').text()).not.toContain('Private')
     expect(status('Third').text()).not.toMatch(/Private|Unlisted/)
   })
+  it('shows the pill with Changes not published for a published row', () => {
+    const live: PostEntry = { ...first, draft: true, status: {
+      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+    } }
+    const w = render(undefined, { posts: [live] })
+    const status = w.get('tbody .status-cell')
+    expect(status.text()).toContain('Published')
+    expect(status.text()).toContain('Changes not published')
+    expect(status.text()).not.toContain('Draft')
+    expect(status.find('button').exists()).toBe(false)
+  })
+  it('shows the date of a live post whose saved draft is not published', () => {
+    const live: PostEntry = { ...first, draft: true, date: '2026-03-04', status: {
+      state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+    } }
+    const w = render(undefined, { posts: [live], columns: [...DEFAULT_POST_COLUMNS, 'date'] })
+    expect(w.get('tbody td.date-cell').text()).toBe('2026-03-04')
+  })
+  it('keeps the Draft badge for a draft row', () => {
+    const draft: PostEntry = { ...first, draft: true, status: {
+      state: 'draft', draftDiffers: false, liveChanged: false, scheduledFor: null, draftSavedAt: 2000, live: null,
+    } }
+    const w = render(undefined, { posts: [draft] })
+    const status = w.get('tbody .status-cell')
+    const badge = w.findAllComponents(Badge).find(b => status.element.contains(b.element) && b.text() === 'Draft')
+    expect(badge?.props('variant')).toBe('draft')
+    expect(status.text()).not.toContain('Changes not published')
+  })
 })
 
 
-it('updates a Scheduled badge when its publication time arrives', async () => {
+it('updates the Scheduled badge of an entry without a server status when its time arrives', async () => {
   vi.useFakeTimers()
   try {
     vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
@@ -127,5 +156,20 @@ it('updates a Scheduled badge when its publication time arrives', async () => {
     expect(w.get('tbody').text()).not.toContain('Scheduled')
     w.unmount()
     expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('a server-scheduled row stays Scheduled after its time passes', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
+    const scheduled: PostEntry = { ...first, publish_at: '2026-10-12T00:01:00Z', status: {
+      state: 'scheduled', draftDiffers: false, liveChanged: false, scheduledFor: '2026-10-12T00:01:00Z', draftSavedAt: null, live: null,
+    } }
+    const w = render(undefined, { posts: [scheduled] })
+    expect(w.get('tbody .status-cell').text()).toContain('Scheduled')
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(w.get('tbody .status-cell').text()).toContain('Scheduled')
+    expect(w.get('tbody .status-cell').text()).not.toContain('Published')
   } finally { vi.useRealTimers() }
 })

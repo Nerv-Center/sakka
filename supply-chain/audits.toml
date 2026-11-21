@@ -52,6 +52,21 @@ inline CSS is not certified as a sandbox. The full upstream suite was not run,
 and the historical baseline remains an exemption rather than a whole-crate audit.
 """
 
+[[audits.ammonia]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "4.1.8 -> 4.1.9"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+The only production change is in the namespace check: a MathML text integration
+point now accepts an SVG child only if it is <svg>, and SVG foreignObject
+accepts a MathML child only if it is <math>. Other children of those elements
+are removed. The manifest changes only the version; the packaged lockfile and
+changelog also differ. No new dependency, feature, build script or unsafe code.
+Reviewed the two added upstream tests; the upstream suite was not run. Sakka's
+regressions fail on 4.1.8 and pass on 4.1.9.
+"""
+
 [[audits.aws-lc-rs]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -220,6 +235,29 @@ environment, limits Z_SOLO to wasm32-unknown-unknown, and adds
 dependency, process or network behavior.
 """
 
+[[audits.libz-sys]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "1.1.31 -> 1.1.33"
+notes = """
+Reviewed the complete published delta. Both archive hashes match their locked
+checksums. build.rs is unchanged; the manifests change only the version, and
+the packaged lockfile bumps build dependencies (cc, cmake, libc, pkg-config,
+shlex, new find-msvc-tools), which Cargo does not use when libz-sys is a
+dependency. The vendored zlib moves from 1.3.2 to 1.4, and each change
+matches an entry in the upstream 1.4 ChangeLog. The CVE-2026-85091 fix
+(RUSTSEC-2026-0544) is present: gz_write resets next_in to the internal
+buffer after a stalled or direct write (upstream commit df84af25), and
+gzprintf/gzvprintf return Z_BUF_ERROR on a stalled write instead of
+formatting past the buffer. Other changes are bounds and initialisation
+fixes in inflate, inflateBack, inflateSync, deflatePrime, deflateResetKeep,
+gzseek and gzread, z_off_t's default back to long, Windows 64-bit offset
+support behind _FILE_OFFSET_BITS=64, and version strings. contrib/ is
+unchanged and not compiled. No new dependency, process, network or
+filesystem behavior. The vendored sources were not compared byte for byte
+with the upstream 1.4 tag, and upstream tests and fuzzing were not run.
+"""
+
 [[audits.lightningcss]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -284,6 +322,42 @@ control. No dependency, feature or build-script changes. No blocking correctness
 security, performance or architecture issue identified in the delta. The
 upstream tests were inspected, not executed; this is not a live QUIC or
 whole-crate certification. The existing 0.11.16 baseline is still an exemption.
+"""
+
+[[audits.quinn-proto]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.11.18 -> 0.11.19"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+A received MAX_STREAM_DATA frame on a bidirectional stream now validates the
+stream ID against the peer's stream limit, and implicit stream opening refuses
+indices above that limit. An Initial packet whose peer-provided token leaves no
+room for a CRYPTO or CONNECTION_CLOSE frame now closes the connection with
+PROTOCOL_VIOLATION; ACK frames reserve room for CONNECTION_CLOSE and the size
+subtraction saturates. Initial padding and the loss-probe clamp use the
+configured minimum MTU, capped by the path MTU, instead of a fixed 1200 bytes.
+A failed TLS session start removes the connection ID it had just issued. The
+manifest changes only the version. No new dependency, feature, build script or
+unsafe code. Upstream tests were read, not run. No Sakka build compiles this
+crate: it is an optional reqwest dependency that no enabled feature selects.
+"""
+
+[[audits.quinn-udp]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.5.15 -> 0.5.16"
+notes = """
+Reviewed the complete published delta; the archive checksum matches Cargo.lock.
+The only production change is in the single-message receive loop used on
+OpenBSD, NetBSD, Solaris/illumos and Apple systems without the fast path. The
+message header is prepared again before every recvmsg call, and the truncation
+flag is checked only after a successful read, so a failed read no longer retries
+on a flag left from the previous datagram. The existing unsafe recvmsg call is
+unchanged. The manifest changes only the version; build.rs is unchanged. No new
+dependency or feature. Reviewed the two added upstream tests; they were not run.
+No Sakka build compiles this crate: it is an optional reqwest dependency that
+no enabled feature selects.
 """
 
 [[audits.rtoolbox]]
@@ -525,6 +599,38 @@ the inspected configuration. Included inline tests were read; upstream tests
 and fuzzing were not run. This does not certify optional AES/legacy codecs,
 LZMA, PPMd, Zstd or BSD/macOS behavior. The exempted 8.6.0 baseline remains
 historical; it is not certified by this delta review.
+"""
+
+[[audits.zip]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "9.0.4 -> 9.0.5"
+notes = """
+Reviewed manifests and the complete published source delta for Sakka's
+deflate-only Windows/Linux configuration. Both archive hashes match their
+locked checksums; all 65 old and 65 new packaged regular files match the
+unpacked source, and 18 files differ. No unsafe code added or changed, no
+build script, and no new process, network or filesystem behavior. The only
+manifest change is a new dev-dependency (count_instructions); normal
+dependencies and features are unchanged.
+The RUSTSEC-2026-0548 fix is present and off by default:
+ZipStreamReader::enforce_header_consistency(true),
+ZipReadOptions::enforce_header_consistency(true) and
+ZipArchive::validate_header_consistency() compare local headers with the
+central directory (name, Unicode path, method, flags, time, CRC, sizes,
+offsets, duplicates). Its buffers are bounded by u16 header lengths and its
+offset arithmetic is checked. Sakka reads uploads only with ZipArchive::new,
+by_index and its own bounded extraction, rejecting symlinks and traversal
+paths, and does not call the streaming or high-level extract APIs. Changes on
+that path: ZIP64 extra fields now read only sentinel-marked values and reject
+truncated blocks, and Unicode path/comment CRCs are computed once. Other
+changes are AES-only (constant-time password check, stricter AES extra
+field), a BSD/macOS mode_t cast, and documentation. Stream extract writes
+files before the opt-in check runs, although its documentation says they are
+rolled back; Sakka does not use it. No blocking issue found in the inspected
+configuration. Included inline tests were read; upstream tests and fuzzing
+were not run. This does not certify optional AES/legacy codecs, LZMA, PPMd,
+Zstd or BSD/macOS behavior.
 """
 
 [[trusted.tokio]]

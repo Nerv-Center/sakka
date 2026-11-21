@@ -13,6 +13,78 @@ fn draft(title: &str) -> PageDraft {
 }
 
 #[tokio::test]
+async fn requeue_returns_only_a_building_operation_to_the_queue() {
+    use crate::post_documents::{self, CreateDocumentRequest, SaveMode};
+    use sakka_content::content::source_envelope::SourceEnvelope;
+
+    let pool = crate::test_support::pool().await;
+    crate::test_support::seed(&pool).await;
+    let actor = crate::test_support::writer(
+        &pool,
+        crate::users::create(&pool, "author", "test", crate::users::Role::User)
+            .await
+            .unwrap(),
+    )
+    .await;
+    crate::permissions::set(&pool, actor.user_id, "game", "author")
+        .await
+        .unwrap();
+    let first = post_documents::create_document(
+        &pool,
+        actor.grant(),
+        CreateDocumentRequest {
+            space: "game".into(),
+            category: "articles".into(),
+            slug: Some("entry".into()),
+            title_slug: None,
+            request_id: uuid::Uuid::new_v4().to_string(),
+            draft_session_id: uuid::Uuid::new_v4().to_string(),
+            mode: SaveMode::default(),
+            document: SourceEnvelope::parse(
+                "---\ntitle='Entry'\ndate='2026-10-27'\ndraft=true\n---\nBody".into(),
+            )
+            .unwrap()
+            .draft(),
+        },
+    )
+    .await
+    .unwrap();
+    let op = posts::enqueue_post(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    start(&pool, &op.id, "g1").await.unwrap();
+    requeue(&pool, &op.id).await.unwrap();
+    let queued = get(&pool, &op.id).await.unwrap().unwrap();
+    assert_eq!(queued.status, "queued");
+    assert_eq!(queued.generation, None);
+    start(&pool, &op.id, "g2").await.unwrap();
+    assert_eq!(
+        get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .generation
+            .as_deref(),
+        Some("g2")
+    );
+    terminal(&pool, &op.id, "failed", "Build failed.")
+        .await
+        .unwrap();
+    requeue(&pool, &op.id).await.unwrap();
+    let failed = get(&pool, &op.id).await.unwrap().unwrap();
+    assert_eq!(failed.status, "failed");
+    assert_eq!(failed.details.as_deref(), Some("Build failed."));
+    assert_eq!(failed.generation.as_deref(), Some("g2"));
+    crate::test_support::cleanup(pool).await;
+}
+
+#[tokio::test]
 async fn contextual_sidebar_requires_detachment_before_page_reassignment() {
     use sakka_content::sidebar_document::{SidebarDraft, SidebarTarget};
     let pool = crate::test_support::pool().await;

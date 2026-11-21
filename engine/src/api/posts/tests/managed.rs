@@ -22,21 +22,22 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
         category: "general".into(),
         slug: "original".into(),
     };
-    let adopted = sakka_db::post_documents::adopt_legacy_post(
-        &state.pool,
-        a.grant(),
-        &location,
-        &raw,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
+    let adopted = sakka_db::test_support::post_from_file(&state.pool, a.grant(), &location, &raw)
+        .await
+        .unwrap();
     let mut draft = adopted.document.clone();
     draft.metadata.title = "PRIVATE DRAFT".into();
     draft.body = "PRIVATE CSV".into();
-    sakka_db::post_documents::save_document(&state.pool, a.grant(), &adopted.post_id, "1", draft)
-        .await
-        .unwrap();
+    sakka_db::post_documents::save_document(
+        &state.pool,
+        a.grant(),
+        &adopted.post_id,
+        "1",
+        draft,
+        None,
+    )
+    .await
+    .unwrap();
     std::fs::write(
         &path,
         raw.replace("Test Post", "PRIVATE EXTERNAL")

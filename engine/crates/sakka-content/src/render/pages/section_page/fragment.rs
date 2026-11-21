@@ -49,7 +49,6 @@ fn filter(sections: &mut Vec<PageSection>, audience: SectionAudience) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::render::pages) fn sidebar_fragment(
     engine: &TemplateEngine,
     graph: &ContentGraph,

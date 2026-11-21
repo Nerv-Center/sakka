@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createRecoveryStore, mergeRecoveryRecord, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
+import { createRecoveryStore, fileDraftSession, mergeRecoveryRecord, restoreFileDraftSalt, validUuid, validateSaveFlight, type RecoveryKey, type RecoveryRecord, type RecoveryStorage, type RecoveryWrite } from './recovery'
 import type { SaveFlight } from './save-flight'
 import type { DocumentDraft } from './document-types'
 
@@ -35,6 +35,97 @@ function setup(storage = new Storage()) {
   recovery.setScope({ userId: 'alice', space: 'notes' })
   return { recovery, storage }
 }
+
+it('accepts a creation context for a file post', () => {
+  expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null,
+    creation: { category: 'journal', slug: 'story', file: { sourceHash: 'abc' } } })).not.toThrow()
+})
+it('accepts a pending save with a mode', () => {
+  const base = { requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null }
+  const creation = { category: 'journal' }
+  for (const kind of ['automatic', 'explicit'] as const) {
+    expect(() => validateSaveFlight({ ...base, mode: { kind, editSession: 'abc-DEF_123' } })).not.toThrow()
+    expect(() => validateSaveFlight({ ...base, creation, mode: { kind, editSession: 'abc-DEF_123' } })).not.toThrow()
+  }
+})
+it('refuses an edit session with other characters', () => {
+  const base = { requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null }
+  for (const mode of [{ kind: 'explicit', editSession: 'a b' }, { kind: 'explicit', editSession: '' }, { kind: 'explicit', editSession: 'a'.repeat(65) },
+    { kind: 'other', editSession: 'abc' }, { kind: 'explicit' }, { kind: 'explicit', editSession: 'abc', extra: 1 }]) {
+    expect(() => validateSaveFlight({ ...base, mode })).toThrow(expect.objectContaining({ code: 'invalid_record' }))
+  }
+})
+function browserStorage(initial: Record<string, string> = {}) {
+  const values = new Map(Object.entries(initial))
+  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
+}
+it("a file post's draft session is stable in one browser and differs per user and address", async () => {
+  const storage = browserStorage()
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const { id: first, salt } = await fileDraftSession('7', location, storage)
+  expect(validUuid(storage.getItem('sakka:file-draft-salt:7'))).toBe(true)
+  expect(salt).toBe(storage.getItem('sakka:file-draft-salt:7'))
+  expect((await fileDraftSession('7', location, storage)).id).toBe(first)
+  const changed = (await Promise.all([
+    fileDraftSession('8', location, storage),
+    fileDraftSession('7', { ...location, space: 'other' }, storage),
+    fileDraftSession('7', { ...location, category: 'other' }, storage),
+    fileDraftSession('7', { ...location, slug: 'other' }, storage),
+  ])).map(session => session.id)
+  for (const id of changed) expect(id).not.toBe(first)
+  expect(new Set([first, ...changed]).size).toBe(5)
+  for (const id of [first, ...changed]) expect(validUuid(id)).toBe(true)
+})
+it('another browser gets a different draft session for the same post', async () => {
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = (await fileDraftSession('7', location, browserStorage())).id
+  expect((await fileDraftSession('7', location, browserStorage())).id).not.toBe(first)
+})
+it('the draft session depends on the salt kept in the browser', async () => {
+  const salt = '00000000-0000-4000-8000-000000000000'
+  const storage = browserStorage({ 'sakka:file-draft-salt:7': salt })
+  expect(await fileDraftSession('7', { space: 'blog', category: 'journal', slug: 'a-story' }, storage)).toEqual({ id: '91daacce-678b-8ac6-8bac-0adbaccaf341', salt })
+  expect(storage.getItem('sakka:file-draft-salt:7')).toBe(salt)
+})
+it('puts a removed file draft salt back, so the same draft session is derived again', async () => {
+  const storage = browserStorage(), location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = await fileDraftSession('7', location, storage)
+  const cleared = browserStorage()
+  expect(restoreFileDraftSalt('7', first.salt!, cleared)).toBe(true)
+  expect(await fileDraftSession('7', location, cleared)).toEqual(first)
+  expect(restoreFileDraftSalt('7', first.salt!, cleared)).toBe(true)
+})
+it('keeps another file draft salt, and replaces a stored value that is not one', () => {
+  const other = '00000000-0000-4000-8000-000000000000', salt = '11111111-1111-4111-8111-111111111111'
+  const replaced = browserStorage({ 'sakka:file-draft-salt:7': other })
+  expect(restoreFileDraftSalt('7', salt, replaced)).toBe(false)
+  expect(replaced.getItem('sakka:file-draft-salt:7')).toBe(other)
+  const broken = browserStorage({ 'sakka:file-draft-salt:7': 'not a salt' })
+  expect(restoreFileDraftSalt('7', salt, broken)).toBe(true)
+  expect(broken.getItem('sakka:file-draft-salt:7')).toBe(salt)
+  expect(restoreFileDraftSalt('7', salt, { getItem: () => { throw new Error('Storage denied') }, setItem: vi.fn() })).toBe(false)
+})
+it('a browser without storage still gets a valid draft session', async () => {
+  const storage = { getItem: () => { throw new Error('Storage denied') }, setItem: vi.fn() }
+  const location = { space: 'blog', category: 'journal', slug: 'a-story' }
+  const first = await fileDraftSession('7', location, storage)
+  const second = await fileDraftSession('7', location, storage)
+  expect(validUuid(first.id)).toBe(true)
+  expect(validUuid(second.id)).toBe(true)
+  expect(second.id).not.toBe(first.id)
+  expect([first.salt, second.salt]).toEqual([null, null])
+  expect(storage.setItem).not.toHaveBeenCalled()
+})
+it('rejects a file creation context without a slug or with extra keys', () => {
+  for (const creation of [
+    { category: 'journal', file: { sourceHash: 'abc' } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 'abc', extra: true } },
+    { category: 'journal', slug: 'story', file: { sourceHash: '' } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 'x'.repeat(129) } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 42 } },
+    { category: 'journal', slug: 'story', file: { sourceHash: 'abc' }, extra: true },
+  ]) expect(() => validateSaveFlight({ requestId: postId, target: key.target, requested: record().snapshot, expectedRevision: null, creation })).toThrow()
+})
 
 describe('whole-document recovery', () => {
   it('persists one exact versioned snapshot with no mutation leaks', async () => {

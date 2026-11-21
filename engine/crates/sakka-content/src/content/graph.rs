@@ -8,9 +8,8 @@ use petgraph::Direction;
 use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 
-use chrono::Utc;
-
 use crate::config::SiteConfig;
+use crate::dates;
 
 use super::category::CategoryConfig;
 use super::frontmatter::{Frontmatter, parse_frontmatter_file};
@@ -29,9 +28,7 @@ pub fn type_prefix(space_type: &str) -> &'static str {
 /// Returns true if `publish_at` is set to a future date/time.
 pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     match &fm.publish_at {
-        Some(s) => chrono::DateTime::parse_from_rfc3339(s)
-            .map(|dt| dt > Utc::now())
-            .unwrap_or(false),
+        Some(s) => dates::parse_rfc3339(s).is_ok_and(|time| time.is_after(dates::now())),
         None => false,
     }
 }
@@ -452,21 +449,35 @@ impl ContentGraph {
             preloaded.is_some()
         );
         let sig = content_signature(&content_dir, project_dir);
-        if let Some(c) = GRAPH_CACHE.lock().unwrap().get(&key)
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a poisoned lock means another thread panicked mid-update"
+        )]
+        if let Some(c) = GRAPH_CACHE
+            .lock()
+            .expect("graph cache lock poisoned")
+            .get(&key)
             && c.signature == sig
             && c.preloaded.as_ref() == preloaded
         {
             return Ok(Arc::clone(&c.graph));
         }
         let graph = Arc::new(Self::load(&content_dir, config, include_drafts, preloaded)?);
-        GRAPH_CACHE.lock().unwrap().insert(
-            key,
-            CachedGraph {
-                signature: sig,
-                preloaded: preloaded.cloned(),
-                graph: Arc::clone(&graph),
-            },
-        );
+        #[allow(
+            clippy::unwrap_in_result,
+            reason = "a poisoned lock means another thread panicked mid-update"
+        )]
+        GRAPH_CACHE
+            .lock()
+            .expect("graph cache lock poisoned")
+            .insert(
+                key,
+                CachedGraph {
+                    signature: sig,
+                    preloaded: preloaded.cloned(),
+                    graph: Arc::clone(&graph),
+                },
+            );
         Ok(graph)
     }
 

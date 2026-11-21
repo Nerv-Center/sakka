@@ -1,4 +1,8 @@
 //! Malformed runtime images must fail before becoming filesystem grants.
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use super::*;
 
 fn inspect_bytes(bytes: &[u8]) -> Result<Metadata, CompileError> {

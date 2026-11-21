@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, watch, onMounted, onUnmounted, useId } from 'vue'
 import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useI18n } from 'vue-i18n'
 
@@ -30,6 +30,8 @@ const props = withDefaults(defineProps<{
   /** Multi-select display: 'inline' = tag chips + input, 'dropdown' = trigger button with checkmarks */
   multiDisplay?: 'inline' | 'dropdown'
   ariaLabel?: string
+  /** Id of the visible label. The trigger is then named by that label followed by its chosen value, and `ariaLabel` is not used. */
+  ariaLabelledby?: string
   ariaDescribedby?: string
   ariaBusy?: 'true' | 'false'
   ariaInvalid?: 'true' | 'false'
@@ -60,6 +62,7 @@ const query = ref('')
 const rootEl = ref<HTMLElement | null>(null)
 const searchEl = ref<HTMLInputElement | null>(null)
 const triggerEl = ref<HTMLButtonElement | null>(null)
+const valueId = useId()
 
 /** Whether to render multi-select as a dropdown trigger (vs inline tag-input) */
 const isDropdownMulti = computed(() => props.multiple && props.multiDisplay === 'dropdown')
@@ -351,7 +354,8 @@ const sz = computed(() => {
         ]"
         :disabled="disabled && ariaBusy !== 'true'"
         :aria-disabled="disabled || undefined"
-        :aria-label="ariaLabel"
+        :aria-label="ariaLabelledby ? undefined : ariaLabel"
+        :aria-labelledby="ariaLabelledby ? `${ariaLabelledby} ${valueId}` : undefined"
         :aria-describedby="ariaDescribedby"
         :aria-busy="ariaBusy"
         :aria-invalid="ariaInvalid"
@@ -362,7 +366,7 @@ const sz = computed(() => {
         @click="toggle"
       >
         <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']" class="shrink-0" />
-        <span :class="[hasValue ? 'text-admin-fg' : 'text-admin-muted', fullWidth ? 'min-w-0 truncate text-left' : '']">
+        <span :id="valueId" :class="[hasValue ? 'text-admin-fg' : 'text-admin-muted', fullWidth ? 'min-w-0 truncate text-left' : '']">
           {{ selectedLabel || placeholder }}
         </span>
         <div
@@ -392,7 +396,7 @@ const sz = computed(() => {
                 v-model="query"
                 type="text"
                 role="combobox" aria-autocomplete="list" autocomplete="off"
-                :aria-label="ariaLabel || placeholder"
+                :aria-label="ariaLabelledby ? undefined : ariaLabel || placeholder" :aria-labelledby="ariaLabelledby"
                 :aria-expanded="listVisible" :aria-controls="listVisible ? listId : undefined"
                 :aria-activedescendant="listVisible ? activeId : undefined"
                 :disabled="disabled"
@@ -407,7 +411,7 @@ const sz = computed(() => {
 
           <!-- Options -->
           <div ref="listEl" :id="listId" role="listbox" :tabindex="searchable ? -1 : 0"
-            :aria-label="ariaLabel || placeholder" :aria-multiselectable="multiple ? true : undefined"
+            :aria-label="ariaLabelledby ? undefined : ariaLabel || placeholder" :aria-labelledby="ariaLabelledby" :aria-multiselectable="multiple ? true : undefined"
             :aria-activedescendant="searchable ? undefined : activeId"
             class="max-h-48 overflow-y-auto p-1" @keydown="handleKeydown">
             <div

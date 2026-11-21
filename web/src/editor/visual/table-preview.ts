@@ -2,6 +2,7 @@ import type { ParsedTable } from './clipboard'
 import { encodeTableInput, type EncodedCell } from './table-content'
 import { planTableCommand, planTablePaste } from './table-commands'
 import { editMapper, isTable, mapTableNode, offsetInline } from './table-projection'
+import { moveMedia, moveProjectionOffsets } from './projection-offsets'
 import { createCoordinates } from './source-coordinates'
 import type { DocumentTransaction, EditRejected, SourceSnapshot } from './document-types'
 import type { Projection, ProjectionNode, RawEdit, TableCell, TableCommand, TableNode, TableSelection, TableStyleValue } from './types'
@@ -142,7 +143,7 @@ export function prepareTableEdit(projection: Projection, target: TableSelection,
     table.trailingComma = !!last?.comma
   }
   const nodes = projection.nodes.flatMap((node): ProjectionNode[] => node === target.node ? next ? [next] : [] : [mapNode(node, map)])
-  const after: Projection = { ...projection, nodes, tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : map.point(projection.tableInsertionEnd, 1), revision: snapshot.revision+1, byteLength: projection.byteLength + edits.reduce((sum, edit) => sum + size(edit.insert) - edit.range.to + edit.range.from, 0), diagnostics: projection.diagnostics.map(value => ({ ...value, range: map.range(value.range) })) }
+  const after: Projection = { ...projection, nodes, ...moveProjectionOffsets(projection, map.point), revision: snapshot.revision+1, byteLength: projection.byteLength + edits.reduce((sum, edit) => sum + size(edit.insert) - edit.range.to + edit.range.from, 0), diagnostics: projection.diagnostics.map(value => ({ ...value, range: map.range(value.range) })) }
   if (next?.table.kind === 'literal') {
     const command = operation.kind === 'command' ? operation.command : undefined
     const row = command?.kind === 'row' && command.action === 'insert' ? command.index : target.row
@@ -178,5 +179,6 @@ function mapNode(node: ProjectionNode, map: ReturnType<typeof editMapper>): Proj
   if (isTable(node)) return mapTableNode(node, map)
   if (node.kind === 'opaque') return { ...node, range: map.range(node.range) }
   return { ...node, range: map.range(node.range), ...(node.contentRange ? { contentRange: map.range(node.contentRange) } : {}), ...(node.prefixRange ? { prefixRange: map.range(node.prefixRange) } : {}),
-    ...(node.children ? { children: node.children.map(map.inline) } : {}), ...(node.trivia ? { trivia: node.trivia.map(value => map.range(value)) } : {}) }
+    ...(node.children ? { children: node.children.map(map.inline) } : {}), ...(node.trivia ? { trivia: node.trivia.map(value => map.range(value)) } : {}),
+    ...(node.media ? { media: moveMedia(node.media, map.point(node.range.from, 1) - node.range.from) } : {}) }
 }

@@ -400,12 +400,6 @@ pub(super) async fn build_in_generation(
     // preview compilations and other spawn_blocking tasks aren't starved.
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
-    let public_spaces = preloaded
-        .spaces
-        .iter()
-        .filter(|(_, space)| space.visibility.is_readable_without_role())
-        .map(|(slug, _)| slug.clone())
-        .collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let capture = sources.clone();
     std::thread::Builder::new()
@@ -481,7 +475,6 @@ pub(super) async fn build_in_generation(
         &pool,
         &post_inputs,
         active_post.as_deref(),
-        &public_spaces,
     )
     .await?;
     let post_plan = crate::builder::publications::post_exports::plan(
@@ -512,6 +505,12 @@ pub(super) async fn build_in_generation(
     // Release shared admission before waiting for exclusive finalization.
     // The output-generation writer remains owned throughout this transition.
     drop(sources);
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause(
+        "build-before-public-guard",
+        &generation.0.to_string_lossy(),
+    )
+    .await;
     let gate = crate::mutation_store::recovery::acquire(&generation.0, &pool)
         .await
         .map_err(crate::builder::publications::mutation_error)?;
@@ -591,7 +590,7 @@ pub(super) fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<
     // Walk all .html files in output and inject
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
-        if !entry.path().extension().is_some_and(|ext| ext == "html") {
+        if entry.path().extension().is_none_or(|ext| ext != "html") {
             continue;
         }
         let path = entry.path();

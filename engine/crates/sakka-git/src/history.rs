@@ -27,14 +27,12 @@ pub struct DiffLine {
 /// Get version history for a specific file path (relative to project_dir).
 /// Returns newest-first, capped at `limit`.
 pub fn file_history(project_dir: &Path, rel_path: &str, limit: usize) -> Result<Vec<VersionEntry>> {
-    let repo = match Repository::open(project_dir) {
-        Ok(r) => r,
-        Err(_) => return Ok(Vec::new()),
+    let Ok(repo) = Repository::open(project_dir) else {
+        return Ok(Vec::new());
     };
 
-    let head = match repo.head() {
-        Ok(h) => h,
-        Err(_) => return Ok(Vec::new()),
+    let Ok(head) = repo.head() else {
+        return Ok(Vec::new());
     };
 
     let mut revwalk = repo.revwalk()?;
@@ -89,13 +87,11 @@ pub fn file_history_current_incarnation(
     if limit == 0 {
         return Ok(Vec::new());
     }
-    let repo = match Repository::open(repo_dir) {
-        Ok(repo) => repo,
-        Err(_) => return Ok(Vec::new()),
+    let Ok(repo) = Repository::open(repo_dir) else {
+        return Ok(Vec::new());
     };
-    let mut commit = match repo.head().and_then(|head| head.peel_to_commit()) {
-        Ok(commit) => commit,
-        Err(_) => return Ok(Vec::new()),
+    let Ok(mut commit) = repo.head().and_then(|head| head.peel_to_commit()) else {
+        return Ok(Vec::new());
     };
     let Some(head_blob) = tree_entry_blob(&repo, &commit.tree()?, rel_path) else {
         return Ok(Vec::new());
@@ -237,9 +233,8 @@ fn working_copy_matches(blob: &git2::Blob<'_>, path: &Path) -> bool {
 fn version_entry(commit: &Commit<'_>) -> VersionEntry {
     let full_id = commit.id().to_string();
     let id = full_id[..8.min(full_id.len())].to_string();
-    let timestamp = chrono::DateTime::from_timestamp(commit.time().seconds(), 0)
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_default();
+    let timestamp =
+        sakka_content::dates::utc_seconds_rfc3339(commit.time().seconds()).unwrap_or_default();
     let raw_msg = commit.message().unwrap_or("");
     let message = commit
         .summary()
@@ -407,17 +402,15 @@ pub struct GitCommitMeta {
 /// parent.  Renames are NOT followed (limitation; revisit if slug-rename
 /// continuity becomes important).
 pub fn log_for_path(repo_dir: &Path, rel_path: &str) -> Result<Vec<GitCommitMeta>> {
-    let repo = match Repository::open(repo_dir) {
-        Ok(r) => r,
-        Err(_) => return Ok(Vec::new()), // no repo, no history
+    let Ok(repo) = Repository::open(repo_dir) else {
+        // No repository means no history.
+        return Ok(Vec::new());
     };
-    let head = match repo.head() {
-        Ok(r) => r,
-        Err(_) => return Ok(Vec::new()),
+    let Ok(head) = repo.head() else {
+        return Ok(Vec::new());
     };
-    let head_oid = match head.target() {
-        Some(o) => o,
-        None => return Ok(Vec::new()),
+    let Some(head_oid) = head.target() else {
+        return Ok(Vec::new());
     };
 
     let mut revwalk = repo.revwalk()?;

@@ -34,7 +34,7 @@ pub async fn record_in(
         "Exported post is absent from its generation input"
     );
     crate::sidebars::lock_queue(tx).await?;
-    if storage::record(&mut **tx, id, overlay, exported).await? {
+    if storage::record(tx, id, overlay, exported).await? {
         return Ok(());
     }
     for input in &overlay.posts {
@@ -50,7 +50,7 @@ pub(crate) async fn get_in(
     tx: &mut sqlx::Transaction<'_, Db>,
     id: &str,
 ) -> anyhow::Result<Option<PostExportReceipt>> {
-    storage::get(&mut **tx, id).await
+    storage::get(tx, id).await
 }
 
 pub async fn get(pool: &Pool, id: &str) -> anyhow::Result<Option<PostExportReceipt>> {
@@ -71,7 +71,7 @@ pub async fn finish(pool: &Pool, id: &str) -> anyhow::Result<()> {
 /// Finalize source-mirror state in the transaction that owns its file receipt.
 pub async fn finish_in(tx: &mut sqlx::Transaction<'_, crate::Db>, id: &str) -> anyhow::Result<()> {
     crate::sidebars::lock_queue(tx).await?;
-    let finalized = storage::validate(&mut **tx, id)
+    let finalized = storage::validate(tx, id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Post export receipt is missing"))?;
     if finalized {
@@ -98,7 +98,7 @@ pub async fn retain_active(pool: &Pool, active: Option<&str>) -> anyhow::Result<
     crate::sidebars::lock_queue(&mut tx).await?;
     if let Some(id) = active {
         anyhow::ensure!(
-            storage::validate(&mut **tx, id).await?.is_some(),
+            storage::validate(&mut tx, id).await?.is_some(),
             "Active post export receipt is missing"
         );
     }

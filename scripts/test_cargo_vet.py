@@ -1,22 +1,38 @@
 """The CI tool installer must stop before installation when verification fails."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "b90d622bd8df1609e37ee4d48a3050e3f690d492"
+TOOL_POLICY = ROOT / "scripts/cargo-vet/audit.toml"
+SAKKA_POLICY = ROOT / ".cargo/audit.toml"
+
+
+def ignored_ids(path: Path) -> list[str]:
+    with path.open("rb") as config:
+        return tomllib.load(config)["advisories"]["ignore"]
+
+
+class CargoVetPolicyTests(unittest.TestCase):
+    def test_tool_policy_differs_from_sakka_policy(self) -> None:
+        # The installer test tells the two files apart by their ignore lists.
+        self.assertNotEqual(sorted(ignored_ids(TOOL_POLICY)), sorted(ignored_ids(SAKKA_POLICY)))
 
 
 @unittest.skipUnless(os.name == "posix", "cargo-vet CI installer requires a POSIX shell")
 class CargoVetInstallTests(unittest.TestCase):
-    def run_installer(self, failure: str = "", revision: str = PIN) -> tuple[int, list[str], list[Path]]:
+    def run_installer(self, failure: str = "", revision: str = PIN,
+                      script: str = "install.sh") -> tuple[int, list[str], list[Path]]:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             config = root / "config"
@@ -37,7 +53,7 @@ elif "rev-parse" in args:
 ''')
             cargo = binaries / "cargo"
             cargo.write_text(f"#!{sys.executable}\n" + '''
-import os, pathlib, sys, tomllib
+import json, os, pathlib, sys, tomllib
 with pathlib.Path(os.environ["TEST_CALLS"]).open("a") as log:
     log.write(sys.argv[1] + "\\n")
 if sys.argv[1] == "audit":
@@ -45,7 +61,7 @@ if sys.argv[1] == "audit":
     # user config. The build tool must never inherit application exceptions.
     with pathlib.Path(".cargo/audit.toml").open("rb") as config:
         policy = tomllib.load(config)["advisories"]
-    assert policy["ignore"] == []
+    assert policy["ignore"] == json.loads(os.environ["TEST_IGNORE"])
     assert set(policy["informational_warnings"]) == {"unmaintained", "unsound", "notice"}
 if sys.argv[1] == os.environ["TEST_FAILURE"]:
     sys.exit(17)
@@ -55,8 +71,8 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
             calls = root / "calls"
             env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ["PATH"],
                        TMPDIR=str(work), TEST_CALLS=str(calls), TEST_FAILURE=failure,
-                       TEST_REVISION=revision)
-            result = subprocess.run(["sh", str(config / "install.sh")], env=env,
+                       TEST_REVISION=revision, TEST_IGNORE=json.dumps(ignored_ids(TOOL_POLICY)))
+            result = subprocess.run(["sh", str(config / script)], env=env,
                                     capture_output=True, text=True, timeout=30)
             return (result.returncode, calls.read_text().splitlines() if calls.exists() else [],
                     list(work.iterdir()))
@@ -78,6 +94,14 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
         self.assertNotEqual(code, 0)
         self.assertEqual(calls, [])
         self.assertEqual(leftovers, [])
+
+    def test_audit_alone_checks_the_tool_lockfile_and_cleans_up(self) -> None:
+        for failure, expected in [("", 0), ("audit", 17)]:
+            with self.subTest(failure=failure):
+                code, calls, leftovers = self.run_installer(failure, script="audit.sh")
+                self.assertEqual(code, expected)
+                self.assertEqual(calls, ["audit"])
+                self.assertEqual(leftovers, [])
 
     def test_success_installs_only_after_verification_and_cleans_source(self) -> None:
         code, calls, leftovers = self.run_installer()

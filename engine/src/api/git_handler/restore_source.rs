@@ -24,7 +24,7 @@ pub(super) async fn restore_snapshot(
             Some((&request.category, &request.slug)),
         )
         .await?;
-        crate::api::posts::managed::reject_managed_in(
+        let managed = crate::api::posts::managed::managed_post_in(
             &mut tx,
             &request.space,
             &request.category,
@@ -69,20 +69,32 @@ pub(super) async fn restore_snapshot(
                 || !fm.visibility.is_readable_without_grant()
                 || sakka_content::content::graph::is_future_publish_at(&fm));
         // Mutation admission and durable invalidation precede source writes.
-        sakka_db::posts::upsert_in(
-            &mut tx,
-            &sakka_db::posts::row_from_fm(
-                &request.space,
-                &request.category,
-                &request.slug,
-                &fm,
-                &path,
-                None,
-            ),
-        )
-        .await?;
-        if loses_public_readability {
-            sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+        if managed.is_some() {
+            let location = sakka_db::post_documents::PostLocation {
+                space: request.space.clone(),
+                category: request.category.clone(),
+                slug: request.slug.clone(),
+            };
+            crate::api::posts::managed::record_request_edit_in(
+                &mut tx, &location, &raw, &auth_user,
+            )
+            .await?;
+        } else {
+            sakka_db::posts::upsert_in(
+                &mut tx,
+                &sakka_db::posts::row_from_fm(
+                    &request.space,
+                    &request.category,
+                    &request.slug,
+                    &fm,
+                    &path,
+                    None,
+                ),
+            )
+            .await?;
+            if loses_public_readability {
+                sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
+            }
         }
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)

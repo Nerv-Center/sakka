@@ -1,6 +1,6 @@
 import { useOperator } from '@/composables/useOperator'
 import { requiresOperator } from './operator-routes'
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router'
 import { getSettings } from '@/api/client'
 import { settingsSections } from '@/pages/settings/sections'
 import { instanceFieldDestination, spaceFieldDestination } from '@/settings/field-destination'
@@ -8,6 +8,7 @@ import { useAuth } from '@/composables/useAuth'
 import { atoms } from '@/atoms'
 import { bundles, bundleLandingPath, landingForUser } from '@/bundles'
 import { buildBundleRoutes } from './build-bundle-routes'
+import { isUserSettingsSectionId, type UserSettingsSectionId } from '@/settings/user-sections'
 
 // Binary 2-tier check: 'admin' requires admin role; anything else ('user') is
 // satisfied by any authenticated user. Legacy 5-tier role names are treated as
@@ -60,35 +61,47 @@ function landingForCurrentUser(): string {
   return landingForUser(user.value)
 }
 
+// The user settings page opens on the section named in the `section` query
+// (written there by the page when a section is shown), else on the route's
+// own section.
+function userSettingsProps(route: RouteLocationNormalized, fallback: UserSettingsSectionId) {
+  const section = route.query.section
+  return { initialSection: isUserSettingsSectionId(section) ? section : fallback }
+}
+
 // Bundle-agnostic authenticated routes — accessible from any bundle
 const generalRoutes: RouteRecordRaw[] = [
   {
     path: '/',
     redirect: () => landingForCurrentUser(),
   },
+  // The user's own settings page, opened on its Profile section. Shares the
+  // page with /settings/editor below.
   {
     path: '/profile',
     name: 'profile',
-    component: () => import('../pages/ProfilePage.vue'),
+    component: () => import('../pages/UserSettingsPage.vue'),
+    props: route => userSettingsProps(route, 'profile'),
+    meta: { ownScroll: true },
   },
   {
     path: '/setup-mfa',
     name: 'setup-mfa',
     component: () => import('../pages/MfaSetupPage.vue'),
   },
-  // Editor settings graduated from a modal to a full page on the settings
-  // shell (mockups/settings-shell-ia.html state 2) — user scope, gated the
-  // same as /profile (no requiredRole: any authenticated user, not just
-  // admins). ownScroll because the page roots on a flex-1 overflow-y-auto
-  // element, same as SettingsPage.vue. App.vue's isShellRoute and
-  // shell-nav-map.ts's resolveNav both special-case this path alongside
-  // /profile so it renders inside the scope-primary shell as an account
-  // page (rail + page only, no domain tabs) instead of falling through to
-  // the bare-fallback RouterView.
+  // The user's own settings page (Profile, Layout, Editor, Appearance,
+  // Accessibility), opened on its Layout section. Same page as /profile, so
+  // following a link between the two keeps the page and switches the
+  // section. Any authenticated user, no requiredRole. ownScroll because the
+  // page roots on a flex-1 overflow-y-auto element, same as SettingsPage.vue.
+  // App.vue's isShellRoute and shell-nav-map.ts's resolveNav special-case
+  // both paths so they render inside the scope-primary shell as account
+  // pages (rail + page only, no domain tabs).
   {
     path: '/settings/editor',
     name: 'editor-settings',
-    component: () => import('../pages/EditorSettingsPage.vue'),
+    component: () => import('../pages/UserSettingsPage.vue'),
+    props: route => userSettingsProps(route, 'layout'),
     meta: { ownScroll: true },
   },
   // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).
@@ -96,7 +109,8 @@ const generalRoutes: RouteRecordRaw[] = [
   {
     path: '/write/:space?/:category?/:slug?',
     name: 'write',
-    component: () => import('../pages/EditorPage.vue'),
+    component: () => import('../pages/editor/EditorGateway.vue'),
+    // The post page keeps itself open after a 401 while it is shown; the Typst editor sends the author to sign in.
     meta: { bareLayout: true },
   },
   // The non-admin home renders inside the scope-primary shell (rail + chrome),

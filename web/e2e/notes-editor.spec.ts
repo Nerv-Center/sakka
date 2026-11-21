@@ -251,7 +251,7 @@ test.describe.serial('Notes editor — full graph workflow', () => {
 
   // ── Test 6: clicking a backlink row navigates to the source note ───────────
   //
-  // Covers: BacklinksPanel @navigate emit → EditorMetaRail → EditorPage router push.
+  // Covers: BacklinksPanel @navigate emit → EditorMetaRail → usePostEditor router push.
   test('clicking a backlink row navigates to the source note', async ({ page }) => {
     await createNote('topic-b', 'Topic B', '')
     await createNote(
@@ -277,7 +277,7 @@ test.describe.serial('Notes editor — full graph workflow', () => {
 
   // ── Test 7: forward-link click navigates to target note ───────────────────
   //
-  // Covers: ForwardLinksPanel @navigate emit → EditorPage router push.
+  // Covers: ForwardLinksPanel @navigate emit → usePostEditor router push.
   test('clicking a forward-link row navigates to the target note', async ({ page }) => {
     await createNote('topic-b', 'Topic B', '')
     await createNote(
@@ -315,7 +315,7 @@ test.describe.serial('Notes editor — full graph workflow', () => {
     //
     // NOTE: The navigator may be in a left rail that is toggled. If it's not
     // visible by default, this assertion will time out. The navigator is rendered
-    // whenever isNotesMode is true inside EditorPage.
+    // whenever isNotesMode is true inside EditorDocument.
     await expect(page.locator('[data-testid="nav-section-recent"]')).toBeVisible({ timeout: 5_000 })
     await expect(page.locator('[data-testid="nav-item-topic-a"]')).toBeVisible({ timeout: 10_000 })
   })

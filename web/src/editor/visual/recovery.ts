@@ -1,6 +1,7 @@
 import type { SourceSnapshot, SavedRevision } from './document-types'
-import type { SaveFlight } from './save-flight'
+import type { PostLocation, SaveFlight } from './save-flight'
 import { createSourceSession } from './source-session'
+import { FILE_DRAFT_SALT_PREFIX, RECOVERY_DATABASE, RECOVERY_STORE } from './recovery-purge'
 
 export type SourceTarget = { kind: 'post'; postId: string } | { kind: 'draft'; draftSessionId: string }
 export type RecoveryKey = { userId: string; space: string; target: SourceTarget }
@@ -195,6 +196,50 @@ export function validSavedRevision(value: unknown): value is SavedRevision {
 export function validUuid(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 }
+/**
+ * The draft session of a post opened from a file: `id` is derived from the user's salt kept in this browser, the user
+ * and the post's address, so the same post finds its copy again in this browser. `salt` is the salt it was derived
+ * from, null when the browser keeps no storage and `id` is random.
+ */
+export type FileDraftSession = { id: string; salt: string | null }
+export async function fileDraftSession(userId: string, location: PostLocation, storage?: Pick<Storage, 'getItem' | 'setItem'>): Promise<FileDraftSession> {
+  let salt: string
+  try {
+    const browserStorage = storage ?? globalThis.localStorage
+    if (!browserStorage) return { id: crypto.randomUUID(), salt: null }
+    const key = `${FILE_DRAFT_SALT_PREFIX}${userId}`
+    const stored = browserStorage.getItem(key)
+    if (validUuid(stored)) salt = stored
+    else {
+      salt = crypto.randomUUID()
+      browserStorage.setItem(key, salt)
+    }
+  } catch { return { id: crypto.randomUUID(), salt: null } }
+  const input = JSON.stringify(['sakka-file-draft', salt, userId, location.space, location.category, location.slug])
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
+  const bytes = new Uint8Array(digest).slice(0, 16)
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return { id: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`, salt }
+}
+/**
+ * Puts `salt` back as the user's file draft salt when none is stored, as after a sign-out in another tab
+ * (`purgeRecoveryStorage`), so a draft id derived from it is found again. Answers whether the stored salt is `salt`:
+ * false when another salt replaced it, which another file post opened since then may use, or when storage fails.
+ */
+export function restoreFileDraftSalt(userId: string, salt: string, storage?: Pick<Storage, 'getItem' | 'setItem'>): boolean {
+  try {
+    const browserStorage = storage ?? globalThis.localStorage
+    if (!browserStorage) return false
+    const key = `${FILE_DRAFT_SALT_PREFIX}${userId}`
+    const stored = browserStorage.getItem(key)
+    if (stored === salt) return true
+    if (validUuid(stored)) return false
+    browserStorage.setItem(key, salt)
+    return true
+  } catch { return false }
+}
 function validateKey(key: RecoveryKey): void {
   if (!key || typeof key.userId !== 'string' || key.userId.length === 0 || key.userId.length > 256
     || typeof key.space !== 'string' || key.space.length === 0 || key.space.length > 256 || !key.target
@@ -222,15 +267,28 @@ function validateSnapshot(value: unknown): asserts value is SourceSnapshot {
   catch (error) { throw new RecoveryError((error as { code?: string }).code === 'limit' ? 'limit' : 'invalid_record') }
 }
 export function validateSaveFlight(value: unknown): asserts value is SaveFlight {
-  if (!exact(value, value && typeof value === 'object' && 'creation' in value ? ['requestId', 'target', 'requested', 'expectedRevision', 'creation'] : ['requestId', 'target', 'requested', 'expectedRevision']) || !validUuid(value.requestId)
+  const optional = value && typeof value === 'object' ? ['creation', 'mode'].filter(name => name in value) : []
+  if (!exact(value, ['requestId', 'target', 'requested', 'expectedRevision', ...optional]) || !validUuid(value.requestId)
     || !validTarget(value.target) || (value.expectedRevision !== null && !validSavedRevision(value.expectedRevision))
     || ((value.target as SourceTarget).kind === 'draft' && value.expectedRevision !== null)) throw new RecoveryError('invalid_record')
   if ('creation' in value) {
-    if ((value.target as SourceTarget).kind !== 'draft' || !exact(value.creation, ['category', 'slug'])
-      || typeof value.creation.category !== 'string' || typeof value.creation.slug !== 'string') throw new RecoveryError('invalid_record')
+    if ((value.target as SourceTarget).kind !== 'draft' || !validCreation(value.creation)) throw new RecoveryError('invalid_record')
     boundedJsonBytes(value.creation, 4096)
   }
+  if ('mode' in value && !validMode(value.mode)) throw new RecoveryError('invalid_record')
   validateSnapshot(value.requested)
+}
+function validMode(value: unknown): boolean {
+  return exact(value, ['kind', 'editSession']) && (value.kind === 'automatic' || value.kind === 'explicit')
+    && typeof value.editSession === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value.editSession)
+}
+/** A first save names its category and, unless the server derives it from the title, its slug. */
+function validCreation(value: unknown): boolean {
+  if (exact(value, ['category'])) return typeof value.category === 'string'
+  if (exact(value, ['category', 'slug'])) return typeof value.category === 'string' && typeof value.slug === 'string'
+  return exact(value, ['category', 'slug', 'file']) && typeof value.category === 'string' && typeof value.slug === 'string'
+    && exact(value.file, ['sourceHash']) && typeof value.file.sourceHash === 'string'
+    && value.file.sourceHash.length > 0 && value.file.sourceHash.length <= 128
 }
 function validTarget(value: unknown): value is SourceTarget {
   return (exact(value, ['kind', 'postId']) && value.kind === 'post' && validUuid(value.postId))
@@ -335,8 +393,8 @@ export function indexedDbStorage(): RecoveryStorage {
     opening ??= new Promise<IDBDatabase>((resolve, reject) => {
       if (!globalThis.indexedDB) { reject(new Error('Recovery storage is unavailable')); return }
       let rejected = false
-      const request = indexedDB.open('sakka-document-recovery', 1)
-      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains('documents')) request.result.createObjectStore('documents') }
+      const request = indexedDB.open(RECOVERY_DATABASE, 1)
+      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(RECOVERY_STORE)) request.result.createObjectStore(RECOVERY_STORE) }
       request.onerror = () => reject(request.error)
       request.onblocked = event => { rejected = true; reject(event) }
       request.onsuccess = () => { const db = request.result; if (rejected) { db.close(); return }
@@ -347,12 +405,12 @@ export function indexedDbStorage(): RecoveryStorage {
   async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, done: (value: T) => void, fail: (error: unknown) => void) => void): Promise<T> {
     const db = await database()
     return new Promise<T>((resolve, reject) => {
-      const tx = db.transaction('documents', mode); let result: T, original: unknown
+      const tx = db.transaction(RECOVERY_STORE, mode); let result: T, original: unknown
       const fail = (error: unknown) => { original = error; tx.abort() }
       tx.oncomplete = () => resolve(result)
       tx.onabort = () => reject(original ?? tx.error ?? new Error('Recovery transaction aborted'))
       tx.onerror = () => {}
-      try { run(tx.objectStore('documents'), value => { result = value }, fail) } catch (error) { fail(error) }
+      try { run(tx.objectStore(RECOVERY_STORE), value => { result = value }, fail) } catch (error) { fail(error) }
     })
   }
   return {

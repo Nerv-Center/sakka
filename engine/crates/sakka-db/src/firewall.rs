@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use std::path::Path;
 
 use super::Pool;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -366,6 +366,57 @@ pub struct ConnectionLogEntry {
     pub last_seen: String,
 }
 
+/// Connection-log times are TEXT `YYYY-MM-DDTHH:MM:SSZ` on SQLite, so the
+/// statements bind the text as is.
+#[cfg(feature = "sqlite")]
+const LOG_BLOCK: &str = "INSERT INTO connection_log (ip, reason, score, provider, country, hits, first_seen, last_seen) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+     ON CONFLICT(ip, reason) DO UPDATE SET \
+       hits = connection_log.hits + $9, \
+       last_seen = $10, \
+       score = COALESCE(excluded.score, connection_log.score), \
+       country = COALESCE(excluded.country, connection_log.country)";
+#[cfg(feature = "sqlite")]
+const DELETE_LOG_BEFORE: &str = "DELETE FROM connection_log WHERE last_seen < $1";
+
+/// Connection-log times are TIMESTAMP columns on PostgreSQL; the statements
+/// cast the bound text into them.
+#[cfg(feature = "postgres")]
+const LOG_BLOCK: &str = "INSERT INTO connection_log (ip, reason, score, provider, country, hits, first_seen, last_seen) \
+     VALUES ($1, $2, $3, $4, $5, $6, CAST($7 AS TIMESTAMP), CAST($8 AS TIMESTAMP)) \
+     ON CONFLICT(ip, reason) DO UPDATE SET \
+       hits = connection_log.hits + $9, \
+       last_seen = CAST($10 AS TIMESTAMP), \
+       score = COALESCE(excluded.score, connection_log.score), \
+       country = COALESCE(excluded.country, connection_log.country)";
+#[cfg(feature = "postgres")]
+const DELETE_LOG_BEFORE: &str =
+    "DELETE FROM connection_log WHERE last_seen < CAST($1 AS TIMESTAMP)";
+
+/// SQLite log text: the UTC second, rounded down.
+#[cfg(feature = "sqlite")]
+fn log_time(time: jiff::Timestamp) -> String {
+    let second = time.as_second() - i64::from(time.subsec_nanosecond() < 0);
+    sakka_content::dates::utc_seconds_z(second).unwrap_or_default()
+}
+
+/// PostgreSQL TIMESTAMP text in UTC, cut to whole microseconds as the
+/// column stores them, for years 1 to 9999.
+#[cfg(feature = "postgres")]
+fn log_time(time: jiff::Timestamp) -> String {
+    let utc = jiff::tz::TimeZone::UTC.to_datetime(time);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:06}",
+        utc.year(),
+        utc.month(),
+        utc.day(),
+        utc.hour(),
+        utc.minute(),
+        utc.second(),
+        utc.subsec_nanosecond() / 1_000
+    )
+}
+
 /// Record blocked-IP occurrences in the persistent log. Deduplicates by
 /// (ip, reason): if already logged, adds `hits_delta` to the existing hit
 /// count and updates last_seen; otherwise inserts a fresh row with `hits`
@@ -382,43 +433,40 @@ pub async fn log_block(
     country: Option<&str>,
     hits_delta: u32,
 ) -> Result<()> {
-    #[cfg(feature = "sqlite")]
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    #[cfg(feature = "postgres")]
-    let now = chrono::Utc::now().naive_utc();
-    let delta = hits_delta as i64;
-    sqlx::query(crate::sq(
-        "INSERT INTO connection_log (ip, reason, score, provider, country, hits, first_seen, last_seen) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
-         ON CONFLICT(ip, reason) DO UPDATE SET \
-           hits = connection_log.hits + $9, \
-           last_seen = $10, \
-           score = COALESCE(excluded.score, connection_log.score), \
-           country = COALESCE(excluded.country, connection_log.country)"
-    ))
-    .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
-    .bind(delta)
-    .bind(&now)
-    .bind(&now)
-    .bind(delta)
-    .bind(&now)
-    .execute(pool)
-    .await?;
+    let now = log_time(sakka_content::dates::now());
+    let now = now.as_str();
+    let delta = i64::from(hits_delta);
+    sqlx::query(crate::sq(LOG_BLOCK))
+        .bind(ip)
+        .bind(reason)
+        .bind(score)
+        .bind(provider)
+        .bind(country)
+        .bind(delta)
+        .bind(now)
+        .bind(now)
+        .bind(delta)
+        .bind(now)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
 /// Delete connection log entries older than `retention_days` days.
 /// Returns the number of rows deleted.
 pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
-    let cutoff = chrono::Utc::now()
-        .checked_sub_signed(chrono::Duration::days(retention_days))
-        .unwrap();
-    #[cfg(feature = "sqlite")]
-    let cutoff = cutoff.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    #[cfg(feature = "postgres")]
-    let cutoff = cutoff.naive_utc();
-    let result = sqlx::query(crate::sq("DELETE FROM connection_log WHERE last_seen < $1"))
-        .bind(&cutoff)
+    let out_of_range = || format!("log retention of {retention_days} days is out of range");
+    let age = retention_days
+        .checked_mul(86_400)
+        .map(jiff::SignedDuration::from_secs)
+        .with_context(out_of_range)?;
+    let cutoff = log_time(
+        sakka_content::dates::now()
+            .checked_sub(age)
+            .with_context(out_of_range)?,
+    );
+    let result = sqlx::query(crate::sq(DELETE_LOG_BEFORE))
+        .bind(cutoff)
         .execute(pool)
         .await?;
     Ok(result.rows_affected())

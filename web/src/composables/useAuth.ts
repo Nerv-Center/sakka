@@ -2,15 +2,20 @@ import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
 import { UserInfo as UserInfoSchema } from '@/api/generated'
 import { validateResponse } from '@/api/validate'
+import { Value } from '@sinclair/typebox/value'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
 // Uses raw fetch() instead of request() to avoid circular dependency with
 // router and to prevent infinite redirect loops (request() redirects to
 // /login on 401, but useAuth is called from the login flow itself).
+/** Who is signed in, as `currentUser` gives it. */
+export type SignedInUser = { id: string; name: string; username: string }
+
 const user = ref<UserInfo | null>(null)
 let loaded = false
 const logoutGuards = new Set<() => boolean | Promise<boolean>>()
+const logoutHooks = new Set<() => void | Promise<void>>()
 
 export function useAuth() {
   async function loadUser(): Promise<void> {
@@ -50,6 +55,27 @@ export function useAuth() {
     }
   }
 
+  /**
+   * Asks the server who is signed in now, without changing the app-wide `user`: a page that
+   * found its session ended checks whether the same person signed back in. Null when nobody
+   * is signed in, the answer does not match the contract, or the request fails.
+   */
+  async function currentUserId(): Promise<string | null> {
+    return (await currentUser())?.id ?? null
+  }
+
+  /** `currentUserId` with the name to show: the display name, or the username when there is none. */
+  async function currentUser(): Promise<SignedInUser | null> {
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'include' })
+      if (!res.ok) return null
+      const json: unknown = await res.json()
+      return Value.Check(UserInfoSchema, json) ? { id: String(json.id), name: json.display_name || json.username, username: json.username } : null
+    } catch {
+      return null
+    }
+  }
+
   async function ensureLoaded(): Promise<void> {
     if (!loaded) await loadUser()
   }
@@ -59,14 +85,31 @@ export function useAuth() {
     return () => { logoutGuards.delete(guard) }
   }
 
+  /** Runs `hook` once every logout guard has allowed the logout, before the session ends. */
+  function onLogout(hook: () => void | Promise<void>) {
+    logoutHooks.add(hook)
+    return () => { logoutHooks.delete(hook) }
+  }
+
   async function logout(): Promise<void> {
     for (const guard of logoutGuards) {
       try { if (!await guard()) return } catch { return }
+    }
+    for (const hook of logoutHooks) {
+      try { await hook() } catch (error) { console.error('A logout step failed', error) }
     }
     await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'include',
     }).catch(() => {})
+    // Unsaved post text kept in this browser must not stay readable after sign-out. Loaded on demand,
+    // so the app's first page carries none of it.
+    try {
+      const { purgeRecoveryStorage } = await import('../editor/visual/recovery-purge')
+      await purgeRecoveryStorage()
+    } catch (error) {
+      console.error('Could not clear unsaved post copies from this browser', error)
+    }
     removeToken() // clean up stale localStorage entries
     // Notify cache modules to clear user-specific data before routing away.
     window.dispatchEvent(new Event('sakka:logout'))
@@ -80,5 +123,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, loadUser, ensureLoaded, logout, onBeforeLogout }
+  return { user, isAdmin, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
 }

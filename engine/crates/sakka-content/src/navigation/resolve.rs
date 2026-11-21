@@ -261,6 +261,10 @@ fn rewrite_rich_text(
         })
         .clean(body)
         .to_string();
+    #[allow(
+        clippy::unwrap_in_result,
+        reason = "a poisoned lock means another thread panicked mid-update"
+    )]
     if let Some(error) = error.lock().expect("link validation lock").take() {
         bail!("{error}");
     }

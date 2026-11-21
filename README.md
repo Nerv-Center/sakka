@@ -221,8 +221,10 @@ cargo install wasm-bindgen-cli --version 0.2.126 --locked
 The bridge version must match the pinned parser dependency. Set `SAKKA_WASM_BINDGEN`
 to an existing matching executable if it is not on PATH. `just` and `just static`
 build the worker automatically. Run `just editor-syntax` before starting or building
-the frontend separately, and rerun it after changing the parser or its dependencies.
-Generated worker files stay in `target/editor-syntax/`.
+the frontend separately, and rerun it after changing the parser, the post file format
+(`sakka-post-file`, `sakka-source`) or their dependencies. Generated files stay in
+`target/editor-syntax/` (the parser) and `target/post-file/` (the post file builder,
+loaded only when a post is downloaded from the signed-out dialog).
 
 ```bash
 # Dev mode: build backend + Vite HMR for the CMS
@@ -238,6 +240,10 @@ just kill
 just test            # all
 just test engine     # cargo test --workspace
 just test web        # pnpm test
+just test editor-browser  # editor browser specs on fixture pages (Chromium)
+
+# Lint with each feature set CI builds (code for this OS only)
+just check clippy
 
 # Other recipes: just --list
 ```

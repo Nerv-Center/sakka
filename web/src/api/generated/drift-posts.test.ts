@@ -46,7 +46,7 @@ describe('PostInfo (/api/spaces/{s}/{c}/posts, createPost, updatePost)', () => {
 
 describe('PostEntry (listAllPosts, listSpacePosts, listReadablePosts, movePost)', () => {
   const valid = {
-    slug: 's', title: 'T', date: 'd', tags: [], draft: false,
+    slug: 's', title: 'T', date: 'd', tags: [], summary: null, draft: false,
     content_type: 'post', visibility: 'public', sticky: false,
     space: 'blog', category: 'general',
   }

@@ -233,7 +233,7 @@ pub async fn register_finish(
 
     let cred_id_hex = sakka_db::passkeys::cred_id_to_hex(passkey.cred_id().as_ref());
 
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let presenting_hash = super::presented_credential_hash(&headers, state.is_https)
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()))?;
     let row_id = insert_verified_passkey(
@@ -494,7 +494,7 @@ async fn finish_verified_passkey_login(
                 .unwrap_or(false);
             if has_totp {
                 let mfa_token = crate::api::auth::issue_mfa_challenge(
-                    &state,
+                    state,
                     user.id,
                     user.password_hash.clone(),
                 )
@@ -514,7 +514,7 @@ async fn finish_verified_passkey_login(
 
     let cookie = session_cookie(&token, state.is_https);
     Ok((
-        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(LoginResult::Success(build_auth_response(token, user))),
     )
         .into_response())

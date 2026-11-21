@@ -12,7 +12,7 @@ import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { usePublicationClock } from '@/composables/usePublicationClock'
-import { postStatus, type PostStatus } from '@/utils/post-status'
+import { postStatus, type PostState } from '@/utils/post-status'
 import StatCard from '@/components/ui/StatCard.vue'
 import Badge from '@/components/ui/Badge.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -35,7 +35,7 @@ async function load() {
 onMounted(load)
 
 const publicationNow = usePublicationClock(() => posts.value)
-const statusLabels = computed<Record<PostStatus, string>>(() => ({
+const statusLabels = computed<Record<PostState, string>>(() => ({
   draft: t('kanri.panels.overviewPanel.draft'),
   scheduled: t('content.postTable.statusScheduled'),
   published: t('kanri.panels.overviewPanel.published'),
@@ -43,7 +43,7 @@ const statusLabels = computed<Record<PostStatus, string>>(() => ({
 const statusOf = (post: PostEntry) => postStatus(post, publicationNow.value)
 
 const postCount = computed(() => posts.value.length)
-const draftCount = computed(() => posts.value.filter(p => p.draft).length)
+const draftCount = computed(() => posts.value.filter(p => statusOf(p) === 'draft').length)
 const recent = computed(() => posts.value.slice(0, 6))
 
 const showNewPost = ref(false)

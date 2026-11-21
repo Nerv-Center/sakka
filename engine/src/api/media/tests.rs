@@ -1,7 +1,11 @@
 use super::*;
 
+mod listing_filters;
+mod listing_usage;
 mod revocation;
 mod usage_access;
+mod usage_drafts;
+mod usage_scan;
 mod zip_access;
 
 // --- Path traversal (validate_slug from parent mod) ---
@@ -48,50 +52,6 @@ fn write_typ(content_dir: &std::path::Path, space: &str, cat: &str, slug: &str, 
     std::fs::write(dir.join(format!("{slug}.typ")), body).unwrap();
 }
 
-/// Scan a temp content dir for references to `needle`.
-fn scan_usage(content_dir: &std::path::Path, filename: &str) -> Vec<MediaUsage> {
-    let needle = format!("\"{}\"", filename);
-    let mut results = Vec::new();
-
-    for entry in walkdir::WalkDir::new(content_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
-            continue;
-        }
-        let content = std::fs::read_to_string(path).unwrap();
-        if !content.contains(&needle) {
-            continue;
-        }
-
-        let rel = path.strip_prefix(content_dir).unwrap();
-        let components: Vec<_> = rel.components().collect();
-        if components.len() != 3 {
-            continue;
-        }
-
-        let space = components[0].as_os_str().to_string_lossy().to_string();
-        let category = components[1].as_os_str().to_string_lossy().to_string();
-        let slug = path.file_stem().unwrap().to_string_lossy().to_string();
-
-        let title = content
-            .lines()
-            .find(|l| l.starts_with("// title:"))
-            .map(|l| l.trim_start_matches("// title:").trim().to_string())
-            .unwrap_or_else(|| slug.clone());
-
-        results.push(MediaUsage {
-            space,
-            category,
-            slug,
-            title,
-        });
-    }
-    results
-}
-
 #[test]
 fn usage_finds_matching_posts() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -119,17 +79,16 @@ fn usage_finds_matching_posts() {
         "// title: Overview\nNo reference to the file here.",
     );
 
-    let results = scan_usage(content, "photo.jpg");
-    assert_eq!(results.len(), 2);
-    assert!(
-        results
-            .iter()
-            .any(|r| r.slug == "getting-started" && r.title == "Getting Started Guide")
+    let results = crate::api::media::usage_scan::scan_files(
+        content,
+        &std::collections::HashSet::from(["photo.jpg".into()]),
     );
-    assert!(
-        results
-            .iter()
-            .any(|r| r.slug == "about" && r.title == "About Us")
+    assert_eq!(
+        results["photo.jpg"],
+        std::collections::BTreeSet::from([
+            ("blog".into(), "tutorials".into(), "getting-started".into()),
+            ("blog".into(), "general".into(), "about".into()),
+        ])
     );
 }
 
@@ -146,26 +105,11 @@ fn usage_returns_empty_when_no_matches() {
         "// title: Hello World\nNo media here.",
     );
 
-    let results = scan_usage(content, "nonexistent.png");
-    assert!(results.is_empty());
-}
-
-#[test]
-fn usage_title_falls_back_to_slug() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let content = tmp.path();
-
-    write_typ(
+    let results = crate::api::media::usage_scan::scan_files(
         content,
-        "blog",
-        "posts",
-        "untitled",
-        "No title frontmatter.\n#carousel(\"banner.png\")",
+        &std::collections::HashSet::from(["nonexistent.png".into()]),
     );
-
-    let results = scan_usage(content, "banner.png");
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].title, "untitled");
+    assert!(results.is_empty());
 }
 
 // --- Upload `is_private` default-from-space-visibility ---
@@ -219,7 +163,7 @@ async fn upload_for_test(
             content_type: "image/png".into(),
             size: bytes.len() as i64,
             sha256: sha,
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by: if auth_user.id != 0 {
                 Some(auth_user.id)
             } else {

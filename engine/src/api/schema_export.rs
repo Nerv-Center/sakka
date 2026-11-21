@@ -56,7 +56,8 @@ mod export {
     use crate::api::lsp::LspStatus;
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
     use crate::api::media::{
-        AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry,
+        AdminMediaEntry, BulkDeleteResponse, MediaUsage, MediaUseSummary, SetVisibilityResponse,
+        SpaceMediaEntry,
     };
     use crate::api::media_config::MediaConfigResponse;
     use crate::api::oidc::OidcProviderInfo;
@@ -236,7 +237,7 @@ mod export {
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),
             ("post_info", schema_for_root::<PostInfo>()),
-            ("post_entry", schema_for_root::<PostEntry>()),
+            ("post_entry", serialized_schema::<PostEntry>()),
             ("backlink_ref", schema_for_root::<BacklinkRef>()),
             (
                 "contributors_response",
@@ -311,6 +312,7 @@ mod export {
             ("space_media_entry", schema_for_root::<SpaceMediaEntry>()),
             ("admin_media_entry", schema_for_root::<AdminMediaEntry>()),
             ("media_usage", schema_for_root::<MediaUsage>()),
+            ("media_use_summary", schema_for_root::<MediaUseSummary>()),
             (
                 "bulk_delete_response",
                 schema_for_root::<BulkDeleteResponse>(),
@@ -432,16 +434,52 @@ mod export {
                 >(),
             ),
             (
-                "post_external_proposal",
-                serialized_schema::<sakka_db::post_documents::ExternalProposal>(),
-            ),
-            (
-                "post_external_proposal_summary",
-                serialized_schema::<sakka_db::post_documents::ExternalProposalSummary>(),
-            ),
-            (
                 "post_document_state",
                 serialized_schema::<sakka_db::post_documents::PostDocumentState>(),
+            ),
+            (
+                "resolved_post",
+                serialized_schema::<crate::api::post_documents::ResolvedPost>(),
+            ),
+            (
+                "post_status",
+                serialized_schema::<sakka_db::post_documents::PostStatus>(),
+            ),
+            (
+                "post_state",
+                serialized_schema::<sakka_db::post_documents::PostState>(),
+            ),
+            (
+                "live_info",
+                serialized_schema::<sakka_db::post_documents::LiveInfo>(),
+            ),
+            (
+                "person",
+                serialized_schema::<sakka_db::post_documents::Person>(),
+            ),
+            (
+                "version_list",
+                serialized_schema::<sakka_db::post_documents::VersionList>(),
+            ),
+            (
+                "published_version",
+                serialized_schema::<sakka_db::post_documents::PublishedVersion>(),
+            ),
+            (
+                "draft_slot_entry",
+                serialized_schema::<sakka_db::post_documents::DraftSlotEntry>(),
+            ),
+            (
+                "version_origin",
+                serialized_schema::<sakka_db::post_documents::VersionOrigin>(),
+            ),
+            (
+                "version_source",
+                serialized_schema::<sakka_db::post_documents::VersionSource>(),
+            ),
+            (
+                "live_comparison",
+                serialized_schema::<sakka_db::post_documents::LiveComparison>(),
             ),
             (
                 "post_document_summary",

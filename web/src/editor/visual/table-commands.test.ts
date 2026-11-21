@@ -3,6 +3,7 @@ import { parseClipboardTable, TABLE_LIMITS, type ParsedTable } from './clipboard
 import { planImportTable, planTableCommand, planTablePaste } from './table-commands'
 import type { DocumentTransaction, EditRejected, SourceSession } from './document-types'
 import { tableFixture, tableSession } from './table-test-fixtures'
+import { encodeTableInput, type EncodedTable } from './table-content'
 const parse = (text: string, html?: string) => parseClipboardTable({ text, html }, TABLE_LIMITS) as ParsedTable
 function apply(owner: SourceSession, plan: DocumentTransaction | EditRejected) {
   expect(plan).not.toHaveProperty('kind', 'rejected')
@@ -20,7 +21,7 @@ describe('guarded literal table commands', () => {
     expect(body.endsWith(')\r\n\r\nafter')).toBe(true)
     expect(body).toContain('inset: 4pt,\r\n  /* keep styling */')
     expect(body).toContain('[A], [B], [], [], [],')
-    expect(body).toContain('[C], [0012], [2026\\-\\u{31}0\\-\\u{32}7], [\\=SUM\\(A1\\)], [\\#x],')
+    expect(body).toContain('[C], [0012], [2026-10-27], [\\=SUM(A1)], [\\#x],')
     expect(body).toContain('[], [😀], [\\[ok\\]], [left], [right]')
     expect(owner.undo()?.document.body).toBe(f.body)
   })
@@ -45,8 +46,8 @@ describe('guarded literal table commands', () => {
   it('keeps quoted CSV newlines, escaped quotes and empty cells as literal display values', () => {
     const owner = tableSession('')
     const body = apply(owner, planImportTable(parse('"a\r\nb","said ""yes""",\r\n0012,=SUM(A1),2026-10-27'), undefined, owner.snapshot()))
-    expect(body).toContain('[a#linebreak()b], [said \\"yes\\"], []')
-    expect(body).toContain('[0012], [\\=SUM\\(A1\\)], [2026\\-\\u{31}0\\-\\u{32}7]')
+    expect(body).toContain('[a#linebreak()b], [said "yes"], []')
+    expect(body).toContain('[0012], [\\=SUM(A1)], [2026-10-27]')
   })
   it('inserts and removes rows or columns using argument boundaries, preserving comments and header wrappers', () => {
     for (const command of [{ kind: 'row', action: 'insert', index: 1 }, { kind: 'column', action: 'insert', index: 1 }, { kind: 'row', action: 'remove', index: 1 }, { kind: 'column', action: 'remove', index: 1 }] as const) {
@@ -96,10 +97,22 @@ describe('guarded literal table commands', () => {
   it('retains whitespace at adjacent rich-run boundaries without allowing source whitespace collapse', () => {
     const input: ParsedTable = { header: false, rows: [[[{ kind: 'text', text: 'a ' }, { kind: 'text', text: ' b' }], [{ kind: 'strong', children: [{ kind: 'text', text: ' padded ' }] }]]] }
     const owner = tableSession(''), result = apply(owner, planImportTable(input, undefined, owner.snapshot()))
-    expect(result).toContain('[a\\u{20}\\u{20}b]')
-    expect(result).toContain('[*\\u{20}padded\\u{20}*]')
+    expect(result).toContain('[a \\u{20}b]')
+    expect(result).toContain('[* padded *]')
   })
 
+  it('keeps link text at a content block start from becoming a list or enum marker', () => {
+    for (const [text, stored] of [['- a', '\\- a'], ['1. a', '1\\. a']] as const) {
+      const input: ParsedTable = { header: false, rows: [[[{ kind: 'link', href: 'https://x', children: [{ kind: 'text', text }] }]]] }
+      const encoded = encodeTableInput(input)
+      expect(encoded).not.toHaveProperty('code')
+      const cell = (encoded as EncodedTable).rows[0]![0]!
+      expect(cell.raw).toBe(`#link("https://x")[${stored}]`)
+      expect(cell.text).toBe(text)
+      const owner = tableSession(''), result = apply(owner, planImportTable(input, undefined, owner.snapshot()))
+      expect(result).toContain(`[#link("https://x")[${stored}]]`)
+    }
+  })
   it('rejects a style replacement that would erase comments inside its proved value', () => {
     const body = '#table(columns: 1, fill: luma(/* retained */96%), [A])', owner = tableSession(body)
     const f = tableFixture([['A']]), from = body.indexOf('[A]'), valueFrom = body.indexOf('luma('), valueTo = body.indexOf('),')+1, commentFrom = body.indexOf('/*')
@@ -143,7 +156,7 @@ describe('guarded literal table commands', () => {
 
   it('bounds complex literal maps independently of compact cell count', () => {
     const owner = tableSession('')
-    const complex: ParsedTable = { header: false, rows: [Array.from({ length: 17 }, () => [{ kind: 'text', text: '!'.repeat(1000) }])] }
+    const complex: ParsedTable = { header: false, rows: [Array.from({ length: 17 }, () => [{ kind: 'text', text: '#'.repeat(1000) }])] }
     const result = planImportTable(complex, undefined, owner.snapshot())
     expect('code' in result ? result.code : undefined).toBe('limit')
     const compact: ParsedTable = { header: false, rows: Array.from({ length: 1000 }, () => Array.from({ length: 20 }, () => [{ kind: 'text', text: 'X' }])) }

@@ -21,6 +21,7 @@ export type MediaUsage = Static<typeof MediaUsage>;
 export const MediaUsage = /* @__PURE__ */ (() => (Type.Object(
   {
     category: Type.String(),
+    in_draft: Type.Boolean(),
     slug: Type.String(),
     space: Type.String(),
     title: Type.String(),

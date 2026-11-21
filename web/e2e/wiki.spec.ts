@@ -128,7 +128,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   test('wiki space loads WikiPageHead and suppresses publish chrome', async ({ page }) => {
     await cleanupWikiPosts()
 
-    // Navigate to a new wiki page URL — slug doesn't exist yet, EditorPage
+    // Navigate to a new wiki page URL — slug doesn't exist yet, the Typst editor
     // drops into new-post mode.
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/intro`)
 
@@ -363,7 +363,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     const metaBefore = (await page.locator('[data-testid="wikihead-meta"]').textContent()) ?? ''
     expect(metaBefore).not.toContain('admin')
 
-    // Opt in via ProfilePage.
+    // Opt in from the Profile section of the user settings.
     await page.goto('/_kanri/profile')
     const preference = page.locator('[data-setting-id="public_contributions"]')
     await expect(preference.getByRole('switch')).not.toBeChecked()

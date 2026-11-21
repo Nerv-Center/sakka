@@ -1,5 +1,7 @@
 //! Captured removal takes a post out of public reach on admission and retains its source history.
 use super::*;
+use crate::content_references::{self, ReferenceState};
+use crate::publications::{PostAction, SucceededPost};
 use serde::{Deserialize, Serialize};
 const RETAINED_ROUTES: &str = "SELECT space,category,slug FROM post_route_reservations WHERE post_id=$1 UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,50 +123,88 @@ pub async fn enqueue_post_removal(
         generation: None,
         details: None,
     };
+    let published: Option<(String, String, String)> = sqlx::query_as(sq(
+        "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(post)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((space, category, slug)) = published
+        && (space.as_str(), category.as_str(), slug.as_str())
+            != (
+                head.space.as_str(),
+                head.category.as_str(),
+                head.slug.as_str(),
+            )
+    {
+        retire_earlier_trash_in(&mut tx, &space, &category, &slug)
+            .await
+            .map_err(removal_error)?;
+        crate::posts::remove_row_in(&mut tx, &space, &category, &slug, ReferenceState::Trashed)
+            .await
+            .map_err(removal_error)?;
+    }
+    retire_earlier_trash_in(&mut tx, &head.space, &head.category, &head.slug)
+        .await
+        .map_err(removal_error)?;
+    crate::posts::remove_row_in(
+        &mut tx,
+        &head.space,
+        &head.category,
+        &head.slug,
+        ReferenceState::Trashed,
+    )
+    .await
+    .map_err(removal_error)?;
     sqlx::query(sq("INSERT INTO publication_operations(id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES($1,$2,'post',$3,$4,$5,'queued',$6,$7)")).bind(&op.id).bind(request).bind(resource).bind(expected).bind(&op.snapshot_json).bind(now).bind(now).execute(&mut **tx).await?;
     sqlx::query(sq("INSERT INTO post_publication_claims(operation_id,post_id,requested_by,space,category,slug) VALUES($1,$2,$3,$4,$5,$6)")).bind(&op.id).bind(post).bind(actor.user_id()).bind(&head.space).bind(&head.category).bind(&head.slug).execute(&mut **tx).await?;
     sqlx::query(sq(
         "UPDATE post_document_heads SET deleted_at=$1 WHERE post_id=$2 AND draft_revision=$3",
     ))
-    .bind(chrono::Utc::now().timestamp())
+    .bind(sakka_content::dates::now_seconds())
     .bind(post)
     .bind(expected)
     .execute(&mut **tx)
     .await?;
     sqlx::query(sq("UPDATE post_document_schedules SET state='cancelled' WHERE post_id=$1 AND state IN ('waiting','blocked')")).bind(post).execute(&mut **tx).await?;
     if currently_public(&mut tx, post).await? {
-        let routes: Vec<(String, String, String)> = sqlx::query_as(sq(RETAINED_ROUTES))
-            .bind(post)
-            .bind(post)
-            .fetch_all(&mut **tx)
-            .await?;
-        for route in routes {
-            delete_index_row(&mut tx, route).await?;
-        }
         withdraw_public_source(&mut tx, post).await?;
     }
     tx.commit().await?;
     Ok(op)
 }
-async fn delete_index_row(
+async fn retire_earlier_trash_in(
     tx: &mut Tx<'_>,
-    (space, category, slug): (String, String, String),
-) -> Result<(), sqlx::Error> {
-    sqlx::query(sq(
-        "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
-    ))
-    .bind(space)
-    .bind(category)
-    .bind(slug)
-    .execute(&mut **tx)
-    .await?;
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> anyhow::Result<()> {
+    if let Some(reference) = content_references::owned(
+        &mut **tx,
+        "post",
+        space,
+        category,
+        slug,
+        ReferenceState::Trashed,
+    )
+    .await?
+    {
+        content_references::set_state(tx, &reference.key, ReferenceState::Deleted).await?;
+    }
     Ok(())
+}
+
+fn removal_error(error: anyhow::Error) -> DocumentError {
+    match error.downcast_ref::<sqlx::Error>() {
+        Some(sqlx::Error::Protocol(_)) => DocumentError::InUse,
+        _ => DocumentError::Storage(error),
+    }
 }
 pub(super) async fn promote_removal(
     tx: &mut Tx<'_>,
     op: &Operation,
     input: &PostRemovalInput,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<SucceededPost> {
     anyhow::ensure!(
         input.version == 1 && input.revision == op.revision.to_string(),
         "Invalid removal capture"
@@ -199,6 +239,42 @@ pub(super) async fn promote_removal(
             && !receipt.exported_post_ids.contains(&input.post_id),
         "Removal exports are not finalized"
     );
+    let (space, category, slug, note): (String, String, String, Option<String>) = sqlx::query_as(
+        sq("SELECT space,category,slug,note FROM post_publication_claims WHERE operation_id=$1"),
+    )
+    .bind(&op.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let published: Option<(String, String, String)> = sqlx::query_as(sq(
+        "SELECT space,category,slug FROM post_published_sources WHERE post_id=$1",
+    ))
+    .bind(&input.post_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (space, category, slug) = published.unwrap_or((space, category, slug));
+    let raw: Option<String> = sqlx::query_scalar(sq(
+        "SELECT raw_post FROM post_document_revisions WHERE post_id=$1 AND revision=$2",
+    ))
+    .bind(&input.post_id)
+    .bind(op.revision)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let title = raw
+        .and_then(|raw| SourceEnvelope::parse(raw).ok())
+        .map(|envelope| envelope.metadata().title.clone())
+        .unwrap_or_default();
+    let succeeded = SucceededPost {
+        post_id: input.post_id.clone(),
+        location: PostLocation {
+            space,
+            category,
+            slug,
+        },
+        previous_location: None,
+        action: PostAction::Remove,
+        title,
+        note,
+    };
     let routes: Vec<(String, String, String)> = sqlx::query_as(sq(RETAINED_ROUTES))
         .bind(&input.post_id)
         .bind(&input.post_id)
@@ -213,10 +289,9 @@ pub(super) async fn promote_removal(
             }),
             "Removal receipt does not suppress retained location"
         );
-        delete_index_row(tx, (space, category, slug)).await?;
     }
-    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(&input.post_id).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
-    Ok(())
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(&input.post_id).bind(sakka_content::dates::now_millis()).execute(&mut **tx).await?;
+    Ok(succeeded)
 }
 
 /// Read this identity's captured publication status under current authoring access.

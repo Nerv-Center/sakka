@@ -12,17 +12,144 @@ pub(super) async fn overlay(
         .await
         .map_err(ApiError::internal)
 }
-/// Reject a managed location inside the caller's current-authority transaction.
-pub(crate) async fn reject_managed_in(
+pub(crate) async fn managed_post_in(
     conn: &mut sakka_db::content_references::Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<String>, ApiError> {
+    validate_route(space, category, Some(slug))?;
+    Ok(sakka_db::posts::managed_at_in(conn, space, category, slug).await?)
+}
+
+pub(super) enum LegacyTarget {
+    File,
+    Record {
+        document: Box<sakka_db::post_documents::PostDocumentState>,
+        live: bool,
+    },
+}
+
+pub(super) async fn require_legacy_write(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<LegacyTarget, ApiError> {
+    let Some(document) = authorized_record(state, user, space, category, slug).await? else {
+        return Ok(LegacyTarget::File);
+    };
+    if (
+        document.location.space.as_str(),
+        document.location.category.as_str(),
+        document.location.slug.as_str(),
+    ) != (space, category, slug)
+    {
+        return Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        ));
+    }
+    let mut conn = state.pool.acquire().await?;
+    let Some((live_version, file_removed)) =
+        sakka_db::posts::read_move_file_state_in(&mut conn, &document.location).await?
+    else {
+        return Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        ));
+    };
+    let live = live_version.is_some()
+        && !file_removed
+        && document.status.state != sakka_db::post_documents::PostState::Draft;
+    Ok(LegacyTarget::Record {
+        document: Box::new(document),
+        live,
+    })
+}
+
+pub(super) async fn require_free_address(
+    state: &AppState,
     space: &str,
     category: &str,
     slug: &str,
 ) -> Result<(), ApiError> {
     validate_route(space, category, Some(slug))?;
-    if sakka_db::posts::managed_at_in(conn, space, category, slug)
+    let mut conn = state.pool.acquire().await?;
+    if sakka_db::posts::managed_at_in(&mut conn, space, category, slug)
         .await?
         .is_some()
+    {
+        return Err(ApiError::conflict(format!(
+            "Post '{}' already exists",
+            slug
+        )));
+    }
+    Ok(())
+}
+
+/// Record the live copy in the caller's transaction or refuse before any file is written.
+pub(crate) async fn record_request_edit_in(
+    tx: &mut sakka_db::Transaction<'_>,
+    location: &sakka_db::post_documents::PostLocation,
+    raw: &str,
+    user: &crate::api::auth::AuthUser,
+) -> Result<(), ApiError> {
+    match sakka_db::post_documents::record_file_edit_in(
+        tx,
+        location,
+        raw,
+        Some(user.id).filter(|id| *id != 0),
+        sakka_content::dates::now_seconds(),
+        sakka_db::post_documents::FileEditSource::Request,
+    )
+    .await
+    .map_err(record_write_error)?
+    {
+        sakka_db::post_documents::FileEditOutcome::Recorded { .. }
+        | sakka_db::post_documents::FileEditOutcome::Unchanged => Ok(()),
+        sakka_db::post_documents::FileEditOutcome::Ignored(reason) => {
+            Err(ApiError::conflict(reason))
+        }
+        sakka_db::post_documents::FileEditOutcome::NoRecord
+        | sakka_db::post_documents::FileEditOutcome::Removed { .. } => Err(ApiError::conflict(
+            "Managed post requires the document editor",
+        )),
+    }
+}
+
+pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError) -> ApiError {
+    use sakka_db::post_documents::DocumentError;
+    match error {
+        DocumentError::CredentialRevoked => {
+            ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials)
+        }
+        DocumentError::Denied => ApiError::forbidden("Post author access required"),
+        DocumentError::Missing => ApiError::not_found("Post not found"),
+        DocumentError::Conflict => ApiError::conflict("Post changed. Reload and try again."),
+        DocumentError::Storage(error) => {
+            tracing::error!(%error, "post record write failed");
+            ApiError::service_unavailable("Document storage failed. Try again.")
+        }
+        other => {
+            let mapped = crate::api::post_documents::errors::AuthoringError::from(other);
+            ApiError(mapped.status, mapped.message)
+        }
+    }
+}
+
+pub(super) async fn require_record_address(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<(), ApiError> {
+    if let Some(document) = authorized_record(state, user, space, category, slug).await?
+        && (
+            document.location.space.as_str(),
+            document.location.category.as_str(),
+            document.location.slug.as_str(),
+        ) != (space, category, slug)
     {
         return Err(ApiError::conflict(
             "Managed post requires the document editor",
@@ -30,20 +157,21 @@ pub(crate) async fn reject_managed_in(
     }
     Ok(())
 }
-pub(super) async fn require_legacy_write(
+
+pub(super) async fn authorized_record(
     state: &AppState,
     user: &AuthUser,
     space: &str,
     category: &str,
     slug: &str,
-) -> Result<(), ApiError> {
+) -> Result<Option<sakka_db::post_documents::PostDocumentState>, ApiError> {
     validate_route(space, category, Some(slug))?;
     let id = {
         let mut conn = state.pool.acquire().await?;
         sakka_db::posts::managed_at_in(&mut conn, space, category, slug).await?
     };
     if let Some(id) = id {
-        sakka_db::post_documents::get_document(
+        let document = sakka_db::post_documents::get_document(
             &state.pool,
             &sakka_db::post_documents::DocumentReader::new(user.id),
             &id,
@@ -58,11 +186,9 @@ pub(super) async fn require_legacy_write(
             }
             other => ApiError::internal(other),
         })?;
-        return Err(ApiError::conflict(
-            "Managed post requires the document editor",
-        ));
+        return Ok(Some(document));
     }
-    Ok(())
+    Ok(None)
 }
 pub(super) fn public_source(
     overlay: &PublishedInputOverlay,

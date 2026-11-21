@@ -98,12 +98,12 @@ interface UseCodemirrorOptions {
   onWikilinkJump?: Ref<((slug: string) => void) | null>
 }
 
-interface LspConfig {
+export interface LspConfig {
   enabled: boolean
   projectRootUri: string
   space: string
-  category: string
-  slug: string
+  /** The document's file path under the project root; '' when it has none. */
+  documentPath: string
 }
 
 export interface CursorPosition {
@@ -214,8 +214,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     if (disposed || !editorRef.value || editorView.value) return
 
     let lspExt: Extension[]
-    if (lsp.enabled && lsp.space && lsp.category && lsp.slug) {
-      const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.category, lsp.slug)
+    if (lsp.enabled && lsp.space && lsp.documentPath) {
+      const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.documentPath)
       if (disposed || !editorRef.value) return
       // Inject the wikilink source so `[[...]]` autocomplete works in LSP
       // mode too. The wrapper returns null when wikilink isn't active (blog
@@ -509,8 +509,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     })
   }
 
-  /** Replace the editor's document content. Used when switching to a different
-   *  post within the same EditorPage mount (route change without re-mount). */
+  /** Replace the editor's document content without recreating the view.
+   *  usePostEditor uses it to apply a new note's starting body. */
   function setBody(content: string) {
     const view = editorView.value
     if (!view) return

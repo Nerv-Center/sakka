@@ -52,7 +52,7 @@ async fn retained_history_and_restore_keep_identity_private_source_and_cancelled
             .len(),
         1
     );
-    let restored = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
+    let (restored, _) = restore_revision(&p, a.grant(), &first.post_id, "1", "1")
         .await
         .unwrap();
     let newest = revision_metadata_newest(&p, &a.reader(), &first.post_id, None, 50)
@@ -174,7 +174,7 @@ async fn finish_generation(
     crate::post_exports::finish(p, generation).await.unwrap();
 }
 #[tokio::test]
-async fn retained_restore_survives_already_admitted_removal_finalization() {
+async fn retained_restore_waits_for_a_queued_removal() {
     let (p, a) = fixture().await;
     let mut req = request();
     req.document.table_sources = vec![binding(
@@ -202,7 +202,7 @@ async fn retained_restore_survives_already_admitted_removal_finalization() {
     crate::publications::succeed(&p, &op.id).await.unwrap();
     let mut private = first.document.clone();
     private.body = "PRIVATE B".into();
-    save_document(&p, a.grant(), &first.post_id, "1", private)
+    save_document(&p, a.grant(), &first.post_id, "1", private, None)
         .await
         .unwrap();
     let removal = crate::publications::posts::enqueue_post_removal(
@@ -214,21 +214,43 @@ async fn retained_restore_survives_already_admitted_removal_finalization() {
     )
     .await
     .unwrap();
-    let restored = restore_revision(&p, a.grant(), &first.post_id, "2", "1")
-        .await
-        .unwrap();
-    assert_eq!(restored.draft_revision, "3");
-    assert!(restored.document.metadata.draft);
-    assert_eq!(restored.document.body, first.document.body);
+    assert!(matches!(
+        restore_revision(&p, a.grant(), &first.post_id, "2", "1").await,
+        Err(DocumentError::PublishingInProgress)
+    ));
+    let deleted: Option<i64> = sqlx::query_scalar(crate::sq(
+        "SELECT deleted_at FROM post_document_heads WHERE post_id=$1",
+    ))
+    .bind(&first.post_id)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert!(deleted.is_some());
     crate::publications::start(&p, &removal.id, "retained-removal")
         .await
         .unwrap();
+    assert!(matches!(
+        restore_revision(&p, a.grant(), &first.post_id, "2", "1").await,
+        Err(DocumentError::PublishingInProgress)
+    ));
     let mut overlay = crate::publications::posts::list_published_inputs(&p, None)
         .await
         .unwrap();
     overlay.posts.retain(|post| post.post_id != first.post_id);
     finish_generation(&p, "retained-removal", &overlay).await;
     crate::publications::succeed(&p, &removal.id).await.unwrap();
+    let (restored, operation) = restore_revision(&p, a.grant(), &first.post_id, "2", "1")
+        .await
+        .unwrap();
+    assert_eq!(restored.draft_revision, "3");
+    assert!(restored.document.metadata.draft);
+    assert_eq!(restored.document.body, first.document.body);
+    let operation = operation.unwrap();
+    assert_eq!(operation.status, "queued");
+    let live_revision: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT v.revision FROM post_document_versions v JOIN post_document_heads h ON h.post_id=v.post_id AND h.live_version=v.version WHERE h.post_id=$1",
+    )).bind(&first.post_id).fetch_one(&p).await.unwrap();
+    assert_eq!(operation.revision, live_revision);
     assert_eq!(
         get_document(&p, &a.reader(), &first.post_id).await.unwrap(),
         restored
@@ -246,6 +268,91 @@ async fn retained_restore_survives_already_admitted_removal_finalization() {
             .unwrap()
             .raw_post,
         input.envelope.raw()
+    );
+    cleanup(p).await;
+}
+
+#[tokio::test]
+async fn succeed_reports_what_it_published_and_removed() {
+    use crate::publications::{PostAction, SucceededPost};
+
+    let (p, a) = fixture().await;
+    let req = request();
+    let title = req.document.metadata.title.clone();
+    let first = create_document(&p, a.grant(), req).await.unwrap();
+    let op = crate::publications::posts::enqueue_post(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "1",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    let input = serde_json::from_str(&op.snapshot_json).unwrap();
+    crate::publications::start(&p, &op.id, "reported-publish")
+        .await
+        .unwrap();
+    let overlay = crate::publications::posts::list_published_inputs(&p, Some(&input))
+        .await
+        .unwrap();
+    finish_generation(&p, "reported-publish", &overlay).await;
+    sqlx::query(crate::sq(
+        "UPDATE post_publication_claims SET note='Fixed a typo' WHERE operation_id=$1",
+    ))
+    .bind(&op.id)
+    .execute(&p)
+    .await
+    .unwrap();
+    assert_eq!(
+        crate::publications::succeed(&p, &op.id).await.unwrap(),
+        Some(SucceededPost {
+            post_id: first.post_id.clone(),
+            location: first.location.clone(),
+            previous_location: None,
+            action: PostAction::Publish,
+            title,
+            note: Some("Fixed a typo".into()),
+        })
+    );
+    assert_eq!(
+        crate::publications::succeed(&p, &op.id).await.unwrap(),
+        None
+    );
+
+    let mut private = first.document.clone();
+    private.metadata.title = "Revision 2".into();
+    private.body = "PRIVATE B".into();
+    save_document(&p, a.grant(), &first.post_id, "1", private, None)
+        .await
+        .unwrap();
+    let removal = crate::publications::posts::enqueue_post_removal(
+        &p,
+        a.grant(),
+        &first.post_id,
+        "2",
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    crate::publications::start(&p, &removal.id, "reported-removal")
+        .await
+        .unwrap();
+    let mut overlay = crate::publications::posts::list_published_inputs(&p, None)
+        .await
+        .unwrap();
+    overlay.posts.retain(|post| post.post_id != first.post_id);
+    finish_generation(&p, "reported-removal", &overlay).await;
+    assert_eq!(
+        crate::publications::succeed(&p, &removal.id).await.unwrap(),
+        Some(SucceededPost {
+            post_id: first.post_id,
+            location: first.location,
+            previous_location: None,
+            action: PostAction::Remove,
+            title: "Revision 2".into(),
+            note: None,
+        })
     );
     cleanup(p).await;
 }
@@ -287,7 +394,7 @@ async fn purge_needs_admin_and_rejects_live_or_publication_references() {
 }
 
 #[tokio::test]
-async fn purge_keeps_retired_publication_source_history() {
+async fn purge_waits_for_pending_publication_work() {
     let (p, owner) = fixture().await;
     let first = create_document(&p, owner.grant(), request()).await.unwrap();
     let op = crate::publications::posts::enqueue_post(
@@ -312,7 +419,7 @@ async fn purge_keeps_retired_publication_source_history() {
     let admin = crate::test_support::writer(&p, admin_id).await;
     assert!(matches!(
         purge_retained_document(&p, admin.grant(), &first.post_id, "1").await,
-        Err(DocumentError::Invalid(_))
+        Err(DocumentError::Invalid(reason)) if reason == "Publication work must finish before purge"
     ));
     assert_eq!(
         get_revision(&p, &owner.reader(), &first.post_id, "1")
@@ -399,7 +506,7 @@ async fn purge_accepts_completed_never_published_removal_but_keeps_operation_unt
 }
 
 #[tokio::test]
-async fn purge_keeps_adopted_public_baseline_after_successful_removal() {
+async fn purge_accepts_adopted_public_baseline_after_successful_removal() {
     let (p, owner) = fixture().await;
     sqlx::query(crate::sq("UPDATE users SET role='admin' WHERE id=$1"))
         .bind(owner.user_id)
@@ -411,7 +518,9 @@ async fn purge_keeps_adopted_public_baseline_after_successful_removal() {
         category: "articles".into(),
         slug: "adopted-baseline".into(),
     };
-    let adopted = adopt_legacy_post(&p, owner.grant(), &location, RAW, chrono::Utc::now())
+    let post_id =
+        crate::test_support::insert_baseline_head(&p, &location, RAW, None, owner.user_id).await;
+    let adopted = crate::post_documents::get_document(&p, &owner.reader(), &post_id)
         .await
         .unwrap();
     assert!(adopted.published_revision.is_none());
@@ -445,17 +554,18 @@ async fn purge_keeps_adopted_public_baseline_after_successful_removal() {
         .await
         .unwrap();
     crate::publications::succeed(&p, &removal.id).await.unwrap();
-    assert!(matches!(
-        purge_retained_document(&p, owner.grant(), &adopted.post_id, "1").await,
-        Err(DocumentError::Invalid(_))
-    ));
-    assert_eq!(
-        get_revision(&p, &owner.reader(), &adopted.post_id, "1")
-            .await
-            .unwrap()
-            .raw_post,
-        RAW
+    let purged = purge_retained_document(&p, owner.grant(), &adopted.post_id, "1")
+        .await
+        .unwrap();
+    assert!(
+        purged
+            .known_hashes
+            .contains(&crate::post_documents::source_hash(RAW))
     );
+    assert!(matches!(
+        get_revision(&p, &owner.reader(), &adopted.post_id, "1").await,
+        Err(DocumentError::Missing)
+    ));
     cleanup(p).await;
 }
 
@@ -547,7 +657,7 @@ async fn purge_accepts_never_published_removal_after_global_operation_pruning() 
 }
 
 #[tokio::test]
-async fn purge_keeps_published_source_after_removal_and_global_operation_pruning() {
+async fn purge_accepts_published_source_after_removal_and_global_operation_pruning() {
     let (p, owner) = fixture().await;
     make_admin(&p, &owner).await;
     let first = create_document(&p, owner.grant(), request()).await.unwrap();
@@ -583,22 +693,18 @@ async fn purge_keeps_published_source_after_removal_and_global_operation_pruning
             .unwrap()
             .is_none()
     );
+    purge_retained_document(&p, owner.grant(), &first.post_id, "1")
+        .await
+        .unwrap();
     assert!(matches!(
-        purge_retained_document(&p, owner.grant(), &first.post_id, "1").await,
-        Err(DocumentError::Invalid(_))
+        get_revision(&p, &owner.reader(), &first.post_id, "1").await,
+        Err(DocumentError::Missing)
     ));
-    assert_eq!(
-        get_revision(&p, &owner.reader(), &first.post_id, "1")
-            .await
-            .unwrap()
-            .raw_post,
-        RAW
-    );
     cleanup(p).await;
 }
 
 #[tokio::test]
-async fn purge_keeps_failed_removal_capture_and_claim() {
+async fn purge_removes_failed_removal_capture_and_claim() {
     let (p, owner) = fixture().await;
     make_admin(&p, &owner).await;
     let first = create_document(&p, owner.grant(), request()).await.unwrap();
@@ -614,28 +720,18 @@ async fn purge_keeps_failed_removal_capture_and_claim() {
     crate::publications::terminal(&p, &removal.id, "failed", "Output generation failed")
         .await
         .unwrap();
-    assert!(matches!(
-        purge_retained_document(&p, owner.grant(), &first.post_id, "1").await,
-        Err(DocumentError::Invalid(_))
-    ));
-    assert_eq!(
-        crate::publications::posts::operation_for_actor(
-            &p,
-            &owner.reader(),
-            &first.post_id,
-            &removal.id
-        )
+    purge_retained_document(&p, owner.grant(), &first.post_id, "1")
         .await
-        .unwrap()
-        .status,
-        "failed"
-    );
-    assert_eq!(
-        get_revision(&p, &owner.reader(), &first.post_id, "1")
+        .unwrap();
+    assert!(
+        crate::publications::get(&p, &removal.id)
             .await
             .unwrap()
-            .raw_post,
-        RAW
+            .is_none()
     );
+    assert!(matches!(
+        get_revision(&p, &owner.reader(), &first.post_id, "1").await,
+        Err(DocumentError::Missing)
+    ));
     cleanup(p).await;
 }

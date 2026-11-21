@@ -39,6 +39,7 @@ describe('AdminMediaEntry (listAdminMedia)', () => {
     sha256: 'abc123', uploaded_at: 1700000000, uploaded_by: 1,
     uploaded_by_name: 'alice', url: '/media/blog/photo.jpg',
     backend: 'local', backend_kind: 'local', is_private: false,
+    used_in: { count: 0, posts: [] },
   }
   it('accepts a complete payload', () => {
     expect(Value.Check(AdminMediaEntry, valid)).toBe(true)
@@ -130,7 +131,7 @@ describe('SpaceMediaEntry (listSpaceMedia)', () => {
 })
 
 describe('MediaUsage (getMediaUsage)', () => {
-  const valid = { space: 'blog', category: 'posts', slug: 'hello', title: 'Hello' }
+  const valid = { space: 'blog', category: 'posts', slug: 'hello', title: 'Hello', in_draft: false }
   it('accepts a complete payload', () => {
     expect(Value.Check(MediaUsage, valid)).toBe(true)
   })

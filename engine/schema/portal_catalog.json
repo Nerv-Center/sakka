@@ -229,6 +229,35 @@
         "field_type"
       ]
     },
+    "LiveInfo": {
+      "type": "object",
+      "properties": {
+        "publishedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "publishedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "publishedAt",
+        "publishedBy"
+      ]
+    },
     "ManagedSnippet": {
       "type": "object",
       "properties": {
@@ -268,6 +297,23 @@
         "enabled",
         "sort_order",
         "placement"
+      ]
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
       ]
     },
     "PostEntry": {
@@ -347,6 +393,9 @@
         "space": {
           "type": "string"
         },
+        "status": {
+          "$ref": "#/$defs/PostStatus"
+        },
         "sticky": {
           "type": "boolean"
         },
@@ -383,13 +432,78 @@
         "category"
       ]
     },
-    "PostVisibility": {
-      "description": "Who can read a post. `public` posts are listed and readable by anyone who\ncan read their space, `unlisted` posts are readable but left out of\nlistings, and `private` posts need a grant, a share or a share link.",
+    "PostState": {
       "type": "string",
       "enum": [
-        "public",
-        "unlisted",
-        "private"
+        "published",
+        "draft",
+        "scheduled"
+      ]
+    },
+    "PostStatus": {
+      "type": "object",
+      "properties": {
+        "draftDiffers": {
+          "type": "boolean"
+        },
+        "draftSavedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "liveChanged": {
+          "type": "boolean"
+        },
+        "scheduledFor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/PostState"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "scheduledFor",
+        "draftDiffers",
+        "liveChanged",
+        "live",
+        "draftSavedAt"
+      ]
+    },
+    "PostVisibility": {
+      "description": "Who can read a post.",
+      "oneOf": [
+        {
+          "description": "Listed, and readable by anyone who can read the post's space.",
+          "type": "string",
+          "const": "public"
+        },
+        {
+          "description": "Readable by anyone who can read the post's space, but left out of listings.",
+          "type": "string",
+          "const": "unlisted"
+        },
+        {
+          "description": "Readable only with a grant, a share or a share link.",
+          "type": "string",
+          "const": "private"
+        }
       ]
     },
     "SectionTypeDef": {

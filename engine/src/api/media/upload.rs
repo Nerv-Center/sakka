@@ -7,6 +7,9 @@ mod store;
 mod cpu;
 mod followup;
 
+mod names;
+#[cfg(test)]
+mod names_tests;
 #[cfg(test)]
 mod security_tests;
 
@@ -31,6 +34,7 @@ pub async fn upload(
     let mut uploaded = Vec::new();
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
+    let mut reuse_config = None;
 
     while let Some(field) = multipart.next_field().await? {
         // Check for the optional "space" text field
@@ -141,7 +145,36 @@ pub async fn upload(
         // Default the file's privacy from the home space's visibility:
         // scoped uploads to a private space → private; otherwise → public.
         let is_private = derive_is_private_from_space(&state.pool, &scoped_name).await;
-        let now = chrono::Utc::now().timestamp();
+        let folder = scoped_name
+            .rsplit_once('/')
+            .map_or("", |(folder, _)| folder);
+        if let Some(existing) = sakka_db::media::uploads::find_by_checksum(
+            &state.pool,
+            &sha256,
+            folder,
+            is_private,
+            target_backend,
+        )
+        .await?
+        {
+            let config = match &reuse_config {
+                Some(config) => config,
+                None => reuse_config.insert(crate::site_config::load(&state.project_dir).await?),
+            };
+            let url = format!(
+                "{}/{}",
+                config.media.backend_base_url(&existing.backend),
+                existing.filename
+            );
+            uploaded.push(MediaEntry {
+                name: existing.filename,
+                size: existing.size as u64,
+                url,
+            });
+            drop(permit);
+            continue;
+        }
+        let now = sakka_content::dates::now_seconds();
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
         let media_row = sakka_db::media::MediaRow {
@@ -168,6 +201,7 @@ pub async fn upload(
             presenting_hash.clone(),
         )
         .await?;
+        let scoped_name = media_row.filename.clone();
 
         let _ = sakka_db::audit::log(
             &state.pool,
@@ -237,7 +271,7 @@ pub async fn upload(
                     .await
                     {
                         Ok(job_id) => {
-                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0)
+                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
                         }
                         Err(e) => eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}"),
                     }
@@ -279,7 +313,7 @@ pub async fn upload(
                     .await
                     {
                         Ok(job_id) => {
-                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0)
+                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
                         }
                         Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
                     }

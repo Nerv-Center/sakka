@@ -1,6 +1,8 @@
 import { paragraphEdit } from './paragraph-edit'
 import { flattenTables, isTable } from './table-projection'
-import { displayToRaw, encodeLiteral, inlineNodes } from './projection'
+import { displayToRaw, inlineNodes } from './projection'
+import { moveMedia, moveProjectionOffsets } from './projection-offsets'
+import { escapeAt } from './range-edit'
 import type { ByteRange, EditableNode, InlineMark, InlineNode, LiteralMap, LiteralRun, Projection, ProjectionNode, RawEdit, VisualIntent } from './types'
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
@@ -18,6 +20,23 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
   const children = inlineNodes(active)
   const selected = children.find((node): node is LiteralRun => node.kind === 'text' && same(node.range, intent.selection.runRange))
   if (!selected) return undefined
+  // An edit that writes one escaped scalar of the run as itself, such as a typed space the planner
+  // writes plainly beside the command's own edit, is applied first; the command then advances as usual.
+  const plain = edits.length > 1 ? edits.findIndex(edit => selected.maps.some(map => map.kind === 'escape' && same(map.range, edit.range)
+    && selected.text.slice(map.display.from, map.display.to) === edit.insert)) : -1
+  if (plain >= 0) {
+    const respelled = edits[plain]!, width = bytes(respelled.insert), shift = width - (respelled.range.to - respelled.range.from)
+    const nodes = escapeAt(projection.nodes, respelled.range.from, respelled.range.to - respelled.range.from, width, 'identity')
+    if (!nodes) return undefined
+    const move = (value: number) => value >= respelled.range.to ? value + shift : value
+    const moved = (value: ByteRange): ByteRange => ({ from: move(value.from), to: move(value.to) })
+    const encoded = new TextEncoder().encode(body ?? ''), decoder = new TextDecoder()
+    const nextBody = body === undefined ? undefined : decoder.decode(encoded.subarray(0, respelled.range.from)) + respelled.insert + decoder.decode(encoded.subarray(respelled.range.to))
+    return advanceCommandProjection({ ...projection, nodes, byteLength: projection.byteLength + shift, ...moveProjectionOffsets(projection, move),
+      diagnostics: projection.diagnostics.map(diagnostic => ({ ...diagnostic, range: moved(diagnostic.range) })) },
+    { ...intent, nodeRange: moved(intent.nodeRange), selection: { ...intent.selection, runRange: moved(intent.selection.runRange) } },
+    edits.filter((_, index) => index !== plain).map(edit => ({ ...edit, range: moved(edit.range) })), revision, nextBody)
+  }
   const start = Math.min(intent.selection.anchor, intent.selection.head), end = Math.max(intent.selection.anchor, intent.selection.head)
   const from = displayToRaw(selected, start), to = displayToRaw(selected, end)
   if (from === undefined || to === undefined) return undefined
@@ -58,6 +77,7 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
     if (value.contentRange) result.contentRange = range(value.contentRange, contains)
     if (value.prefixRange) result.prefixRange = range(value.prefixRange)
     if (value.trivia) result.trivia = value.trivia.map(value => range(value))
+    if (value.media) result.media = moveMedia(value.media, point(value.range.from, 1) - value.range.from)
     if (contains) result.structuralRevision = projection.revision
     return result
   }
@@ -65,6 +85,8 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
   const index = children.indexOf(selected)
   const before = children.slice(0, index).map(child), after = children.slice(index + 1).map(child)
   if (intent.kind === 'heading') {
+    // A heading made a paragraph may also gain an escape and a line break; its blocks come from the parse.
+    if (edits.length !== 1) return undefined
     const result = node(active), prefix = edits[0]!
     result.contentRange = { from: point((active.contentRange ?? active.range).from, 1), to: point((active.contentRange ?? active.range).to, 1) }
     if (intent.level) {
@@ -98,37 +120,116 @@ export function advanceCommandProjection(projection: Projection, intent: VisualI
       if (second.trivia) second.trivia = second.trivia.filter(item => item.from >= separator.to)
       replacement = [first, { kind: 'opaque', range: separator, reason: 'paragraph_separator' }, second]
     }
+  } else if (intent.kind === 'inlineMark' && intent.action === 'remove') {
+    const existing = selected.marks.find(value => value.kind === intent.mark)
+    if (!existing || body === undefined) return undefined
+    const runs = removedMarkRuns(children, existing, edits, new TextEncoder().encode(body), point)
+    if (!runs) return undefined
+    const result = node(active)
+    result.children = runs.map(value => value.kind !== 'text' ? child(value) : { ...value, marks: value.marks.filter(own => !(own.kind === existing.kind && same(own.range, existing.range))).map(mark) })
+    result.text = displayText(result.children)
+    replacement = [result]
   } else if (intent.kind === 'inlineMark' || intent.kind === 'link') {
     const result = node(active), middle = slice(start, end)
-    if (intent.kind === 'inlineMark' && intent.action === 'remove') {
-      middle.marks = middle.marks.filter(value => value.kind !== intent.mark)
-      if (intent.mark === 'code' && edits.length === 1) {
-        const encoded = encodeLiteral(middle.text, ' ', ' ', false)
-        if (!encoded || encoded.raw !== edits[0]!.insert) return undefined
-        const offset = point(edits[0]!.range.from, -1)
-        middle.range = { from: offset, to: offset + bytes(encoded.raw) }
-        middle.maps = encoded.maps.map(value => ({ ...value, range: { from: value.range.from + offset, to: value.range.to + offset } }))
-      }
-    } else {
-      const kind = intent.kind === 'link' ? 'link' : intent.mark
-      const whole = { from: point(from, -1), to: point(to, 1) }
-      const content = { from: point(from, 1), to: point(to, -1) }
-      if (kind === 'code' && edits.length === 1) {
-        content.from = whole.from + 1; content.to = whole.to - 1
-        middle.range = content
-        middle.maps = [{ kind: 'identity', range: content, display: { from: 0, to: middle.text.length } }]
-      }
-      middle.marks.push({ kind, range: whole, contentRange: content, ...(intent.kind === 'link' ? { href: intent.href } : {}) })
+    const kind = intent.kind === 'link' ? 'link' : intent.mark
+    const whole = { from: point(from, -1), to: point(to, 1) }
+    const content = { from: point(from, 1), to: point(to, -1) }
+    if (kind === 'code' && edits.length === 1) {
+      content.from = whole.from + 1; content.to = whole.to - 1
+      middle.range = content
+      middle.maps = [{ kind: 'identity', range: content, display: { from: 0, to: middle.text.length } }]
     }
+    middle.marks.push({ kind, range: whole, contentRange: content, ...(intent.kind === 'link' ? { href: intent.href } : {}) })
     result.children = [...before, ...(start ? [slice(0, start)] : []), middle, ...(end < selected.text.length ? [slice(end, selected.text.length)] : []), ...after]
     result.text = displayText(result.children)
     replacement = [result]
   } else return undefined
   return { ...projection, revision, byteLength: projection.byteLength + edits.reduce((sum, edit) => sum + bytes(edit.insert) - edit.range.to + edit.range.from, 0),
-    tableInsertionEnd: projection.tableInsertionEnd === undefined ? undefined : point(projection.tableInsertionEnd, 1),
+    ...moveProjectionOffsets(projection, point),
     nodes: projection.nodes.flatMap(value => value === active ? replacement : value.kind === 'editable' ? [node(value)] : [{ ...value, range: range(value.range) }]),
     diagnostics: projection.diagnostics.map(value => ({ ...value, range: range(value.range) })) }
 }
 function displayText(nodes: InlineNode[]): string {
   return nodes.map(node => node.kind === 'text' ? node.text : node.kind === 'break' ? '\n' : '\ufffc').join('')
+}
+/**
+ * The node's runs after a mark removal planned by planVisualEdit. The edits may only delete
+ * the mark's delimiters and spell each retained scalar inside them as itself or as one
+ * escape (a joint escape, or code text re-encoded); escaped scalars get escape maps and every
+ * other map moves with the edits. Anything else returns undefined.
+ */
+function removedMarkRuns(children: InlineNode[], removed: InlineMark, edits: RawEdit[], raw: Uint8Array, point: (position: number, association: -1 | 1) => number): InlineNode[] | undefined {
+  const touched = (from: number, to: number) => edits.some(edit => edit.range.from < to && from < edit.range.to)
+  const delimiter = (at: number) => at >= removed.range.from && at < removed.range.to && !(at >= removed.contentRange.from && at < removed.contentRange.to)
+  // Each retained scalar inside an edit, by its old raw start; it must be spelled as itself in the old source.
+  const scalars = new Map<number, { to: number; text: string }>()
+  for (const child of children) {
+    if (child.kind !== 'text') continue
+    for (const map of child.maps) {
+      if (!touched(map.range.from, map.range.to)) continue
+      if (map.kind !== 'identity') return undefined
+      let at = map.range.from
+      for (const text of child.text.slice(map.display.from, map.display.to)) {
+        const to = at + bytes(text)
+        if (touched(at, to)) scalars.set(at, { to, text })
+        at = to
+      }
+    }
+  }
+  const placed = new Map<number, { from: number; to: number; escaped: boolean }>()
+  let delta = 0, previous = 0
+  for (const edit of edits) {
+    if (edit.range.from < previous || edit.range.to > raw.length) return undefined
+    const base = edit.range.from + delta
+    let cursor = 0, at = edit.range.from
+    while (at < edit.range.to) {
+      if (delimiter(at)) { at++; continue }
+      const scalar = scalars.get(at)
+      const spelled = scalar && scalar.to <= edit.range.to ? spelling(edit.insert, cursor, scalar.text) : undefined
+      if (!scalar || !spelled) return undefined
+      placed.set(at, { from: base + bytes(edit.insert.slice(0, cursor)), to: base + bytes(edit.insert.slice(0, cursor + spelled.length)), escaped: spelled.escaped })
+      cursor += spelled.length; at = scalar.to
+    }
+    if (cursor !== edit.insert.length) return undefined
+    delta += bytes(edit.insert) - edit.range.to + edit.range.from; previous = edit.range.to
+  }
+  return children.map(child => {
+    if (child.kind !== 'text') return child
+    const maps: LiteralMap[] = []
+    const push = (map: LiteralMap) => {
+      const prior = maps.at(-1)
+      if (prior?.kind === 'identity' && map.kind === 'identity' && prior.range.to === map.range.from && prior.display.to === map.display.from) { prior.range.to = map.range.to; prior.display.to = map.display.to }
+      else maps.push(map)
+    }
+    for (const map of child.maps) {
+      if (!touched(map.range.from, map.range.to)) { push({ ...map, range: { from: point(map.range.from, 1), to: point(map.range.to, -1) }, display: { ...map.display } }); continue }
+      let at = map.range.from, display = map.display.from
+      for (const text of child.text.slice(map.display.from, map.display.to)) {
+        const to = at + bytes(text), moved = placed.get(at)
+        const range = moved ? { from: moved.from, to: moved.to } : { from: point(at, 1), to: point(to, -1) }
+        push({ kind: moved?.escaped ? 'escape' : 'identity', range, display: { from: display, to: display + text.length } })
+        at = to; display += text.length
+      }
+    }
+    return { ...child, range: { from: maps[0]!.range.from, to: maps.at(-1)!.range.to }, maps }
+  })
+}
+/** How `insert` spells display scalar `text` at `at`: as itself, a backslash and itself, or `\u{...}`. */
+function spelling(insert: string, at: number, text: string): { length: number; escaped: boolean } | undefined {
+  if (insert[at] !== '\\') return insert.startsWith(text, at) ? { length: text.length, escaped: false } : undefined
+  if (insert.startsWith('\\u{', at)) {
+    const close = insert.indexOf('}', at), digits = insert.slice(at + 3, close)
+    return close > 0 && /^[0-9a-fA-F]{1,6}$/.test(digits) && Number.parseInt(digits, 16) <= 0x10ffff && String.fromCodePoint(Number.parseInt(digits, 16)) === text ? { length: close + 1 - at, escaped: true } : undefined
+  }
+  return insert.startsWith(text, at + 1) ? { length: 1 + text.length, escaped: true } : undefined
+}
+
+/** Rebuild only the proposed source patch for structural preview, never from PM content. */
+export function applyPlannedEdits(body: string, edits: RawEdit[]): string {
+  const raw = new TextEncoder().encode(body), decoder = new TextDecoder('utf-8', { fatal: true })
+  const parts: string[] = []
+  let from = 0
+  for (const edit of edits) { parts.push(decoder.decode(raw.subarray(from, edit.range.from)), edit.insert); from = edit.range.to }
+  parts.push(decoder.decode(raw.subarray(from)))
+  return parts.join('')
 }

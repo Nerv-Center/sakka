@@ -14,7 +14,7 @@ use axum::{
     routing::{delete, post},
 };
 use sakka_content::content::source_envelope::SourceEnvelope;
-use sakka_db::{post_documents::PostLocation, users::Role};
+use sakka_db::users::Role;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -58,8 +58,7 @@ fn create_body(slug: &str) -> Value {
 }
 
 fn due_tomorrow() -> String {
-    (chrono::Utc::now() + chrono::Duration::days(1))
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400).unwrap()
 }
 
 impl Fixture {
@@ -262,45 +261,6 @@ async fn held_document_removal_cannot_commit_after_password_change() {
 }
 
 #[tokio::test]
-async fn held_proposal_accept_cannot_commit_after_password_change() {
-    let f = Fixture::new("public", Role::User).await;
-    let location = |slug: &str| PostLocation {
-        space: SPACE.into(),
-        category: "general".into(),
-        slug: slug.into(),
-    };
-    sakka_db::post_documents::observe_external_rename(
-        &f.state.pool,
-        sakka_db::grant_authority::BackgroundWork::file_watcher(),
-        &location("held"),
-        &location("renamed"),
-        &raw("External"),
-    )
-    .await
-    .unwrap();
-    let proposals = sakka_db::post_documents::list_external_proposals(
-        &f.state.pool,
-        &sakka_db::post_documents::DocumentReader::new(f.user_id),
-        &f.post,
-    )
-    .await
-    .unwrap();
-    let status = f
-        .revoked(
-            "POST",
-            &format!(
-                "{}/proposals/{}/accept",
-                f.document_path(),
-                proposals[0].source_hash
-            ),
-            json!({"expectedRevision": "1"}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(f.draft_revision().await, 1);
-}
-
-#[tokio::test]
 async fn held_publish_cannot_queue_after_password_change() {
     let f = Fixture::new("public", Role::User).await;
     let status = f
@@ -398,10 +358,9 @@ async fn held_draft_preview_cannot_claim_a_session_after_password_change() {
     assert_eq!(f.count(SESSIONS).await, before);
 }
 
-/// Adoption reads no body, so the request is admitted as the auth middleware
-/// admitted it and the session is revoked before the handler runs.
+/// A request admitted by authentication must still recheck its revoked session.
 #[tokio::test]
-async fn admitted_adoption_cannot_commit_after_password_change() {
+async fn admitted_first_save_cannot_commit_after_password_change() {
     let f = Fixture::new("public", Role::User).await;
     seed_post_with_file(
         &f.state.pool,
@@ -418,7 +377,7 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
     let admitted = Router::new()
         .route(
             "/{space}/{category}/{slug}",
-            post(crate::api::post_documents::adopt),
+            post(crate::api::post_documents::first_save),
         )
         .layer(Extension(f.auth_user()))
         .with_state(f.state.clone());
@@ -428,7 +387,10 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
                 .method("POST")
                 .uri(format!("/{SPACE}/general/legacy"))
                 .header("cookie", format!("sakka_session={}", f.session))
-                .body(Body::empty())
+                .header("content-type", "application/json")
+                .body(Body::from(json!({
+                    "requestId": request_id(), "draftSessionId": uuid::Uuid::new_v4().to_string(), "expectedSourceHash": "captured", "document": document("Legacy")
+                }).to_string()))
                 .unwrap(),
         )
         .await
@@ -442,7 +404,7 @@ async fn admitted_adoption_cannot_commit_after_password_change() {
     assert_eq!(f.count(HEADS).await, 1);
 }
 
-/// Trash purge reads no body, so it is admitted the same way as adoption.
+/// Trash purge must recheck an admitted request after its session is revoked.
 #[tokio::test]
 async fn admitted_managed_purge_cannot_commit_after_password_change() {
     let f = Fixture::new("public", Role::Admin).await;

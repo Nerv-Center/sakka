@@ -125,7 +125,7 @@ const typstFunctions: Completion[] = [
   { label: 'html.elem', type: 'function', detail: 'HTML element' },
 ]
 
-// --- Dynamic library completions (set at runtime by EditorPage) ---
+// --- Dynamic library completions (set at runtime by useCodemirror) ---
 let libCompletions: Completion[] = []
 let libModuleNames: string[] = []
 

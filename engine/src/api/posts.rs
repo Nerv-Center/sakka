@@ -31,8 +31,11 @@ pub use metadata::{
 mod management;
 pub(crate) use management::private_inventory_response;
 mod mutations;
+pub(crate) use mutations::record_contributor;
+mod record_edits;
 pub use mutations::{create, update};
 mod lifecycle;
+pub(crate) use lifecycle::move_post_core;
 mod mirror_head;
 #[cfg(test)]
 use lifecycle::MovePost;
@@ -60,8 +63,8 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
 /// Match the builder's publication-time rule for indexed API reads.
 pub(crate) fn is_future_publish_at(publish_at: Option<&str>) -> bool {
     publish_at
-        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-        .is_some_and(|time| time > chrono::Utc::now())
+        .and_then(|value| sakka_content::dates::parse_rfc3339(value).ok())
+        .is_some_and(|time| time.is_after(sakka_content::dates::now()))
 }
 
 pub(crate) fn is_publicly_listed(fm: &Frontmatter) -> bool {
@@ -263,11 +266,10 @@ async fn populate_last_editor(
     slug: &str,
     info: &mut PostInfo,
 ) {
-    let rows = match sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug)
-        .await
-    {
-        Ok(r) => r,
-        Err(_) => return,
+    let Ok(rows) =
+        sakka_db::post_contributors::list_for_post(&state.pool, space, category, slug).await
+    else {
+        return;
     };
     // Resolve opt-in status for every local contributor in one query, then walk
     // the rows in their existing order and take the first visible entry.
@@ -384,14 +386,12 @@ pub async fn get_one(
                 // Admin/editor role bypass is intentionally NOT present here — per the model,
                 // even admins must have an explicit access grant.
                 let mut allowed = false;
-                if let Some(ref u) = auth_user {
-                    if let Some(bit_idx) =
+                if let Some(ref u) = auth_user
+                    && let Some(bit_idx) =
                         sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
                             .await?
-                    {
-                        allowed =
-                            sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                    }
+                {
+                    allowed = sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
                 }
                 if !allowed {
                     return Err(ApiError::forbidden(
@@ -487,10 +487,15 @@ pub(super) async fn check_share_token(
     category: &str,
     slug: &str,
 ) -> Option<Result<(), ApiError>> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+    let now = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_secs(),
+        Err(error) => {
+            return Some(Err(ApiError::internal_logged(
+                "System clock is set before 1970",
+                error,
+            )));
+        }
+    };
 
     let secret = state.share_secret.as_bytes();
 
@@ -863,16 +868,7 @@ fn file_mtime_or_date_fallback(
     // Fallback: parse "YYYY-MM-DD" from frontmatter date as midnight UTC.
     // TODO: replace with a real `updated_at` DB column once the schema
     // migration lands.
-    if let Ok(naive) = chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
-        use chrono::TimeZone;
-        if let chrono::LocalResult::Single(dt) =
-            chrono::Utc.from_local_datetime(&naive.and_hms_opt(0, 0, 0).unwrap_or_default())
-        {
-            return dt.timestamp();
-        }
-    }
-
-    0
+    sakka_content::dates::midnight_utc_lenient(date_str).unwrap_or(0)
 }
 
 /// Parse `[[slug]]` and `[[slug|Display]]` wikilinks from raw Typst source.
@@ -911,7 +907,8 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod byline_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod held_read_tests;
 #[cfg(test)]
 mod modified_tests;

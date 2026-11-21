@@ -21,7 +21,7 @@ impl SessionCache {
     #[cfg(test)]
     pub async fn get_with_generation(&self, hash: &str) -> (Option<AuthUser>, SessionGeneration) {
         self.inner
-            .get_with_generation(hash, chrono::Utc::now().timestamp())
+            .get_with_generation(hash, sakka_content::dates::now_seconds())
             .await
     }
     pub async fn get_verified_with_generation(
@@ -33,7 +33,7 @@ impl SessionCache {
         self.inner
             .get_verified_with_generation(
                 hash,
-                || chrono::Utc::now().timestamp(),
+                sakka_content::dates::now_seconds,
                 |user| async move {
                     sakka_db::sessions::find_active_for_user(pool, token)
                         .await
@@ -65,7 +65,7 @@ impl SessionCache {
                 user,
                 generation,
                 expires_at,
-                chrono::Utc::now().timestamp(),
+                sakka_content::dates::now_seconds(),
             )
             .await
     }
@@ -96,7 +96,7 @@ impl SessionCache {
     }
     pub async fn sweep_expired(&self) {
         self.inner
-            .sweep_expired(chrono::Utc::now().timestamp())
+            .sweep_expired(sakka_content::dates::now_seconds())
             .await;
     }
     #[cfg(test)]

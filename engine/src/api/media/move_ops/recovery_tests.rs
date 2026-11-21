@@ -143,9 +143,14 @@ async fn media_reference_rewrite_skips_managed_sources_and_physical_aliases() {
             presenting_hash: &hash,
         },
         sakka_db::post_documents::CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "general".into(),
-            slug: "managed".into(),
+            slug: Some("managed".into()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document,

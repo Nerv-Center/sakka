@@ -277,9 +277,8 @@ async fn pending_mfa(
     secret_byte: u8,
 ) -> crate::api::totp_handler::VerifyRequest {
     let secret = totp_rs::Secret::Raw(vec![secret_byte; 20]);
-    let encoded = match secret.to_encoded() {
-        totp_rs::Secret::Encoded(value) => value,
-        _ => unreachable!(),
+    let totp_rs::Secret::Encoded(encoded) = secret.to_encoded() else {
+        unreachable!()
     };
     sakka_db::totp::set_secret(&state.pool, id, &encoded)
         .await

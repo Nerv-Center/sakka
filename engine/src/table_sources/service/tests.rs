@@ -1,4 +1,8 @@
 //! The full fetch service uses injected wire bytes and a real scoped candidate store.
+#![allow(
+    clippy::unwrap_in_result,
+    reason = "a broken fixture should panic, not return an error the code under test handles"
+)]
 use super::super::fetch::{Clock, Dns, Http, Response};
 use super::*;
 use std::{

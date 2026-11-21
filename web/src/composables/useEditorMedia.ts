@@ -2,7 +2,7 @@ import { ref, type ShallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import { ensureSakkaImport as ensureSakkaImportUtil } from '@/editor/ensureImport'
 import { mediaFilename } from '@/utils/mediaPath'
-import { listMedia } from '@/api/client'
+import { listMedia } from '@/api/media'
 import type { MediaEntry } from '@/api/types'
 
 interface UseEditorMediaOptions {

@@ -25,7 +25,6 @@ sqlx         = { workspace = true, features = ["sqlite"] }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
 anyhow       = { workspace = true }
-chrono       = { workspace = true }
 sha2         = { workspace = true }
 clap         = { workspace = true, features = ["env"] }
 rand         = { workspace = true }

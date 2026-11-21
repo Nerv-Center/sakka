@@ -8,13 +8,13 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 // MediaPanel fetches its scope's media on mount. The space-change refetch is
 // handled structurally by SpaceView's :key (which remounts the panel) — see
 // SpaceView.test.ts — so the panel itself just needs to load the right space.
-vi.mock('@/api/client', () => ({
+vi.mock('@/api/media', () => ({
   listMedia: vi.fn(),
   listSpaceMedia: vi.fn(),
 }))
 
 import MediaPanel from './MediaPanel.vue'
-import { listMedia, listSpaceMedia } from '@/api/client'
+import { listMedia, listSpaceMedia } from '@/api/media'
 
 enableAutoUnmount(afterEach)
 

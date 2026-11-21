@@ -55,8 +55,8 @@ function highlightStyle(themeType: 'light' | 'dark') {
 const lightHighlightStyle = highlightStyle('light')
 const darkHighlightStyle = highlightStyle('dark')
 
-// Public API: identical signature to the old StreamLanguage version.
-// EditorPage.vue requires no changes.
+// Public API: identical signature to the old StreamLanguage version, so
+// callers need no changes.
 export function typstLanguage() {
   return [
     new LanguageSupport(lrLanguage),

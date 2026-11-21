@@ -14,7 +14,7 @@ static REPO_LOCKS: std::sync::LazyLock<StdMutex<HashMap<PathBuf, Arc<StdMutex<()
     std::sync::LazyLock::new(|| StdMutex::new(HashMap::new()));
 
 fn repo_lock(repo_path: &Path) -> Arc<StdMutex<()>> {
-    let mut map = REPO_LOCKS.lock().unwrap();
+    let mut map = REPO_LOCKS.lock().expect("repo lock map poisoned");
     map.entry(repo_path.to_path_buf())
         .or_insert_with(|| Arc::new(StdMutex::new(())))
         .clone()
@@ -607,17 +607,14 @@ pub fn codename_repo_status(project_dir: &Path, codename: &str) -> Result<RepoSt
 
 /// Get repo status for an arbitrary repo path.
 fn repo_status_at(repo_path: &Path) -> Result<RepoStatus> {
-    let repo = match Repository::open(repo_path) {
-        Ok(r) => r,
-        Err(_) => {
-            return Ok(RepoStatus {
-                initialized: false,
-                has_remote: false,
-                remote_url: None,
-                unpushed_count: 0,
-                total_versions: 0,
-            });
-        }
+    let Ok(repo) = Repository::open(repo_path) else {
+        return Ok(RepoStatus {
+            initialized: false,
+            has_remote: false,
+            remote_url: None,
+            unpushed_count: 0,
+            total_versions: 0,
+        });
     };
 
     let remote_url = repo

@@ -4,7 +4,7 @@ use super::*;
 use sakka_content::content::source_envelope::PostEditableMetadata;
 use sqlx::Row;
 mod backfill;
-pub(crate) use backfill::backfill;
+pub(crate) use backfill::{SkippedHead, backfill};
 
 /// Join only revision identity metadata; no immutable source column is selected.
 pub(super) const METADATA_JOINS: &str = "LEFT JOIN post_document_catalog c ON c.post_id=h.post_id
@@ -14,7 +14,7 @@ pub(super) const METADATA_COLUMNS: &str = "c.post_id AS catalog_post_id,c.revisi
  c.authored_date AS catalog_date,c.date_sort_seconds AS catalog_date_sort_seconds,c.date_sort_nanos AS catalog_date_sort_nanos,
  r.source_hash AS canonical_source_hash";
 
-fn corrupt() -> DocumentError {
+pub(super) fn corrupt() -> DocumentError {
     DocumentError::Storage(anyhow::anyhow!(
         "Private post metadata is missing, stale or corrupt"
     ))
@@ -33,7 +33,7 @@ fn metadata_hash(
 }
 /// Called only after inserting the canonical revision, in that same write transaction.
 pub(super) async fn capture_in(
-    tx: &mut Tx,
+    tx: &mut Tx<'_>,
     post: &str,
     revision: i64,
     source_hash: &str,

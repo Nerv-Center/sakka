@@ -111,6 +111,17 @@ pub(super) fn unauthorized_response() -> axum::response::Response {
         .into_response()
 }
 
+/// The credential is valid but belongs to another user than the one the
+/// request names in `X-Sakka-Expected-User`.
+pub(super) fn user_changed_response() -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        serde_json::json!({ "error": "A different user is signed in.", "code": "user_changed" })
+            .to_string(),
+    )
+        .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

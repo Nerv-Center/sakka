@@ -77,7 +77,7 @@ pub async fn create_if_passkey_current(
         }
         MacDecision::Allow(_) => {}
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1,$2,$3,$4)",
     ))

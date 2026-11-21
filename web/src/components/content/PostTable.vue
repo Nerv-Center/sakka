@@ -10,6 +10,7 @@ import { DEFAULT_POST_COLUMNS, type PostColumn } from './post-columns'
 import { postStatus } from '@/utils/post-status'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import Badge from '@/components/ui/Badge.vue'
+import PostStatusPill from './PostStatusPill.vue'
 import QuickEditRow from './QuickEditRow.vue'
 import { comparePublicationDates } from '@/utils/publication-date'
 
@@ -334,10 +335,11 @@ onMounted(() => { if (props.tree) expandAll() })
                 </td>
                 <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><div class="post-location"><span class="post-category" :title="postLocation(post)">{{ postLocation(post) }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></div></td>
                 <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time>{{ modifiedDate(post) }}</time></td>
-                <td v-if="isVisible('date')" class="date-cell"><time>{{ post.draft ? '—' : formatDate(post.date) }}</time></td>
+                <td v-if="isVisible('date')" class="date-cell"><time>{{ postStatus(post, publicationNow) === 'draft' ? '—' : formatDate(post.date) }}</time></td>
                 <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
                   <div class="post-status">
-                    <Badge dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
+                    <PostStatusPill v-if="post.status && postStatus(post, publicationNow) === 'published'" :status="post.status" wrap />
+                    <Badge v-else dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
                     <span class="mobile-category">{{ postLocation(post) }}</span>
                     <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
                     <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
@@ -381,7 +383,10 @@ td { padding: 14px 10px; vertical-align: middle; }
 .location-cell { width: clamp(140px, 18cqi, 240px); }
 .category-only .location-cell { width: clamp(100px, 12cqi, 180px); }
 .modified-cell, .date-cell { width: 110px; color: var(--admin-muted); font-size: 12px; white-space: nowrap; }
-.status-cell { width: 112px; }
+/* Wide enough for the two-segment status pill on one line when the list has room; narrower lists give the
+   space back to Title and the pill wraps inside the column. */
+.status-cell { width: clamp(140px, calc(100cqi - 690px), 260px); }
+.has-published .status-cell { width: clamp(140px, calc(100cqi - 800px), 260px); }
 .tags-cell { width: 114px; }
 .actions-cell { width: 48px; padding: 4px; }
 .check-hit { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 40px; gap: 8px; cursor: pointer; }
@@ -426,7 +431,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .select-cell { grid-column: 1; grid-row: 1 / span 4; width: auto; }
   .check-hit { min-width: 44px; min-height: 44px; }
   .title-cell { grid-column: 2; grid-row: 1; padding-top: 10px; }
-  .status-cell { display: block; grid-column: 2; grid-row: 2; width: auto; }
+  .status-cell, .has-published .status-cell { display: block; grid-column: 2; grid-row: 2; width: auto; }
   .modified-cell { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 2; grid-row: 3; width: auto; font-size: 11px; }
   .tags-cell { display: block; grid-column: 2; grid-row: 4; width: auto; }
   .actions-cell { grid-column: 3; grid-row: 1; width: auto; padding: 0; }

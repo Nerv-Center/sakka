@@ -3,6 +3,7 @@
 
 use crate::{Db, Pool};
 use anyhow::{Result, ensure};
+use sakka_content::content::published_inputs::PostLocation;
 use sakka_content::publication_operation::{PublicationOperation, PublicationStatus};
 mod dependencies;
 mod owned;
@@ -12,6 +13,34 @@ pub(crate) use owned::{enqueue_space_navigation_in, enqueue_space_page_in};
 pub use owned::{latest_space_navigation, latest_space_page};
 pub(crate) use portals::enqueue_portal_in;
 pub use portals::latest_portal;
+
+/// The source-file action completed by a post publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PostAction {
+    /// Make the captured revision live.
+    Publish,
+    /// Replace the live copy with a draft-marked revision.
+    Unpublish,
+    /// Remove the live source file.
+    Remove,
+}
+
+/// Captured identity and message details for a completed post publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SucceededPost {
+    /// Stable identity independent of the source address.
+    pub post_id: String,
+    /// Address of the source file affected by the publication.
+    pub location: PostLocation,
+    /// The published address this publication replaced, when it differs.
+    pub previous_location: Option<PostLocation>,
+    /// Change made to the live source.
+    pub action: PostAction,
+    /// Title captured by the published or removed revision.
+    pub title: String,
+    /// Optional publication note captured at admission.
+    pub note: Option<String>,
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Operation {
@@ -72,10 +101,10 @@ pub enum Input {
 }
 
 pub async fn input(pool: &Pool, op: &Operation) -> Result<Input> {
-    if op.resource_kind == "post" {
-        if let Some(removal) = posts::removal_input(pool, op).await? {
-            return Ok(Input::PostRemoval(removal));
-        }
+    if op.resource_kind == "post"
+        && let Some(removal) = posts::removal_input(pool, op).await?
+    {
+        return Ok(Input::PostRemoval(removal));
     }
     if op.resource_kind == "post" {
         return Ok(Input::Post(posts::input(pool, op).await?));
@@ -159,7 +188,7 @@ pub(crate) async fn enqueue_page_in(
     expected: i64,
     request_id: &str,
 ) -> Result<Option<Operation>> {
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = sakka_content::dates::now_millis();
     let id = uuid::Uuid::new_v4().to_string();
     // Serialize queue admission across processes, including its global bound,
     // and give submissions a stable order even within one clock millisecond.
@@ -212,31 +241,50 @@ pub async fn next_queued_id(pool: &Pool) -> Result<Option<String>> {
 
 pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
     let changed = sqlx::query(crate::sq("UPDATE publication_operations SET status='building',generation=$1,updated_at=$2 WHERE id=$3 AND status='queued'"))
-        .bind(generation).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(pool).await?;
+        .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(pool).await?;
     ensure!(changed.rows_affected() == 1, "Publication was not queued");
     Ok(())
 }
 
+pub async fn requeue(pool: &Pool, id: &str) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    ensure!(
+        !activated_in(&mut tx, id).await?,
+        "Activated post publication must be reconciled"
+    );
+    sqlx::query(crate::sq("UPDATE publication_operations SET status='queued',generation=NULL,updated_at=$1 WHERE id=$2 AND status='building'"))
+        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn activated_in(tx: &mut sqlx::Transaction<'_, Db>, id: &str) -> Result<bool> {
+    let activated: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations o JOIN post_export_generations g ON g.generation=o.generation JOIN post_export_state s ON s.active_generation=g.generation WHERE o.id=$1 AND o.resource_kind='post' AND o.status='building' AND g.finalized=TRUE"))
+        .bind(id).fetch_one(&mut **tx).await?;
+    Ok(activated != 0)
+}
+
 /// Finalize the immutable request, never today's draft. The output generation
 /// must already be active and the caller must still own its writer lock.
-pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
+pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     let op: Operation = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1"))
         .bind(id).fetch_one(&mut *tx).await?;
     if op.resource_kind == "post" && op.status == "succeeded" {
         tx.commit().await?;
-        return Ok(());
+        return Ok(None);
     }
     ensure!(op.status == "building", "Publication was not building");
     if op.resource_kind == "post" {
-        posts::promote(&mut tx, &op).await?;
+        let succeeded = posts::promote(&mut tx, &op).await?;
         sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
-            .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+            .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
         posts::reconcile_routes(&mut tx).await?;
         tx.commit().await?;
         prune(pool).await?;
-        return Ok(());
+        return Ok(Some(succeeded));
     }
     let sql = match op.resource_kind.as_str() {
         "page" => "UPDATE page_drafts SET published_json=$1,published_revision=$2 WHERE page_id=$3",
@@ -263,7 +311,7 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
         "Published page no longer exists"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
-        .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
     if op.resource_kind == "sidebar" {
         crate::sidebars::reserve(&mut tx, op.resource_id).await?;
     }
@@ -274,7 +322,7 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
     }
     tx.commit().await?;
     prune(pool).await?;
-    Ok(())
+    Ok(None)
 }
 
 /// Only fixed, non-sensitive diagnostic messages belong in public status.
@@ -285,14 +333,12 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
     );
     let mut tx = pool.begin().await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let activated: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations o JOIN post_export_generations g ON g.generation=o.generation JOIN post_export_state s ON s.active_generation=g.generation WHERE o.id=$1 AND o.resource_kind='post' AND o.status='building' AND g.finalized=TRUE"))
-        .bind(id).fetch_one(&mut *tx).await?;
     ensure!(
-        activated == 0,
+        !activated_in(&mut tx, id).await?,
         "Activated post publication must be reconciled"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status=$1,details=$2,updated_at=$3 WHERE id=$4 AND status IN ('queued','building')"))
-        .bind(status).bind(details).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(status).bind(details).bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
     let sidebar: Option<i64> = sqlx::query_scalar(crate::sq(
         "SELECT resource_id FROM publication_operations WHERE id=$1 AND resource_kind='sidebar'",
     ))

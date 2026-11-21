@@ -35,6 +35,10 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   /** Disabled state. */
   disabled?: boolean
+  /** Formatted message for a number outside min..max; replaces the shared one. */
+  rangeError?: string
+  /** Formatted message for a number off the step; replaces the shared one. */
+  stepError?: string
 }>(), {
   step: 1,
   label: '',
@@ -45,6 +49,8 @@ const props = withDefaults(defineProps<{
   toPx: undefined,
   compact: false,
   disabled: false,
+  rangeError: undefined,
+  stepError: undefined,
 })
 
 const emit = defineEmits<{
@@ -61,11 +67,11 @@ const describedBy = computed(() => showError.value && numberError.value ? errorI
 const numberError = computed(() => {
   const value = Number(numberDraft.value)
   if (!numberDraft.value.trim() || !Number.isFinite(value) || value < props.min || value > props.max) {
-    return t('ui.rangeSlider.rangeError', { min: props.min, max: props.max, unit: props.unit })
+    return props.rangeError ?? t('ui.rangeSlider.rangeError', { min: props.min, max: props.max, unit: props.unit })
   }
   const steps = (value - props.min) / props.step
   return Math.abs(steps - Math.round(steps)) > 1e-7
-    ? t('ui.rangeSlider.stepError', { step: props.step, unit: props.unit }) : ''
+    ? props.stepError ?? t('ui.rangeSlider.stepError', { step: props.step, unit: props.unit }) : ''
 })
 function clearNumberDraft(value: number) {
   numberDraft.value = String(value)

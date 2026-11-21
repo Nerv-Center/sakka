@@ -64,8 +64,8 @@ pub mod content_authority;
 pub mod content_dependencies;
 pub mod content_references;
 pub mod destinations;
-pub mod firewall;
 pub mod filesystem_mutations;
+pub mod firewall;
 pub mod git_remotes;
 pub mod grant_authority;
 pub mod honeypot;
@@ -88,7 +88,8 @@ pub mod post_documents;
 pub mod post_exports;
 pub mod post_schedules;
 pub mod post_shares;
-#[cfg(all(test, feature = "postgres"))]
+#[cfg(test)]
+#[cfg(feature = "postgres")]
 mod postgres_tests;
 pub mod posts;
 pub mod publications;
@@ -128,6 +129,13 @@ pub type Db = sqlx::Postgres;
 /// Transaction on the selected database backend, shared with API write guards.
 pub type Transaction<'a> = sqlx::Transaction<'a, Db>;
 
+/// Open a savepoint inside `tx`. Committing it keeps its writes in `tx`;
+/// rolling it back or dropping it undoes only those writes.
+pub async fn savepoint<'t>(tx: &'t mut Transaction<'_>) -> Result<Transaction<'t>, sqlx::Error> {
+    use sqlx::Acquire;
+    tx.begin().await
+}
+
 /// Database row type — compile-time selected.
 #[cfg(feature = "sqlite")]
 pub type Row = sqlx::sqlite::SqliteRow;
@@ -140,6 +148,13 @@ const DATABASE_FILE: &str = "sakka.sqlite";
 
 /// Initialise the main content database.
 pub async fn init(project_dir: &Path) -> Result<Pool> {
+    Ok(init_with_upgrade_report(project_dir).await?.0)
+}
+
+/// Open the content database as [`init`] does, and return what the post document upgrade skipped.
+pub async fn init_with_upgrade_report(
+    project_dir: &Path,
+) -> Result<(Pool, post_documents::UpgradeReport)> {
     #[cfg(feature = "sqlite")]
     {
         let db_path = project_dir.join(DATABASE_FILE);
@@ -166,9 +181,9 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
             .await?;
 
         sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
-        upgrade_data(&pool).await?;
+        let report = upgrade_data(&pool).await?;
 
-        Ok(pool)
+        Ok((pool, report))
     }
     #[cfg(feature = "postgres")]
     {
@@ -192,21 +207,21 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
             .await?;
 
         sqlx::migrate!("./migrations-pg").run(&pool).await?;
-        upgrade_data(&pool).await?;
+        let report = upgrade_data(&pool).await?;
 
-        Ok(pool)
+        Ok((pool, report))
     }
 }
 
 /// Bring stored rows up to date after the schema migrations. Every database
 /// open runs these steps, and each one leaves already-upgraded rows alone.
-pub(crate) async fn upgrade_data(pool: &Pool) -> Result<()> {
+pub(crate) async fn upgrade_data(pool: &Pool) -> Result<post_documents::UpgradeReport> {
     content_references::backfill(pool).await?;
     posts::backfill_date_order(pool).await?;
     posts::backfill_portable_keys(pool).await?;
-    post_documents::backfill_catalog(pool).await?;
+    let report = post_documents::upgrade_documents(pool).await?;
     post_schedules::normalize_legacy_due_times(pool).await?;
-    Ok(())
+    Ok(report)
 }
 
 /// Bytes the content database occupies on disk: the SQLite file plus its

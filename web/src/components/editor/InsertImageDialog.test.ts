@@ -1,0 +1,246 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import InsertImageDialog from './InsertImageDialog.vue'
+import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaUpload } from '../../editor/visual/editor-host'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+
+const LONG = 'blog/east-wing-floorplan-revised-final-version-3-with-guard-posts.png'
+const image = (name: string, size = 2048): MediaItem => ({ name, url: `/media/${name}`, size, kind: 'image' })
+const library = [image('blog/cat.png'), image('blog/dog.png', 1_500_000), image(LONG), image('blog/gate.webp'), image('blog/yard.jpg')]
+type Operations = EditorMediaOperations & { list: ReturnType<typeof vi.fn>; upload: ReturnType<typeof vi.fn> }
+function operations(items: MediaItem[] | Promise<MediaItem[]> = library): Operations {
+  return { list: vi.fn(async () => items), resolve: async () => undefined, upload: vi.fn(async () => { throw new MediaUploadError('server') }) } as Operations
+}
+const mounted: VueWrapper[] = []
+afterEach(() => { for (const wrapper of mounted.splice(0)) wrapper.unmount(); document.body.innerHTML = '' })
+async function fixture(media = operations(), usedNames: string[] = ['blog/cat.png', 'blog/dog.png', 'blog/missing.png']) {
+  const wrapper = mount(InsertImageDialog, { props: { media, usedNames, title: 'Insert image', confirmLabel: 'Insert' }, attachTo: document.body })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+const cards = (wrapper: VueWrapper) => wrapper.findAll('.image-card')
+const insertButton = (wrapper: VueWrapper) => wrapper.findAll('button').find(button => button.text() === 'Insert')!
+const pill = (wrapper: VueWrapper, label: RegExp) => wrapper.findAll('[role="radio"]').find(button => label.test(button.text()))!
+async function choose(wrapper: VueWrapper, file: File) {
+  const input = wrapper.get('input[type="file"]')
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
+}
+const png = (name = 'new.png') => new File(['x'], name, { type: 'image/png' })
+
+describe('insert image dialog', () => {
+  it('disables Insert until a thumbnail is selected', async () => {
+    const wrapper = await fixture()
+    expect(insertButton(wrapper).attributes('disabled')).toBeDefined()
+    await cards(wrapper)[1]!.trigger('click')
+    expect(cards(wrapper)[1]!.attributes('aria-pressed')).toBe('true')
+    expect(insertButton(wrapper).attributes('disabled')).toBeUndefined()
+    await cards(wrapper)[1]!.trigger('click')
+    expect(cards(wrapper)[1]!.attributes('aria-pressed')).toBe('true')
+    await cards(wrapper)[0]!.trigger('click')
+    expect(cards(wrapper).map(card => card.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false'])
+    await insertButton(wrapper).trigger('click')
+    expect(wrapper.emitted('insert')).toEqual([[library[0]]])
+  })
+
+  it('filters by name and by this post with counts', async () => {
+    const wrapper = await fixture()
+    expect(pill(wrapper, /^All media/).text()).toBe('All media (5)')
+    expect(pill(wrapper, /^All media/).attributes('aria-checked')).toBe('true')
+    expect(pill(wrapper, /^This post/).text()).toBe('This post (2)')
+    expect(cards(wrapper)).toHaveLength(5)
+    await pill(wrapper, /^This post/).trigger('click')
+    expect(cards(wrapper).map(card => card.attributes('title'))).toEqual(['blog/cat.png', 'blog/dog.png'])
+    await wrapper.get('input[type="search"]').setValue('  DOG ')
+    expect(cards(wrapper).map(card => card.attributes('title'))).toEqual(['blog/dog.png'])
+    await pill(wrapper, /^All media/).trigger('click')
+    await wrapper.get('input[type="search"]').setValue('blog')
+    expect(cards(wrapper)).toHaveLength(0)
+    expect(wrapper.text()).toContain('No matches')
+  })
+
+  it('clears a selection the search hides', async () => {
+    const wrapper = await fixture()
+    await cards(wrapper)[0]!.trigger('click')
+    await wrapper.get('input[type="search"]').setValue('gate')
+    expect(insertButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.get('input[type="search"]').setValue('')
+    expect(cards(wrapper).every(card => card.attributes('aria-pressed') === 'false')).toBe(true)
+  })
+
+  it('shows the empty state with Upload', async () => {
+    const wrapper = await fixture(operations([]))
+    expect(wrapper.text()).toContain('No images in this space yet.')
+    expect(pill(wrapper, /^This post/).text()).toBe('This post (0)')
+    expect(pill(wrapper, /^All media/).text()).toBe('All media (0)')
+    expect(wrapper.findAll('button').filter(button => button.text() === 'Upload')).toHaveLength(1)
+    expect(wrapper.find('.empty-upload').exists()).toBe(true)
+  })
+
+  it('shows loading, then a list failure with Retry', async () => {
+    let fail!: (error: unknown) => void
+    const media = operations()
+    media.list.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const wrapper = await fixture(media)
+    expect(wrapper.text()).toContain('Loading images')
+    fail(new Error('offline')); await flushPromises()
+    expect(wrapper.text()).toContain('Could not load images.')
+    await wrapper.findAll('button').find(button => button.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(media.list).toHaveBeenCalledTimes(2)
+    expect(cards(wrapper)).toHaveLength(5)
+    expect(wrapper.text()).not.toContain('Could not load images.')
+  })
+
+  it('selects a finished upload', async () => {
+    const media = operations()
+    let finish!: (item: MediaItem) => void, request!: MediaUpload
+    media.upload.mockImplementationOnce((value: MediaUpload) => { request = value; return new Promise(resolve => { finish = resolve }) })
+    const wrapper = await fixture(media)
+    await pill(wrapper, /^This post/).trigger('click')
+    await wrapper.get('input[type="search"]').setValue('cat')
+    await choose(wrapper, png())
+    expect(request).toMatchObject({ name: 'new.png' })
+    expect(media.upload.mock.calls[0]![1]).toBeInstanceOf(AbortSignal)
+    request.onProgress!(40, 100); await wrapper.vm.$nextTick()
+    const progress = wrapper.get('progress')
+    expect(progress.attributes('aria-label')).toBe('new.png')
+    expect((progress.element as HTMLProgressElement).value).toBe(40)
+    expect((progress.element as HTMLProgressElement).max).toBe(100)
+    expect(wrapper.findAll('button').find(button => button.text() === 'Upload')!.attributes('disabled')).toBeDefined()
+    expect(insertButton(wrapper).attributes('disabled')).toBeDefined()
+    finish(image('blog/new.png', 900)); await flushPromises()
+    expect(wrapper.find('progress').exists()).toBe(false)
+    expect(pill(wrapper, /^All media/).attributes('aria-checked')).toBe('true')
+    expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
+    expect(cards(wrapper)[0]!.attributes('title')).toBe('blog/new.png')
+    expect(cards(wrapper)[0]!.attributes('aria-pressed')).toBe('true')
+    await insertButton(wrapper).trigger('click')
+    expect(wrapper.emitted('insert')).toEqual([[image('blog/new.png', 900)]])
+  })
+
+  it('selects an upload into an empty library and replaces a file of the same name', async () => {
+    const media = operations([])
+    media.upload.mockResolvedValueOnce(image('blog/new.png', 900)).mockResolvedValueOnce(image('blog/new.png', 1200))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png()); await flushPromises()
+    await choose(wrapper, png()); await flushPromises()
+    expect(cards(wrapper).map(card => card.text())).toEqual([expect.stringContaining('1.2 kB')])
+    expect(cards(wrapper)[0]!.attributes('aria-pressed')).toBe('true')
+  })
+
+  it.each([
+    ['too_large', undefined, 'Upload failed: the file is too large.'],
+    ['signed_out', undefined, 'Upload failed: you are signed out.'],
+    ['name_taken', undefined, 'Upload failed: a file with this name already exists.'],
+    ['unsupported_type', undefined, 'Upload failed: this file type is not supported.'],
+    ['timed_out', undefined, 'Upload failed: the upload took too long.'],
+    ['no_response', undefined, 'Upload failed: the server did not respond.'],
+    ['server', 'Disk full', 'Upload failed: Disk full.'],
+    ['server', '', 'Upload failed: the server returned an error.'],
+  ] as const)('shows the reason when an upload fails (%s %s)', async (code, detail, message) => {
+    const media = operations()
+    media.upload.mockRejectedValueOnce(new MediaUploadError(code, detail))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.text()).toContain(message)
+    expect(wrapper.find('progress').exists()).toBe(false)
+    media.upload.mockImplementationOnce(() => new Promise(() => {}))
+    await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.text()).not.toContain('Upload failed')
+  })
+
+  it('shows nothing for an aborted upload', async () => {
+    const media = operations()
+    let fail!: (error: unknown) => void
+    media.upload.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png())
+    wrapper.unmount(); mounted.splice(0)
+    fail(new DOMException('Upload aborted', 'AbortError')); await flushPromises()
+    expect((wrapper.vm as unknown as { uploadError: string }).uploadError).toBe('')
+  })
+
+  it('shows the server reason for an upload failure of any other kind', async () => {
+    const media = operations()
+    media.upload.mockRejectedValueOnce(new Error('host bug'))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.text()).toContain('Upload failed: the server returned an error.')
+    expect(wrapper.find('progress').exists()).toBe(false)
+  })
+
+  it('shows nothing for an upload that fails after the dialog closed', async () => {
+    const media = operations()
+    let fail!: (error: unknown) => void
+    media.upload.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png())
+    const signal = media.upload.mock.calls[0]![1] as AbortSignal
+    wrapper.unmount(); mounted.splice(0)
+    expect(signal.aborted).toBe(true)
+    // The rejection is not an AbortError, so only the aborted signal keeps it quiet.
+    fail(new Error('connection reset')); await flushPromises()
+    expect((wrapper.vm as unknown as { uploadError: string }).uploadError).toBe('')
+  })
+
+  it('clears a selection the filter hides', async () => {
+    const wrapper = await fixture()
+    await cards(wrapper)[3]!.trigger('click')
+    expect(cards(wrapper)[3]!.attributes('title')).toBe('blog/gate.webp')
+    await pill(wrapper, /^This post/).trigger('click')
+    expect(insertButton(wrapper).attributes('disabled')).toBeDefined()
+    await pill(wrapper, /^All media/).trigger('click')
+    expect(cards(wrapper).every(card => card.attributes('aria-pressed') === 'false')).toBe(true)
+  })
+
+  it('accepts one image file of the supported types', async () => {
+    const wrapper = await fixture()
+    const input = wrapper.get('input[type="file"]')
+    expect(input.attributes('accept')).toBe('image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml')
+    expect(input.attributes('multiple')).toBeUndefined()
+  })
+
+  it('gives the focus back to the element that had it', async () => {
+    const opener = document.body.appendChild(document.createElement('button'))
+    opener.focus()
+    const wrapper = await fixture()
+    expect(document.activeElement).toBe(wrapper.get('input[type="search"]').element)
+    wrapper.unmount(); mounted.splice(0)
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('aborts the list and a running upload when it closes', async () => {
+    const media = operations()
+    media.list.mockImplementationOnce(() => new Promise(() => {}))
+    media.upload.mockImplementationOnce(() => new Promise(() => {}))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png())
+    const listed = media.list.mock.calls[0]![1] as AbortSignal, uploaded = media.upload.mock.calls[0]![1] as AbortSignal
+    expect([listed.aborted, uploaded.aborted]).toEqual([false, false])
+    wrapper.unmount(); mounted.splice(0)
+    expect([listed.aborted, uploaded.aborted]).toEqual([true, true])
+  })
+
+  it('cuts long names and shows them in full on hover', async () => {
+    const wrapper = await fixture()
+    const card = cards(wrapper)[2]!
+    expect(card.attributes('title')).toBe(LONG)
+    expect(card.get('.image-name').text()).toBe(LONG.slice('blog/'.length))
+    expect(card.get('img').attributes()).toMatchObject({ src: `/media/${LONG}`, alt: '', loading: 'lazy' })
+    expect(cards(wrapper).map(item => item.get('.image-size').text())).toEqual(['2 kB', '1.5 MB', '2 kB', '2 kB', '2 kB'])
+  })
+
+  it('closes from Cancel, the close button and Escape', async () => {
+    const wrapper = await fixture()
+    await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    await wrapper.get('button[aria-label="Close"]').trigger('click')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(wrapper.emitted('close')).toHaveLength(3)
+    expect(wrapper.get('dialog').attributes('aria-labelledby')).toBe(wrapper.get('h2').attributes('id'))
+    expect(wrapper.get('h2').text()).toBe('Insert image')
+  })
+})

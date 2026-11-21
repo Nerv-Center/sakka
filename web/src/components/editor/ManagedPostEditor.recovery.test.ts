@@ -1,0 +1,145 @@
+/** ManagedPostEditor: browser copies restored from an earlier visit and version restores. */
+import { expect, it, vi } from 'vitest'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { markRaw } from 'vue'
+import type { SaveFlight } from '../../editor/visual/save-flight'
+import { documentFixture, ids, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
+import { getPostDocument } from '../../api/post-documents'
+import { HttpError } from '../../api/http-error'
+import { api, draftKey, editorStub, hoisted, mountEditor, named, notice, postKey, storedCopy, waitForAutomaticSave } from './ManagedPostEditor.test-support'
+// Loaded here, where the mocks below apply, before the helpers mount it.
+import './ManagedPostEditor.vue'
+vi.mock('../../composables/useAuth', async () => (await import('./ManagedPostEditor.test-support')).mocks.auth)
+vi.mock('../../composables/useVisualPostDocument', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.visualDocument(await importOriginal()))
+vi.mock('../../api/post-documents', async importOriginal => ({ ...await importOriginal<typeof import('../../api/post-documents')>(), ...(await import('./ManagedPostEditor.test-support')).api }))
+vi.mock('../../composables/visual-post/preview', async () => (await import('./ManagedPostEditor.test-support')).mocks.preview)
+vi.mock('../../composables/visual-post/refresh', async () => (await import('./ManagedPostEditor.test-support')).mocks.refresh)
+vi.mock('../../api/client', async importOriginal => (await import('./ManagedPostEditor.test-support')).mocks.client(await importOriginal()))
+
+const discard = (wrapper: VueWrapper) => wrapper.findAll('.editor-notice button').find(button => button.text() === 'Discard them')
+
+it.each([['a restored copy', false], ['a restored copy with an unanswered save', true]])('restored changes wait for an edit before the first automatic save: %s', async (_, pending) => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return postFixture(flight.requested.document, '2') }
+  storedCopy('post', pending)
+  // Timers are fake from the start, so a save the page schedules while it opens is counted too.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { owner } = await mountEditor(markRaw(postFixture()))
+  expect(owner.recovered.value).toBe(true)
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(flights).toHaveLength(0)
+  owner.editMetadata({ summary: 'Touched' })
+  await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+})
+
+it('shows restored changes with Discard them, which loads the last saved draft', async () => {
+  hoisted.transport = vi.fn()
+  const storage = storedCopy('post')
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  expect(wrapper.find('.editor-notice > span').text()).toBe('Unsaved changes from this browser were restored.')
+  expect(wrapper.find('.editor-status').text()).not.toContain('Recovered')
+  await discard(wrapper)!.trigger('click')
+  await flushPromises()
+  expect(getPostDocument).toHaveBeenCalledExactlyOnceWith(ids.post)
+  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Saved on the server'), '2')]])
+  expect(await storage.read(postKey)).toBeUndefined()
+})
+
+it('Discard them on a post that was never saved starts an empty draft', async () => {
+  hoisted.transport = vi.fn()
+  const storage = storedCopy('draft')
+  const { wrapper, owner } = await mountEditor()
+  expect(owner.snapshot.value.document.body).toBe('Unsent')
+  await discard(wrapper)!.trigger('click')
+  await flushPromises()
+  expect(getPostDocument).not.toHaveBeenCalled()
+  expect(wrapper.emitted('restored')).toEqual([[undefined]])
+  expect(await storage.read(draftKey)).toBeUndefined()
+})
+
+it('a restored copy with an unanswered save offers Retry instead of Discard them', async () => {
+  hoisted.transport = vi.fn()
+  storedCopy('post', true)
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  expect(discard(wrapper)).toBeUndefined()
+  expect(named(wrapper, 'Retry')).toBeDefined()
+  expect(wrapper.find('.save-status').text()).toBe('Not saved: the server did not respond.')
+})
+
+it('a discarded copy is not saved automatically when loading the saved draft fails', async () => {
+  const flights: SaveFlight[] = []
+  hoisted.transport = async flight => { flights.push(flight); return postFixture(flight.requested.document, '2') }
+  const storage = storedCopy('post')
+  vi.mocked(getPostDocument).mockRejectedValueOnce(new Error('Service unavailable'))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Touched' })
+  await discard(wrapper)!.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('restored')).toBeUndefined()
+  expect(notice(wrapper)).toBe('Service unavailable')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(flights).toHaveLength(0)
+  expect(await storage.read(postKey)).toBeUndefined()
+})
+
+it('Discard them removes the copy when the text was already changed back to the saved draft', async () => {
+  hoisted.transport = vi.fn()
+  const storage = memoryStorage(), document = { ...postFixture().document, metadata: { ...postFixture().document.metadata, summary: 'Unsent' } }
+  void storage.write(postKey, { version: 1, baseRevision: '1', snapshot: { revision: 3, document } })
+  hoisted.storage = () => storage
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  expect(owner.recovered.value).toBe(true)
+  owner.editMetadata({ summary: '' })
+  expect(owner.dirty.value).toBe(false)
+  await discard(wrapper)!.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('restored')).toHaveLength(1)
+  expect(await storage.read(postKey)).toBeUndefined()
+})
+
+it('a version restore that keeps local text during a composition keeps its browser copy and automatic save', async () => {
+  const flights: SaveFlight[] = [], storage = memoryStorage()
+  hoisted.transport = async flight => { flights.push(flight); return postFixture(flight.requested.document, '4') }
+  hoisted.storage = () => storage
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const { wrapper, owner } = await mountEditor(markRaw(postFixture()))
+  owner.editMetadata({ summary: 'Typed here' }); await owner.flushRecovery()
+  await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
+  editorStub.composing = true
+  wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', { draftSlot: 2 })
+  await flushPromises()
+  editorStub.composing = false
+  expect(notice(wrapper)).toBe('Version restored. Later local changes were kept; reopen the article to review them.')
+  expect((await storage.read(postKey) as { snapshot: { document: { metadata: { summary: string } } } } | undefined)?.snapshot.document.metadata.summary).toBe('Typed here')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(flights.map(flight => flight.requested.document.metadata.summary)).toEqual(['Typed here'])
+})
+
+it('a version restore sends the selected source, and Versions gets the schedule', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  const schedule = { version: '3', savedRevision: '1', state: 'waiting' as const, dueAt: '2026-11-14T09:00:00Z', operationId: null }
+  const { wrapper } = await mountEditor(markRaw({ ...postFixture(), schedule }))
+  await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
+  const versions = wrapper.findComponent({ name: 'ManagedVersionsDialog' })
+  expect(versions.props('schedule')).toEqual(schedule)
+  versions.vm.$emit('restore', { publishedVersion: 4 }); await flushPromises()
+  expect(api.restorePostVersion).toHaveBeenLastCalledWith(ids.post, '1', { publishedVersion: 4 })
+  expect(wrapper.emitted('restored')).toEqual([[postFixture(documentFixture('Restored version'), '3')]])
+})
+
+it('a refused restore closes Versions and shows the notice', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  api.restorePostVersion.mockRejectedValueOnce(new HttpError('Draft changed', 409, 'conflict'))
+  const { wrapper } = await mountEditor(markRaw(postFixture()))
+  await wrapper.findAll('.editor-status button').find(button => button.text() === 'Versions')!.trigger('click')
+  wrapper.findComponent({ name: 'ManagedVersionsDialog' }).vm.$emit('restore', { draftSlot: 2 }); await flushPromises()
+  expect(wrapper.findComponent({ name: 'ManagedVersionsDialog' }).exists()).toBe(false)
+  expect(notice(wrapper)).not.toBe('')
+  expect(wrapper.emitted('restored')).toBeUndefined()
+})

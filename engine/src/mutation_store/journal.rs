@@ -177,7 +177,8 @@ impl Journal {
         if before.is_some() {
             fs::set_permissions(&staged_path, fs::metadata(&absolute)?.permissions())?;
         }
-        let after = state(&staged_path)?.unwrap();
+        let after = state(&staged_path)?
+            .ok_or_else(|| anyhow::anyhow!("Staged replacement disappeared"))?;
         self.apply(Action::Replace {
             path: relative_path,
             before,
@@ -229,7 +230,7 @@ impl Journal {
             let name = relative(&current)?;
             match ordinary(&checked(&self.project, &name)?)? {
                 Some(metadata) => {
-                    ensure!(metadata.is_dir(), "Directory path is occupied by a file")
+                    ensure!(metadata.is_dir(), "Directory path is occupied by a file");
                 }
                 None => {
                     // Publish a previously fingerprinted empty object so undo
@@ -383,7 +384,11 @@ impl Journal {
         if self.manifest.cleanup.is_some() {
             return Ok(());
         }
-        let id = self.directory.file_name().and_then(|s| s.to_str()).unwrap();
+        let id = self
+            .directory
+            .file_name()
+            .and_then(|s| s.to_str())
+            .expect("journal directory is named by its operation id");
         let digest = cleanup::prepare(&self.directory, id, &self.manifest)?;
         // The plan must describe the same verified artifacts as the operation.
         for action in &self.manifest.actions {
@@ -398,7 +403,7 @@ impl Journal {
                 .directory
                 .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap()
+                .expect("journal directory is named by its operation id")
                 .to_owned();
             self.manifest = Manifest::load(&self.directory, &id)?;
             self.poisoned = false;
@@ -434,11 +439,18 @@ impl Journal {
             }
             self.prepare_cleanup()?;
         }
-        let id = self.directory.file_name().and_then(|s| s.to_str()).unwrap();
+        let id = self
+            .directory
+            .file_name()
+            .and_then(|s| s.to_str())
+            .expect("journal directory is named by its operation id");
         cleanup::finish(
             &self.directory,
             id,
-            self.manifest.cleanup.as_ref().unwrap(),
+            self.manifest
+                .cleanup
+                .as_ref()
+                .expect("prepare_cleanup records the cleanup plan"),
             &self.manifest,
         )
     }

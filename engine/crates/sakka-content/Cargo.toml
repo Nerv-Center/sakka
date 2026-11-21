@@ -19,9 +19,8 @@ tera         = "2"
 serde        = { workspace = true }
 serde_json   = { workspace = true }
 toml         = { workspace = true }
-toml_edit    = "=0.25.17"
 petgraph     = "0.8.3"
-chrono       = { workspace = true }
+jiff         = { workspace = true }
 anyhow       = { workspace = true }
 url          = { workspace = true }
 uuid         = { workspace = true }
@@ -31,15 +30,22 @@ roxmltree    = "0.21.1"
 fontdb       = "0.23"
 image        = { workspace = true, features = ["png", "jpeg", "webp"] }
 regex        = { workspace = true }
-ammonia      = "~4.1.8"
+ammonia      = "~4.1.9"
 schemars     = { workspace = true }
 
 # The sandboxed-CSS scanner, extracted into its own crate (lean lightningcss
 # tree, isolated test binary, clean security boundary).
 sakka-css    = { path = "../sakka-css" }
 
+# The post source format (front matter, source envelope, table sources,
+# dates), in its own crate so it builds without Typst for the browser editor.
+sakka-source = { path = "../sakka-source" }
+
 [dev-dependencies]
 proptest = { workspace = true }
+# The values recorded from chrono in `dates::chrono_cases`, for this crate's
+# publication date and feed tests.
+sakka-source = { path = "../sakka-source", features = ["chrono-cases"] }
 tempfile = { workspace = true }
 # Slim criterion (no plotters/rayon) — just the measurement harness + textual
 # stats, enough for the graph_cache bench and light on build time / disk.

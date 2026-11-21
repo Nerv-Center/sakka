@@ -5,6 +5,11 @@
 //! Run: `cargo bench -p sakka-content --bench graph_cache`
 //! (add `-- --quick` on a tight RAM disk to shrink sample time).
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "benchmark code; a failed setup should abort the run"
+)]
+
 use std::{hint::black_box, path::Path};
 
 use criterion::{Criterion, criterion_group, criterion_main};

@@ -1,7 +1,10 @@
 use super::*;
 
 #[test]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "deletes and reopens the test's registry key through the Win32 registry API"
+)]
 fn windows_denies_registry_writes_with_a_real_positive_control() {
     use windows_sys::Win32::System::Registry::*;
     let unique = tempfile::tempdir().unwrap();
@@ -13,6 +16,8 @@ fn windows_denies_registry_writes_with_a_real_positive_control() {
     impl Drop for Cleanup {
         fn drop(&mut self) {
             // This exact volatile key was created by this test's positive control.
+            // SAFETY: `self.0` is a NUL-terminated UTF-16 subkey name that lives
+            // through the call; HKEY_CURRENT_USER is a predefined key.
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, self.0.as_ptr());
             }
@@ -25,9 +30,19 @@ fn windows_denies_registry_writes_with_a_real_positive_control() {
     let name = cleanup.0.clone();
     drop(cleanup);
     let mut handle = std::ptr::null_mut();
-    let status =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, name.as_ptr(), 0, KEY_READ, &mut handle) };
+    // SAFETY: `name` is a NUL-terminated UTF-16 string alive for the call and
+    // `handle` is a valid out-pointer that RegOpenKeyExW writes on success.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            name.as_ptr(),
+            0,
+            KEY_READ,
+            &raw mut handle,
+        )
+    };
     if status == 0 {
+        // SAFETY: status 0 means RegOpenKeyExW opened `handle`; it is closed once here.
         unsafe {
             RegCloseKey(handle);
         }
@@ -130,7 +145,7 @@ fn windows_denies_loopback_tcp_udp_and_children() {
             Err(error)
                 if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
             {
-                std::thread::sleep(Duration::from_millis(10))
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => panic!("Positive TCP control did not reach listener: {error}"),
         }
@@ -372,7 +387,10 @@ fn windows_enforces_cpu_limits_and_recovers_after_termination() {
 }
 
 #[test]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "grants ALL APPLICATION PACKAGES access to a file through the Win32 security API"
+)]
 fn windows_lpac_rejects_an_all_application_packages_grant() {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{
@@ -387,13 +405,16 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
     let mut sid = [0u32; 17];
     let mut sid_size = std::mem::size_of_val(&sid) as u32;
     let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `sid` is 68 bytes (SECURITY_MAX_SID_SIZE) and `sid_size` says so;
+    // `name` is NUL-terminated; out-pointers are valid locals; `dacl` points into
+    // `descriptor`, which is freed only after SetEntriesInAclW has read it.
     unsafe {
         assert_ne!(
             CreateWellKnownSid(
                 WinBuiltinAnyPackageSid,
                 std::ptr::null_mut(),
                 sid.as_mut_ptr().cast(),
-                &mut sid_size
+                &raw mut sid_size
             ),
             0
         );
@@ -406,9 +427,9 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
                 DACL_SECURITY_INFORMATION,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                &mut dacl,
+                &raw mut dacl,
                 std::ptr::null_mut(),
-                &mut descriptor
+                &raw mut descriptor
             ),
             0
         );
@@ -424,7 +445,10 @@ fn windows_lpac_rejects_an_all_application_packages_grant() {
             ..Default::default()
         };
         let mut updated = std::ptr::null_mut();
-        assert_eq!(SetEntriesInAclW(1, &grant, dacl, &mut updated), 0);
+        assert_eq!(
+            SetEntriesInAclW(1, &raw const grant, dacl, &raw mut updated),
+            0
+        );
         assert_eq!(
             SetNamedSecurityInfoW(
                 name.as_ptr(),

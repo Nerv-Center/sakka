@@ -44,7 +44,6 @@ pub fn collection_bylines(graph: &ContentGraph) -> Vec<(String, String)> {
 
 /// Render one validated document using the same theme and feed partials as the site.
 /// `run_scripts` is false for ordinary editor previews, regardless of permission.
-#[allow(clippy::too_many_arguments)]
 pub fn render_section_page(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -71,7 +70,6 @@ pub fn render_section_page(
 }
 
 /// Render a static archive page. Page numbers are one-based and bounded by the collection.
-#[allow(clippy::too_many_arguments)]
 pub fn render_section_page_number(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -120,7 +118,6 @@ pub struct SectionPageRenderer<'a> {
 
 impl<'a> SectionPageRenderer<'a> {
     /// Validate once and select all public feeds for this document.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         engine: &'a TemplateEngine,
         graph: &'a ContentGraph,

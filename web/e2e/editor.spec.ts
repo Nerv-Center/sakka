@@ -1,45 +1,46 @@
 import { test, expect, type Page } from './fixtures'
-import { apiBase, apiFetch, deleteMedia, seedPost, deletePost } from './_helpers'
+import { apiBase, apiFetch, deleteMedia, ensureNotesSpace, seedPost, deletePost } from './_helpers'
 
-// The post editor was rebuilt as the full-viewport "write" room
-// (/_kanri/write/<space>/<cat>/<slug>). Auth is cookie-session (the _helpers
-// carry the bootstrap admin's cookie). The old toolbar (Post-title input,
-// Back-to-posts/More-options buttons, the .w-76 sidebar, the API-fed snippet
-// bar) is gone; the current chrome is TopBar + LeftAppRail + EditorTabStrip +
-// EditorStatusBar, with the post head (title/summary/tags) in ManuscriptHead
-// and publish controls under the editor's Settings tab. These specs drive the
-// current components.
+// The Typst editor (/_kanri/write/<space>/<cat>/<slug>) edits notes, wiki pages
+// and the posts the visual editor cannot read; blog posts open in the visual
+// editor. These specs drive the Typst editor on notes in a notes space. Notes
+// save themselves, so there is no Save draft / Publish pair and no Publishing
+// section in Settings; the head is NoteHead (title and tag chips).
 //
 // The release binary's write rate-limiter (per-IP token bucket: 60-burst,
 // 1 token/sec sustained, on POST/PUT/PATCH/DELETE) caps how many mutating
-// requests the e2e server accepts. All Playwright workers share one loopback
-// IP, so they share ONE write bucket. This write-heavy file issues well over
-// 60 mutations across a run, so the burst depletes and the 1/sec refill can't
-// keep up: a non-deterministic subset of the mutate-and-verify tests get
-// throttled (429) mid-flow (the throttled set rotates between runs — the
-// heaviest test, the full create->edit->delete round-trip, is the most
-// frequent casualty since its final delete lands when the bucket is driest).
-// `--workers=1` removes the inter-worker contention and shrinks the throttled
-// set, but does not fully eliminate it — a green run needs the server's write
-// budget relaxed (the cfg(test) WRITE_BURST inflation does not reach this
-// release binary; gating it on the already-set `[server] dev_mode` would).
-// Read-only tests reuse the scaffold's `hello-world` post instead of seeding
-// their own; only tests that mutate-and-verify create a dedicated post, to
-// keep the write count down.
+// requests the e2e server accepts. Read-only tests share one seeded note;
+// only tests that mutate-and-verify seed their own, to keep the write count
+// down. Run with `--workers=1`.
 //
 // Stable handles used below:
-//   head-title / head-title-input        — post title (click to edit)
-//   head-chip-add / head-chip-input      — tag chip editor
-//   head-chip-<tag> / head-chip-remove-<tag>
-//   tab-editor / tab-attachments / tab-versions / tab-settings
-//   tab-save-btn / tab-publish-btn       — Save / Publish-now / Schedule
+//   notehead-title / notehead-title-input  — note title (click to edit)
+//   notehead-tag-add / notehead-tag-input  — tag chip editor
+//   notehead-tag-<tag> / notehead-tag-remove-<tag>
+//   tab-editor / tab-settings
 //   left-rail-back / left-rail-preview / left-rail-rail / left-rail-prefs
-//   settings-nav-publishing / settings-nav-identity / settings-nav-danger
+//   settings-nav-identity / settings-nav-danger
 
-const HELLO = 'hello-world'
+const SPACE = 'typst-editor-e2e'
+const CATEGORY = 'general'
+const NOTE = 'typst-editor-note'
+const NOTE_TITLE = 'Typst Editor Note'
+const NOTE_BODY = '= Typst Editor Note\n\n== What is in a note\n\nSome text.\n'
+
+function seedNote(slug: string, title: string, body?: string) {
+  return seedPost(slug, title, { space: SPACE, category: CATEGORY, body })
+}
+
+function deleteNote(slug: string) {
+  return deletePost(slug, { space: SPACE, category: CATEGORY })
+}
+
+function notePath(slug: string) {
+  return `/spaces/${SPACE}/${CATEGORY}/posts/${slug}`
+}
 
 function openEditor(page: Page, slug: string) {
-  return page.goto(`/_kanri/write/example/general/${slug}`)
+  return page.goto(`/_kanri/write/${SPACE}/${CATEGORY}/${slug}`)
 }
 
 /** Wait until the editor surface is mounted (CodeMirror present). */
@@ -47,95 +48,35 @@ async function expectEditorLoaded(page: Page) {
   await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 }
 
-/** Open the editor's Settings tab on the given section. */
-async function openSettings(page: Page, section: 'publishing' | 'identity' | 'danger') {
-  await page.getByTestId('tab-settings').click()
-  await page.getByTestId(`settings-nav-${section}`).click()
-}
-
-/** Set the head title via the inline editor and commit. */
-async function setTitle(page: Page, value: string) {
-  await page.getByTestId('head-title').click()
-  const input = page.getByTestId('head-title-input')
-  await input.fill(value)
-  await input.press('Enter')
-}
-
 const STATUS_BAR = '.bg-\\[\\#1e1e2e\\]'
-const savedIndicator = (page: Page) => page.locator(STATUS_BAR).getByText(/Saved/)
-const unsavedIndicator = (page: Page) => page.locator(STATUS_BAR).getByText('Unsaved')
+
+/**
+ * Notes save themselves after a typing pause. Push that pause out of reach
+ * before the page loads, so a save in the test can only come from Ctrl+S.
+ */
+function saveOnlyOnCtrlS(page: Page) {
+  return page.addInitScript(() => localStorage.setItem('sakka-editor-autosave-interval', '600000'))
+}
+
+test.beforeAll(async () => {
+  await ensureNotesSpace(SPACE, 'Typst Editor E2E')
+  await seedNote(NOTE, NOTE_TITLE, NOTE_BODY)
+  await apiFetch(notePath(NOTE), { method: 'PUT', body: JSON.stringify({ tags: ['intro', 'sakka'] }) })
+})
+
+test.afterAll(async () => {
+  await deleteNote(NOTE)
+})
 
 test.describe('Editor', () => {
-  // Reset hello-world's title once so a prior run that left it dirty can't skew
-  // the read-only title assertions.
-  test.beforeAll(async () => {
-    await apiFetch(`/spaces/example/general/posts/${HELLO}`, {
-      method: 'PUT',
-      body: JSON.stringify({ title: 'Hello World' }),
-    }).catch(() => {})
-  })
-
-  test('loads existing post', async ({ page }) => {
-    await openEditor(page, HELLO)
+  test('loads an existing note', async ({ page }) => {
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
-    await expect(page.getByTestId('head-title')).toHaveText('Hello World')
-  })
-
-  test('create via new-post modal, edit, and delete a post', async ({ page }) => {
-    const slug = 'e2e-test-post'
-    await deletePost(slug)
-    try {
-      // New posts are created from the space Write panel's modal (space/category
-      // are chosen there, then the editor opens at /write/<space>/<cat>).
-      await page.goto('/_kanri/s/example/write')
-      await page.getByTestId('kanri-write-new').click()
-      await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible({ timeout: 5_000 })
-      // example is pre-selected (single writable space for the scope); pick the
-      // General category from its SearchSelect, then Create.
-      await page.getByRole('button', { name: /Select category/ }).click()
-      await page.locator('.max-h-48 > div').filter({ hasText: 'General' }).first().click()
-      await page.getByRole('button', { name: 'Create' }).click()
-
-      await expect(page).toHaveURL(/\/_kanri\/write\/example\/general/, { timeout: 10_000 })
-      await expectEditorLoaded(page)
-
-      await setTitle(page, 'E2E Test Post')
-
-      // Type body in CodeMirror.
-      const editor = page.locator('.cm-content')
-      await editor.click()
-      await editor.pressSequentially('= E2E Test\n\nThis is a test post.', { delay: 10 })
-
-      // Save the new post (POST), then the URL should carry the slug.
-      const saveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'POST')
-      await page.getByTestId('tab-save-btn').click()
-      await saveResponse
-      await expect(page).toHaveURL(new RegExp(`/_kanri/write/example/general/${slug}`), { timeout: 10_000 })
-
-      // Edit the title and save again (PUT).
-      await setTitle(page, 'E2E Test Post Updated')
-      const editResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
-      await page.getByTestId('tab-save-btn').click()
-      await editResponse
-
-      // Verify the edit persisted via the API.
-      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
-      expect(res.ok).toBeTruthy()
-      const post = await res.json()
-      expect(post.title).toBe('E2E Test Post Updated')
-
-      // Delete via the head ⋯ menu (accept the confirm dialogs).
-      page.on('dialog', d => d.accept())
-      await page.getByTestId('head-menu-trigger').click()
-      await page.getByTestId('head-menu-delete').click()
-      await expect(page).toHaveURL(/\/_kanri\/admin\/posts/, { timeout: 10_000 })
-    } finally {
-      await deletePost(slug)
-    }
+    await expect(page.getByTestId('notehead-title')).toHaveText(NOTE_TITLE)
   })
 
   test('preview toggle shows preview pane', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-preview').click()
@@ -143,97 +84,9 @@ test.describe('Editor', () => {
     await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-editor')).toBeVisible()
   })
-
-  test('shows context-aware Save button + Published status', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    // A published post shows the single "Save" action (no "Save draft" / Publish).
-    await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
-    await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
-
-    // The Publishing settings section shows the Published status badge. Scope
-    // to the publishing section: the head dateline also renders "PUBLISHED"
-    // (upper-cased), so a bare getByText('Published') is a strict-mode clash.
-    await openSettings(page, 'publishing')
-    await expect(page.locator('.publishing-section').getByText('Published')).toBeVisible({ timeout: 5_000 })
-  })
 })
 
-test.describe('Publishing settings', () => {
-  test('draft post shows Save draft + Publish buttons', async ({ page }) => {
-    await seedPost('pub-test-draft', 'Pub Test Draft', { draft: true })
-    try {
-      await openEditor(page, 'pub-test-draft')
-      await expectEditorLoaded(page)
-
-      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save draft')
-      await expect(page.getByTestId('tab-publish-btn')).toBeVisible()
-      await expect(page.getByTestId('tab-publish-btn')).toHaveText('Publish now')
-    } finally {
-      await deletePost('pub-test-draft')
-    }
-  })
-
-  test('published post shows a single Save button', async ({ page }) => {
-    // hello-world is published; reuse it (read-only).
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
-    await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
-  })
-
-  test('publishing section shows schedule + visibility + sticky controls', async ({ page }) => {
-    // Read-only: open the controls, assert presence, don't save.
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    await openSettings(page, 'publishing')
-    await expect(page.locator('input[type="date"]')).toBeVisible({ timeout: 5_000 })
-    await expect(page.locator('input[type="datetime-local"]')).toBeVisible()
-    await expect(page.getByText('Public').first()).toBeVisible()
-    await expect(page.getByText('Pin to top')).toBeVisible()
-  })
-
-  test('setting a schedule flips Publish to Schedule on a draft', async ({ page }) => {
-    await seedPost('schedule-test', 'Schedule Test', { draft: true })
-    try {
-      await openEditor(page, 'schedule-test')
-      await expectEditorLoaded(page)
-
-      await openSettings(page, 'publishing')
-      await page.locator('input[type="datetime-local"]').fill('2099-12-31T23:59')
-
-      await expect(page.getByTestId('tab-publish-btn')).toHaveText('Schedule', { timeout: 5_000 })
-    } finally {
-      await deletePost('schedule-test')
-    }
-  })
-
-  test('editable date persists after save', async ({ page }) => {
-    const slug = 'date-persist-e2e'
-    await seedPost(slug, 'Date Persist E2E')
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await openSettings(page, 'publishing')
-      await page.locator('input[type="date"]').fill('2025-06-15')
-
-      await page.getByTestId('tab-editor').click()
-      await page.getByTestId('tab-save-btn').click()
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 10_000 })
-
-      await page.reload()
-      await expectEditorLoaded(page)
-      await openSettings(page, 'publishing')
-      await expect(page.locator('input[type="date"]')).toHaveValue('2025-06-15')
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
+test.describe('Posts table', () => {
   test('sticky and unlisted indicators show in the posts table', async ({ page }) => {
     await seedPost('indicator-test', 'Indicator Test')
     try {
@@ -252,134 +105,11 @@ test.describe('Publishing settings', () => {
       await deletePost('indicator-test')
     }
   })
-
-  test('clicking Publish transitions a draft to published', async ({ page }) => {
-    const slug = 'publish-flow'
-    await seedPost(slug, 'Publish Flow', { draft: true })
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save draft')
-      // Publish opens a review modal — confirm it to actually publish.
-      await page.getByTestId('tab-publish-btn').click()
-      await page.getByTestId('publish-modal-confirm').click()
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
-
-      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
-      await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
-
-      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
-      const post = await res.json()
-      expect(post.draft).toBe(false)
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
-  test('visibility change persists after save', async ({ page }) => {
-    const slug = 'vis-persist-e2e'
-    await seedPost(slug, 'Vis Persist E2E')
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await openSettings(page, 'publishing')
-      // Change visibility Public -> Unlisted via the SearchSelect.
-      await page.getByRole('button', { name: 'Public', exact: true }).click()
-      await page.getByPlaceholder('Search...').fill('Unlisted')
-      await page.locator('.max-h-48 > div').filter({ hasText: 'Unlisted' }).first().click()
-
-      await page.getByTestId('tab-editor').click()
-      await page.getByTestId('tab-save-btn').click()
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 10_000 })
-
-      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
-      const post = await res.json()
-      expect(post.visibility).toBe('unlisted')
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
-  test('sticky toggle persists after save', async ({ page }) => {
-    const slug = 'sticky-test'
-    await seedPost(slug, 'Sticky Test')
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await openSettings(page, 'publishing')
-      const sticky = page.getByRole('switch')
-      await expect(sticky).toHaveAttribute('aria-checked', 'false', { timeout: 5_000 })
-      await sticky.click()
-      await expect(sticky).toHaveAttribute('aria-checked', 'true')
-
-      await page.getByTestId('tab-editor').click()
-      await page.getByTestId('tab-save-btn').click()
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
-
-      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
-      const post = await res.json()
-      expect(post.sticky).toBe(true)
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
-  test('scheduling a draft saves publish_at and leaves draft mode', async ({ page }) => {
-    const slug = 'schedule-flow-e2e'
-    await seedPost(slug, 'Schedule Flow', { draft: true })
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await openSettings(page, 'publishing')
-      await page.locator('input[type="datetime-local"]').fill('2099-12-31T23:59')
-
-      await page.getByTestId('tab-editor').click()
-      const scheduleBtn = page.getByTestId('tab-publish-btn')
-      await expect(scheduleBtn).toHaveText('Schedule')
-      // Schedule opens the same review modal (mode=schedule) — confirm it.
-      await scheduleBtn.click()
-      await page.getByTestId('publish-modal-confirm').click()
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
-
-      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
-      await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
-
-      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
-      const post = await res.json()
-      expect(post.draft).toBe(false)
-      expect(post.publish_at).toBeTruthy()
-    } finally {
-      await deletePost(slug)
-    }
-  })
 })
 
 test.describe('Keyboard shortcuts', () => {
-  test('Ctrl+S saves the post', async ({ page }) => {
-    const slug = 'ctrl-s-save-e2e'
-    await seedPost(slug, 'Ctrl S Save E2E')
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await setTitle(page, 'Ctrl S Shortcut Test')
-      await expect(unsavedIndicator(page)).toBeVisible()
-
-      const saveResponse = page.waitForResponse(r =>
-        r.url().includes(`/posts/${slug}`) && r.request().method() === 'PUT')
-      await page.keyboard.press('Control+s')
-      await saveResponse
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
   test('Ctrl+Shift+P toggles preview', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.keyboard.press('Control+Shift+p')
@@ -390,7 +120,7 @@ test.describe('Keyboard shortcuts', () => {
   })
 
   test('Escape closes the preview pane', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.keyboard.press('Control+Shift+p')
@@ -400,10 +130,11 @@ test.describe('Keyboard shortcuts', () => {
     await expect(page.getByText('Preview', { exact: true })).toHaveCount(0)
   })
 
-  test('Ctrl+S works while CodeMirror has focus', async ({ page }) => {
+  test('Ctrl+S saves while CodeMirror has focus', async ({ page }) => {
     const slug = 'ctrl-s-codemirror-e2e'
-    await seedPost(slug, 'Ctrl S CodeMirror E2E')
+    await seedNote(slug, 'Ctrl S CodeMirror E2E')
     try {
+      await saveOnlyOnCtrlS(page)
       await openEditor(page, slug)
       await expectEditorLoaded(page)
 
@@ -411,21 +142,22 @@ test.describe('Keyboard shortcuts', () => {
       await editor.click()
       await page.keyboard.press('Control+End')
       await editor.pressSequentially(' edit', { delay: 10 })
-      await expect(unsavedIndicator(page)).toBeVisible()
 
       const saveResponse = page.waitForResponse(r =>
-        r.url().includes('/api/spaces/') && r.request().method() === 'PUT' && r.status() === 200)
+        r.url().includes(`/posts/${slug}`) && r.request().method() === 'PUT' && r.status() === 200)
       await page.keyboard.press('Control+s')
       await saveResponse
+      const note = await (await apiFetch(notePath(slug))).json()
+      expect(note.body).toContain(' edit')
     } finally {
-      await deletePost(slug)
+      await deleteNote(slug)
     }
   })
 })
 
 test.describe('Gutter diff', () => {
   test('no markers on initial load', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await expect(page.locator('.cm-diff-gutter')).toBeVisible()
@@ -434,244 +166,117 @@ test.describe('Gutter diff', () => {
   })
 
   test('typing shows added markers in the gutter', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    const editor = page.locator('.cm-content')
-    await editor.click()
-    await page.keyboard.press('End')
-    await page.keyboard.press('Enter')
-    await editor.pressSequentially('new line of text', { delay: 10 })
-
-    await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5_000 })
-  })
-
-  test('modifying a line shows a modified marker', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    const editor = page.locator('.cm-content')
-    await editor.click()
-    await page.keyboard.press('Home')
-    await page.keyboard.press('Shift+End')
-    await page.keyboard.type('replaced line')
-
-    await expect(page.locator('.cm-diff-modified').first()).toBeVisible({ timeout: 5_000 })
-  })
-
-  test('markers clear after save', async ({ page }) => {
-    const slug = 'gutter-clear-e2e'
-    await seedPost(slug, 'Gutter Clear E2E')
+    const slug = 'gutter-added-e2e'
+    await seedNote(slug, 'Gutter Added E2E')
     try {
       await openEditor(page, slug)
       await expectEditorLoaded(page)
 
       const editor = page.locator('.cm-content')
       await editor.click()
-      await page.keyboard.press('End')
+      await page.keyboard.press('Control+End')
+      await page.keyboard.press('Enter')
+      await editor.pressSequentially('new line of text', { delay: 10 })
+
+      await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5_000 })
+    } finally {
+      await deleteNote(slug)
+    }
+  })
+
+  test('modifying a line shows a modified marker', async ({ page }) => {
+    const slug = 'gutter-modified-e2e'
+    await seedNote(slug, 'Gutter Modified E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
+
+      const editor = page.locator('.cm-content')
+      await editor.click()
+      await page.keyboard.press('Control+Home')
+      await page.keyboard.press('Shift+End')
+      await page.keyboard.type('replaced line')
+
+      await expect(page.locator('.cm-diff-modified').first()).toBeVisible({ timeout: 5_000 })
+    } finally {
+      await deleteNote(slug)
+    }
+  })
+
+  test('markers clear after save', async ({ page }) => {
+    const slug = 'gutter-clear-e2e'
+    await seedNote(slug, 'Gutter Clear E2E')
+    try {
+      await saveOnlyOnCtrlS(page)
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
+
+      const editor = page.locator('.cm-content')
+      await editor.click()
+      await page.keyboard.press('Control+End')
       await page.keyboard.press('Enter')
       await editor.pressSequentially('temp line', { delay: 10 })
       await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5_000 })
 
       await page.keyboard.press('Control+s')
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
-
-      await expect(page.locator('.cm-diff-added')).toHaveCount(0, { timeout: 5_000 })
+      await expect(page.locator('.cm-diff-added')).toHaveCount(0, { timeout: 15_000 })
       await expect(page.locator('.cm-diff-modified')).toHaveCount(0)
     } finally {
-      await deletePost(slug)
+      await deleteNote(slug)
     }
   })
 })
 
 test.describe('Tag chips', () => {
-  // The blog post head (ManuscriptHead) renders tags as chips with an inline
-  // add-chip input. hello-world ships with tags ["intro", "sakka"]; the
-  // read-only chip tests reuse it. The persistence test seeds a throwaway post
-  // so it doesn't mutate the scaffold.
+  // The note head (NoteHead) renders tags as chips with an inline add-chip
+  // input. The shared note carries the tags "intro" and "sakka"; tests that
+  // change tags use their own note, since notes save themselves.
   test('shows existing tags as chips', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
-    await expect(page.getByTestId('head-chip-intro')).toBeVisible()
-    await expect(page.getByTestId('head-chip-sakka')).toBeVisible()
-  })
-
-  test('Enter adds a new tag chip (not yet saved)', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    await page.getByTestId('head-chip-add').click()
-    const input = page.getByTestId('head-chip-input')
-    await input.fill('tmpchip')
-    await input.press('Enter')
-
-    // Appears in the head; we navigate away without saving so hello-world stays clean.
-    await expect(page.getByTestId('head-chip-tmpchip')).toBeVisible()
-  })
-
-  test('remove button removes a tag chip (not yet saved)', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    await expect(page.getByTestId('head-chip-intro')).toBeVisible()
-    await page.getByTestId('head-chip-remove-intro').click()
-    await expect(page.getByTestId('head-chip-intro')).toHaveCount(0)
-    await expect(page.getByTestId('head-chip-sakka')).toBeVisible()
+    await expect(page.getByTestId('notehead-tag-intro')).toBeVisible()
+    await expect(page.getByTestId('notehead-tag-sakka')).toBeVisible()
   })
 
   test('duplicate tag is not added', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
-    await page.getByTestId('head-chip-add').click()
-    const input = page.getByTestId('head-chip-input')
+    await page.getByTestId('notehead-tag-add').click()
+    const input = page.getByTestId('notehead-tag-input')
     await input.fill('intro')
     await input.press('Enter')
 
-    await expect(page.getByTestId('head-chip-intro')).toHaveCount(1)
+    await expect(page.getByTestId('notehead-tag-intro')).toHaveCount(1)
   })
 
-  test('adding a tag persists after save', async ({ page }) => {
+  test('adding and removing tags persists', async ({ page }) => {
     const slug = 'tag-persist-e2e'
-    await seedPost(slug, 'Tag Persist E2E')
+    await seedNote(slug, 'Tag Persist E2E')
+    await apiFetch(notePath(slug), { method: 'PUT', body: JSON.stringify({ tags: ['intro'] }) })
     try {
       await openEditor(page, slug)
       await expectEditorLoaded(page)
 
-      await page.getByTestId('head-chip-add').click()
-      const input = page.getByTestId('head-chip-input')
+      await page.getByTestId('notehead-tag-add').click()
+      const input = page.getByTestId('notehead-tag-input')
       await input.fill('persisted')
       await input.press('Enter')
-      await expect(page.getByTestId('head-chip-persisted')).toBeVisible()
+      await expect(page.getByTestId('notehead-tag-persisted')).toBeVisible()
+      await page.getByTestId('notehead-tag-remove-intro').click()
+      await expect(page.getByTestId('notehead-tag-intro')).toHaveCount(0)
 
-      await page.getByTestId('tab-save-btn').click()
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
-
-      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
-      const post = await res.json()
-      expect(post.tags).toContain('persisted')
+      await expect.poll(async () => (await (await apiFetch(notePath(slug))).json()).tags, { timeout: 15_000 })
+        .toEqual(['persisted'])
     } finally {
-      await deletePost(slug)
-    }
-  })
-})
-
-test.describe('Dirty tracking', () => {
-  test('published post: Save disabled with no changes', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    await expect(page.getByTestId('tab-save-btn')).toBeDisabled()
-    await expect(unsavedIndicator(page)).toHaveCount(0)
-  })
-
-  test('published post: Save enables after editing, disables on revert', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-    const save = page.getByTestId('tab-save-btn')
-
-    await setTitle(page, 'Hello World Modified')
-    await expect(save).toBeEnabled()
-    await expect(unsavedIndicator(page)).toBeVisible()
-
-    // Revert — dirty tracking should clear (do NOT save, so hello-world stays clean).
-    await setTitle(page, 'Hello World')
-    await expect(save).toBeDisabled()
-    await expect(unsavedIndicator(page)).toHaveCount(0)
-  })
-
-  test('draft post: clean draft is not dirty; editing flips it dirty (Publish stays enabled)', async ({ page }) => {
-    const slug = 'dirty-draft-e2e'
-    await seedPost(slug, 'Dirty Draft E2E', { draft: true })
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      // A draft's "Save draft" stays enabled whenever the form is valid (a draft
-      // is always re-persistable), so it is NOT the dirty signal — the status bar
-      // is. A freshly-loaded draft is clean: no "Unsaved", and Publish is enabled.
-      await expect(page.getByTestId('tab-save-btn')).toBeEnabled()
-      await expect(page.getByTestId('tab-publish-btn')).toBeEnabled()
-      await expect(unsavedIndicator(page)).toHaveCount(0)
-
-      // Editing the title makes it dirty — the status bar flips to "Unsaved";
-      // Save draft + Publish both remain enabled.
-      await setTitle(page, 'Dirty Draft Edited')
-      await expect(unsavedIndicator(page)).toBeVisible()
-      await expect(page.getByTestId('tab-save-btn')).toBeEnabled()
-      await expect(page.getByTestId('tab-publish-btn')).toBeEnabled()
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
-  test('body edits in CodeMirror enable Save', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-    const save = page.getByTestId('tab-save-btn')
-    await expect(save).toBeDisabled()
-
-    const editor = page.locator('.cm-content')
-    await editor.click()
-    await page.keyboard.press('Control+End')
-    await editor.pressSequentially(' edit', { delay: 10 })
-
-    await expect(save).toBeEnabled()
-    await expect(unsavedIndicator(page)).toBeVisible()
-  })
-})
-
-test.describe('Autosave draft', () => {
-  test('editing then navigating away restores the draft on return', async ({ page }) => {
-    const slug = 'autosave-restore-e2e'
-    await seedPost(slug, 'Autosave Restore E2E')
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await setTitle(page, 'Draft Restore Title')
-      await expect(unsavedIndicator(page)).toBeVisible()
-
-      await page.waitForTimeout(2500)  // intentional: autosave debounce (blog = 2s)
-      await page.goto('/_kanri/admin/posts')
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await expect(page.getByTestId('head-title')).toHaveText('Draft Restore Title', { timeout: 10_000 })
-      await expect(unsavedIndicator(page)).toBeVisible()
-    } finally {
-      await deletePost(slug)
-    }
-  })
-
-  test('draft is cleared after save', async ({ page }) => {
-    const slug = 'autosave-clear-e2e'
-    await seedPost(slug, 'Autosave Clear E2E')
-    try {
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-
-      await setTitle(page, 'Draft Clear Test')
-      await page.waitForTimeout(2500)  // intentional: autosave debounce (blog = 2s)
-
-      await page.keyboard.press('Control+s')
-      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
-      await page.waitForTimeout(500)  // intentional: localStorage draft-clear is async
-
-      await page.goto('/_kanri/admin/posts')
-      await openEditor(page, slug)
-      await expectEditorLoaded(page)
-      await expect(page.getByTestId('head-title')).toHaveText('Draft Clear Test', { timeout: 10_000 })
-      await expect(unsavedIndicator(page)).toHaveCount(0)
-    } finally {
-      await deletePost(slug)
+      await deleteNote(slug)
     }
   })
 })
 
 test.describe('Drag-and-drop media', () => {
   test('drop overlay appears on file drag', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     const editorContainer = page.locator('.cm-editor').locator('..')
@@ -700,9 +305,8 @@ test.describe('Drag-and-drop media', () => {
   })
 
   test('dropping an image uploads and inserts a #media snippet', async ({ page }) => {
-    // Uses a fresh post so the inserted snippet doesn't dirty hello-world.
     const slug = 'dnd-upload-e2e'
-    await seedPost(slug, 'DnD Upload E2E')
+    await seedNote(slug, 'DnD Upload E2E')
     const filename = `e2e-drop-test-${Date.now()}.png`
     try {
       await openEditor(page, slug)
@@ -732,10 +336,10 @@ test.describe('Drag-and-drop media', () => {
       )
 
       const cmContent = page.locator('.cm-content')
-      await expect(cmContent).toContainText(`#media("/media/example/${filename}")`, { timeout: 10_000 })
+      await expect(cmContent).toContainText(`#media("/media/${SPACE}/${filename}")`, { timeout: 10_000 })
     } finally {
-      await deleteMedia(`example/${filename}`)
-      await deletePost(slug)
+      await deleteMedia(`${SPACE}/${filename}`)
+      await deleteNote(slug)
     }
   })
 })
@@ -756,7 +360,7 @@ test.describe('Snippet toolbar', () => {
   })
 
   test('toolbar renders format + structure + insert buttons', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await expect(page.getByTestId('toolbar-btn-bold')).toBeVisible()
@@ -767,9 +371,8 @@ test.describe('Snippet toolbar', () => {
   })
 
   test('clicking a toolbar button inserts its snippet', async ({ page }) => {
-    // Uses a fresh post so the inserted snippet doesn't dirty hello-world.
     const slug = 'toolbar-insert-e2e'
-    await seedPost(slug, 'Toolbar Insert E2E')
+    await seedNote(slug, 'Toolbar Insert E2E')
     try {
       await openEditor(page, slug)
       await expectEditorLoaded(page)
@@ -781,36 +384,35 @@ test.describe('Snippet toolbar', () => {
 
       await expect(editor).toContainText('#media(', { timeout: 5_000 })
     } finally {
-      await deletePost(slug)
+      await deleteNote(slug)
     }
   })
 })
 
 test.describe('Editor chrome', () => {
-  test('top bar shows path crumbs + Save; left rail has back/preview/outline', async ({ page }) => {
-    await openEditor(page, HELLO)
+  test('top bar shows path crumbs; left rail has back/preview/outline', async ({ page }) => {
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
-    await expect(page.getByTestId('top-bar-crumb-space')).toHaveText('example')
-    await expect(page.getByTestId('top-bar-crumb-slug')).toHaveText(HELLO)
+    await expect(page.getByTestId('top-bar-crumb-space')).toBeVisible()
+    await expect(page.getByTestId('top-bar-crumb-slug')).toHaveText(NOTE)
     await expect(page.getByTestId('left-rail-back')).toBeVisible()
     await expect(page.getByTestId('left-rail-preview')).toBeVisible()
     await expect(page.getByTestId('left-rail-rail')).toBeVisible()
-    await expect(page.getByTestId('tab-save-btn')).toBeVisible()
   })
 
-  test('settings tab exposes publishing / identity / danger sections', async ({ page }) => {
-    await openEditor(page, HELLO)
+  test('settings tab exposes identity and danger sections', async ({ page }) => {
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('tab-settings').click()
-    await expect(page.getByTestId('settings-nav-publishing')).toBeVisible()
     await expect(page.getByTestId('settings-nav-identity')).toBeVisible()
     await expect(page.getByTestId('settings-nav-danger')).toBeVisible()
+    await expect(page.getByTestId('settings-nav-publishing')).toHaveCount(0)
   })
 
   test('status bar shows cursor position and language', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     const statusBar = page.locator(STATUS_BAR)
@@ -820,18 +422,19 @@ test.describe('Editor chrome', () => {
   })
 
   test('outline rail toggles from the left rail', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
-    // Toggle the outline rail on; the OutlinePanel surfaces the post's headings.
+    // The rail's outline section lists the note's headings.
     await page.getByTestId('left-rail-rail').click()
-    await expect(page.getByText('What is Sakka?').first()).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('meta-section-outline').getByText('What is in a note').first()).toBeVisible({ timeout: 5_000 })
 
     await page.getByTestId('left-rail-rail').click()
+    await expect(page.getByTestId('meta-section-outline')).toHaveCount(0)
   })
 
   test('preview focus mode hides the editor', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-preview').click()
@@ -845,7 +448,7 @@ test.describe('Editor chrome', () => {
   })
 
   test('split preview has a drag handle', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-preview').click()
@@ -857,7 +460,7 @@ test.describe('Editor chrome', () => {
   })
 
   test('split lock hides the drag handle', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-preview').click()
@@ -875,7 +478,7 @@ test.describe('Editor chrome', () => {
 
 test.describe('Quick settings popover', () => {
   test('opens from the left rail prefs button showing the six controls', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-prefs').click()
@@ -893,7 +496,7 @@ test.describe('Quick settings popover', () => {
   })
 
   test('word-wrap toggle in the popover persists to the API', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-prefs').click()
@@ -916,7 +519,7 @@ test.describe('Quick settings popover', () => {
   })
 
   test('"All editor settings" link navigates to /settings/editor with the Editor section visible', async ({ page }) => {
-    await openEditor(page, HELLO)
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-prefs').click()
@@ -935,27 +538,30 @@ test.describe('Quick settings popover', () => {
 })
 
 test.describe('Editor metadata display', () => {
-  test('post head shows the creation dateline', async ({ page }) => {
-    await openEditor(page, HELLO)
+  test('note head shows the word count and edit time', async ({ page }) => {
+    await openEditor(page, NOTE)
     await expectEditorLoaded(page)
 
-    // ManuscriptHead renders a dateline (date, word count, status).
-    await expect(page.getByTestId('head-dateline')).toBeVisible()
-    await expect(page.getByTestId('head-dateline')).toContainText('words')
+    await expect(page.getByTestId('notehead-meta')).toBeVisible()
+    await expect(page.getByTestId('notehead-meta')).toContainText('words')
   })
 
   test('status bar shows a relative save time after saving', async ({ page }) => {
     const slug = 'meta-savetime-e2e'
-    await seedPost(slug, 'Meta SaveTime E2E')
+    await seedNote(slug, 'Meta SaveTime E2E')
     try {
+      await saveOnlyOnCtrlS(page)
       await openEditor(page, slug)
       await expectEditorLoaded(page)
 
-      await setTitle(page, 'Save Time Test Modified')
+      const editor = page.locator('.cm-content')
+      await editor.click()
+      await page.keyboard.press('Control+End')
+      await editor.pressSequentially(' edit', { delay: 10 })
       await page.keyboard.press('Control+s')
       await expect(page.locator(STATUS_BAR).getByText(/Saved just now/)).toBeVisible({ timeout: 10_000 })
     } finally {
-      await deletePost(slug)
+      await deleteNote(slug)
     }
   })
 })

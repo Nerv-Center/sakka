@@ -1,0 +1,498 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ResolvedPost",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/PostDocumentState"
+        },
+        "kind": {
+          "type": "string",
+          "const": "record"
+        }
+      },
+      "required": [
+        "kind",
+        "document"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/DocumentDraft"
+        },
+        "kind": {
+          "type": "string",
+          "const": "file"
+        },
+        "location": {
+          "$ref": "#/$defs/PostLocation"
+        },
+        "sourceHash": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/PostStatus"
+        }
+      },
+      "required": [
+        "kind",
+        "location",
+        "document",
+        "sourceHash",
+        "status"
+      ]
+    }
+  ],
+  "$defs": {
+    "BindingResolution": {
+      "description": "A restored binding can keep data without a resolved connection.",
+      "oneOf": [
+        {
+          "description": "The binding's connection is resolved in the current space.",
+          "type": "string",
+          "const": "linked"
+        },
+        {
+          "description": "The connection is not resolved in the current space, as after a restore\nfrom an export; the captured data is kept.",
+          "type": "string",
+          "const": "unresolved"
+        }
+      ]
+    },
+    "DocumentDraft": {
+      "description": "One coherent body, metadata and captured-data revision.",
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "Exact raw Typst body.",
+          "type": "string"
+        },
+        "frontmatter": {
+          "description": "Original frontmatter used as the update base.",
+          "$ref": "#/$defs/DraftFrontmatter"
+        },
+        "metadata": {
+          "description": "Editable semantic fields derived from the prefix.",
+          "$ref": "#/$defs/PostEditableMetadata"
+        },
+        "tableSources": {
+          "description": "Bindings captured in this same source revision.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableBindingV1"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "frontmatter",
+        "metadata",
+        "body",
+        "tableSources"
+      ]
+    },
+    "DraftFrontmatter": {
+      "description": "Exact prefix and body separator used as an update base.",
+      "type": "object",
+      "properties": {
+        "bodySeparator": {
+          "description": "Exactly one delimiter EOL; additional newlines belong to the body.",
+          "type": "string"
+        },
+        "raw": {
+          "description": "Exact original prefix through the closing delimiter.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "raw",
+        "bodySeparator"
+      ]
+    },
+    "LiveInfo": {
+      "type": "object",
+      "properties": {
+        "publishedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "publishedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "publishedAt",
+        "publishedBy"
+      ]
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "PostDocumentState": {
+      "type": "object",
+      "properties": {
+        "addressFollowsTitle": {
+          "type": "boolean"
+        },
+        "document": {
+          "$ref": "#/$defs/DocumentDraft"
+        },
+        "draftRevision": {
+          "type": "string"
+        },
+        "liveVersion": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "location": {
+          "$ref": "#/$defs/PostLocation"
+        },
+        "postId": {
+          "type": "string"
+        },
+        "publishedRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PostSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PostStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "postId",
+        "location",
+        "draftRevision",
+        "publishedRevision",
+        "document",
+        "schedule",
+        "status",
+        "liveVersion",
+        "addressFollowsTitle"
+      ]
+    },
+    "PostEditableMetadata": {
+      "description": "Editable semantic fields matching the browser contract.",
+      "type": "object",
+      "properties": {
+        "byline": {
+          "description": "Authored public credit.",
+          "type": "string"
+        },
+        "cover": {
+          "description": "Optional cover image filename.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date": {
+          "description": "Authored date string.",
+          "type": "string"
+        },
+        "draft": {
+          "description": "Whether this revision is an unpublished draft.",
+          "type": "boolean"
+        },
+        "license": {
+          "description": "Optional authored content license.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parentCategory": {
+          "description": "Optional parent category.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parentSlug": {
+          "description": "Optional parent slug, including the legacy parent alias.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publishAt": {
+          "description": "Optional scheduled publication timestamp.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sticky": {
+          "description": "Whether the post is pinned in listings.",
+          "type": "boolean"
+        },
+        "summary": {
+          "description": "Authored summary; an absent stored value reads as empty.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "Authored tags.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "description": "Literal authored display title.",
+          "type": "string"
+        },
+        "visibility": {
+          "description": "Public, unlisted or private; stored unknown values read as private.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "tags",
+        "summary",
+        "byline",
+        "draft",
+        "date",
+        "publishAt",
+        "visibility",
+        "sticky",
+        "parentCategory",
+        "parentSlug",
+        "license",
+        "cover"
+      ]
+    },
+    "PostLocation": {
+      "description": "Captured content location; a document UUID is independent of this route.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "space",
+        "category",
+        "slug"
+      ]
+    },
+    "PostSchedule": {
+      "type": "object",
+      "properties": {
+        "dueAt": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "savedRevision": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/PostScheduleState"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "savedRevision",
+        "dueAt",
+        "state",
+        "operationId"
+      ]
+    },
+    "PostScheduleState": {
+      "type": "string",
+      "enum": [
+        "waiting",
+        "blocked",
+        "cancelled",
+        "admitted"
+      ]
+    },
+    "PostState": {
+      "type": "string",
+      "enum": [
+        "published",
+        "draft",
+        "scheduled"
+      ]
+    },
+    "PostStatus": {
+      "type": "object",
+      "properties": {
+        "draftDiffers": {
+          "type": "boolean"
+        },
+        "draftSavedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "liveChanged": {
+          "type": "boolean"
+        },
+        "scheduledFor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/PostState"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "scheduledFor",
+        "draftDiffers",
+        "liveChanged",
+        "live",
+        "draftSavedAt"
+      ]
+    },
+    "TableBindingV1": {
+      "description": "Binding IDs identify resources; they never authorize access.",
+      "type": "object",
+      "properties": {
+        "connectionId": {
+          "description": "Connection UUID; never an authorization token.",
+          "type": "string"
+        },
+        "connectionRevision": {
+          "description": "Canonical decimal i64 revision string.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Canonical lowercase hyphenated UUID.",
+          "type": "string"
+        },
+        "resolution": {
+          "description": "Whether the old connection has been resolved in the current space.",
+          "$ref": "#/$defs/BindingResolution"
+        },
+        "snapshot": {
+          "description": "Immutable data captured with this binding.",
+          "$ref": "#/$defs/TableSnapshotV1"
+        },
+        "version": {
+          "description": "Binding format version; only 1 is accepted.",
+          "type": "integer",
+          "const": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "id",
+        "connectionId",
+        "connectionRevision",
+        "resolution",
+        "snapshot"
+      ]
+    },
+    "TableSnapshotV1": {
+      "description": "Captured data owned by one source revision.",
+      "type": "object",
+      "properties": {
+        "csvUtf8": {
+          "description": "Exact canonical CSV UTF-8 bytes as a string.",
+          "type": "string"
+        },
+        "fetchedAt": {
+          "description": "Original RFC3339 UTC capture timestamp.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Canonical lowercase hyphenated UUID.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Lowercase SHA-256 of the canonical CSV bytes.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "csvUtf8",
+        "sha256",
+        "fetchedAt"
+      ]
+    }
+  }
+}

@@ -448,16 +448,13 @@ fn confined_blender_renders_factory_scene_and_jail_still_denies_outside() {
         .expect("ruleset build must succeed when landlock is available");
     let mut child = cmd.spawn().expect("confined blender must spawn");
     use wait_timeout::ChildExt;
-    let status = match child
+    let Some(status) = child
         .wait_timeout(std::time::Duration::from_secs(600))
         .unwrap()
-    {
-        Some(s) => s,
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("confined blender render timed out (jail too tight or machine too slow)");
-        }
+    else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("confined blender render timed out (jail too tight or machine too slow)");
     };
     // Capture the produced frame's size BEFORE cleanup.
     let frame_len: u64 = std::fs::read_dir(&outdir)
@@ -579,4 +576,33 @@ fn landlock_jail_denies_reads_outside_granted_dirs() {
             );
         }
     }
+}
+
+/// A failed landlock restriction reaches the parent as its errno; std's spawn
+/// carries only the raw OS error of a failed `pre_exec` hook.
+#[cfg(target_os = "linux")]
+#[test]
+fn os_error_finds_the_errno_in_a_nested_source() {
+    #[derive(Debug)]
+    struct Wrapped(io::Error);
+    impl std::fmt::Display for Wrapped {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("wrapped")
+        }
+    }
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    let error = os_error(&Wrapped(io::Error::from_raw_os_error(libc::E2BIG)));
+    assert_eq!(error.raw_os_error(), Some(libc::E2BIG));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn os_error_without_an_errno_is_einval() {
+    let error = os_error(&io::Error::other("no errno"));
+    assert_eq!(error.raw_os_error(), Some(libc::EINVAL));
 }

@@ -98,7 +98,7 @@ async fn cancelled_investigation_capture_retains_source_admission() {
     let body = serde_json::json!({
         "url":"/blogs/vault/general/secret/",
         "reason":"Report 817: inspect the reported private post",
-        "expires_at":chrono::Utc::now().timestamp()+3600,
+        "expires_at":sakka_content::dates::now_seconds()+3600,
     });
     let request = Request::builder()
         .method("POST")

@@ -1,43 +1,19 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
-import { readFile, writeFile } from 'node:fs/promises'
-import { extname, relative, resolve } from 'node:path'
-import type { AddressInfo } from 'node:net'
+import { writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import type { ManagedFixture } from './fixtures/visual-writing-editor'
 import type { DocumentDraft } from '../src/editor/visual/document-types'
+import { createDocumentStore, startFixtureServer, type DocumentStore } from './support/visual-writing'
+import { routePostPageApi } from './support/post-page'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
 type FixtureWindow = Window & { managedFixture: ManagedFixture }
-let server: Server, baseURL: string
+let server: Awaited<ReturnType<typeof startFixtureServer>>, baseURL: string, store: DocumentStore
 test.use({ channel: 'chromium' })
-test.beforeAll(async () => {
-  server = createServer(async (request, response) => {
-    try {
-      const path = resolve(output, '.' + new URL(request.url ?? '/', 'http://localhost').pathname)
-      if (relative(output, path).startsWith('..')) { response.writeHead(403).end(); return }
-      const bytes = await readFile(path)
-      response.writeHead(200, { 'Content-Type': ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }); response.end(bytes)
-    } catch { response.writeHead(404).end() }
-  })
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-})
-test.afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) })
-test.beforeEach(async ({ page }) => {
-  await page.route('**/api/**', async route => {
-    const url = new URL(route.request().url()), payload = route.request().postDataJSON()
-    if (url.pathname.endsWith('/preview-context')) { await route.fulfill({ json: { dependencyFingerprint: 'actual-fixture-context' } }); return }
-    if (url.pathname.endsWith('/preview')) { await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: '<!doctype html><p>Compiled article</p>', diagnostics: [] } }); return }
-    if (url.pathname.endsWith('/post-documents') && route.request().method() === 'POST') {
-      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: payload.category, slug: payload.slug }, draftRevision: '1', publishedRevision: null, document: payload.document, schedule: null } }); return
-    }
-    if (/\/post-documents\/[^/]+$/.test(url.pathname) && route.request().method() === 'PUT') {
-      await route.fulfill({ json: { postId: '22222222-2222-4222-8222-222222222222', location: { space: 'blog', category: 'journal', slug: 'a-story' }, draftRevision: '2', publishedRevision: null, document: payload.document, schedule: null } }); return
-    }
-    if (url.pathname.includes('/preferences')) { await route.fulfill({ json: { preferences: {} } }); return }
-    await route.fulfill({ json: [] })
-  })
-})
+test.beforeAll(async () => { server = await startFixtureServer(output); baseURL = server.baseURL })
+test.afterAll(async () => { await server.close() })
+test.beforeEach(async ({ page }) => { store = createDocumentStore(); await routePostPageApi(page, store) })
 test('real managed shell edits in both modes, shares undo and keeps source syntax and toolbar visible', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
@@ -59,20 +35,26 @@ test('real managed shell edits in both modes, shares undo and keeps source synta
   await page.screenshot({ path: resolve(output, 'managed-desktop-light.png') })
   expect(errors).toEqual([])
 })
-test('new articles remain local through typing and reload, then create once on Save', async ({ page }) => {
+test('untitled articles remain local through typing and reload, then create once on Save', async ({ page }) => {
   const creates: DocumentDraft[] = []
   page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/post-documents')) creates.push(request.postDataJSON().document) })
   await page.goto(`${baseURL}/visual-writing-editor.html`)
-  await page.getByRole('textbox', { name: 'Article title', exact: true }).fill('My recovered article')
   const body = page.getByRole('textbox', { name: 'Document body' }); await expect(body).toBeEditable(); await body.fill('A local paragraph')
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)).toBe('A local paragraph')
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device' })).toBeVisible()
+  // Past the automatic save delay: a post without a title is not sent.
+  await page.waitForTimeout(4_000)
   expect(creates).toEqual([])
-  await page.reload(); await expect(page.getByRole('textbox', { name: 'Article title', exact: true })).toHaveValue('My recovered article')
+  await page.reload(); await expect(body).toBeEditable(); await expect(body).toHaveText('A local paragraph')
+  await page.getByRole('textbox', { name: 'Article title', exact: true }).fill('My recovered article')
   await page.getByRole('button', { name: 'Save draft', exact: true }).click()
   await expect.poll(() => creates.length).toBe(1)
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.saved()?.postId)).toBeTruthy()
   expect(creates[0]?.body).toBe('A local paragraph')
+  expect(creates[0]?.metadata.title).toBe('My recovered article')
+  // Save draft took the change, so no automatic save follows it.
+  await page.waitForTimeout(4_000)
+  expect(creates).toHaveLength(1)
 })
 test('table dialog inserts a literal table and remains contained at phone width in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -89,7 +71,8 @@ test('table dialog inserts a literal table and remains contained at phone width 
   await page.screenshot({ path: resolve(output, 'managed-phone-dark.png') })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
-test('100 KiB visual typing stays immediate on desktop and at four times CPU throttling', async ({ page, browserName }) => {
+// Tagged @timing: scripts/_editor_browser.py runs these budgets after the other tests, with one worker.
+test('100 KiB visual typing stays immediate on desktop and at four times CPU throttling', { tag: '@timing' }, async ({ page, browserName }) => {
   test.setTimeout(120_000)
   const cdp = await page.context().newCDPSession(page)
   const results: { rate: number; bytes: number; samples: number[]; p95: number; sourceImmediate: boolean; browser: string }[] = []
@@ -124,6 +107,20 @@ test('100 KiB visual typing stays immediate on desktop and at four times CPU thr
   await writeFile(resolve(output, 'managed-input-latency.json'), JSON.stringify({ measuredAt: new Date().toISOString(), browserVersion: page.context().browser()?.version(), results }, null, 2))
   for (const result of results) { expect(result.sourceImmediate).toBe(true); expect(result.p95).toBeLessThanOrEqual(result.rate === 1 ? 50 : 100) }
 })
+test('the text box is read-only until the loading post can be edited', async ({ page }) => {
+  // The post stays in its loading state until the parser's worker script is served.
+  let serve!: () => void
+  const held = new Promise<void>(resolve => { serve = resolve })
+  await page.route('**/assets/syntax-worker-*.js', async route => { await held; await route.continue() })
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  await expect(body).toHaveAttribute('contenteditable', 'false')
+  await expect(body).not.toBeEditable()
+  await expect(body).not.toContainText('Hello world')
+  serve()
+  await expect(body).toContainText('Hello world')
+  await expect(body).toBeEditable()
+})
 test('native source IME commits before immediate Save and a mode switch followed by visual typing', async ({ page }) => {
   const updates: DocumentDraft[] = []
   page.on('request', request => { if (request.method() === 'PUT' && /\/post-documents\/[^/]+$/.test(new URL(request.url()).pathname)) updates.push(request.postDataJSON().document) })
@@ -142,7 +139,7 @@ test('native source IME commits before immediate Save and a mode switch followed
   await cdp.send('Input.insertText', { text: '日本' })
   await expect.poll(() => updates.length).toBe(1)
   expect(updates[0]!.body).toMatch(/^日本Hello/)
-  await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeVisible()
+  await expect(page.locator('.document-header').getByRole('status')).toHaveText('Saved')
   await source.click(); await page.keyboard.press('Control+Home')
   await cdp.send('Input.imeSetComposition', { text: '中文', selectionStart: 2, selectionEnd: 2 })
   await source.evaluate(element => element.addEventListener('compositionend', () => {
@@ -163,7 +160,7 @@ test('preview compile failure visibly retains the last successful whole-article 
   let fail = false
   await page.route('**/api/post-documents/*/preview', async route => {
     const payload = route.request().postDataJSON()
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: fail ? null : '<!doctype html><p>Last successful article</p>', diagnostics: fail ? [{ message: 'Unknown function', severity: 'error' }] : [] } })
+    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: fail ? null : '<!doctype html><p>Last successful article</p>', pageUrl: null, diagnostics: fail ? [{ message: 'Unknown function', severity: 'error' }] : [] } })
   })
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
@@ -202,8 +199,15 @@ test('visual table insertion uses the current paragraph caret with the real pars
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' }); await expect(body).toBeEditable()
   const before = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document.body)
-  await body.click(); await page.keyboard.press('Control+Home')
+  // Playwright acts a few milliseconds after a key press, before the page delivers the selectionchange
+  // for it, and ProseMirror acts on the caret it last read: an ArrowRight sent right after
+  // Control+Home moves from the clicked position past the opaque block at the end. Wait until the
+  // editor has read each caret move. Tiptap puts the editor on its root element for tests.
+  const caret = () => page.evaluate(() =>
+    document.querySelector<HTMLElement & { editor: { state: { selection: { head: number } } } }>('.ProseMirror')!.editor.state.selection.head)
+  await body.click(); await page.keyboard.press('Control+Home'); await expect.poll(caret).toBe(1)
   for (let index = 0; index < 6; index++) await page.keyboard.press('ArrowRight')
+  await expect.poll(caret).toBe(7)
   await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Table', exact: true }).click()
   await page.getByRole('button', { name: 'Insert table', exact: true }).click()
   await expect(page.getByRole('table', { name: 'Editable table data' })).toBeVisible()
@@ -240,39 +244,6 @@ test('uncertain deletion retries the captured request and leaves only after obse
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.backEvents())).toBe(1)
 })
 
-test('Versions starts with the newest source and scrolling loads older revisions without restoring the draft', async ({ page }) => {
-  const pages: (string | null)[] = [], previewBodies: string[] = []
-  await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
-  await expect(page.getByRole('textbox', { name: 'Document body' })).toBeEditable()
-  const current = await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)
-  const entries = Array.from({ length: 55 }, (_, index) => ({ revision: String(55 - index), createdAt: 1793090000 + index, createdBy: 7, sourceHash: 'hash', location: { space: 'blog', category: 'journal', slug: 'a-story' } }))
-  await page.route('**/api/post-documents/*/history?*', async route => {
-    const before = new URL(route.request().url()).searchParams.get('before'); pages.push(before)
-    await route.fulfill({ json: entries.filter(entry => !before || BigInt(entry.revision) < BigInt(before)).slice(0, 50) })
-  })
-  await page.route('**/api/post-documents/*/history/**', async route => {
-    const path = new URL(route.request().url()).pathname, revision = path.match(/\/history\/(\d+)/)![1]!
-    await route.fulfill({ json: path.endsWith('/document') ? { ...current, body: `Historical ${revision}` } : { ...entries.find(entry => entry.revision === revision)!, rawPost: `Exact Typst source ${revision}\r\n` } })
-  })
-  await page.route('**/api/post-documents/*/preview', async route => {
-    const payload = route.request().postDataJSON(); previewBodies.push(payload.document.body)
-    await route.fulfill({ json: { localRevision: payload.localRevision, dependencyKey: payload.dependencyKey, dependencyFingerprint: 'actual-fixture-context', html: `<!doctype html><p>${payload.document.body}</p>`, diagnostics: [] } })
-  })
-
-  await page.getByRole('button', { name: 'Versions', exact: true }).click()
-  await expect(page.getByLabel('Saved Typst source')).toContainText('Exact Typst source 55')
-  const list = page.getByRole('navigation', { name: 'Saved versions' })
-  await expect(list.getByRole('button')).toHaveCount(50)
-  await list.evaluate(element => { element.scrollTop = element.scrollHeight })
-  await expect(list.getByRole('button')).toHaveCount(55)
-  expect(pages).toEqual([null, '6'])
-  await list.getByRole('button', { name: /^Version 1 / }).click()
-  await expect(page.getByLabel('Saved Typst source')).toContainText('Exact Typst source 1')
-  await page.getByRole('button', { name: 'Preview', exact: true }).last().click()
-  await expect(page.frameLocator('iframe[title="Saved article preview"]').getByText('Historical 1')).toBeVisible()
-  expect(previewBodies.at(-1)).toBe('Historical 1')
-  expect(await page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()!.document)).toEqual(current)
-})
 test('unsupported visual insertion points report the rejection inside the open table dialog', async ({ page }) => {
   await page.goto(`${baseURL}/visual-writing-editor.html?existing`)
   const body = page.getByRole('textbox', { name: 'Document body' }); await expect(body).toBeEditable()
@@ -371,5 +342,93 @@ for (const example of [
   await waitForSyntax(page)
   await page.keyboard.insertText('X')
   await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)).toBe(example.expected)
+  expect(errors).toEqual([])
+})
+
+test('Divider in the middle item of a list ends the list there and draws a divider', async ({ page }) => {
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('- one\n- two\n- three')}`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  await expect(body).toBeEditable()
+  await body.locator('li', { hasText: 'two' }).click(); await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Divider', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)).toBe('- one\n- two\n\n#line(length: 100%)\n\n- three')
+  await expect(body.locator('hr')).toHaveCount(1)
+  await expect(body.locator('[data-source-opaque]')).toHaveCount(0)
+  await expect.poll(() => body.evaluate(element => [...element.children].map(child => child.tagName))).toEqual(['UL', 'UL', 'HR', 'UL'])
+  await expect(body).toBeEditable()
+})
+
+for (const [name, enter] of [['at the end of a paragraph', false], ['in the empty paragraph Enter opens at the end of the body', true]] as const) {
+  test(`Divider ${name} draws a divider, and text typed after it goes in a paragraph after it`, async ({ page }) => {
+    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+    await observeSyntaxReplies(page)
+    await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('First')}`)
+    const body = page.getByRole('textbox', { name: 'Document body' })
+    const source = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+    await expect(body).toBeEditable(); await waitForSyntax(page)
+    await body.locator('p', { hasText: 'First' }).click(); await page.keyboard.press('End')
+    if (enter) { await page.keyboard.press('Enter'); await waitForSyntax(page) }
+    await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Divider', exact: true }).click()
+    await waitForSyntax(page)
+    await page.keyboard.insertText('Next')
+    await expect.poll(source).toBe('First\n\n#line(length: 100%)\n\nNext')
+    await expect.poll(() => body.evaluate(element => [...element.children].map(child => child.tagName))).toEqual(['P', 'HR', 'P'])
+    await expect(body.locator('[data-source-opaque]')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+}
+
+test('Divider and Quote in a list made with the toolbar keep one blank line on each side', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+  await observeSyntaxReplies(page)
+  await page.goto(`${baseURL}/visual-writing-editor.html`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  const source = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+  await expect(body).toBeEditable(); await body.click()
+  // A toolbar block command is shown once its parse arrives; the writer types after that.
+  await page.getByRole('button', { name: 'Bulleted list', exact: true }).click(); await waitForSyntax(page)
+  await page.keyboard.insertText('one'); await page.keyboard.press('Enter')
+  await page.keyboard.insertText('two'); await page.keyboard.press('Enter')
+  await page.keyboard.insertText('three')
+  await expect.poll(source).toBe('- one\n- two\n- three')
+  await body.locator('li', { hasText: 'two' }).click(); await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Divider', exact: true }).click()
+  await expect.poll(source).toBe('- one\n- two\n\n#line(length: 100%)\n\n- three')
+  await body.locator('li', { hasText: 'three' }).click(); await page.keyboard.press('End'); await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Insert', exact: true }).click(); await page.getByRole('button', { name: 'Quote', exact: true }).click()
+  await waitForSyntax(page); await page.keyboard.insertText('said')
+  await expect.poll(source).toBe('- one\n- two\n\n#line(length: 100%)\n\n- three\n\n#quote[said]')
+  await expect(body.locator('[data-source-opaque]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('Backspace empties a post holding only a quote and leaves a plain paragraph', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('#quote[said]')}`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  const source = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+  await expect(body).toBeEditable()
+  await body.locator('blockquote').click(); await page.keyboard.press('End')
+  for (let left = 4; left > 0; left--) await page.keyboard.press('Backspace')
+  await expect.poll(source).toBe('#quote[]')
+  await expect(body.locator('blockquote')).toHaveCount(1)
+  await page.keyboard.press('Backspace')
+  await expect.poll(source).toBe('')
+  await expect(body.locator('blockquote')).toHaveCount(0)
+  await page.keyboard.insertText('x')
+  await expect.poll(source).toBe('x')
+  await expect(body.locator(':scope > p')).toHaveText(['x'])
+  expect(errors).toEqual([])
+})
+
+test('typing in a post whose body is one empty quote writes into the quote', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+  await page.goto(`${baseURL}/visual-writing-editor.html?existing&body=${encodeURIComponent('#quote[]')}`)
+  const body = page.getByRole('textbox', { name: 'Document body' })
+  const source = () => page.evaluate(() => (window as FixtureWindow).managedFixture.snapshot()?.document.body)
+  await expect(body).toBeEditable(); await expect(body.locator('blockquote')).toHaveCount(1)
+  await body.locator('blockquote').click(); await page.keyboard.type('said')
+  await expect.poll(source).toBe('#quote[said]')
+  await expect(body.locator('blockquote')).toHaveText('said')
   expect(errors).toEqual([])
 })

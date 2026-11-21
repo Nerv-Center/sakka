@@ -133,7 +133,7 @@ pub(crate) fn mint_job_refs(
 ) -> (String, Vec<JobOutput>) {
     let backend = media.backend.as_str();
     let media_filename = media.filename.as_str();
-    let expiry = (chrono::Utc::now().timestamp() + ttl_secs).max(0) as u64;
+    let expiry = (sakka_content::dates::now_seconds() + ttl_secs).max(0) as u64;
     let read_cap = create_media_cap(
         secret,
         backend,
@@ -179,7 +179,6 @@ pub(crate) fn mint_job_refs(
 /// `created_by` attributes the job to a Sakka user (per-user upload quota);
 /// `created_by_key` attributes it to a baitai submit key (per-key control-plane
 /// ceiling). Only the relevant one is set per caller; the other is `None`.
-#[allow(clippy::too_many_arguments)]
 pub async fn submit(
     state: &Arc<AppState>,
     media_row: &sakka_db::media::MediaRow,
@@ -209,7 +208,6 @@ pub async fn submit(
 /// Submit a manual encoding job with current administrator authority held at
 /// acceptance. The outer error denies a revoked actor; the inner error remains
 /// one per-file queue failure for the batch response.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn submit_admin(
     state: &Arc<AppState>,
     media_row: &sakka_db::media::MediaRow,
@@ -249,7 +247,6 @@ pub(crate) async fn submit_admin(
 /// Submit a control-plane job only while the exact submit key remains active.
 /// A revoked key is an outer 401; queue or hub errors retain their existing
 /// inner per-request error behavior.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn submit_key(
     state: &Arc<AppState>,
     media_row: &sakka_db::media::MediaRow,
@@ -319,7 +316,6 @@ async fn prepare_source(
     current_source_version(state, media_row).await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn submit_prepared(
     state: &Arc<AppState>,
     media_row: &sakka_db::media::MediaRow,

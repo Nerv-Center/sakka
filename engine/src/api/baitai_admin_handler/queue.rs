@@ -146,7 +146,7 @@ pub async fn list_jobs(
             }
         })
         .collect();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let encoder_online = sakka_db::api_tokens::latest_used_at_for_scope(&state.pool, "baitai")
         .await?
         .is_some_and(|ts| now - ts <= ENCODER_ONLINE_WINDOW_SECS);

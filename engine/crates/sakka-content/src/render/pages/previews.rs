@@ -43,7 +43,7 @@ pub(super) fn card_preview_sample_sb() -> serde_json::Value {
 /// the source rather than leaning on CSP alone.
 pub(super) fn neutralize_style_close(css: &str) -> std::borrow::Cow<'_, str> {
     static STYLE_CLOSE_RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)</(style)").unwrap());
+        LazyLock::new(|| Regex::new(r"(?i)</(style)").expect("style close pattern is valid"));
     STYLE_CLOSE_RE.replace_all(css, r"\3c/$1")
 }
 

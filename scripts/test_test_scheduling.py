@@ -125,7 +125,7 @@ class TestScheduling(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="sakka-test-scheduling-") as directory:
             fixture = Path(directory)
             (fixture / "scripts").mkdir()
-            for name in ("_tests.py", "_test_workers.py"):
+            for name in ("_tests.py", "_test_workers.py", "_editor_browser.py", "_editor_syntax.py"):
                 shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
             (fixture / "src").mkdir()
             (fixture / "examples").mkdir()

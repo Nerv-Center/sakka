@@ -39,9 +39,14 @@ async fn publication_status_is_404_when_hidden_or_missing_and_403_when_readable(
         pool,
         actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "general".into(),
-            slug: "status".into(),
+            slug: Some("status".into()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document,

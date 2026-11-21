@@ -30,9 +30,14 @@ async fn fixture(
         &state.pool,
         actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "general".into(),
-            slug: "retained".into(),
+            slug: Some("retained".into()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document,
@@ -158,7 +163,7 @@ async fn retained_managed_source_and_bundle_exports_are_owner_scoped_after_delet
 }
 
 #[tokio::test]
-async fn managed_trash_purge_uses_exact_id_and_never_removes_external_source() {
+async fn managed_trash_purge_uses_exact_id_and_removes_known_source() {
     let (tmp, state, token, doc) = fixture(true).await;
     let router = crate::api::router(state.clone());
     let uri = format!(
@@ -178,14 +183,9 @@ async fn managed_trash_purge_uses_exact_id_and_never_removes_external_source() {
     std::fs::write(&source, RAW).unwrap();
     assert_eq!(
         router.clone().oneshot(delete()).await.unwrap().status(),
-        StatusCode::CONFLICT
-    );
-    assert_eq!(std::fs::read_to_string(&source).unwrap(), RAW);
-    std::fs::remove_file(&source).unwrap();
-    assert_eq!(
-        router.clone().oneshot(delete()).await.unwrap().status(),
         StatusCode::OK
     );
+    assert!(!source.exists());
     let list = router
         .oneshot(get_request("/trash", Some(&token)))
         .await
@@ -216,9 +216,14 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
         &state.pool,
         actor.grant(),
         sakka_db::post_documents::CreateDocumentRequest {
+            mode: sakka_db::post_documents::SaveMode {
+                kind: sakka_db::post_documents::SaveKind::Explicit,
+                edit_session: None,
+            },
             space: "news".into(),
             category: "general".into(),
-            slug: "never-published".into(),
+            slug: Some("never-published".into()),
+            title_slug: None,
             request_id: uuid::Uuid::new_v4().to_string(),
             draft_session_id: uuid::Uuid::new_v4().to_string(),
             document,
@@ -299,4 +304,24 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
     let rows: serde_json::Value =
         serde_json::from_slice(&to_bytes(retained.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(rows, serde_json::json!([]));
+}
+#[tokio::test]
+async fn retained_trash_prints_deleted_at_as_utc_seconds() {
+    let (_tmp, state, token, doc) = fixture(true).await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE post_document_heads SET deleted_at=1000 WHERE post_id=$1",
+    ))
+    .bind(&doc.post_id)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let response = crate::api::router(state)
+        .oneshot(get_request("/trash", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let list: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(list[0]["deleted_at"], "1970-01-01T00:16:40Z");
 }

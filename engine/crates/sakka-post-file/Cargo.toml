@@ -1,0 +1,20 @@
+[package]
+name = "sakka-post-file"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+wasm = ["dep:wasm-bindgen"]
+
+[dependencies]
+sakka-source = { path = "../sakka-source" }
+serde_json = { workspace = true }
+wasm-bindgen = { version = "=0.2.126", optional = true }

@@ -1,0 +1,186 @@
+// Media library, upload and storage backend API calls.
+import { Type } from '@sinclair/typebox'
+import { API_BASE, request } from './http-request'
+import { removeToken } from '@/utils/auth'
+import { downloadBlob } from '@/utils/download'
+import { validateResponse } from './validate'
+import {
+  DeletedName as DeletedNameSchema,
+  MediaEntry as MediaEntrySchema,
+  SpaceMediaEntry as SpaceMediaEntrySchema,
+  AdminMediaEntry as AdminMediaEntrySchema,
+  MediaUsage as MediaUsageSchema,
+  BulkDeleteResponse as BulkDeleteResponseSchema,
+  MoveMediaResponse as MoveMediaResponseSchema,
+  BulkMoveResponse as BulkMoveResponseSchema,
+  SetVisibilityResponse as SetVisibilityResponseSchema,
+  MigrateResponse as MigrateResponseSchema,
+  MediaConfigResponse as MediaConfigResponseSchema,
+} from './generated'
+import type {
+  MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage,
+  MediaConfigResponse, UpsertBackendConfig, DeleteBackendRequest, ApiError,
+} from './types'
+
+const e = encodeURIComponent
+
+// --- Media ---
+
+export function listMedia(): Promise<MediaEntry[]> {
+  return request('/media', {}, Type.Array(MediaEntrySchema))
+}
+
+/** Per-space media, readable-scoped (contributor-facing counterpart to admin media). */
+export function listSpaceMedia(space: string): Promise<SpaceMediaEntry[]> {
+  return request(`/spaces/${e(space)}/media`, {}, Type.Array(SpaceMediaEntrySchema))
+}
+
+export function listMediaBackends(): Promise<string[]> {
+  return request('/media/backends', {}, Type.Array(Type.String()))
+}
+
+export async function uploadMedia(
+  files: FileList,
+  space?: string,
+  backend?: string,
+): Promise<MediaEntry[]> {
+  const formData = new FormData()
+  if (space) {
+    formData.append('space', space)
+  }
+  if (backend) {
+    formData.append('backend', backend)
+  }
+  for (const file of files) {
+    formData.append('files', file)
+  }
+
+  const res = await fetch(`${API_BASE}/media`, {
+    method: 'POST',
+    credentials: 'include',
+    body: formData,
+  })
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      removeToken()
+      throw new Error('Your session has ended. Sign in again.')
+    }
+
+    const body: ApiError = await res.json().catch(() => ({
+      error: `HTTP ${res.status}`,
+    }))
+    throw new Error(body.error)
+  }
+
+  const json = await res.json()
+  return validateResponse<MediaEntry[]>(Type.Array(MediaEntrySchema), json, '/media')
+}
+
+export function deleteMedia(
+  filename: string,
+): Promise<{ deleted: string }> {
+  return request(`/media/${e(filename)}`, {
+    method: 'DELETE',
+  }, DeletedNameSchema)
+}
+
+export function listAdminMedia(space?: string, backend?: string, filters?: { post?: string }): Promise<AdminMediaEntry[]> {
+  const params = new URLSearchParams({ limit: '500' })
+  if (space) params.set('space', space)
+  if (backend) params.set('backend', backend)
+  if (filters?.post) params.set('post', filters.post)
+  return request(`/admin/media?${params}`, {}, Type.Array(AdminMediaEntrySchema))
+}
+
+export function getMediaUsage(filename: string): Promise<MediaUsage[]> {
+  return request(`/admin/media/usage/${e(filename)}`, {}, Type.Array(MediaUsageSchema))
+}
+
+export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[]; failed: { filename: string; error: string }[] }> {
+  return request('/admin/media/bulk-delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames }),
+  }, BulkDeleteResponseSchema)
+}
+
+export async function downloadMediaZip(filenames: string[]): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/media/download-zip`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Could not download the file. Try again.' }))
+    throw new Error(err.error || 'Could not download the file. Try again.')
+  }
+  downloadBlob(await res.blob(), 'media.zip')
+}
+
+export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry }> {
+  return request('/admin/media/move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to }),
+  }, MoveMediaResponseSchema)
+}
+
+// db_sync_error is `Option<String>`, which schemars models as optional AND
+// nullable (the field's absence and an explicit `null` are indistinguishable
+// in the generated contract) - widened here to match.
+export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[]; db_sync_error?: string | null }> {
+  return request('/admin/media/bulk-move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames, target_space: targetSpace }),
+  }, BulkMoveResponseSchema)
+}
+
+export function setMediaVisibility(
+  path: string,
+  isPrivate: boolean,
+): Promise<{ is_private: boolean }> {
+  // Encode each segment individually so slash separators are preserved.
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/')
+  return request(`/media/visibility/${encodedPath}`, {
+    method: 'PUT',
+    body: JSON.stringify({ is_private: isPrivate }),
+  }, SetVisibilityResponseSchema)
+}
+
+// total_bytes is `Option<i64>` - same optional+nullable widening as db_sync_error above.
+export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[]; total_bytes?: number | null }> {
+  return request('/admin/media/migrate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source,
+      destination,
+      filenames: options?.filenames ?? [],
+      delete_source: options?.deleteSource ?? false,
+      dry_run: options?.dryRun ?? false,
+    }),
+  }, MigrateResponseSchema)
+}
+
+// --- Media Config ---
+
+export function getMediaConfig(): Promise<MediaConfigResponse> {
+  return request('/media/config', {}, MediaConfigResponseSchema)
+}
+
+export function upsertBackendConfig(data: UpsertBackendConfig): Promise<MediaConfigResponse> {
+  return request('/media/config', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  }, MediaConfigResponseSchema)
+}
+
+export function deleteBackendConfig(data: DeleteBackendRequest): Promise<MediaConfigResponse> {
+  return request('/media/config', {
+    method: 'DELETE',
+    body: JSON.stringify(data),
+  }, MediaConfigResponseSchema)
+}

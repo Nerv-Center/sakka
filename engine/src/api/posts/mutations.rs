@@ -1,6 +1,7 @@
 //! Authenticated post creation and editing, including parent validation and indexing.
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
+use sakka_content::content::source_envelope::SourceEnvelope;
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     if sakka_content::publication_date::parse(value).is_none() {
@@ -104,7 +105,7 @@ pub async fn create(
             _ => slug::slugify(&payload.title),
         };
         validate_slug(&slug)?;
-        managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
+        managed::require_free_address(&state, &space, &category, &slug).await?;
 
         let cat_dir = state
             .project_dir
@@ -141,7 +142,7 @@ pub async fn create(
         let today = payload
             .date
             .clone()
-            .unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+            .unwrap_or_else(sakka_content::dates::local_today);
         validate_publication_date(&today)?;
         let tags = payload.tags.unwrap_or_default();
         let draft = payload.draft.unwrap_or(true);
@@ -230,34 +231,13 @@ pub async fn create(
         .await?;
         operation.finish(tx.commit().await).await?;
 
-        // Record this user as a contributor for the newly-created post.
-        if auth_user.id != 0 {
-            let host = state.instance_host.as_deref().unwrap_or("");
-            let identity = crate::api::local_identity(&auth_user.username, host);
-            if let Err(e) = sakka_db::post_contributors::record_edit(
-                &state.pool,
-                &space,
-                &category,
-                &slug,
-                &identity,
-                Some(auth_user.id),
-                Some(&auth_user.username),
-                chrono::Utc::now().timestamp(),
-            )
-            .await
-            {
-                eprintln!("post_contributors write failed (create): {}", e);
-            }
-        }
-
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
+        record_contributor_and_audit(
+            &state,
+            &auth_user,
+            &space,
+            &category,
+            &slug,
             sakka_db::audit::actions::POST_CREATE,
-            Some("post"),
-            Some(&format!("{}/{}/{}", space, category, slug)),
-            None,
-            None,
         )
         .await;
 
@@ -318,7 +298,25 @@ pub async fn update(
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
-        managed::require_legacy_write(&state, &auth_user, &space, &category, &slug).await?;
+        let record =
+            match managed::require_legacy_write(&state, &auth_user, &space, &category, &slug)
+                .await?
+            {
+                managed::LegacyTarget::File => None,
+                managed::LegacyTarget::Record {
+                    document,
+                    live: false,
+                } => {
+                    return super::record_edits::save_draft(
+                        &state, &auth_user, &headers, *document, &payload,
+                    )
+                    .await;
+                }
+                managed::LegacyTarget::Record {
+                    document,
+                    live: true,
+                } => Some(document),
+            };
 
         let author_id =
             sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
@@ -340,141 +338,36 @@ pub async fn update(
         }
 
         let raw = tokio::fs::read_to_string(&path).await?;
-        let (mut fm, mut body) = parse_frontmatter(&raw)?;
+        let envelope = if record.is_some() {
+            Some(
+                SourceEnvelope::parse(raw.clone())
+                    .map_err(sakka_db::post_documents::DocumentError::from)
+                    .map_err(managed::record_write_error)?,
+            )
+        } else {
+            None
+        };
+        let (mut fm, mut body) = match &envelope {
+            Some(envelope) => (
+                envelope
+                    .frontmatter()
+                    .map_err(sakka_db::post_documents::DocumentError::from)
+                    .map_err(managed::record_write_error)?,
+                envelope.body().to_owned(),
+            ),
+            None => parse_frontmatter(&raw)?,
+        };
         let was_publicly_readable = !fm.draft
             && fm.visibility.is_readable_without_grant()
             && !sakka_content::content::graph::is_future_publish_at(&fm);
 
-        let mut changes: Vec<&str> = Vec::new();
-
-        if let Some(ref title) = payload.title {
-            if *title != fm.title {
-                changes.push("title");
-            }
-            fm.title = title.clone();
+        let mut changes = apply_update(&mut fm, &mut body, &payload)?;
+        let new_slug = requested_slug(&payload, &slug)?;
+        if record.is_some() && new_slug != slug {
+            return Err(ApiError::conflict(
+                "Managed post requires the document editor",
+            ));
         }
-        if let Some(ref tags) = payload.tags {
-            if *tags != fm.tags {
-                changes.push("tags");
-            }
-            fm.tags = tags.clone();
-        }
-        if let Some(ref summary) = payload.summary {
-            if fm.summary.as_deref() != Some(summary) {
-                changes.push("summary");
-            }
-            fm.summary = Some(summary.clone());
-        }
-        if let Some(ref byline) = payload.byline {
-            let value = normalize_byline(Some(byline))?;
-            if value != fm.byline {
-                changes.push("byline");
-            }
-            fm.byline = value;
-        }
-        if let Some(draft) = payload.draft {
-            if draft != fm.draft {
-                if draft {
-                    changes.push("unpublish")
-                } else {
-                    changes.push("publish")
-                };
-            }
-            fm.draft = draft;
-        }
-        if let Some(ref new_body) = payload.body {
-            if *new_body != body {
-                changes.push("body");
-            }
-            body = new_body.clone();
-        }
-        if let Some(ref date) = payload.date {
-            if *date != fm.date {
-                validate_publication_date(date)?;
-                changes.push("date");
-            }
-            fm.date = date.clone();
-        }
-        if let Some(ref publish_at) = payload.publish_at {
-            let new_val = if publish_at.is_empty() {
-                None
-            } else {
-                Some(publish_at.clone())
-            };
-            if new_val != fm.publish_at {
-                if new_val.is_some() {
-                    changes.push("schedule")
-                } else {
-                    changes.push("unschedule")
-                };
-            }
-            fm.publish_at = new_val;
-        }
-        if let Some(ref requested) = payload.visibility {
-            let visibility = parse_requested_visibility(requested)?;
-            if visibility != fm.visibility {
-                changes.push("visibility");
-            }
-            fm.visibility = visibility;
-        }
-        if let Some(sticky) = payload.sticky {
-            if sticky != fm.sticky {
-                if sticky {
-                    changes.push("pin")
-                } else {
-                    changes.push("unpin")
-                };
-            }
-            fm.sticky = sticky;
-        }
-        let mut parent_changed = false;
-        if let Some(ref parent_category) = payload.parent_category {
-            let new_val = if parent_category.is_empty() {
-                None
-            } else {
-                Some(parent_category.clone())
-            };
-            if new_val != fm.parent_category {
-                parent_changed = true;
-            }
-            fm.parent_category = new_val;
-        }
-        if let Some(ref parent_slug) = payload.parent_slug {
-            let new_val = if parent_slug.is_empty() {
-                None
-            } else {
-                Some(parent_slug.clone())
-            };
-            if new_val != fm.parent_slug {
-                parent_changed = true;
-            }
-            fm.parent_slug = new_val;
-        }
-        if parent_changed {
-            changes.push("parent");
-        }
-
-        // Compute the would-be new slug BEFORE validating parent assignment, so
-        // that `validate_parent_assignment` compares the would-be final identity.
-        // Without this hoist, a request that renames `foo → bar` AND sets the
-        // parent to `bar` in the same payload would slip past the self-reference
-        // check (the check would compare new parent `bar` against the OLD slug
-        // `foo`).  The computation itself is pure — `slug::slugify` + a length /
-        // charset check — so moving it up has no FS or DB side effects.  The
-        // actual filesystem + DB rename still happens after content serialization
-        // below.
-        let new_slug = if let Some(ref req) = payload.slug {
-            let s = slug::slugify(req);
-            if s.is_empty() {
-                return Err(ApiError::bad_request(
-                    "Slug resolves to empty after sanitization",
-                ));
-            }
-            validate_slug(&s)?;
-            s
-        } else {
-            slug.clone()
-        };
 
         // Validate the new parent assignment when it changed.  Uses the same
         // helper as `create` — self-reference / parent-exists / cycle / mixed.
@@ -486,7 +379,7 @@ pub async fn update(
         // Pass `&new_slug` (not `&slug`) so the self-reference check sees the
         // would-be final slug — this catches "rename foo → bar AND set parent to
         // bar" as self-reference.
-        if parent_changed {
+        if changes.contains(&"parent") {
             validate_parent_assignment(
                 &state,
                 &space,
@@ -496,39 +389,6 @@ pub async fn update(
                 fm.parent_slug.as_deref(),
             )
             .await?;
-        }
-        if let Some(ref license) = payload.license {
-            let new_val = if license.is_empty() {
-                None
-            } else {
-                Some(license.clone())
-            };
-            if new_val != fm.license {
-                changes.push("license");
-            }
-            fm.license = new_val;
-        }
-        if let Some(ref cover) = payload.cover {
-            let new_val = if cover.is_empty() {
-                None
-            } else {
-                Some(cover.clone())
-            };
-            if new_val != fm.cover {
-                changes.push("cover");
-            }
-            fm.cover = new_val;
-        }
-
-        // Publishing clears stale publish_at — but not if a new schedule was
-        // explicitly set in the same request (draft → scheduled transition).
-        if payload.draft == Some(false)
-            && !fm.draft
-            && fm.publish_at.is_some()
-            && changes.contains(&"publish")
-            && !changes.contains(&"schedule")
-        {
-            fm.publish_at = None;
         }
         let loses_public_readability = was_publicly_readable
             && (fm.draft
@@ -541,7 +401,12 @@ pub async fn update(
             .and_then(|row| row.git_remote);
         let head_before =
             crate::api::posts::mirror_head::before(&state.project_dir, codename.as_deref()).await;
-        let content = serialize_post(&fm, &body)?;
+        let content = match &envelope {
+            Some(envelope) => super::record_edits::record_source(envelope, &fm, &body)?
+                .raw()
+                .to_owned(),
+            None => serialize_post(&fm, &body)?,
+        };
 
         // Slug rename — `new_slug` was computed above (hoisted to support the
         // parent-validation self-reference check).
@@ -580,6 +445,14 @@ pub async fn update(
             operation.move_path(&path, &new_path).await?;
             changes.push("slug");
             new_path
+        } else if record.is_some() {
+            let location = sakka_db::post_documents::PostLocation {
+                space: space.clone(),
+                category: category.clone(),
+                slug: slug.clone(),
+            };
+            managed::record_request_edit_in(&mut tx, &location, &content, &auth_user).await?;
+            path.clone()
         } else {
             sakka_db::posts::upsert_in(
                 &mut tx,
@@ -597,7 +470,7 @@ pub async fn update(
             sakka_db::posts::file_mtime_ms(&final_path)?,
         )
         .await?;
-        if loses_public_readability {
+        if record.is_none() && loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
         if is_publishing {
@@ -606,42 +479,20 @@ pub async fn update(
         }
         operation.finish(tx.commit().await).await?;
 
-        // Record this user as a contributor for the updated post.
-        // Use new_slug (post-rename) so the contributor row tracks where
-        // the post lives now, not where it lived before.
-        if auth_user.id != 0 {
-            let host = state.instance_host.as_deref().unwrap_or("");
-            let identity = crate::api::local_identity(&auth_user.username, host);
-            if let Err(e) = sakka_db::post_contributors::record_edit(
-                &state.pool,
-                &space,
-                &category,
-                &new_slug,
-                &identity,
-                Some(auth_user.id),
-                Some(&auth_user.username),
-                chrono::Utc::now().timestamp(),
-            )
-            .await
-            {
-                eprintln!("post_contributors write failed (update): {}", e);
-            }
-        }
-
         let audit_action = if is_publishing {
             sakka_db::audit::actions::POST_PUBLISH
         } else {
             sakka_db::audit::actions::POST_UPDATE
         };
-        let audit_id = format!("{}/{}/{}", space, category, new_slug);
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
+        // Use new_slug (post-rename) so the contributor row tracks where
+        // the post lives now, not where it lived before.
+        record_contributor_and_audit(
+            &state,
+            &auth_user,
+            &space,
+            &category,
+            &new_slug,
             audit_action,
-            Some("post"),
-            Some(&audit_id),
-            None,
-            None,
         )
         .await;
 
@@ -670,7 +521,8 @@ pub async fn update(
 
         // A legacy row has no trustworthy creation revision. Its first newly
         // committed edit becomes the lower history bound.
-        if let Some(codename) = codename.as_deref()
+        if record.is_none()
+            && let Some(codename) = codename.as_deref()
             && let Some(author_id) = author_id
         {
             let repo_rel = format!("{space}/{category}/{new_slug}.typ");
@@ -704,6 +556,224 @@ pub async fn update(
         Ok(Json(info))
     })
     .await
+}
+
+pub(super) async fn record_contributor_and_audit(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+    action: &'static str,
+) {
+    record_contributor(state, user, space, category, slug).await;
+    if let Err(error) = sakka_db::audit::log(
+        &state.pool,
+        Some(user.id).filter(|&id| id != 0),
+        action,
+        Some("post"),
+        Some(&format!("{space}/{category}/{slug}")),
+        None,
+        None,
+    )
+    .await
+    {
+        tracing::warn!(%error, space, category, slug, action, "post audit write failed");
+    }
+}
+
+pub(crate) async fn record_contributor(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) {
+    if user.id != 0 {
+        let identity = crate::api::local_identity(
+            &user.username,
+            state.instance_host.as_deref().unwrap_or(""),
+        );
+        if let Err(error) = sakka_db::post_contributors::record_edit(
+            &state.pool,
+            space,
+            category,
+            slug,
+            &identity,
+            Some(user.id),
+            Some(&user.username),
+            sakka_content::dates::now_seconds(),
+        )
+        .await
+        {
+            tracing::warn!(%error, space, category, slug, "post contributor write failed");
+        }
+    }
+}
+
+pub(super) fn apply_update(
+    fm: &mut Frontmatter,
+    body: &mut String,
+    payload: &UpdatePost,
+) -> Result<Vec<&'static str>, ApiError> {
+    let mut changes: Vec<&'static str> = Vec::new();
+
+    if let Some(ref title) = payload.title {
+        if *title != fm.title {
+            changes.push("title");
+        }
+        fm.title = title.clone();
+    }
+    if let Some(ref tags) = payload.tags {
+        if *tags != fm.tags {
+            changes.push("tags");
+        }
+        fm.tags = tags.clone();
+    }
+    if let Some(ref summary) = payload.summary {
+        if fm.summary.as_deref() != Some(summary) {
+            changes.push("summary");
+        }
+        fm.summary = Some(summary.clone());
+    }
+    if let Some(ref byline) = payload.byline {
+        let value = normalize_byline(Some(byline))?;
+        if value != fm.byline {
+            changes.push("byline");
+        }
+        fm.byline = value;
+    }
+    if let Some(draft) = payload.draft {
+        if draft != fm.draft {
+            if draft {
+                changes.push("unpublish");
+            } else {
+                changes.push("publish");
+            };
+        }
+        fm.draft = draft;
+    }
+    if let Some(ref new_body) = payload.body {
+        if *new_body != *body {
+            changes.push("body");
+        }
+        *body = new_body.clone();
+    }
+    if let Some(ref date) = payload.date {
+        if *date != fm.date {
+            validate_publication_date(date)?;
+            changes.push("date");
+        }
+        fm.date = date.clone();
+    }
+    if let Some(ref publish_at) = payload.publish_at {
+        let new_val = if publish_at.is_empty() {
+            None
+        } else {
+            Some(publish_at.clone())
+        };
+        if new_val != fm.publish_at {
+            if new_val.is_some() {
+                changes.push("schedule");
+            } else {
+                changes.push("unschedule");
+            };
+        }
+        fm.publish_at = new_val;
+    }
+    if let Some(ref requested) = payload.visibility {
+        let visibility = parse_requested_visibility(requested)?;
+        if visibility != fm.visibility {
+            changes.push("visibility");
+        }
+        fm.visibility = visibility;
+    }
+    if let Some(sticky) = payload.sticky {
+        if sticky != fm.sticky {
+            if sticky {
+                changes.push("pin");
+            } else {
+                changes.push("unpin");
+            };
+        }
+        fm.sticky = sticky;
+    }
+    let mut parent_changed = false;
+    if let Some(ref parent_category) = payload.parent_category {
+        let new_val = if parent_category.is_empty() {
+            None
+        } else {
+            Some(parent_category.clone())
+        };
+        if new_val != fm.parent_category {
+            parent_changed = true;
+        }
+        fm.parent_category = new_val;
+    }
+    if let Some(ref parent_slug) = payload.parent_slug {
+        let new_val = if parent_slug.is_empty() {
+            None
+        } else {
+            Some(parent_slug.clone())
+        };
+        if new_val != fm.parent_slug {
+            parent_changed = true;
+        }
+        fm.parent_slug = new_val;
+    }
+    if parent_changed {
+        changes.push("parent");
+    }
+
+    if let Some(ref license) = payload.license {
+        let new_val = if license.is_empty() {
+            None
+        } else {
+            Some(license.clone())
+        };
+        if new_val != fm.license {
+            changes.push("license");
+        }
+        fm.license = new_val;
+    }
+    if let Some(ref cover) = payload.cover {
+        let new_val = if cover.is_empty() {
+            None
+        } else {
+            Some(cover.clone())
+        };
+        if new_val != fm.cover {
+            changes.push("cover");
+        }
+        fm.cover = new_val;
+    }
+
+    // Publishing clears stale publish_at — but not if a new schedule was
+    // explicitly set in the same request (draft → scheduled transition).
+    if payload.draft == Some(false)
+        && !fm.draft
+        && fm.publish_at.is_some()
+        && changes.contains(&"publish")
+        && !changes.contains(&"schedule")
+    {
+        fm.publish_at = None;
+    }
+    Ok(changes)
+}
+
+pub(super) fn requested_slug(payload: &UpdatePost, current: &str) -> Result<String, ApiError> {
+    Ok(if let Some(ref req) = payload.slug {
+        let s = slug::slugify(req);
+        if s.is_empty() {
+            return Err(ApiError::bad_request(
+                "Slug resolves to empty after sanitization",
+            ));
+        }
+        validate_slug(&s)?;
+        s
+    } else {
+        current.to_owned()
+    })
 }
 
 fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {

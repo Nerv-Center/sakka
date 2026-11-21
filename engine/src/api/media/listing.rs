@@ -100,6 +100,13 @@ pub struct AdminMediaEntry {
     pub backend: String,
     pub backend_kind: sakka_media::BackendKind,
     pub is_private: bool,
+    pub used_in: MediaUseSummary,
+}
+
+#[derive(Serialize, schemars::JsonSchema, Default)]
+pub struct MediaUseSummary {
+    pub count: u32,
+    pub posts: Vec<MediaUsage>,
 }
 
 /// Default page size for paginated list endpoints.
@@ -190,6 +197,7 @@ pub struct AdminMediaQuery {
     pub uploader: Option<i64>,
     pub space: Option<String>,
     pub backend: Option<String>,
+    pub post: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -271,9 +279,13 @@ pub async fn list_admin(
     let mut scopes = std::collections::HashMap::new();
     let mut raw_offset = 0_i64;
     let mut visible_before_page = 0_i64;
+    let only = match &query.post {
+        Some(post) => Some(usage_scan::names_in_post(&state, &auth_user, post).await?),
+        None => None,
+    };
     // Apply the requested offset to visible rows. Filtering only after SQL's
     // LIMIT/OFFSET would leave pages short and hide later authorized files.
-    loop {
+    'listing: loop {
         let rows = sakka_db::media::list_filtered(
             &state.pool,
             query.uploader,
@@ -291,6 +303,12 @@ pub async fn list_admin(
             else {
                 continue;
             };
+            if only
+                .as_ref()
+                .is_some_and(|names| !names.contains(&r.filename))
+            {
+                continue;
+            }
             if visible_before_page < offset {
                 visible_before_page += 1;
                 continue;
@@ -325,9 +343,10 @@ pub async fn list_admin(
                     row.uploaded_by_name
                 },
                 is_private: effective_private,
+                used_in: MediaUseSummary::default(),
             });
             if entries.len() == limit as usize {
-                return Ok(Json(entries));
+                break 'listing;
             }
         }
         if batch_len < 500 {
@@ -336,6 +355,17 @@ pub async fn list_admin(
         raw_offset = raw_offset.saturating_add(batch_len as i64);
     }
 
+    if !entries.is_empty() {
+        let names: Vec<_> = entries.iter().map(|entry| entry.filename.clone()).collect();
+        let mut uses = usage_scan::usage_by_name(&state, &auth_user, &names).await?;
+        for entry in &mut entries {
+            let posts = uses.remove(&entry.filename).unwrap_or_default();
+            entry.used_in = MediaUseSummary {
+                count: posts.len() as u32,
+                posts: posts.into_iter().take(2).collect(),
+            };
+        }
+    }
     Ok(Json(entries))
 }
 

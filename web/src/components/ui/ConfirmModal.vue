@@ -6,6 +6,7 @@ withDefaults(defineProps<{
   title: string
   message: string
   confirmLabel?: string
+  cancelLabel?: string
   variant?: 'danger' | 'primary'
   loading?: boolean
 }>(), {
@@ -33,7 +34,7 @@ const { t } = useI18n()
         :disabled="loading"
         @click="emit('cancel')"
       >
-        {{ t('ui.confirmModal.cancel') }}
+        {{ cancelLabel || t('ui.confirmModal.cancel') }}
       </button>
       <button
         :class="variant === 'primary' ? 'btn-primary' : 'btn-danger'"

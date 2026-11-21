@@ -55,7 +55,6 @@ pub mod actions {
     pub const SPACE_CUSTOMIZATION_POLICY_UPDATE: &str = "space.customization_policy_update";
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn log(
     pool: &Pool,
     user_id: Option<i64>,
@@ -65,7 +64,7 @@ pub async fn log(
     detail: Option<&str>,
     ip_addr: Option<&str>,
 ) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
     let scope = visibility::scope_key(&mut tx, action, resource_type, resource_id, detail).await?;
     sqlx::query(crate::sq(
@@ -139,7 +138,7 @@ pub async fn list_for_resource(
 /// Delete audit log entries older than `retention_days` days.
 /// Returns the number of rows deleted.
 pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
-    let cutoff = chrono::Utc::now().timestamp() - (retention_days * 86400);
+    let cutoff = sakka_content::dates::now_seconds() - (retention_days * 86400);
     let result = sqlx::query(crate::sq("DELETE FROM audit_log WHERE created_at < $1"))
         .bind(cutoff)
         .execute(pool)
@@ -551,7 +550,7 @@ mod tests {
         let uid = make_user(&pool, "retention_test").await;
 
         // Insert entries with artificially old timestamps (91 days ago)
-        let old_ts = chrono::Utc::now().timestamp() - (91 * 86400);
+        let old_ts = sakka_content::dates::now_seconds() - (91 * 86400);
         sqlx::query(crate::sq(
             "INSERT INTO audit_log (user_id, action, created_at) VALUES ($1, $2, $3)",
         ))

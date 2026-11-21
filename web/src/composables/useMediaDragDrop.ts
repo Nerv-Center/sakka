@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import { uploadMedia } from '@/api/client'
+import { uploadMedia } from '@/api/media'
 import { classifyMedia } from '@/utils/mediaTypes'
 import type { EditorView } from '@codemirror/view'
 

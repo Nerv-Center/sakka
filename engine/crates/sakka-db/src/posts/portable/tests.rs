@@ -69,9 +69,14 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     .unwrap()
     .draft();
     let request = || CreateDocumentRequest {
+        mode: crate::post_documents::SaveMode {
+            kind: crate::post_documents::SaveKind::Explicit,
+            edit_session: None,
+        },
         space: "news".into(),
         category: "RÄKOR".into(),
-        slug: "ÅNGSTRÖM".into(),
+        slug: Some("ÅNGSTRÖM".into()),
+        title_slug: None,
         request_id: uuid::Uuid::new_v4().to_string(),
         draft_session_id: uuid::Uuid::new_v4().to_string(),
         document: document.clone(),
@@ -88,10 +93,10 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
 
     let mut alias = request();
     alias.category = "räkor".into();
-    alias.slug = "ångström".into();
+    alias.slug = Some("ångström".into());
     assert!(matches!(
         create_document(&pool, actor.grant(), alias).await,
-        Err(DocumentError::Conflict)
+        Err(DocumentError::AddressInUse)
     ));
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(
@@ -102,12 +107,10 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
         Some(first.post_id.as_str())
     );
     drop(conn);
-    move_document(
+    crate::test_support::move_record(
         &pool,
-        actor.grant(),
         &first.post_id,
-        "1",
-        PostLocation {
+        &PostLocation {
             space: "news".into(),
             category: "ÖVRIGT".into(),
             slug: "ÄNDRAD".into(),
@@ -133,7 +136,7 @@ async fn post_portable_keys_current_moves_and_reservations_reject_alias_claims()
     assert!(
         crate::posts::guard_category_in(&mut conn, "news", "räkor")
             .await
-            .is_err()
+            .is_ok()
     );
     assert!(
         crate::posts::guard_legacy_in(&mut conn, "news", "övrigt", "ändrad")

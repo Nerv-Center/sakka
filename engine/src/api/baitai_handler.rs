@@ -325,7 +325,7 @@ fn job_capability(
     let capability = validate_media_cap(
         state.share_secret.as_bytes(),
         token,
-        chrono::Utc::now().timestamp().max(0) as u64,
+        sakka_content::dates::now_seconds().max(0) as u64,
     )
     .map_err(|_| ApiError::forbidden("job media capability is invalid or expired"))?;
     if capability.backend != job.backend
@@ -379,7 +379,7 @@ async fn progress(
 ) -> Result<StatusCode, ApiError> {
     let token = request_claim_token(&headers)?;
     claimed_job(&state, id, tid, token).await?;
-    let pct = body.percent.min(100) as i64;
+    let pct = i64::from(body.percent.min(100));
     if !sakka_db::baitai_jobs::set_progress_claimed(&state.pool, id, tid, token, pct).await? {
         return Err(ApiError::forbidden("claim is no longer current"));
     }

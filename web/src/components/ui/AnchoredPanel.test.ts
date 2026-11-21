@@ -19,6 +19,12 @@ describe('AnchoredPanel', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(document.activeElement).toBe(w.get('button').element)
   })
+  it('keeps an inline panel next to its trigger, inside a modal dialog whose outside is inert', async () => {
+    const w = mount({ components: { AnchoredPanel }, template: '<div class="host"><AnchoredPanel label="More" inline><template #trigger>Open</template><button>First</button></AnchoredPanel></div>' }, { attachTo: document.body })
+    await w.get('button').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')!.parentElement).toBe(w.get('.host').element)
+  })
   it('dismisses on outside interaction and releases listeners after unmount', async () => {
     const w = mount(AnchoredPanel, { attachTo: document.body, props: { label: 'Actions' }, slots: { trigger: 'Open', default: '<button>First</button>' } })
     await w.get('button').trigger('click')
@@ -31,5 +37,17 @@ describe('AnchoredPanel', () => {
     w.unmount()
     window.dispatchEvent(new Event('resize'))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+  it('names a bare trigger by its own text and lines the panel up with its start', async () => {
+    const w = mount(AnchoredPanel, { attachTo: document.body, props: { label: 'Publication status', bare: true, align: 'start' }, slots: { trigger: 'Published', default: '<p>Live</p>' } })
+    const trigger = w.get('button')
+    expect(trigger.attributes('aria-label')).toBeUndefined()
+    expect(trigger.attributes('title')).toBe('Publication status')
+    trigger.element.getBoundingClientRect = () => ({ left: 120, right: 200, top: 10, bottom: 40, width: 80, height: 30, x: 120, y: 10, toJSON() {} })
+    await trigger.trigger('click')
+    await flushPromises()
+    const panel = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(panel.getAttribute('aria-label')).toBe('Publication status')
+    expect(panel.style.left).toBe('120px')
   })
 })

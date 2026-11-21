@@ -62,26 +62,105 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
-        for check in ('build-editor-syntax', 'build-web', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
-                      'build-amd64', 'build-arm64'):
+        for check in ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-browser',
+                      'test-editor-browser', 'build-amd64', 'build-arm64', 'build-sbom', 'test-engine-bins', 'test-engine-postgres-bins'):
             with self.subTest(check=check):
                 self.assertIn(check, required)
                 self.assertNotEqual('ignore', self.steps[check].get('failure'))
         self.assertFalse([rule for rule in self.steps['sign']['when'] if 'status' in rule])
 
     def test_tag_runs_checks_and_builds_in_one_stage(self):
-        self.assertEqual([{'build-editor-syntax'}, {'build-web'},
-                          {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64'},
-                          {'test-browser'}, {'sign'}, {'release'}, {'publish-image'}],
+        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'build-web'},
+                          {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web', 'test-editor-browser', 'build-amd64',
+                           'build-tinymist', 'build-arm64', 'build-sbom'},
+                          {'test-browser', 'test-engine-bins', 'test-engine-postgres-bins'},
+                          {'sign'}, {'release', 'publish-prebuilt'}, {'publish-image'}],
                          stages(self.config, 'tag'))
 
+    def test_only_the_upload_step_gets_the_package_token(self):
+        # The upload runs after every check and the token reaches no other step.
+        self.assertEqual([('sign', False)], dependencies(self.steps['publish-prebuilt']))
+        self.assertEqual([{'event': 'tag'}], self.steps['publish-prebuilt']['when'])
+        holders = [name for name, step in self.steps.items() if 'codeberg_package_token' in repr(step)]
+        self.assertEqual(['publish-prebuilt'], holders)
+        for name in ('build-tinymist', 'build-existing-tinymist'):
+            with self.subTest(step=name):
+                self.assertIn('python3 scripts/_prebuilt.py install tinymist-sakka dist/tinymist-sakka-linux-x86_64',
+                              self.steps[name]['commands'])
+        self.assertIn("python3 -W error -m unittest discover -s scripts -p 'test_prebuilt.py'",
+                      self.steps['test-engine']['commands'])
+
+    def test_tools_come_from_the_reuse_script_and_reach_the_upload(self):
+        # The two WASM steps run side by side, so each installs its own copy.
+        tools = {'build-editor-syntax': ['wasm-bindgen'], 'build-post-file': ['wasm-bindgen'], 'build-sbom': ['cargo-cyclonedx'],
+                 'audit-deps': ['cargo-deny', 'cargo-audit', 'cargo-vet']}
+        directories = {'build-post-file': 'target/tools/post-file'}
+        path = 'export PATH="$PWD/target/tools/bin:$PATH"'
+        for step, names in tools.items():
+            commands = self.steps[step]['commands']
+            directory = directories.get(step, 'target/tools/bin')
+            installs = [f'python3 scripts/_prebuilt.py install {name} {directory}/{name}' for name in names]
+            with self.subTest(step=step):
+                self.assertEqual(installs, [command for command in commands if '_prebuilt.py' in command])
+                self.assertFalse([command for command in commands if 'cargo install' in command
+                                  or command.startswith('sh scripts/cargo-') and 'install.sh' in command])
+                if step not in ('build-editor-syntax', 'build-post-file'):
+                    self.assertLess(commands.index(path), commands.index(installs[0]))
+        audit = self.steps['audit-deps']['commands']
+        # The tool's own lockfile audit also runs when cargo-vet was downloaded.
+        self.assertLess(audit.index('python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet'),
+                        audit.index('sh scripts/cargo-vet/audit.sh'))
+        self.assertIn('python3 scripts/_prebuilt.py publish dist/tinymist-sakka.json target/tools/bin/*.json',
+                      self.steps['publish-prebuilt']['commands'])
+
     def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'build-editor-syntax'}, {'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'}],
+        self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},
+                          {'test-engine-bins', 'test-engine-postgres-bins'}],
                          stages(self.config, 'push'))
 
-    def test_frontend_steps_wait_for_the_parser_assets(self):
-        for step in ('build-web', 'test-web'):
-            self.assertIn('build-editor-syntax', required_steps(self.steps, step))
+    def test_engine_binary_tests_run_after_the_rest_in_the_same_target_directory(self):
+        # The first part builds every test and runs all but the binaries' unit
+        # tests; the second runs those from the same build one stage later.
+        for first, second, scope in (('test-engine', 'test-engine-bins', 'engine'),
+                                     ('test-engine-postgres', 'test-engine-postgres-bins', 'postgres')):
+            with self.subTest(step=second):
+                self.assertIn(f'python3 scripts/_tests.py {scope} --no-bin-tests', self.steps[first]['commands'])
+                self.assertEqual(['python3 scripts/_tests.py ' + scope + ' --bin-tests'],
+                                 [command for command in self.steps[second]['commands'] if '_tests.py' in command])
+                self.assertEqual([(first, False)], dependencies(self.steps[second]))
+                self.assertEqual(self.steps[first]['when'], self.steps[second]['when'])
+                for name in ('CARGO_TARGET_DIR', 'SAKKA_TEST_DATABASE_URL'):
+                    self.assertEqual(self.steps[first].get('environment', {}).get(name),
+                                     self.steps[second].get('environment', {}).get(name))
+
+    def test_frontend_steps_wait_for_both_wasm_modules(self):
+        for step in ('build-web', 'test-web', 'test-editor-browser'):
+            with self.subTest(step=step):
+                self.assertLessEqual({'build-editor-syntax', 'build-post-file'}, required_steps(self.steps, step))
+
+    def test_the_wasm_modules_build_side_by_side_without_sharing_a_directory(self):
+        # In one Cargo target directory each step waits for the other's build
+        # lock, and two installs of wasm-bindgen write the same file and record.
+        parser, post_file = self.steps['build-editor-syntax'], self.steps['build-post-file']
+        self.assertEqual(([], []), (dependencies(parser), dependencies(post_file)))
+        self.assertIn('SAKKA_WASM_BINDGEN=target/tools/bin/wasm-bindgen python3 scripts/_editor_syntax.py parser', parser['commands'])
+        self.assertIn('SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file',
+                      post_file['commands'])
+        self.assertNotIn('CARGO_TARGET_DIR', parser.get('environment', {}))
+        directory = post_file['environment']['CARGO_TARGET_DIR'].rstrip('/')
+        # Not the default directory, and not a directory either module's assets are written to.
+        self.assertNotIn(directory, {'target', 'target/editor-syntax', 'target/post-file'})
+
+    def test_tags_run_the_editor_browser_specs_on_built_dependencies(self):
+        # The step uses build-web's node_modules; test-web installs into the
+        # same directory in the same stage. Time budgets would measure the
+        # runner's load from the release builds, so the @timing tests stay local.
+        step = self.steps['test-editor-browser']
+        self.assertEqual([{'event': 'tag'}], step['when'])
+        self.assertIn('build-web', required_steps(self.steps, 'test-editor-browser'))
+        self.assertEqual(['python3 ../scripts/_tests.py editor-browser --no-timing'],
+                         [command for command in step['commands'] if '_tests.py' in command])
+        self.assertFalse([command for command in step['commands'] if 'pnpm install' in command])
 
     def test_binaries_embed_a_finished_frontend(self):
         for build in ('build-amd64', 'build-arm64'):
@@ -89,6 +168,15 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertIn('pnpm run build', self.steps['build-web']['commands'])
         self.assertEqual(['if [ "$CI_PIPELINE_EVENT" != tag ]; then pnpm run build; fi'],
                          [command for command in self.steps['test-web']['commands'] if 'pnpm run build' in command])
+
+    def test_release_builds_compile_only_the_shipped_package(self):
+        # The release ships the sakka binary; the workspace also holds the
+        # baitai and baitai-hub binaries.
+        for build in ('build-amd64', 'build-arm64'):
+            with self.subTest(step=build):
+                commands = [command for command in self.steps[build]['commands'] if command.startswith('cargo build')]
+                self.assertEqual(1, len(commands))
+                self.assertIn(' -p sakka ', commands[0])
 
     def test_release_builds_do_not_share_a_cargo_target_directory(self):
         outputs = {'build-amd64': 'release/sakka dist/sakka-linux-x86_64',
@@ -100,6 +188,33 @@ class ReleaseOrderTests(unittest.TestCase):
             self.assertIn(f'cp {directory}/{output}', self.steps[build]['commands'])
         self.assertEqual(2, len(directories))
         self.assertNotIn('target', directories)
+        self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
+
+    def test_sbom_describes_the_amd64_build_without_delaying_it(self):
+        build = self.steps['build-amd64']['commands']
+        self.assertFalse([command for command in build if 'cyclonedx' in command])
+        features = [command.split('--features ', 1)[1] for command in build if command.startswith('cargo build')]
+        self.assertEqual(['s3,analytics,monitor'], features)
+        sbom = self.steps['build-sbom']['commands']
+        self.assertIn('python3 scripts/_prebuilt.py install cargo-cyclonedx target/tools/bin/cargo-cyclonedx', sbom)
+        self.assertIn(f'cargo cyclonedx --manifest-path engine/Cargo.toml --format json --features {features[0]}', sbom)
+        self.assertIn('build-sbom', [dep for dep, _ in dependencies(self.steps['sign'])])
+
+    def test_tinymist_builds_use_every_cpu(self):
+        # scripts/_tinymist.py builds with four jobs unless CARGO_BUILD_JOBS is set.
+        for name in ('build-tinymist', 'build-existing-tinymist'):
+            with self.subTest(step=name):
+                self.assertEqual('default', self.steps[name]['environment']['CARGO_BUILD_JOBS'])
+
+    def test_engine_test_steps_do_not_share_a_cargo_target_directory(self):
+        # The two steps run side by side. In one directory each waits for the
+        # other's build lock, and the second probe build replaces the first's
+        # target/debug/examples/compiler_probe.
+        postgres = self.steps['test-engine-postgres']['environment'].get('CARGO_TARGET_DIR')
+        self.assertIsNotNone(postgres)
+        self.assertNotIn(postgres.rstrip('/'), {'target', 'target/debug'})
+        self.assertNotIn(postgres, {self.steps[build]['environment']['CARGO_TARGET_DIR']
+                                    for build in ('build-amd64', 'build-arm64')})
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
 
 
@@ -156,13 +271,14 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             f"postgres://{environment['POSTGRES_USER']}:{environment['POSTGRES_PASSWORD']}"
             f"@postgres:5432/{environment['POSTGRES_DB']}", url)
-        self.assertIn('python3 scripts/_tests.py postgres', step['commands'])
+        self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', step['commands'])
         self.assertEqual(self.config['steps']['test-engine']['when'], step['when'])
 
     def test_cargo_steps_retry_network_fetches_locally_as_well(self):
         generated = local_pipeline(self.config)['steps']
-        cargo_steps = {'build-editor-syntax', 'audit-deps', 'test-engine', 'test-engine-postgres',
-                       'build-amd64', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
+        cargo_steps = {'build-editor-syntax', 'build-post-file', 'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres',
+                       'test-engine-bins', 'test-engine-postgres-bins',
+                       'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         # The one Rust image step that runs no Cargo command.
         self.assertEqual(cargo_steps | {'prepare-existing-release'},
                          {name for name, step in self.config['steps'].items() if step['image'].startswith('rust:')})

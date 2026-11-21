@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { apiFetch, seedPost, deletePost } from './_helpers'
+import { apiFetch, ensureNotesSpace, seedPost, deletePost } from './_helpers'
 
 /**
  * Trash workflow tests — real API-backed round-trips. Each test seeds a post
@@ -112,21 +112,24 @@ test.describe('Trash', () => {
   })
 
   test('editor delete moves to trash and navigates to posts', async ({ page }) => {
+    // The Typst editor's delete, on a note: blog posts open in the visual editor.
+    const space = 'trash-notes-e2e'
     const slug = `trash-editor-${Date.now()}`
     const title = slug.replace(/-/g, ' ')
-    await seedPost(slug, title)
+    await ensureNotesSpace(space, 'Trash Notes E2E')
+    await seedPost(slug, title, { space })
 
     try {
-      await page.goto(`/_kanri/write/example/general/${slug}`)
+      await page.goto(`/_kanri/write/${space}/general/${slug}`)
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-      // Blog editor deletes via the head ⋯ menu. The delete is gated by TWO
-      // native confirms (the editor page and the save composable each prompt),
-      // so accept every dialog — `page.once` would leave the second one to be
-      // auto-dismissed and silently cancel the delete.
+      // The Typst editor deletes from Settings > Danger zone. Its confirm
+      // dialog is followed by a native confirm, so accept every native dialog.
       page.on('dialog', d => d.accept())
-      await page.getByTestId('head-menu-trigger').click()
-      const deleteItem = page.getByTestId('head-menu-delete')
+      await page.getByTestId('tab-settings').click()
+      await page.getByTestId('settings-nav-danger').click()
+      await page.getByRole('button', { name: 'Delete…', exact: true }).click()
+      const deleteItem = page.getByRole('button', { name: 'Yes, delete', exact: true })
       await expect(deleteItem).toBeVisible()
 
       const trashResponse = page.waitForResponse(
@@ -138,10 +141,10 @@ test.describe('Trash', () => {
       // handleDelete() routes to /posts → 301 → /admin/posts.
       await expect(page).toHaveURL(/\/_kanri\/admin\/posts/, { timeout: 10_000 })
 
-      // The post landed in trash (API round-trip).
+      // The note landed in trash (API round-trip).
       expect(await inTrash(slug)).toBe(true)
     } finally {
-      await deletePost(slug)
+      await deletePost(slug, { space })
     }
   })
 })
