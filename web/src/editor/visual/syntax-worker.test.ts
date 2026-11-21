@@ -12,6 +12,7 @@ vi.mock('sakka-editor-syntax-wasm', () => ({
   WasmEditorSource: class {
     static validateOpen() {}
     project() { return JSON.stringify({ revision: 1 }) }
+    apply() { return JSON.stringify({ revision: 2 }) }
     free() {}
   },
 }))
@@ -43,6 +44,21 @@ it('loads the parser on the first open, not when the worker starts', async () =>
   await scope.onmessage!({ data: openRequest })
   expect(parser.init).toHaveBeenCalledTimes(1)
   expect(scope.postMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 1, projection: { revision: 1 } }))
+  expect(postFile.init).not.toHaveBeenCalled()
+})
+
+it('loads the parser once for requests that arrive while it loads, and answers them in order', async () => {
+  await startWorker()
+  let loaded!: (value: { memory: WebAssembly.Memory }) => void
+  parser.init.mockReturnValue(new Promise(resolve => { loaded = resolve }))
+  const open = scope.onmessage!({ data: openRequest })
+  const edit = scope.onmessage!({ data: { id: 2, request: { kind: 'edit', baseRevision: 1, revision: 2, edits: [] } } })
+  loaded({ memory: new WebAssembly.Memory({ initial: 1 }) })
+  await Promise.all([open, edit])
+  expect(parser.init).toHaveBeenCalledTimes(1)
+  expect(scope.postMessage.mock.calls.map(([reply]) => [reply.id, reply.projection])).toEqual([[1, { revision: 1 }], [2, { revision: 2 }]])
+  expect(postFile.init).not.toHaveBeenCalled()
+  expect(postFile.documentFile).not.toHaveBeenCalled()
 })
 
 it('builds a post file without loading the parser', async () => {
