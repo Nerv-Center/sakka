@@ -7,7 +7,7 @@ import { answers, api, auth, hoisted, mountEditor, people, signInAs, waitForAuto
 import { deferred, memoryStorage, postFixture } from '../../composables/visual-post/test-fixtures'
 import type { SignedInUser } from '../../composables/useAuth'
 import { formatTime } from '../../utils/time-format'
-import { PostFileTestWorker } from '../../editor/visual/post-file-test-worker'
+import { PostFileTestWorker } from '../../../test/post-file-test-worker'
 import type { DocumentDraft } from '../../editor/visual/document-types'
 // Loaded here, where the mocks below apply, before the helpers mount it.
 import './ManagedPostEditor.vue'

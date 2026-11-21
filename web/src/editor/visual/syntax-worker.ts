@@ -1,6 +1,7 @@
 import init, { WasmEditorSource } from 'sakka-editor-syntax-wasm'
 import { POST_FILE_WORKER, type DocumentFileMessage, type DocumentFileReply, type SyntaxFailureCode, type SyntaxWorkerMessage,
   type SyntaxWorkerReply } from './types'
+import { documentFileReply, type BuildPostFile } from './post-file-reply'
 
 type WorkerScope = {
   name: string
@@ -20,23 +21,18 @@ let memory: WebAssembly.Memory | undefined
 let stopped = false
 
 /**
- * The post file for a draft. The page's CSP lets only this script compile WASM, so the post file module is
- * loaded here, in an instance started for one request, and not in the parser's instance.
+ * Loads the post file module. The page's CSP lets only this script compile WASM, so the module is loaded here, in
+ * an instance started for one request, and not in the parser's instance.
  */
-async function documentFile(id: number, draftJson: string): Promise<DocumentFileReply> {
-  try {
-    const postFile = await import('sakka-post-file-wasm')
-    await postFile.default()
-    return { id, file: postFile.documentFile(draftJson) }
-  } catch (error) {
-    // A refused draft is thrown as its reason; a module that does not load throws an Error.
-    return { id, error: String(error) }
-  }
+async function loadPostFile(): Promise<BuildPostFile> {
+  const postFile = await import('sakka-post-file-wasm')
+  await postFile.default()
+  return postFile.documentFile
 }
 
 scope.onmessage = async ({ data }) => {
   if (data.request.kind === 'documentFile') {
-    scope.postMessage(buildsPostFiles ? await documentFile(data.id, data.request.draftJson)
+    scope.postMessage(buildsPostFiles ? await documentFileReply(data.id, data.request.draftJson, loadPostFile)
       : { id: data.id, error: 'A parser worker does not build post files' })
     return
   }
