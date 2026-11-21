@@ -8,8 +8,8 @@ const draft: DocumentDraft = { frontmatter: { raw: '---\ntitle = "Notes"\n---', 
   metadata: { title: 'Notes', tags: [], summary: '', byline: '', draft: false, date: '2026-11-01', publishAt: null, visibility: 'public', sticky: false,
     parentCategory: null, parentSlug: null, license: null, cover: null } }
 
-/** A worker that gives `answer` for the request it is sent, or fails to start. */
-function fakeWorker(answer: ((message: DocumentFileMessage) => Omit<DocumentFileReply, 'id'>) | 'fails') {
+/** A worker that gives `answer` for the request it is sent, fails to start, or never answers. */
+function fakeWorker(answer: ((message: DocumentFileMessage) => Omit<DocumentFileReply, 'id'>) | 'fails' | 'silent') {
   const worker = {
     sent: [] as DocumentFileMessage[],
     onmessage: null as ((event: MessageEvent<DocumentFileReply>) => void) | null,
@@ -18,6 +18,7 @@ function fakeWorker(answer: ((message: DocumentFileMessage) => Omit<DocumentFile
     postMessage(message: DocumentFileMessage) {
       this.sent.push(message)
       void Promise.resolve().then(() => {
+        if (answer === 'silent') return
         if (answer === 'fails') this.onerror?.({ message: 'Failed to load the worker script' } as ErrorEvent)
         else this.onmessage?.({ data: { id: message.id, ...answer(message) } } as MessageEvent<DocumentFileReply>)
       })
@@ -43,4 +44,21 @@ it('rejects when the worker does not start, and terminates it', async () => {
   const worker = fakeWorker('fails')
   await expect(documentFile(draft, () => worker as unknown as Worker)).rejects.toThrow('Failed to load the worker script')
   expect(worker.terminate).toHaveBeenCalledTimes(1)
+})
+
+it('gives up after 15 seconds without an answer, and terminates the worker', async () => {
+  vi.useFakeTimers()
+  try {
+    const worker = fakeWorker('silent')
+    const file = documentFile(draft, () => worker as unknown as Worker)
+    const settled = vi.fn()
+    file.then(settled, settled)
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(file).rejects.toThrow('No answer from the post file worker within 15 seconds')
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })
