@@ -8,8 +8,11 @@ const draft: DocumentDraft = { frontmatter: { raw: '---\ntitle = "Notes"\n---', 
   metadata: { title: 'Notes', tags: [], summary: '', byline: '', draft: false, date: '2026-11-01', publishAt: null, visibility: 'public', sticky: false,
     parentCategory: null, parentSlug: null, license: null, cover: null } }
 
-/** A worker that gives `answer` for the request it is sent, fails to start, or never answers. */
-function fakeWorker(answer: ((message: DocumentFileMessage) => Omit<DocumentFileReply, 'id'>) | 'fails' | 'silent') {
+/**
+ * A worker that gives `answer` for the request it is sent, throws on start, never answers, or whose script does not
+ * load (browsers then fire a plain error Event with no message).
+ */
+function fakeWorker(answer: ((message: DocumentFileMessage) => Omit<DocumentFileReply, 'id'>) | 'fails' | 'silent' | 'unloadable') {
   const worker = {
     sent: [] as DocumentFileMessage[],
     onmessage: null as ((event: MessageEvent<DocumentFileReply>) => void) | null,
@@ -19,7 +22,8 @@ function fakeWorker(answer: ((message: DocumentFileMessage) => Omit<DocumentFile
       this.sent.push(message)
       void Promise.resolve().then(() => {
         if (answer === 'silent') return
-        if (answer === 'fails') this.onerror?.({ message: 'Failed to load the worker script' } as ErrorEvent)
+        if (answer === 'unloadable') this.onerror?.(new Event('error') as ErrorEvent)
+        else if (answer === 'fails') this.onerror?.({ message: 'Failed to load the worker script' } as ErrorEvent)
         else this.onmessage?.({ data: { id: message.id, ...answer(message) } } as MessageEvent<DocumentFileReply>)
       })
     },
@@ -43,6 +47,12 @@ it('rejects with the reason the draft was refused, and terminates the worker', a
 it('rejects when the worker does not start, and terminates it', async () => {
   const worker = fakeWorker('fails')
   await expect(documentFile(draft, () => worker as unknown as Worker)).rejects.toThrow('Failed to load the worker script')
+  expect(worker.terminate).toHaveBeenCalledTimes(1)
+})
+
+it('names the worker script and the event when the script does not load', async () => {
+  const worker = fakeWorker('unloadable')
+  await expect(documentFile(draft, () => worker as unknown as Worker)).rejects.toThrow(/^The post file worker did not start: error event for \S*syntax-worker/)
   expect(worker.terminate).toHaveBeenCalledTimes(1)
 })
 
