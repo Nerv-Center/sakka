@@ -1,5 +1,4 @@
 """Pinned parser generation and frontend asset contract checks."""
-import importlib.util
 import json
 import os
 import shutil
@@ -8,9 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("editor_syntax", Path(__file__).with_name("_editor_syntax.py"))
-syntax = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(syntax)
+import _editor_syntax as syntax
 
 # The crates under engine/crates in each test checkout, with the crates each depends on by path.
 GRAPH = {"sakka-editor-syntax": [], "sakka-post-file": ["sakka-source"], "sakka-source": []}
