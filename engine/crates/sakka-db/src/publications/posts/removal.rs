@@ -161,7 +161,7 @@ pub async fn enqueue_post_removal(
     sqlx::query(sq(
         "UPDATE post_document_heads SET deleted_at=$1 WHERE post_id=$2 AND draft_revision=$3",
     ))
-    .bind(chrono::Utc::now().timestamp())
+    .bind(sakka_content::dates::now_seconds())
     .bind(post)
     .bind(expected)
     .execute(&mut **tx)
@@ -290,7 +290,7 @@ pub(super) async fn promote_removal(
             "Removal receipt does not suppress retained location"
         );
     }
-    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(&input.post_id).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(&input.post_id).bind(sakka_content::dates::now_millis()).execute(&mut **tx).await?;
     Ok(succeeded)
 }
 

@@ -287,7 +287,7 @@ async fn retry_failed_manual_job_rejects_replaced_source() {
             content_type: "image/png".into(),
             size: 42,
             sha256: "b".repeat(64),
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by: None,
             backend: "local".into(),
             is_private: false,

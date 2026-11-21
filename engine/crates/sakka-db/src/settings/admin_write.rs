@@ -73,7 +73,7 @@ impl AdminWrite {
 
     /// Set a theme assignment while current administrator authority is held.
     pub async fn set_theme_assignment(&mut self, scope: &str, theme_slug: &str) -> Result<()> {
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         sqlx::query(sq(
             "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
              VALUES ($1, $2, $3)
@@ -105,7 +105,7 @@ impl AdminWrite {
         key: &str,
         config: &serde_json::Value,
     ) -> Result<()> {
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         let encoded = serde_json::to_string(config)?;
         sqlx::query(sq(
             "INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
@@ -309,7 +309,7 @@ impl AdminWrite {
             // before changing MAC so a committed deny cannot be overtaken.
             let _ = crate::users::registration_open_in(&mut self.tx).await?;
         }
-        let now = chrono::Utc::now().timestamp();
+        let now = sakka_content::dates::now_seconds();
         sqlx::query(sq(
             "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
              ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",

@@ -33,9 +33,9 @@ ignore = [
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained via Typst/resvg, no replacement adopted upstream" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained via Typst/resvg, no replacement adopted upstream" },
     # chrono is unmaintained; every version is affected and there is no fixed
-    # release. Sakka's own crates, kiban/mamori and typst-as-lib 0.16 depend on
-    # it, so replacing it in Sakka alone would not remove it. No vulnerability.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed release; used by Sakka, kiban/mamori and typst-as-lib 0.16; revisit when Sakka and kiban move to jiff or time" },
+    # release. Sakka's own crates use jiff; chrono still arrives through
+    # kiban/mamori and typst-as-lib 0.16. No vulnerability.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fixed release; used by kiban/mamori and typst-as-lib 0.16, not by Sakka's own crates; remove when both move to jiff or time" },
     # Bundled SQLite before 3.54.0 can return stale page-cache memory when it
     # opens a database with a crafted -wal file of another page size. The fix
     # is libsqlite3-sys 0.39, but sqlx-sqlite 0.9.0 requires <0.38. Sakka opens

@@ -175,7 +175,7 @@ async fn place_media_file(
             content_type: "image/png".into(),
             size: bytes.len() as i64,
             sha256: sha,
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by,
             backend: "local".into(),
             is_private,

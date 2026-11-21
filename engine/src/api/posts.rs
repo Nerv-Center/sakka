@@ -63,8 +63,8 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
 /// Match the builder's publication-time rule for indexed API reads.
 pub(crate) fn is_future_publish_at(publish_at: Option<&str>) -> bool {
     publish_at
-        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-        .is_some_and(|time| time > chrono::Utc::now())
+        .and_then(|value| sakka_content::dates::parse_rfc3339(value).ok())
+        .is_some_and(|time| time.is_after(sakka_content::dates::now()))
 }
 
 pub(crate) fn is_publicly_listed(fm: &Frontmatter) -> bool {
@@ -868,16 +868,7 @@ fn file_mtime_or_date_fallback(
     // Fallback: parse "YYYY-MM-DD" from frontmatter date as midnight UTC.
     // TODO: replace with a real `updated_at` DB column once the schema
     // migration lands.
-    if let Ok(naive) = chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
-        use chrono::TimeZone;
-        if let chrono::LocalResult::Single(dt) =
-            chrono::Utc.from_local_datetime(&naive.and_hms_opt(0, 0, 0).unwrap_or_default())
-        {
-            return dt.timestamp();
-        }
-    }
-
-    0
+    sakka_content::dates::midnight_utc_lenient(date_str).unwrap_or(0)
 }
 
 /// Parse `[[slug]]` and `[[slug|Display]]` wikilinks from raw Typst source.

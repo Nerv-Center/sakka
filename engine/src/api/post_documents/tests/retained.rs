@@ -305,3 +305,23 @@ async fn never_published_draft_can_be_purged_after_http_removal_succeeds() {
         serde_json::from_slice(&to_bytes(retained.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(rows, serde_json::json!([]));
 }
+#[tokio::test]
+async fn retained_trash_prints_deleted_at_as_utc_seconds() {
+    let (_tmp, state, token, doc) = fixture(true).await;
+    sqlx::query(sakka_db::sq(
+        "UPDATE post_document_heads SET deleted_at=1000 WHERE post_id=$1",
+    ))
+    .bind(&doc.post_id)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    let response = crate::api::router(state)
+        .oneshot(get_request("/trash", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let list: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(list[0]["deleted_at"], "1970-01-01T00:16:40Z");
+}

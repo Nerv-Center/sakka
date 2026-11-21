@@ -3,7 +3,7 @@ use super::Pool;
 /// Record a honeypot hit for the given IP. Upserts: first hit inserts,
 /// subsequent hits increment the counter and update last_seen.
 pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
          VALUES ($1, $2, 1, $3, $4)
@@ -76,7 +76,7 @@ pub async fn unblock(pool: &Pool, ip: &str) -> Result<bool, sqlx::Error> {
 /// Delete honeypot entries older than `retention_days` days.
 /// Returns the number of rows deleted.
 pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64, sqlx::Error> {
-    let cutoff = chrono::Utc::now().timestamp() - retention_days * 86_400;
+    let cutoff = sakka_content::dates::now_seconds() - retention_days * 86_400;
     let res = sqlx::query(crate::sq("DELETE FROM honeypot_hits WHERE last_seen < $1"))
         .bind(cutoff)
         .execute(pool)
@@ -168,7 +168,7 @@ mod tests {
         record_hit(&pool, "2.2.2.2", "new-bot").await.unwrap();
 
         // Backdate the first entry to 60 days ago
-        let old_ts = chrono::Utc::now().timestamp() - 60 * 86_400;
+        let old_ts = sakka_content::dates::now_seconds() - 60 * 86_400;
         sqlx::query(crate::sq(
             "UPDATE honeypot_hits SET last_seen = $1 WHERE ip = $2",
         ))

@@ -113,7 +113,7 @@ pub async fn create_document(
     let envelope = create_envelope(&request.document)?;
     request.mode.validate()?;
     let post_id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let h = Head {
         post_id,
         space: location.space.clone(),
@@ -229,7 +229,7 @@ pub(super) async fn save_authorized_in(
         head.draft_revision,
         mode,
         actor.user_id(),
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await?;
     crate::post_documents::addresses::index_draft_in(tx, head, &next).await?;
@@ -243,7 +243,15 @@ pub(super) async fn advance(
     actor: &WriteActor,
 ) -> Result<(), DocumentError> {
     let next = allocate_revision_in(tx, &h.post_id).await?;
-    insert_revision(tx, h, next, envelope, actor, chrono::Utc::now().timestamp()).await?;
+    insert_revision(
+        tx,
+        h,
+        next,
+        envelope,
+        actor,
+        sakka_content::dates::now_seconds(),
+    )
+    .await?;
     let draft_publish_hash = publish_hash(envelope)?;
     let changed=sqlx::query(sq("UPDATE post_document_heads SET draft_revision=$1,category=$2,slug=$3,category_key=$4,slug_key=$5,draft_publish_hash=$6 WHERE post_id=$7 AND draft_revision=$8 AND deleted_at IS NULL")).bind(next).bind(&h.category).bind(&h.slug).bind(sakka_content::navigation::routes::portable_key(&h.category)).bind(sakka_content::navigation::routes::portable_key(&h.slug)).bind(&draft_publish_hash).bind(&h.post_id).bind(expected).execute(&mut **tx).await.map_err(write_error)?;
     if changed.rows_affected() != 1 {
@@ -380,7 +388,7 @@ pub async fn tombstone_document(
     sqlx::query(sq(
         "UPDATE post_document_heads SET deleted_at=$1 WHERE post_id=$2",
     ))
-    .bind(chrono::Utc::now().timestamp())
+    .bind(sakka_content::dates::now_seconds())
     .bind(post)
     .execute(&mut **tx)
     .await?;

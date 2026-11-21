@@ -58,8 +58,7 @@ fn create_body(slug: &str) -> Value {
 }
 
 fn due_tomorrow() -> String {
-    (chrono::Utc::now() + chrono::Duration::days(1))
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    sakka_content::dates::utc_seconds_z(sakka_content::dates::now_seconds() + 86_400).unwrap()
 }
 
 impl Fixture {

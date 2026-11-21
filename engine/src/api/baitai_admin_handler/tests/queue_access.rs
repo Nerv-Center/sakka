@@ -37,7 +37,7 @@ async fn list_jobs_hides_unreadable_private_space() {
             content_type: "image/png".into(),
             size: 7,
             sha256: "a".repeat(64),
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by: None,
             backend: "local".into(),
             is_private: true,

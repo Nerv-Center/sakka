@@ -3,7 +3,7 @@
 use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
 use crate::{Db, Pool, begin_write, sq};
-use chrono::{DateTime, Datelike, Utc};
+use sakka_content::dates;
 use serde::{Deserialize, Serialize};
 type Tx<'a> = sqlx::Transaction<'a, Db>;
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -42,15 +42,14 @@ pub(crate) fn canonical_due_at(value: &str) -> Result<String, DocumentError> {
     if value.len() > 64 {
         return Err(DocumentError::Invalid("Invalid schedule time".into()));
     }
-    let time = DateTime::parse_from_rfc3339(value)
-        .map_err(|_| DocumentError::Invalid("Invalid schedule time".into()))?
-        .to_utc();
-    if !(0..=9999).contains(&time.year()) {
+    let time = dates::parse_rfc3339(value)
+        .map_err(|_| DocumentError::Invalid("Invalid schedule time".into()))?;
+    if !(0..=9999).contains(&time.utc_year()) {
         return Err(DocumentError::Invalid(
             "Schedule time must use a four-digit UTC year".into(),
         ));
     }
-    Ok(time.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true))
+    Ok(time.to_utc_nanos())
 }
 #[derive(sqlx::FromRow)]
 struct ScheduleRow {
@@ -219,7 +218,7 @@ pub async fn schedule_post(
         state: PostScheduleState::Waiting,
         operation_id: None,
     };
-    sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state,operation_id) VALUES($1,$2,$3,$4,$5,$6,$7,'waiting',NULL) ON CONFLICT(post_id) DO UPDATE SET version=excluded.version,saved_revision=excluded.saved_revision,due_at=excluded.due_at,requested_by=excluded.requested_by,requested_at=excluded.requested_at,request_id=excluded.request_id,state='waiting',operation_id=NULL")).bind(post).bind(next).bind(saved).bind(&due).bind(actor.user_id()).bind(Utc::now().timestamp()).bind(&request.request_id).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_document_schedules(post_id,version,saved_revision,due_at,requested_by,requested_at,request_id,state,operation_id) VALUES($1,$2,$3,$4,$5,$6,$7,'waiting',NULL) ON CONFLICT(post_id) DO UPDATE SET version=excluded.version,saved_revision=excluded.saved_revision,due_at=excluded.due_at,requested_by=excluded.requested_by,requested_at=excluded.requested_at,request_id=excluded.request_id,state='waiting',operation_id=NULL")).bind(post).bind(next).bind(saved).bind(&due).bind(actor.user_id()).bind(dates::now_seconds()).bind(&request.request_id).execute(&mut **tx).await?;
     sqlx::query(sq(
         "UPDATE post_document_heads SET address_follows_title=FALSE WHERE post_id=$1",
     ))
@@ -269,8 +268,8 @@ pub async fn cancel_schedule(
     Ok(result)
 }
 /// Admit each due captured revision once. Blocked rows require explicit rescheduling.
-pub async fn dispatch_due_posts(pool: &Pool, now: DateTime<Utc>) -> Result<usize, DocumentError> {
-    let deadline = canonical_due_at(&now.to_rfc3339())?;
+pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usize, DocumentError> {
+    let deadline = dates::utc_nanos(now);
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     normalize_in(&mut tx).await?;

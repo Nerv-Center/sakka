@@ -335,7 +335,7 @@ pub(super) async fn state_at(
         h,
         rev,
         schedule.as_ref(),
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await?;
     Ok(PostDocumentState {

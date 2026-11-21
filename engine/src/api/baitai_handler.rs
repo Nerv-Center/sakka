@@ -325,7 +325,7 @@ fn job_capability(
     let capability = validate_media_cap(
         state.share_secret.as_bytes(),
         token,
-        chrono::Utc::now().timestamp().max(0) as u64,
+        sakka_content::dates::now_seconds().max(0) as u64,
     )
     .map_err(|_| ApiError::forbidden("job media capability is invalid or expired"))?;
     if capability.backend != job.backend

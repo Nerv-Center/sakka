@@ -152,7 +152,7 @@ async fn site_invitation_with_stored_lifetime(
     sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_TTL_HOURS, stored)
         .await
         .unwrap();
-    let before = chrono::Utc::now().timestamp();
+    let before = sakka_content::dates::now_seconds();
     let Json(resp) = create(
         State(state.clone()),
         Extension(auth),
@@ -170,7 +170,7 @@ async fn site_invitation_with_stored_lifetime(
     )
     .await
     .unwrap();
-    let after = chrono::Utc::now().timestamp();
+    let after = sakka_content::dates::now_seconds();
     assert!(
         sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
             .await

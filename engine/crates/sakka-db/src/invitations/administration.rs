@@ -42,7 +42,7 @@ pub async fn counts(pool: &Pool, user: i64) -> anyhow::Result<StatusCounts> {
         COALESCE(SUM(CASE WHEN use_count < max_uses AND expires_at > $2 THEN 1 ELSE 0 END),0) AS active,
         COALESCE(SUM(CASE WHEN use_count >= max_uses THEN 1 ELSE 0 END),0) AS used,
         COALESCE(SUM(CASE WHEN expires_at <= $3 AND use_count < max_uses THEN 1 ELSE 0 END),0) AS expired FROM visible");
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     Ok(sqlx::query_as(sq(&query))
         .bind(user)
         .bind(now)

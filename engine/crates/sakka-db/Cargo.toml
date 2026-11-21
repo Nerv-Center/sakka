@@ -21,7 +21,7 @@ baitai-types  = { path = "../baitai-types" }
 schemars = { workspace = true }
 sqlx    = { workspace = true }
 tokio   = { workspace = true, features = ["rt", "sync"] }
-chrono  = { workspace = true }
+jiff    = { workspace = true }
 serde   = { workspace = true }
 serde_json = { workspace = true }
 uuid       = { workspace = true }
@@ -40,5 +40,5 @@ filetime = "0.2"
 [features]
 default  = ["sqlite"]
 sqlite   = ["sqlx/sqlite"]
-postgres = ["sqlx/postgres", "sqlx/chrono"]
+postgres = ["sqlx/postgres"]
 test-support = []

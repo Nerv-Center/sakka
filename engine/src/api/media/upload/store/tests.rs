@@ -414,7 +414,7 @@ async fn retrying_an_uncertain_upload_keeps_its_name() {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect(),
-        uploaded_at: chrono::Utc::now().timestamp(),
+        uploaded_at: sakka_content::dates::now_seconds(),
         uploaded_by: Some(user_id),
         backend: "local".into(),
         is_private: false,

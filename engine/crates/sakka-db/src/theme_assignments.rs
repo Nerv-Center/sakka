@@ -44,7 +44,7 @@ async fn set_with<'e>(
     scope: &str,
     theme_slug: &str,
 ) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "INSERT INTO theme_assignments (scope, theme_slug, updated_at)
             VALUES ($1, $2, $3)

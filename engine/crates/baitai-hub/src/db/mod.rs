@@ -3,7 +3,7 @@
 //! gating — `q()` only ever targets sqlite.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -44,6 +44,24 @@ pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
     sqlx::AssertSqlSafe(q(sql))
 }
 
+/// The current time in Unix seconds, rounded down.
+pub(crate) fn now_seconds() -> i64 {
+    unix_seconds(SystemTime::now())
+}
+
+/// Unix seconds of `time`, rounded down, so a clock set before 1970 gives a
+/// negative count.
+fn unix_seconds(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(since) => i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+        Err(error) => {
+            let before = error.duration();
+            let whole = i64::try_from(before.as_secs()).unwrap_or(i64::MAX);
+            -whole - i64::from(before.subsec_nanos() > 0)
+        }
+    }
+}
+
 /// Open (creating if needed) the hub DB at `db_path` and run migrations.
 pub async fn init(db_path: &Path) -> Result<Pool> {
     let options = SqliteConnectOptions::new()
@@ -78,6 +96,24 @@ pub async fn init_in_memory() -> Result<Pool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn now_seconds_matches_system_time() {
+        let system = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert!((now_seconds() - system).abs() <= 2);
+    }
+
+    #[test]
+    fn seconds_before_1970_round_down() {
+        use std::time::{Duration, UNIX_EPOCH};
+        assert_eq!(unix_seconds(UNIX_EPOCH), 0);
+        assert_eq!(unix_seconds(UNIX_EPOCH + Duration::from_millis(1500)), 1);
+        assert_eq!(unix_seconds(UNIX_EPOCH - Duration::from_millis(500)), -1);
+        assert_eq!(unix_seconds(UNIX_EPOCH - Duration::from_secs(2)), -2);
+    }
 
     #[test]
     fn q_rewrites_numbered_placeholders() {

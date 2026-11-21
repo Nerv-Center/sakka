@@ -131,9 +131,7 @@ async fn a_due_schedule_publishes_the_kept_revision_not_later_automatic_text() {
     assert_eq!(
         dispatch_due_posts(
             &p,
-            DateTime::parse_from_rfc3339("2030-01-02T00:00:00Z")
-                .unwrap()
-                .to_utc()
+            "2030-01-02T00:00:00Z".parse::<jiff::Timestamp>().unwrap()
         )
         .await
         .unwrap(),

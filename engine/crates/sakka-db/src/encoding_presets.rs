@@ -48,7 +48,7 @@ pub(crate) async fn create_in(
     name: &str,
     recipe_json: &str,
 ) -> Result<Row, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query_as::<_, Row>(crate::sq(
         "INSERT INTO encoding_presets \
             (name, name_key, revision, recipe_json, created_at, updated_at) \
@@ -85,7 +85,7 @@ pub(crate) async fn update_in(
     name: &str,
     recipe_json: &str,
 ) -> Result<Option<Row>, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query_as::<_, Row>(crate::sq(
         "UPDATE encoding_presets \
          SET name = $1, name_key = $2, recipe_json = $3, \

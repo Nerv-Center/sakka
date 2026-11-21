@@ -188,7 +188,7 @@ pub(crate) async fn enqueue_page_in(
     expected: i64,
     request_id: &str,
 ) -> Result<Option<Operation>> {
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = sakka_content::dates::now_millis();
     let id = uuid::Uuid::new_v4().to_string();
     // Serialize queue admission across processes, including its global bound,
     // and give submissions a stable order even within one clock millisecond.
@@ -241,7 +241,7 @@ pub async fn next_queued_id(pool: &Pool) -> Result<Option<String>> {
 
 pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
     let changed = sqlx::query(crate::sq("UPDATE publication_operations SET status='building',generation=$1,updated_at=$2 WHERE id=$3 AND status='queued'"))
-        .bind(generation).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(pool).await?;
+        .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(pool).await?;
     ensure!(changed.rows_affected() == 1, "Publication was not queued");
     Ok(())
 }
@@ -254,7 +254,7 @@ pub async fn requeue(pool: &Pool, id: &str) -> Result<()> {
         "Activated post publication must be reconciled"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status='queued',generation=NULL,updated_at=$1 WHERE id=$2 AND status='building'"))
-        .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -280,7 +280,7 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
     if op.resource_kind == "post" {
         let succeeded = posts::promote(&mut tx, &op).await?;
         sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
-            .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+            .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
         posts::reconcile_routes(&mut tx).await?;
         tx.commit().await?;
         prune(pool).await?;
@@ -311,7 +311,7 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
         "Published page no longer exists"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
-        .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
     if op.resource_kind == "sidebar" {
         crate::sidebars::reserve(&mut tx, op.resource_id).await?;
     }
@@ -338,7 +338,7 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
         "Activated post publication must be reconciled"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status=$1,details=$2,updated_at=$3 WHERE id=$4 AND status IN ('queued','building')"))
-        .bind(status).bind(details).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(status).bind(details).bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
     let sidebar: Option<i64> = sqlx::query_scalar(crate::sq(
         "SELECT resource_id FROM publication_operations WHERE id=$1 AND resource_kind='sidebar'",
     ))

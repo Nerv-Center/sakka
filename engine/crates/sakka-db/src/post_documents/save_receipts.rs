@@ -69,7 +69,7 @@ pub async fn save_document_once(
         .transpose()
         .map_err(|e| DocumentError::Storage(e.into()))?;
     sqlx::query(sq("INSERT INTO post_document_save_receipts(post_id,actor_id,request_id,request_hash,revision,published_revision,schedule_json,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)"))
-  .bind(post).bind(actor.user_id()).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(chrono::Utc::now().timestamp()).execute(&mut **tx).await?;
+  .bind(post).bind(actor.user_id()).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(sakka_content::dates::now_seconds()).execute(&mut **tx).await?;
     tx.commit().await?;
     Ok(result)
 }

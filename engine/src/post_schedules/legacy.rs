@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub(super) async fn publish_due(
     project: &Path,
     pool: &sakka_db::Pool,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> anyhow::Result<usize> {
     let project = project.to_owned();
     let pool = pool.clone();
@@ -60,7 +60,7 @@ pub(super) async fn publish_due(
 struct Cursor {
     entries: walkdir::IntoIter,
     managed: super::ManagedPostPaths,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 }
 
 impl Iterator for Cursor {
@@ -112,11 +112,11 @@ impl Iterator for Cursor {
             let Some(due) = frontmatter
                 .publish_at
                 .as_deref()
-                .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                .and_then(|value| sakka_content::dates::parse_rfc3339(value).ok())
             else {
                 continue;
             };
-            if due > self.now {
+            if due.is_after(self.now) {
                 continue;
             }
             frontmatter.publish_at = None;
@@ -139,7 +139,7 @@ mod tests {
         let raw = "---\ntitle='Scheduled'\ndate='2026-01-01'\npublish_at='2020-01-01T00:00:00Z'\n---\nBody";
         std::fs::write(&source, raw).unwrap();
         crate::mutation_store::test_support::fail_file_commits(&pool).await;
-        let result = super::publish_due(project.path(), &pool, chrono::Utc::now()).await;
+        let result = super::publish_due(project.path(), &pool, sakka_content::dates::now()).await;
         assert!(
             result.is_err(),
             "legacy scheduler bypassed the filesystem receipt transaction"

@@ -107,6 +107,32 @@ fn table_sources_reject_ids_hashes_timestamps_versions_revisions_and_duplicates(
     assert!(validate_table_sources(&[good.clone(), good]).is_err());
 }
 #[test]
+fn snapshot_time_accepts_minus_zero_offset() {
+    let good = binding("a\n1\n");
+    let fetched_at = |time: &str| TableBindingV1 {
+        snapshot: TableSnapshotV1 {
+            fetched_at: time.into(),
+            ..good.snapshot.clone()
+        },
+        ..good.clone()
+    };
+    assert_eq!(
+        validate_table_sources(&[fetched_at("2026-11-20T10:00:00-00:00")]),
+        Ok(())
+    );
+    assert_eq!(
+        validate_table_sources(&[fetched_at("2026-11-20T10:00:00+01:00")]),
+        Err(SourceError::Invalid(
+            "Snapshot timestamp must use UTC".into()
+        ))
+    );
+    assert_eq!(
+        validate_table_sources(&[fetched_at("2026-11-20T10:00:00")]),
+        Err(SourceError::Invalid("Invalid snapshot timestamp".into()))
+    );
+}
+
+#[test]
 fn table_sources_exact_limits_and_aggregate() {
     for csv in [
         vec!["x"; 1001].join("\n") + "\n",

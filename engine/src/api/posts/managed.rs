@@ -99,7 +99,7 @@ pub(crate) async fn record_request_edit_in(
         location,
         raw,
         Some(user.id).filter(|id| *id != 0),
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
         sakka_db::post_documents::FileEditSource::Request,
     )
     .await

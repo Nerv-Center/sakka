@@ -200,7 +200,7 @@ pub(crate) async fn move_post_core(
         status: Some(sakka_db::post_documents::file_status(
             fm.draft,
             fm.publish_at.as_deref(),
-            chrono::Utc::now().timestamp(),
+            sakka_content::dates::now_seconds(),
         )),
         info: post_info(to.slug.clone(), &fm),
         space: to.space.clone(),
@@ -293,7 +293,9 @@ pub async fn delete(
         let was_publicly_readable = !fm.draft
             && fm.visibility.is_readable_without_grant()
             && !sakka_content::content::graph::is_future_publish_at(&fm);
-        fm.deleted_at = Some(chrono::Utc::now().to_rfc3339());
+        fm.deleted_at = Some(sakka_content::dates::utc_rfc3339(
+            sakka_content::dates::now(),
+        ));
 
         let trash_dir = state
             .project_dir

@@ -56,7 +56,7 @@ async fn activity_is_absent_until_revoke_then_keeps_views_and_deleted_actor_name
 async fn expiry_is_visible_without_cleanup_and_active_rows_do_not_consume_pages() {
     let f = Fixture::new().await;
     let old = f.grant("/blogs/vault/general/secret/").await;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(sakka_db::sq(
         "UPDATE investigation_grants SET created_at=$1,expires_at=$2 WHERE id=$3",
     ))

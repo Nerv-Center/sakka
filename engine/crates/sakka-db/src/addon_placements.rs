@@ -47,7 +47,7 @@ pub(crate) async fn place_in(
     addon_id: &str,
     params: &Value,
 ) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let params_json = serde_json::to_string(params)?;
     sqlx::query(crate::sq(
         "INSERT INTO addon_placements (scope, slot_id, addon_id, params, updated_at)

@@ -133,7 +133,7 @@ pub(crate) fn mint_job_refs(
 ) -> (String, Vec<JobOutput>) {
     let backend = media.backend.as_str();
     let media_filename = media.filename.as_str();
-    let expiry = (chrono::Utc::now().timestamp() + ttl_secs).max(0) as u64;
+    let expiry = (sakka_content::dates::now_seconds() + ttl_secs).max(0) as u64;
     let read_cap = create_media_cap(
         secret,
         backend,

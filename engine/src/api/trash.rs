@@ -57,9 +57,7 @@ pub async fn list(
             draft: entry.metadata.draft,
             space: entry.location.space,
             category: entry.location.category,
-            deleted_at: chrono::DateTime::from_timestamp(entry.deleted_at, 0)
-                .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
-                .unwrap_or_default(),
+            deleted_at: sakka_content::dates::utc_seconds_z(entry.deleted_at).unwrap_or_default(),
             managed_post_id: Some(entry.post_id),
             revision: Some(entry.revision),
         })

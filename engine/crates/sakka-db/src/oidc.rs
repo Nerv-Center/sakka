@@ -30,7 +30,7 @@ pub async fn find_by_subject(pool: &Pool, provider: &str, subject: &str) -> Resu
 
 /// Link an external (provider, subject) identity to an existing user.
 pub async fn link(pool: &Pool, user_id: i64, provider: &str, subject: &str) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(
         crate::sq("INSERT INTO oidc_identities (user_id, provider, subject, created_at) VALUES ($1, $2, $3, $4)"),
     )
@@ -63,7 +63,7 @@ pub async fn create_if_registration_open(
         }
         MacDecision::Allow(_) => {}
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, '*', 'user', $2, $2) RETURNING id",

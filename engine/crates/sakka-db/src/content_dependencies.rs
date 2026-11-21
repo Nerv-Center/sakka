@@ -165,8 +165,8 @@ pub(crate) async fn capture_for_owner(
                 );
                 if let Some(date) = publish_at.filter(|s| !s.is_empty()) {
                     ensure!(
-                        chrono::DateTime::parse_from_rfc3339(&date)?.with_timezone(&chrono::Utc)
-                            <= chrono::Utc::now(),
+                        !sakka_content::dates::parse_rfc3339(&date)?
+                            .is_after(sakka_content::dates::now()),
                         "Destination article is scheduled"
                     );
                 }

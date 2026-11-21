@@ -412,7 +412,7 @@ async fn post_publications_fresh_roles_owner_and_request_scope_are_required() {
 async fn retire_public_post(pool: &Pool, post: &str) -> Result<(), DocumentError> {
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
+    sqlx::query(sq("INSERT INTO post_public_retirements(post_id,retired_at) VALUES($1,$2) ON CONFLICT(post_id) DO NOTHING")).bind(post).bind(sakka_content::dates::now_millis()).execute(&mut **tx).await?;
     reconcile_routes(&mut tx).await?;
     tx.commit().await?;
     Ok(())

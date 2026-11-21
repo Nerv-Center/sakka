@@ -163,7 +163,7 @@ async fn upload_for_test(
             content_type: "image/png".into(),
             size: bytes.len() as i64,
             sha256: sha,
-            uploaded_at: chrono::Utc::now().timestamp(),
+            uploaded_at: sakka_content::dates::now_seconds(),
             uploaded_by: if auth_user.id != 0 {
                 Some(auth_user.id)
             } else {

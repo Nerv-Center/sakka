@@ -43,8 +43,7 @@ pub struct PostStatus {
 
 pub fn file_status(draft: bool, publish_at: Option<&str>, now: i64) -> PostStatus {
     let scheduled_for = publish_at.filter(|at| {
-        chrono::DateTime::parse_from_rfc3339(at)
-            .is_ok_and(|at| (at.timestamp(), at.timestamp_subsec_nanos()) > (now, 0))
+        sakka_content::dates::parse_rfc3339(at).is_ok_and(|at| at.unix_parts() > (now, 0))
     });
     let (state, scheduled_for) = if draft {
         (PostState::Draft, None)

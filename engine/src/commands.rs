@@ -282,7 +282,7 @@ fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
         return Err(anyhow!("Post '{}' already exists", post_slug));
     }
 
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = sakka_content::dates::local_today();
     let content = format!(
         r#"---
 title = "{}"

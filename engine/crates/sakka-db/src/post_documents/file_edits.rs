@@ -103,7 +103,7 @@ pub async fn record_file_edit(
         location,
         raw,
         editor,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
         FileEditSource::Watcher,
     )
     .await?;
@@ -117,7 +117,8 @@ pub async fn record_file_removal(
 ) -> Result<FileEditOutcome, DocumentError> {
     let mut tx = begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
-    let outcome = record_file_removal_in(&mut tx, location, chrono::Utc::now().timestamp()).await?;
+    let outcome =
+        record_file_removal_in(&mut tx, location, sakka_content::dates::now_seconds()).await?;
     tx.commit().await?;
     Ok(outcome)
 }

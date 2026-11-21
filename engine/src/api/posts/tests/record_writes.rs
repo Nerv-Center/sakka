@@ -258,7 +258,7 @@ async fn quick_edit_keeps_a_records_table_bindings() {
     )
     .await
     .unwrap();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let prepared = candidates::prepare_snapshot(
         &state.pool,
         actor.grant(),

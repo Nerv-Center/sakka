@@ -305,7 +305,7 @@ pub async fn live_comparison(
         &head,
         head.draft_revision,
         None,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await?
     .live_changed;

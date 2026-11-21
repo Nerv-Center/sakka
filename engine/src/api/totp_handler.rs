@@ -741,11 +741,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state).await;
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         sakka_db::totp::set_secret(&state.pool, uid, "JBSWY3DPEHPK3PXP")
             .await
             .unwrap();
-        let after = chrono::Utc::now().timestamp();
+        let after = sakka_content::dates::now_seconds();
 
         let resp = status(State(state), Extension(make_auth_user(uid)))
             .await

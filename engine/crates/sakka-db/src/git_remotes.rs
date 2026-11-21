@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn now() -> i64 {
-        chrono::Utc::now().timestamp()
+        sakka_content::dates::now_seconds()
     }
 
     fn test_remote(codename: &str, url: &str) -> GitRemoteRow {

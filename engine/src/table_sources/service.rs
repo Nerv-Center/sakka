@@ -20,7 +20,7 @@ impl Default for SourceFetchContext {
     fn default() -> Self {
         Self {
             transport: FetchContext::default(),
-            now: || chrono::Utc::now().timestamp(),
+            now: || sakka_content::dates::now_seconds(),
         }
     }
 }

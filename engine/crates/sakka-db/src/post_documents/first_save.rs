@@ -130,7 +130,7 @@ pub async fn create_from_file(
         DocumentError::UnsupportedSource(unsupported_source_reason(error, raw_len))
     })?;
     validate_legacy_bindings(&envelope.draft())?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let mut head = Head {
         post_id: uuid::Uuid::new_v4().to_string(),
         space: location.space.clone(),

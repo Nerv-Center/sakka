@@ -83,7 +83,7 @@ pub async fn prepare(
     current_admin(&state, &user).await?;
     let config = crate::site_config::load(&state.project_dir).await?;
     let parsed = reference::normalize(&body.url, &config.base_url)?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     Ok(no_store_json(PreparedInvestigation {
         reference: parsed.reference,
         canonical_reference: parsed.canonical_reference,
@@ -98,7 +98,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateRequest>,
 ) -> Result<Response, ApiError> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     if !(20..=1000).contains(&body.reason.trim().chars().count()) {
         return Err(ApiError::bad_request(
             "Reason must contain 20 to 1000 characters",
@@ -148,7 +148,7 @@ pub async fn create(
             (snapshot.identity, snapshot.owner_key)
         }
     };
-    let issued = chrono::Utc::now().timestamp();
+    let issued = sakka_content::dates::now_seconds();
     if body.expires_at <= issued {
         return Err(ApiError::bad_request(
             "The access deadline elapsed. Confirm access again.",
@@ -182,7 +182,7 @@ pub async fn list(
     Query(page): Query<Page>,
 ) -> Result<Response, ApiError> {
     current_admin(&state, &user).await?;
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let grants = store::list_for_actor(
         &state.pool,
         user.id,
@@ -208,7 +208,7 @@ pub async fn get(
         .filter(|grant| grant.actor_user_id == Some(user.id))
         .ok_or_else(|| ApiError::not_found("Access record not found"))?;
     Ok(no_store_json(
-        record(&state, grant, chrono::Utc::now().timestamp()).await?,
+        record(&state, grant, sakka_content::dates::now_seconds()).await?,
     ))
 }
 
@@ -224,7 +224,7 @@ pub async fn end(
         Some(user.id),
         Some(&user.username),
         "revoked",
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
     )
     .await
     .map_err(audit_error)?
@@ -249,7 +249,7 @@ pub async fn space_activity(
             "Space administrator permission required",
         ));
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let grants = store::list_ended_for_space_admin(
         &state.pool,
         user.id,

@@ -158,7 +158,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
             status: Some(sakka_db::post_documents::file_status(
                 row.draft,
                 row.publish_at.as_deref(),
-                chrono::Utc::now().timestamp(),
+                sakka_content::dates::now_seconds(),
             )),
             info: PostInfo {
                 slug: row.slug,

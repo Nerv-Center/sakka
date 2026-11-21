@@ -1,6 +1,5 @@
 //! Captured schedule ticks and metadata-only protection for legacy file publication.
 use crate::builder::BuildQueue;
-use chrono::{DateTime, Utc};
 use sakka_db as db;
 use std::{path::Path, sync::Arc};
 mod legacy;
@@ -18,7 +17,7 @@ impl DuePosts {
 async fn collect_due(
     project: &Path,
     pool: &db::Pool,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> anyhow::Result<DuePosts> {
     let admitted = db::post_schedules::dispatch_due_posts(pool, now).await?;
     let legacy_changed = legacy::publish_due(project, pool, now).await?;
@@ -32,7 +31,7 @@ pub(crate) async fn run_tick(
     project: &Path,
     pool: &db::Pool,
     queue: &Arc<BuildQueue>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> anyhow::Result<()> {
     let due = collect_due(project, pool, now).await?;
     if due.legacy_changed > 0 {
@@ -130,7 +129,9 @@ mod tests {
         std::fs::create_dir_all(&content).unwrap();
         let legacy = content.join("legacy.typ");
         std::fs::write(&legacy, RAW).unwrap();
-        let due = collect_due(dir.path(), &p, Utc::now()).await.unwrap();
+        let due = collect_due(dir.path(), &p, sakka_content::dates::now())
+            .await
+            .unwrap();
         assert_eq!(
             due,
             DuePosts {
@@ -193,7 +194,9 @@ mod tests {
         std::fs::hard_link(&managed, &alias).unwrap();
         let legacy = content.join("legacy.typ");
         std::fs::write(&legacy, RAW).unwrap();
-        let due = collect_due(dir.path(), &p, Utc::now()).await.unwrap();
+        let due = collect_due(dir.path(), &p, sakka_content::dates::now())
+            .await
+            .unwrap();
         assert_eq!(std::fs::read_to_string(&managed).unwrap(), RAW);
         assert_eq!(std::fs::read_to_string(&alias).unwrap(), RAW);
         assert_eq!(
@@ -207,7 +210,9 @@ mod tests {
         let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
         assert_eq!(fm.publish_at, None);
         assert_eq!(
-            collect_due(dir.path(), &p, Utc::now()).await.unwrap(),
+            collect_due(dir.path(), &p, sakka_content::dates::now())
+                .await
+                .unwrap(),
             DuePosts::default()
         );
         db::test_support::cleanup(p).await;
@@ -221,10 +226,10 @@ mod tests {
             dir.path().join("output"),
             pool.clone(),
         );
-        run_tick(dir.path(), &pool, &queue, Utc::now())
+        run_tick(dir.path(), &pool, &queue, sakka_content::dates::now())
             .await
             .unwrap();
-        run_tick(dir.path(), &pool, &queue, Utc::now())
+        run_tick(dir.path(), &pool, &queue, sakka_content::dates::now())
             .await
             .unwrap();
         assert_eq!(queue.requested(), 0);

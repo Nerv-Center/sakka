@@ -15,7 +15,6 @@ path = "src/lib.rs"
 sakka-content = { path = "../sakka-content" }
 
 git2      = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https"] }
-chrono    = { workspace = true }
 anyhow    = { workspace = true }
 serde     = { workspace = true }
 schemars  = { workspace = true }

@@ -187,7 +187,7 @@ async fn exported_a_then_watched_b(
         &input.location,
         &raw_b,
         None,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
         FileEditSource::Watcher,
     )
     .await
@@ -209,7 +209,7 @@ async fn a_requested_edit_back_to_exported_text_is_recorded() {
         &input.location,
         input.envelope.raw(),
         Some(a.user_id),
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
         FileEditSource::Request,
     )
     .await
@@ -242,7 +242,7 @@ async fn a_watched_file_matching_an_export_stays_unchanged() {
         &input.location,
         input.envelope.raw(),
         None,
-        chrono::Utc::now().timestamp(),
+        sakka_content::dates::now_seconds(),
         FileEditSource::Watcher,
     )
     .await

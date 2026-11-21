@@ -6,10 +6,8 @@ use crate::{
 use sakka_content::content::{
     published_inputs::PublishedPostInput, source_envelope::SourceEnvelope,
 };
-fn now() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
-        .unwrap()
-        .to_utc()
+fn now() -> jiff::Timestamp {
+    "2026-10-27T12:00:00Z".parse().unwrap()
 }
 fn req(due: &str) -> ScheduleRequest {
     ScheduleRequest {
@@ -147,14 +145,14 @@ async fn post_schedules_capture_a_without_admission_until_exact_due() {
     .await
     .unwrap();
     assert_eq!(
-        dispatch_due_posts(&p, now() - chrono::Duration::nanoseconds(1))
+        dispatch_due_posts(&p, now() - jiff::SignedDuration::from_nanos(1))
             .await
             .unwrap(),
         0
     );
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::seconds(1))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_secs(1))
             .await
             .unwrap(),
         0
@@ -184,13 +182,13 @@ async fn post_schedules_fractional_deadline_never_admits_early() {
     .unwrap();
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(500000000))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_nanos(500000000))
             .await
             .unwrap(),
         0
     );
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(500000001))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_nanos(500000001))
             .await
             .unwrap(),
         1
@@ -380,7 +378,7 @@ async fn post_schedules_upgrade_preserves_offset_nanoseconds_and_exact_legacy_so
     assert_eq!(due, "2026-10-27T12:00:00.000000001Z");
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 0);
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::nanoseconds(1))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_nanos(1))
             .await
             .unwrap(),
         1
@@ -645,9 +643,7 @@ async fn post_schedules_legacy_draft_future_metadata_does_not_create_publication
     assert_eq!(
         dispatch_due_posts(
             &p,
-            DateTime::parse_from_rfc3339("2031-01-01T00:00:00Z")
-                .unwrap()
-                .to_utc()
+            "2031-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap()
         )
         .await
         .unwrap(),
@@ -684,9 +680,7 @@ async fn post_schedules_upgrade_does_not_revive_implicit_legacy_draft_intent() {
     assert_eq!(
         dispatch_due_posts(
             &p,
-            DateTime::parse_from_rfc3339("2031-01-01T00:00:00Z")
-                .unwrap()
-                .to_utc()
+            "2031-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap()
         )
         .await
         .unwrap(),
@@ -801,7 +795,7 @@ async fn post_schedules_one_refused_schedule_blocks_only_itself() {
         "A blocked schedule leaves no publication rows behind"
     );
     assert_eq!(
-        dispatch_due_posts(&p, now() + chrono::Duration::seconds(1))
+        dispatch_due_posts(&p, now() + jiff::SignedDuration::from_secs(1))
             .await
             .unwrap(),
         0
@@ -822,4 +816,52 @@ async fn dispatch_admits_after_requester_session_is_gone() {
     assert_eq!(dispatch_due_posts(&p, now()).await.unwrap(), 1);
     assert_eq!(operations(&p).await, 1);
     cleanup(p).await;
+}
+#[test]
+fn canonical_due_at_matches_chrono() {
+    fn due(input: &str) -> Result<String, String> {
+        canonical_due_at(input).map_err(|error| match error {
+            DocumentError::Invalid(message) => message,
+            other => panic!("{input:?}: {other:?}"),
+        })
+    }
+    let invalid = || Err::<String, String>("Invalid schedule time".into());
+    let year = || Err::<String, String>("Schedule time must use a four-digit UTC year".into());
+    let ok = |value: &str| Ok::<String, String>(value.into());
+    let fraction_65_bytes = format!("2026-10-09T07:00:53.{}Z", "1".repeat(44));
+    let cases = [
+        ("2026-10-27T12:00:00Z", ok("2026-10-27T12:00:00.000000000Z")),
+        (
+            "2026-10-09T07:00:53.123+09:00",
+            ok("2026-10-08T22:00:53.123000000Z"),
+        ),
+        (
+            "2026-10-09T07:00:53-00:00",
+            ok("2026-10-09T07:00:53.000000000Z"),
+        ),
+        (
+            "2026-10-09T07:00:53\u{2212}01:00",
+            ok("2026-10-09T08:00:53.000000000Z"),
+        ),
+        ("2026-10-09T23:59:60Z", ok("2026-10-09T23:59:60.000000000Z")),
+        (
+            "1969-12-31T23:59:59.5Z",
+            ok("1969-12-31T23:59:59.500000000Z"),
+        ),
+        (
+            "2026-10-09T07:00:53.1234567890123+09:00",
+            ok("2026-10-08T22:00:53.123456789Z"),
+        ),
+        ("9999-12-31T23:00:00Z", ok("9999-12-31T23:00:00.000000000Z")),
+        ("9999-12-31T23:00:00-05:00", year()),
+        ("0000-01-01T00:00:00+01:00", year()),
+        ("0000-01-01T00:00:00Z", ok("0000-01-01T00:00:00.000000000Z")),
+        (fraction_65_bytes.as_str(), invalid()),
+        ("2026-10-09T07:00:53", invalid()),
+        ("2026-10-09T07:00:53+24:00", invalid()),
+        ("garbage", invalid()),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(due(input), expected, "{input:?}");
+    }
 }

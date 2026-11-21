@@ -418,7 +418,7 @@ pub async fn cancel_job(
         admission
             .revoke_media_capabilities(
                 &hashes,
-                chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+                sakka_content::dates::now_seconds() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
             )
             .await?;
         admission.commit().await?;
@@ -456,7 +456,7 @@ pub async fn cancel_job(
     admission
         .revoke_media_capabilities(
             &hashes,
-            chrono::Utc::now().timestamp() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+            sakka_content::dates::now_seconds() + super::baitai_submit::SUBMIT_CAP_TTL_SECS,
         )
         .await?;
     admission.commit().await?;
@@ -864,7 +864,7 @@ mod hub_proxy_tests {
                 content_type: "image/png".into(),
                 size: 42,
                 sha256: source_sha,
-                uploaded_at: chrono::Utc::now().timestamp(),
+                uploaded_at: sakka_content::dates::now_seconds(),
                 uploaded_by: None,
                 backend: "local".into(),
                 is_private: false,

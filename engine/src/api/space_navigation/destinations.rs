@@ -72,8 +72,8 @@ pub(super) async fn search(
             .as_deref()
             .filter(|s| !s.is_empty())
             .is_some_and(|s| {
-                chrono::DateTime::parse_from_rfc3339(s)
-                    .map_or(true, |date| date > chrono::Utc::now())
+                sakka_content::dates::parse_rfc3339(s)
+                    .map_or(true, |date| date.is_after(sakka_content::dates::now()))
             });
         if scheduled && row.owner_key != owner.key {
             continue;

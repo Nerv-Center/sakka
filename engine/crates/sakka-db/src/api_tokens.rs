@@ -25,7 +25,7 @@ pub async fn create(
     scope: &str,
     expires_at: Option<i64>,
 ) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
@@ -62,7 +62,7 @@ pub async fn create_if_credential_active(
         tx.rollback().await?;
         return Ok(None);
     }
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
@@ -81,7 +81,7 @@ pub async fn create_if_credential_active(
 
 /// Find a valid (non-expired) token by its hash.
 pub async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
         "SELECT * FROM api_tokens
@@ -103,7 +103,7 @@ pub async fn find_admin_baitai_by_hash(
     pool: &Pool,
     token_hash: &str,
 ) -> Result<Option<ApiTokenRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let row = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
         "SELECT t.id, t.user_id, t.name, t.token_hash, t.scope,
                 t.created_at, t.last_used_at, t.expires_at
@@ -132,7 +132,7 @@ pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>
 
 /// Update last_used_at to now. Called on each successful authenticated request.
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "UPDATE api_tokens SET last_used_at = $1 WHERE id = $2",
     ))
@@ -166,7 +166,7 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     sqlx::query(crate::sq(
         "DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1",
     ))
@@ -210,7 +210,7 @@ mod tests {
     async fn test_expired_token_not_found() {
         let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
-        let past = chrono::Utc::now().timestamp() - 1;
+        let past = sakka_content::dates::now_seconds() - 1;
         create(&pool, uid, "old", "expiredhash", "user", Some(past))
             .await
             .unwrap();
@@ -264,9 +264,9 @@ mod tests {
             .await
             .unwrap();
 
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         touch_last_used(&pool, id).await.unwrap();
-        let after = chrono::Utc::now().timestamp();
+        let after = sakka_content::dates::now_seconds();
 
         let tok = find_by_hash(&pool, "touchhash").await.unwrap().unwrap();
         let lu = tok.last_used_at.expect("last_used_at must be set");
@@ -294,8 +294,8 @@ mod tests {
     async fn test_delete_expired_removes_only_expired() {
         let pool = test_database().await;
         let uid = make_user(&pool, "frank").await;
-        let past = chrono::Utc::now().timestamp() - 1;
-        let future = chrono::Utc::now().timestamp() + 9999;
+        let past = sakka_content::dates::now_seconds() - 1;
+        let future = sakka_content::dates::now_seconds() + 9999;
         create(&pool, uid, "expired", "exphash", "user", Some(past))
             .await
             .unwrap();
@@ -377,9 +377,9 @@ mod tests {
         assert!(ts.is_none(), "tokens exist but none used → None");
 
         // Touch one token; now returns Some with a positive timestamp.
-        let before = chrono::Utc::now().timestamp();
+        let before = sakka_content::dates::now_seconds();
         touch_last_used(&pool, id1).await.unwrap();
-        let after = chrono::Utc::now().timestamp();
+        let after = sakka_content::dates::now_seconds();
 
         let ts = latest_used_at_for_scope(&pool, "baitai").await.unwrap();
         let ts = ts.expect("used token must yield Some");

@@ -233,9 +233,8 @@ fn working_copy_matches(blob: &git2::Blob<'_>, path: &Path) -> bool {
 fn version_entry(commit: &Commit<'_>) -> VersionEntry {
     let full_id = commit.id().to_string();
     let id = full_id[..8.min(full_id.len())].to_string();
-    let timestamp = chrono::DateTime::from_timestamp(commit.time().seconds(), 0)
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_default();
+    let timestamp =
+        sakka_content::dates::utc_seconds_rfc3339(commit.time().seconds()).unwrap_or_default();
     let raw_msg = commit.message().unwrap_or("");
     let message = commit
         .summary()

@@ -201,7 +201,7 @@ async fn restore_audit_failure_preserves_source_and_reports_failure() {
     )
     .await
     .unwrap();
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let grant = sakka_db::investigations::create(
         &state.pool,
         NewGrant {

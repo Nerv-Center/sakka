@@ -253,7 +253,7 @@ async fn create_in(
     nav_order: i32,
     template: Option<&str>,
 ) -> Result<i64, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let row = sqlx::query_scalar::<_, i64>(
         crate::sq("INSERT INTO pages (slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -300,7 +300,7 @@ async fn update_in(
     in_nav: bool,
     nav_order: i32,
 ) -> Result<bool, sqlx::Error> {
-    let now = chrono::Utc::now().timestamp();
+    let now = sakka_content::dates::now_seconds();
     let result = sqlx::query(crate::sq(
         "UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
             in_nav = $5, nav_order = $6, updated_at = $7

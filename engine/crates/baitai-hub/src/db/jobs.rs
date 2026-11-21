@@ -81,7 +81,7 @@ pub async fn enqueue(
     download_url: Option<&str>,
     outputs_json: Option<&str>,
 ) -> Result<i64> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(super::sq(
         "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, download_url, outputs_json)
@@ -119,7 +119,7 @@ pub async fn enqueue_authorized(
     outputs_json: &str,
     max_pending: i64,
 ) -> Result<Option<i64>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(
         "INSERT INTO baitai_jobs \
            (media_filename, space, backend, kind, quality, params_json, \
@@ -171,7 +171,7 @@ pub async fn claim_next(
     lease_secs: i64,
     kinds: &[String],
 ) -> Result<Option<JobRow>> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let cutoff = now - lease_secs;
 
     // Optional `AND kind IN ($5, $6, …)`; placeholders continue from $5.
@@ -230,7 +230,7 @@ pub async fn claim_next(
 
 /// Update progress and renew the lease. No-op unless the job is `processing`.
 pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     sqlx::query(super::sq(
         "UPDATE baitai_jobs SET progress=$1, claimed_at=$2 WHERE id=$3 AND status='processing'",
     ))
@@ -250,7 +250,7 @@ pub async fn set_progress_claimed(
     claim_token: &str,
     percent: i64,
 ) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let result = sqlx::query(
         "UPDATE baitai_jobs SET progress = ?, claimed_at = ? \
           WHERE id = ? AND status = 'processing' AND claimed_by = ? AND claim_token = ? \
@@ -270,7 +270,7 @@ pub async fn set_progress_claimed(
 
 /// Mark a job done. No-op unless it is `processing`.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let creator = sqlx::query_scalar::<_, Option<i64>>(super::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1 \
          WHERE id=$2 AND status='processing' RETURNING created_by",
@@ -293,7 +293,7 @@ pub async fn mark_done_claimed(
     worker: i64,
     claim_token: &str,
 ) -> Result<bool> {
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::db::now_seconds();
     let creator = sqlx::query_scalar::<_, Option<i64>>(
         "UPDATE baitai_jobs SET status = 'done', progress = 100, completed_at = ? \
           WHERE id = ? AND status = 'processing' AND claimed_by = ? AND claim_token = ? \
@@ -408,7 +408,7 @@ async fn mark_failed_detailed_inner(
 
     entries.push(AttemptFailure {
         attempt,
-        at: chrono::Utc::now().timestamp(),
+        at: crate::db::now_seconds(),
         stage,
         exit_code,
         summary: summary.clone(),

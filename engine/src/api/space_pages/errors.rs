@@ -10,8 +10,19 @@ pub(crate) fn mutation(error: anyhow::Error) -> ApiError {
     }
     // These functions return explicit domain validation failures separately
     // from SQLx errors. JSON decoding and serialization errors remain internal.
-    if error.is::<serde_json::Error>() || error.is::<chrono::ParseError>() {
+    if error.is::<serde_json::Error>() || error.is::<sakka_content::dates::ParseError>() {
         return ApiError::from(error);
     }
     ApiError::conflict(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    #[test]
+    fn parse_errors_stay_internal() {
+        let error = super::mutation(anyhow::Error::new(sakka_content::dates::ParseError));
+        assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 }

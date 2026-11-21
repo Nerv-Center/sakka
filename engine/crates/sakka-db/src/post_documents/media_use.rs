@@ -279,7 +279,7 @@ pub async fn rewrite_draft_media(
             .fetch_optional(&mut **tx)
             .await?;
             let expected = head.draft_revision;
-            let now = chrono::Utc::now().timestamp();
+            let now = sakka_content::dates::now_seconds();
             let mut changed = false;
             if let Some(revision) = scheduled.filter(|revision| *revision != expected) {
                 let current = envelope_at(&mut tx, &head.post_id, revision).await?;

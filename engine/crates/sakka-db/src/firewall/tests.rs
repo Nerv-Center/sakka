@@ -359,6 +359,58 @@ async fn connection_log_retention_past_the_calendar_is_an_error() {
     let pool = crate::test_support::firewall_pool().await;
     let error = delete_log_older_than(&pool, 100_000_000).await.unwrap_err();
     assert!(error.to_string().contains("retention"), "{error}");
+    let error = delete_log_older_than(&pool, i64::MAX).await.unwrap_err();
+    assert!(error.to_string().contains("retention"), "{error}");
+}
+
+#[tokio::test]
+async fn connection_log_text_is_unchanged() {
+    let pool = crate::test_support::firewall_pool().await;
+    let before = sakka_content::dates::now_seconds();
+    log_block(&pool, "198.51.100.7", "tor", None, "tor-list", None, 1)
+        .await
+        .unwrap();
+    let after = sakka_content::dates::now_seconds();
+    let entry = log_list(&pool, 10, 0).await.unwrap().remove(0);
+    assert_eq!(entry.first_seen, entry.last_seen);
+    #[cfg(feature = "sqlite")]
+    assert!(
+        (before..=after)
+            .filter_map(sakka_content::dates::utc_seconds_z)
+            .any(|text| text == entry.first_seen),
+        "{} is not a second between {before} and {after}",
+        entry.first_seen
+    );
+    #[cfg(feature = "postgres")]
+    {
+        let text = entry.first_seen.as_str();
+        let (seconds, fraction) = text.split_at(19);
+        assert!(
+            seconds.bytes().enumerate().all(|(i, b)| match i {
+                4 | 7 => b == b'-',
+                10 => b == b' ',
+                13 | 16 => b == b':',
+                _ => b.is_ascii_digit(),
+            }),
+            "{text}"
+        );
+        assert!(
+            fraction.is_empty()
+                || (fraction.len() <= 7
+                    && fraction.starts_with('.')
+                    && fraction[1..].bytes().all(|b| b.is_ascii_digit())),
+            "{text}"
+        );
+        let iso = format!("{}T{}Z", &seconds[..10], &seconds[11..]);
+        assert!(
+            (before..=after)
+                .filter_map(sakka_content::dates::utc_seconds_z)
+                .any(|text| text == iso),
+            "{text} is not a second between {before} and {after}"
+        );
+    }
+    assert_eq!(delete_log_older_than(&pool, 1).await.unwrap(), 0);
+    assert_eq!(log_list(&pool, 10, 0).await.unwrap().len(), 1);
 }
 
 #[tokio::test]

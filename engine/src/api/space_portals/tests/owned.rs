@@ -235,6 +235,50 @@ async fn destination_keys_and_portal_sections_do_not_leak_foreign_drafts() {
 }
 
 #[tokio::test]
+async fn far_future_posts_of_other_spaces_stay_out_of_destinations() {
+    let (_tmp, state, admin) = app().await;
+    for (slug, publish_at) in [
+        ("earlier", "2000-01-01T00:00:00Z"),
+        ("later", "9999-12-31T23:59:59-23:59"),
+    ] {
+        sqlx::query(sakka_db::sq("INSERT INTO posts(space,category,slug,title,date,content_type,file_mtime,publish_at) VALUES('other','general',$1,$1,'2026-01-01','blog',0,$2)"))
+            .bind(slug)
+            .bind(publish_at)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+    }
+    sakka_db::content_references::backfill(&state.pool)
+        .await
+        .unwrap();
+    let mut found = vec![];
+    for slug in ["earlier", "later"] {
+        let reference = sakka_db::content_references::owned(
+            &state.pool,
+            "post",
+            "other",
+            "general",
+            slug,
+            sakka_db::content_references::ReferenceState::Active,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let (status, page) = call(
+            state.clone(),
+            &admin,
+            "GET",
+            &format!("/spaces/news/destinations?key={}", reference.key),
+            json!(null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        found.push(page["items"].as_array().unwrap().len());
+    }
+    assert_eq!(found, [1, 0]);
+}
+
+#[tokio::test]
 async fn supporting_page_starters_reuse_sections_without_global_page_access() {
     let (_tmp, state, _) = app().await;
     let (id, token) = user(&state.pool, "designer", sakka_db::users::Role::User).await;

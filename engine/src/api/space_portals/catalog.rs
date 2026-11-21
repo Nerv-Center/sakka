@@ -118,7 +118,7 @@ pub(crate) async fn catalog(
                     status: Some(sakka_db::post_documents::file_status(
                         content.frontmatter.draft,
                         content.frontmatter.publish_at.as_deref(),
-                        chrono::Utc::now().timestamp(),
+                        sakka_content::dates::now_seconds(),
                     )),
                     info: post_info(content.slug.clone(), &content.frontmatter),
                     space: graph.parent_space_of_content(id).1.slug.clone(),

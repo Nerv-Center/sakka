@@ -912,6 +912,15 @@ fn test_is_future_publish_at() {
     assert!(!is_future_publish_at(&fm));
 }
 
+#[test]
+fn far_future_publish_at_is_future() {
+    let mut fm = make_frontmatter("Test", "2026-01-01");
+    fm.publish_at = Some("9999-12-31T00:00:00Z".to_string());
+    assert!(is_future_publish_at(&fm));
+    fm.publish_at = Some("9999-12-31T23:59:60.5-23:59".to_string());
+    assert!(is_future_publish_at(&fm));
+}
+
 // ── clear_unavailable_themes ──────────────────────────────────────
 
 #[test]
