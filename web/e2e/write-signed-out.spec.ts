@@ -216,6 +216,12 @@ test('a saved post keeps its changes when another user signs in in the same brow
     await expect(dialog).toBeVisible({ timeout: 20_000 })
     await expect(dialog.locator('.signed-out-account.now')).toContainText(`@${second.username}`)
     await expect(writer.locator('.signed-out-unsaved')).toContainText('Not saved since')
+    // Only the summary changed: the dialog counts one setting and lists it with its saved and current value, and no text comparison.
+    await expect(dialog.locator('.signed-out-figures dd').first()).toHaveText('1 setting')
+    await expect(dialog.locator('.signed-out-setting dt')).toHaveText(['Article summary'])
+    await expect(dialog.locator('.signed-out-setting .was')).toHaveText(['None'])
+    await expect(dialog.locator('.signed-out-setting .now')).toHaveText([summary])
+    await expect(dialog.locator('.diff-unified')).toHaveCount(0)
     // The refusal leaves the second user signed in and the stored draft as it was.
     expect(await signedInNow()).toBe(second.username)
     const kept = await adminPage.request.get(postPath)

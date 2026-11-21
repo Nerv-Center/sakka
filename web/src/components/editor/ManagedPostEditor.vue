@@ -80,6 +80,10 @@ const gate = createSessionGate()
 provide(sessionGateKey, gate.run)
 const media = createPostMediaOperations({ space: props.space, namePrefix: () => addressSlug.value, gate: gate.run })
 const document = computed(() => owner.value?.snapshot.value.document)
+/** The document this page opened with when no saved one was given: the file, or a blank post. */
+const openedDocument = props.file?.document ?? emptyArticle(props.author, props.visibility)
+/** The text and settings the server holds; until the post is first saved, the ones it opened with. */
+const lastSaved = computed(() => owner.value?.saved.value?.document ?? openedDocument)
 const words = computed(() => countWords(document.value?.body ?? ''))
 // A saved article's slug is the one the server stored. A first save sends a slug only when
 // the author typed one; otherwise the server derives it from the title and follows the title.
@@ -602,7 +606,7 @@ onMounted(async () => {
   try {
     const current = await useVisualPostDocument({ userId: props.userId, editSession, space: props.space,
       target: props.initial ? { kind: 'post', postId: props.initial.postId } : { kind: 'draft', draftSessionId: props.draftSessionId },
-      initial: props.initial, document: props.file?.document ?? emptyArticle(props.author, props.visibility), gate: gate.run,
+      initial: props.initial, document: openedDocument, gate: gate.run,
       // A sign-out in another tab removes the salt; each copy written puts it back, so this post finds the copy when it is opened again.
       restoreCopyKey: !props.initial && props.draftSalt ? () => restoreFileDraftSalt(props.userId, props.draftSalt!) : undefined })
     // Sign-out went ahead while this owner was opening: it must not write the copy it restored.
@@ -686,7 +690,8 @@ defineExpose({ canLeave, canSignOut, stopForSignOut, confirmUnpublish, owner })
     <ManagedEditorDialog v-if="modal === 'tableSource'" :title="t('publish.tableSourceTitle')" :close-label="t('dialog.close', { title: t('publish.tableSourceTitle').toLowerCase() })" @close="closeModal"><p v-if="sourceInfoError" class="field-error">{{ sourceInfoError }}</p><dl v-if="binding"><div><dt>{{ t('publish.source') }}</dt><dd>{{ bindingLabel || t('publish.unavailableSource') }}</dd></div><div><dt>{{ t('publish.status') }}</dt><dd>{{ binding.resolution === 'linked' ? t('publish.linked') : t('publish.unresolved') }}</dd></div><div><dt>{{ t('publish.updatedAt') }}</dt><dd>{{ formatDateTime(binding.snapshot.fetchedAt, dateLocale) }}</dd></div></dl><div class="modal-actions"><button class="primary" @click="closeModal">{{ t('publish.done') }}</button></div></ManagedEditorDialog>
     <LiveComparisonDialog v-if="modal === 'compare' && comparison" :comparison="comparison" :mode="comparisonMode" :busy="blocked" :publish-busy="publishHeld" @close="closeModal" @discard="discardChanges" @publish="publishFromComparison" />
     <SignedOutDialog v-if="signedOutDialog && signedOutReason && owner && document" :reason="signedOutReason" :account="{ name: author, username }" :other="otherUser"
-      :before="owner.saved.value?.document.body ?? file?.document.body ?? ''" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
+      :before="lastSaved.body" :after="document.body" :unsaved="unsaved" :saved-at="savedAt" :never-saved="neverSaved" :copy="browserCopy"
+      :before-metadata="lastSaved.metadata" :after-metadata="document.metadata" :default-license="defaultLicense"
       :file-name="`${addressSlug || 'post'}.typ`" @close="signedOutDialog = false" @sign-in="signIn" />
     <ManagedEditorDialog v-if="question" :title="t(questionKeys[question.kind].title)" :close-label="t('dialog.close', { title: t(questionKeys[question.kind].name) })" @close="answer(false)">
       <p>{{ t(questionKeys[question.kind].text) }}</p>

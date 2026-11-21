@@ -56,6 +56,18 @@ it('opens the dialog when a save finds another user signed in, names them, and k
   expect(wrapper.get('.signed-out-state').text()).toBe('Another user signed in')
 })
 
+it('counts a changed title as a setting not saved, with its saved and current value and no text comparison', async () => {
+  const flights = answers('signed_out')
+  const { wrapper, owner } = await mountPost()
+  owner.editMetadata({ title: 'Notes from the north harbour' }); await waitForAutomaticSave()
+  expect(flights).toHaveLength(1)
+  expect(dialogText(wrapper, '.signed-out-figures dd')[0]).toBe('1 setting')
+  expect(dialogText(wrapper, '.signed-out-setting dt')).toEqual(['Article title'])
+  expect(dialogText(wrapper, '.signed-out-setting .was')).toEqual(['Title'])
+  expect(dialogText(wrapper, '.signed-out-setting .now')).toEqual(['Notes from the north harbour'])
+  expect(dialog(wrapper).find('.diff-unified').exists()).toBe(false)
+})
+
 it('closes once the author signs in again and sends the save it held', async () => {
   const flights = answers('signed_out')
   const { wrapper, owner } = await mountPost()

@@ -6,17 +6,23 @@ import type { BrowserCopy } from '../../composables/visual-post/header-state'
 import { changedWords } from '../../utils/word-count'
 import { formatTime } from '../../utils/time-format'
 import { downloadBlob } from '../../utils/download'
+import { licenseName } from '../../data/licenses'
+import type { PostEditableMetadata } from '../../editor/visual/document-types'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
 import SourceDiff from './SourceDiff.vue'
+import ToggleSwitch from '../ui/ToggleSwitch.vue'
 
 type Person = { name: string; username: string }
 /**
  * The post page signed out. `account` is the user the page was opened for; `other` is who is signed in now, when the
  * page knows. `before` is the text last saved (empty for a post never saved) and `after` the text in this tab;
  * `unsaved` is false once the server has every change. `savedAt` is the last save in Unix seconds, null when unknown.
+ * `beforeMetadata` and `afterMetadata` are the post's settings last saved (for a post never saved, the ones it opened
+ * with) and in this tab. `defaultLicense` is the name of the licence a post without one gets.
  */
 const props = defineProps<{ reason: SignedOutReason; account: Person; other?: Person | null; before: string; after: string; unsaved: boolean
-  savedAt: number | null; neverSaved: boolean; copy: BrowserCopy; fileName: string }>()
+  savedAt: number | null; neverSaved: boolean; copy: BrowserCopy; fileName: string; beforeMetadata: PostEditableMetadata; afterMetadata: PostEditableMetadata
+  defaultLicense: string }>()
 const emit = defineEmits<{ close: []; signIn: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 
@@ -26,6 +32,41 @@ const people = computed(() => [
   { caption: t('signedOutDialog.signInAs'), person: props.account, now: false },
 ])
 const changed = computed(() => changedWords(props.before, props.after))
+
+/**
+ * The settings the post page edits, in the page's order: title and summary from the manuscript, then Article settings.
+ * `parent` is the parent's category and slug together. `draft` and `publishAt` change only through the server.
+ */
+const settingKeys = ['title', 'summary', 'tags', 'byline', 'date', 'visibility', 'cover', 'license', 'sticky', 'parent'] as const
+type SettingKey = typeof settingKeys[number]
+const settingLabels = { title: 'manuscript.title', summary: 'manuscript.summary', tags: 'settings.tags', byline: 'settings.byline', date: 'settings.date',
+  visibility: 'settings.visibility', cover: 'settings.cover', license: 'settings.licence', sticky: 'settings.pinned', parent: 'settings.parent' } as const
+const visibilityNames: Record<string, 'settings.public' | 'settings.unlisted' | 'settings.private'> = { public: 'settings.public', unlisted: 'settings.unlisted', private: 'settings.private' }
+/** A setting's value as the post page shows it: text, marked `empty` when it stands for no value, or a switch's state. */
+type SettingValue = { text: string; empty: boolean } | { on: boolean }
+function settingValue(key: SettingKey, metadata: PostEditableMetadata): SettingValue {
+  const text = (value: string, none = t('signedOutDialog.noValue')) => value ? { text: value, empty: false } : { text: none, empty: true }
+  switch (key) {
+    case 'title': return text(metadata.title, t('publish.untitled'))
+    case 'summary': return text(metadata.summary)
+    case 'tags': return text(metadata.tags.join(', '))
+    case 'byline': return text(metadata.byline)
+    case 'date': return text(metadata.date)
+    case 'visibility': return text(visibilityNames[metadata.visibility] ? t(visibilityNames[metadata.visibility]!) : metadata.visibility)
+    // Covers stored by the old editor as `/media/<name>` show as `<name>`, as Article settings shows them.
+    case 'cover': return text(metadata.cover?.replace(/^\/media\//, '') ?? '', t('settings.noCover'))
+    case 'license': return { text: metadata.license ? licenseName(metadata.license)! : t('settings.siteDefault', { name: props.defaultLicense }), empty: false }
+    case 'sticky': return { on: metadata.sticky }
+    case 'parent': return text(metadata.parentSlug ? metadata.parentCategory ? `/${metadata.parentCategory}/${metadata.parentSlug}` : metadata.parentSlug : '', t('settings.noParent'))
+  }
+}
+const sameValue = (a: SettingValue, b: SettingValue) => 'on' in a ? 'on' in b && a.on === b.on : 'text' in b && a.text === b.text && a.empty === b.empty
+/** Each setting that shows a different value in this tab than last saved, with both values. */
+const changedSettings = computed(() => settingKeys
+  .map(key => ({ key, label: t(settingLabels[key]), values: [{ side: 'was', value: settingValue(key, props.beforeMetadata) }, { side: 'now', value: settingValue(key, props.afterMetadata) }] }))
+  .filter(row => !sameValue(row.values[0]!.value, row.values[1]!.value)))
+/** The word count and the text comparison show when the text changed, and also when no setting differs, so Not saved always has a figure. */
+const textChanged = computed(() => props.before !== props.after || !changedSettings.value.length)
 const copyFigure = computed(() => props.copy === 'tab_only' ? t('signedOutDialog.copyTabOnly') : props.copy === 'none' ? t('signedOutDialog.copyNone')
   : formatTime(props.copy.at / 1000, dateLocale.value))
 const changesNote = computed(() => props.savedAt !== null ? t('signedOutDialog.since', { time: formatTime(props.savedAt, dateLocale.value) })
@@ -55,11 +96,20 @@ async function copyText() {
       </div>
       <template v-if="unsaved">
         <dl class="signed-out-figures">
-          <div><dt>{{ t('signedOutDialog.notSaved') }}</dt><dd><span class="added">{{ t('signedOutDialog.added', { n: changed.added }) }}</span><span v-if="changed.removed" class="removed">{{ t('signedOutDialog.removed', { n: changed.removed }) }}</span><span class="unit">{{ t('signedOutDialog.words', changed.added + changed.removed) }}</span></dd></div>
+          <div><dt>{{ t('signedOutDialog.notSaved') }}</dt><dd><template v-if="textChanged"><span class="added">{{ t('signedOutDialog.added', { n: changed.added }) }}</span><span v-if="changed.removed" class="removed">{{ t('signedOutDialog.removed', { n: changed.removed }) }}</span><span class="unit">{{ t('signedOutDialog.words', changed.added + changed.removed) }}</span></template><span v-if="changedSettings.length" class="settings-count" :class="{ next: textChanged }">{{ t('signedOutDialog.settings', { n: changedSettings.length }, changedSettings.length) }}</span></dd></div>
           <div :class="{ missing: copy === 'none' }"><dt>{{ t('signedOutDialog.copy') }}</dt><dd>{{ copyFigure }}</dd></div>
         </dl>
         <h3 class="signed-out-changes">{{ t('signedOutDialog.changes') }}<span v-if="changesNote">{{ changesNote }}</span></h3>
-        <SourceDiff :before="before" :after="after" layout="unified" />
+        <dl v-if="changedSettings.length" class="signed-out-settings">
+          <div v-for="row in changedSettings" :key="row.key" class="signed-out-setting">
+            <dt>{{ row.label }}</dt>
+            <dd v-for="{ side, value } in row.values" :key="side" :class="side">
+              <ToggleSwitch v-if="'on' in value" :model-value="value.on" disabled :aria-label="row.label" />
+              <span v-else :class="{ empty: value.empty }">{{ value.text }}</span>
+            </dd>
+          </div>
+        </dl>
+        <SourceDiff v-if="textChanged" :before="before" :after="after" layout="unified" />
       </template>
       <p v-else class="signed-out-saved">{{ t('signedOutDialog.allSaved') }}</p>
     </div>
@@ -103,6 +153,21 @@ async function copyText() {
 .signed-out-figures .removed { margin-left: 8px; color: var(--signed-out-text); }
 .signed-out-figures .unit { margin-left: 4px; color: var(--admin-muted); font: 400 12px ui-sans-serif, system-ui, sans-serif; }
 .signed-out-figures .missing dd { color: var(--signed-out-text); }
+.signed-out-figures .settings-count.next { display: block; margin-top: 1px; font: 600 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+/* Each changed setting: its name, then the saved value on a removed line and the value in this tab on an added line, coloured as in SourceDiff. */
+.managed-dialog dl.signed-out-settings { display: block; margin: 0; overflow: hidden; border: 1px solid var(--admin-border); border-radius: 4px; background: var(--admin-bg); }
+.managed-dialog dl.signed-out-settings > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0; }
+.signed-out-setting + .signed-out-setting { border-top: 1px solid var(--admin-border); }
+.signed-out-setting dt { grid-row: 1 / span 2; padding: 6px 10px; border-right: 1px solid var(--admin-border); font-size: 12px; }
+.managed-dialog .signed-out-setting dd { display: grid; grid-column: 2; grid-template-columns: 18px minmax(0, 1fr); align-items: center; min-height: 26px; padding: 3px 10px 3px 0; font-size: 13px; }
+.signed-out-setting dd::before { text-align: center; font: 700 12px/1.6 ui-monospace, monospace; }
+.signed-out-setting .was { background: color-mix(in srgb, var(--admin-danger) 14%, transparent); }
+.signed-out-setting .was::before { content: '−'; content: '−' / ''; color: var(--admin-danger); }
+.signed-out-setting .now { background: color-mix(in srgb, var(--admin-success) 16%, transparent); }
+.signed-out-setting .now::before { content: '+'; content: '+' / ''; color: var(--admin-success); }
+.signed-out-setting .empty { color: var(--admin-muted); font-style: italic; }
+/* The switch only shows a value here; at the faded disabled look its off state is lost against the removed line. */
+.signed-out-setting .toggle-switch:disabled { justify-self: start; opacity: 1; cursor: default; }
 .signed-out-changes { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 2px 0 -6px; font-size: 12px; font-weight: 600; }
 .signed-out-changes span { color: var(--admin-muted); font-weight: 400; }
 .signed-out-saved { margin: 0; }
@@ -119,6 +184,10 @@ async function copyText() {
   .managed-dialog dl.signed-out-figures { grid-template-columns: 1fr; }
   .managed-dialog dl.signed-out-figures > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 12px; }
   .managed-dialog dl.signed-out-figures > div + div { border-left: 0; border-top: 1px solid var(--admin-border); }
+  .managed-dialog .signed-out-figures dd { text-align: right; }
+  .managed-dialog dl.signed-out-settings > div { grid-template-columns: minmax(0, 1fr); }
+  .signed-out-setting dt { grid-row: auto; padding: 4px 10px; border-right: 0; border-bottom: 1px solid var(--admin-border); }
+  .managed-dialog .signed-out-setting dd { grid-column: 1; }
   .managed-dialog.signed-out-dialog .modal-actions { padding: 14px 16px 16px; }
   .signed-out-gap { display: none; }
   .signed-out-dialog .modal-actions button { flex: 1 1 calc(50% - 4px); justify-content: center; }

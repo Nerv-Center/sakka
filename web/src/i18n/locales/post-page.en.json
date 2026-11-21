@@ -284,6 +284,8 @@
     "added": "+{n}",
     "removed": "−{n}",
     "words": "word | words",
+    "settings": "{n} setting | {n} settings",
+    "noValue": "None",
     "copy": "Copy in this browser",
     "copyNone": "None",
     "copyTabOnly": "Only in this tab",
