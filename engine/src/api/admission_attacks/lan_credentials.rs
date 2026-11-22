@@ -1,0 +1,147 @@
+//! Credentials admitted on localhost or the LAN, then presented from the WAN
+//! where the policy refuses that admin a sign-in.
+
+use super::*;
+use sakka_db::users::Role;
+
+/// Sign in through the real endpoints from `ip` and return the session cookie.
+/// Completes the TOTP step when the password step asks for it.
+async fn sign_in(h: &Harness, username: &str, ip: &str) -> String {
+    let reply = h
+        .send(request(
+            Method::POST,
+            "/auth/login",
+            ip,
+            None,
+            Some(login_body(username)),
+        ))
+        .await;
+    let reply = if reply.status == StatusCode::ACCEPTED {
+        let mfa = reply.json()["mfa_token"].as_str().unwrap().to_owned();
+        h.send(request(
+            Method::POST,
+            "/auth/totp/verify",
+            ip,
+            None,
+            Some(serde_json::json!({"mfa_token": mfa, "code": totp_code(TOTP_SECRET)})),
+        ))
+        .await
+    } else {
+        reply
+    };
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "sign-in from {ip}: {}",
+        reply.body
+    );
+    reply.session_cookie.expect("sign-in set a session cookie")
+}
+
+async fn mint_token(h: &Harness, session: &str, ip: &str) -> String {
+    let reply = h
+        .send(request(
+            Method::POST,
+            "/auth/tokens",
+            ip,
+            Some(session),
+            Some(serde_json::json!({"name": "laptop"})),
+        ))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.json()["token"].as_str().unwrap().to_owned()
+}
+
+async fn admin_route_from_wan(h: &Harness, session: &str, token: &str) -> (StatusCode, StatusCode) {
+    let by_cookie = h
+        .send(request(
+            Method::GET,
+            "/admin/users",
+            WAN,
+            Some(session),
+            None,
+        ))
+        .await;
+    let by_token = h
+        .send(bearer_request(Method::GET, "/admin/users", WAN, token))
+        .await;
+    eprintln!(
+        "GET /admin/users from {WAN}: cookie {} {}; token {} {}",
+        by_cookie.status,
+        &by_cookie.body[..by_cookie.body.len().min(120)],
+        by_token.status,
+        &by_token.body[..by_token.body.len().min(120)]
+    );
+    (by_cookie.status, by_token.status)
+}
+
+/// An admin without TOTP signs in on localhost, where the admin MFA floor
+/// does not apply, mints a personal token, then uses both credentials from
+/// the WAN, where that admin cannot sign in at all without MFA.
+#[tokio::test]
+#[ignore = "a localhost admin session and token work from the WAN without MFA"]
+async fn localhost_admin_credentials_refused_from_wan_without_mfa() {
+    let h = Harness::new().await;
+    let id = h.user("local-admin", Role::Admin).await;
+    let session = sign_in(&h, "local-admin", LOCAL).await;
+    let token = mint_token(&h, &session, LOCAL).await;
+    let wan_login = h
+        .send(request(
+            Method::POST,
+            "/auth/login",
+            WAN,
+            None,
+            Some(login_body("local-admin")),
+        ))
+        .await;
+    assert_eq!(
+        wan_login.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        wan_login.body
+    );
+
+    let (cookie, bearer) = admin_route_from_wan(&h, &session, &token).await;
+    assert!(h.sessions_of(id).await >= 1);
+    assert!(
+        !cookie.is_success() && !bearer.is_success(),
+        "admin route from WAN without MFA: cookie {cookie}, token {bearer}"
+    );
+}
+
+/// An admin with TOTP signs in on the LAN (password and TOTP), mints a
+/// personal token, then the policy denies admins on the WAN. Both credentials
+/// are then used from the WAN.
+#[tokio::test]
+#[ignore = "a LAN admin session and token work from a WAN the policy denies"]
+async fn lan_admin_credentials_refused_from_wan_after_wan_deny() {
+    let h = Harness::new().await;
+    let id = h.user("lan-admin", Role::Admin).await;
+    sakka_db::totp::set_secret(h.pool(), id, TOTP_SECRET)
+        .await
+        .unwrap();
+    let session = sign_in(&h, "lan-admin", LAN).await;
+    let token = mint_token(&h, &session, LAN).await;
+    h.set_network_policy(DENY_ADMIN_WAN).await;
+    let wan_login = h
+        .send(request(
+            Method::POST,
+            "/auth/login",
+            WAN,
+            None,
+            Some(login_body("lan-admin")),
+        ))
+        .await;
+    assert_eq!(
+        wan_login.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        wan_login.body
+    );
+
+    let (cookie, bearer) = admin_route_from_wan(&h, &session, &token).await;
+    assert!(
+        !cookie.is_success() && !bearer.is_success(),
+        "admin route from denied WAN: cookie {cookie}, token {bearer}"
+    );
+}

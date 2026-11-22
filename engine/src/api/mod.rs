@@ -248,6 +248,8 @@ mod editor_read_auth_tests;
 #[cfg(test)]
 mod password_revocation_tests;
 #[cfg(test)]
+mod admission_attacks;
+#[cfg(test)]
 mod rbac_http_test;
 
 #[cfg(test)]
