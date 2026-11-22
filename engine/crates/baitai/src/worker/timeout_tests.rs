@@ -8,6 +8,7 @@ const HANG_LIMIT: Duration = Duration::from_secs(30);
 
 const SHORT: CallTimeouts = CallTimeouts {
     job_call: Duration::from_millis(200),
+    byte_transfer: Duration::from_millis(200),
 };
 
 /// A listener whose connections the kernel completes and that never reads a
@@ -92,6 +93,30 @@ fn fail_gives_up_on_a_server_that_never_answers() {
     assert!(
         result.is_err(),
         "a server that never answers took a fail report"
+    );
+    drop(listener);
+}
+
+#[test]
+fn download_gives_up_on_a_server_that_never_answers() {
+    let (listener, client) = silent_server();
+    let result = within_hang_limit("the download", move || client.download(&job()).map(|_| ()));
+    assert!(
+        result.is_err(),
+        "a server that never answers gave the original"
+    );
+    drop(listener);
+}
+
+#[test]
+fn upload_gives_up_on_a_server_that_never_answers() {
+    let (listener, client) = silent_server();
+    let result = within_hang_limit("the upload", move || {
+        client.upload_variant("/media-cap/writecap", b"variant bytes")
+    });
+    assert!(
+        result.is_err(),
+        "a server that never answers took a variant"
     );
     drop(listener);
 }

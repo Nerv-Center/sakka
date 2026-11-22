@@ -225,13 +225,21 @@ fn join(base: &str, path: &str) -> String {
 struct CallTimeouts {
     /// A job-plane call: claim, progress, complete or fail.
     job_call: Duration,
+    /// One byte transfer: the original's download or one variant's upload.
+    byte_transfer: Duration,
 }
 
 impl CallTimeouts {
     /// Job-plane calls are small JSON requests that Sakka and the hub answer
     /// at once: a claim returns "no job" instead of waiting for one.
+    ///
+    /// A transfer moves up to 55 MiB. Both servers let another worker reclaim
+    /// a job 600 s after its claim or its last progress report, and the worker
+    /// starts each transfer right after one of those, so a transfer that runs
+    /// longer has lost its claim anyway.
     const WORKER: CallTimeouts = CallTimeouts {
         job_call: Duration::from_secs(30),
+        byte_transfer: Duration::from_secs(600),
     };
 }
 
@@ -292,6 +300,7 @@ impl Client {
             .into();
         let byte_agent = ureq::Agent::config_builder()
             .max_redirects(0)
+            .timeout_global(Some(timeouts.byte_transfer))
             .build()
             .into();
         Ok(Client {
