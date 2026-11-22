@@ -228,6 +228,15 @@ class ReleaseOrderTests(unittest.TestCase):
                                     for build in ('build-amd64', 'build-arm64')})
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
 
+    def test_the_test_database_does_not_wait_for_the_disk(self):
+        # Each PostgreSQL test migrates its own schema, and with the server's
+        # defaults every commit waits for a disk flush.
+        command = self.config['services']['postgres']['entrypoint']
+        self.assertEqual(['docker-entrypoint.sh', 'postgres'], command[:2])
+        settings = dict(setting.split('=', 1) for flag, setting in zip(command[2::2], command[3::2]) if flag == '-c')
+        self.assertEqual({'fsync': 'off', 'synchronous_commit': 'off', 'full_page_writes': 'off'}, settings)
+        self.assertEqual(len(command), 2 + 2 * len(settings))
+
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):

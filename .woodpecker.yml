@@ -65,7 +65,9 @@ variables:
 
 # Disposable database for test-engine-postgres. Each test fixture migrates
 # its own schema and most leave it behind, so the container must not outlive
-# the run.
+# the run. The server does not flush to disk: with PostgreSQL's defaults each
+# of the 122 migrations in each test waits for a flush, and the data is gone
+# when the run ends anyway.
 services:
   postgres:
     image: postgres:16
@@ -73,6 +75,7 @@ services:
       POSTGRES_USER: sakka
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
+    entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off]
 
 steps:
   # ── Editor WASM assets (push + tag) ────────────────────────────────────
