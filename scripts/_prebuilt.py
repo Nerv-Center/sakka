@@ -6,7 +6,8 @@ the C library and the Rust flags into a key. When the key equals the one
 pinned for NAME in scripts/prebuilt.json, it downloads that build from
 Codeberg's package registry and installs it only if its SHA-256 equals the
 pinned one; a different file stops the step. Otherwise, or when the download
-fails, it builds from source.
+fails, it builds from source. When NAME has a pin with another key, it prints
+both keys first: the recipe or the toolchain changed since the pin.
 
 `publish RECORD...` uploads the executables built from source and prints the
 command that pins each one. It needs CODEBERG_PACKAGE_TOKEN, a token of the
@@ -250,6 +251,11 @@ def fetch_pinned(executable: Executable, pin: dict[str, str], triple: str, outpu
 def install(executable: Executable, output: Path) -> str:
     key, triple = current_key(executable)
     pin = read_pins(PINS).get(executable.name)
+    if pin and pin["key"] != key:
+        # A change to the recipe or the toolchain leaves the pin behind. The
+        # step then builds from source, which costs Tinymist about 20 minutes.
+        print(f"! {executable.name}  key {key[:16]} differs from the pinned {pin['key'][:16]} in {PINS.name}. "
+              "Pin the build that a tag run publishes.", flush=True)
     if pin and pin["key"] == key and fetch_pinned(executable, pin, triple, output):
         origin = "registry"
         url = package_url(executable.name, executable.label, key, pin["sha256"], triple)

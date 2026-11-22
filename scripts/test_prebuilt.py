@@ -201,6 +201,19 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual("source", origin)
                 fetch.assert_not_called()
 
+    def test_a_pin_for_other_inputs_is_named_in_the_log(self):
+        stale = "b" * 64
+        self.pins.write_text(json.dumps({"tool": {"key": stale, "sha256": PINNED}}))
+        output = io.StringIO()
+        with mock.patch.object(prebuilt, "download") as fetch, contextlib.redirect_stdout(output):
+            origin = prebuilt.install(self.tool, self.output)
+        self.assertEqual("source", origin)
+        fetch.assert_not_called()
+        warning, built = output.getvalue().splitlines()
+        self.assertEqual(f"! tool  key {KEY[:16]} differs from the pinned {stale[:16]} in prebuilt.json. "
+                         "Pin the build that a tag run publishes.", warning)
+        self.assertTrue(built.startswith("✓ tool  built "))
+
     def test_installed_pinned_build_is_not_downloaded_again(self):
         self.output.parent.mkdir()
         self.output.write_bytes(BUILD)
