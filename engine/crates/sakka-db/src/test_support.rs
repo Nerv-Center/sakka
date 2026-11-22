@@ -78,6 +78,23 @@ pub async fn firewall_pool() -> crate::Pool {
     }
 }
 
+/// An instance-token settings writer on `content`, for seeding firewall rules
+/// the way `POST /admin/firewall/*` writes them. Commit it after the write.
+pub async fn rule_writer(content: &crate::Pool) -> crate::settings::admin_write::AdminWrite {
+    use crate::settings::admin_write::{BeginAdminWrite, begin};
+    match begin(
+        content,
+        crate::grant_authority::GrantActor::GlobalToken,
+        false,
+    )
+    .await
+    .unwrap()
+    {
+        BeginAdminWrite::Granted(writer) => writer,
+        _ => panic!("the instance token holds settings authority"),
+    }
+}
+
 /// A migrated database that admits concurrent connections, for tests where one
 /// connection waits on another. The SQLite fixture is a single in-memory
 /// connection, so SQLite opens the project's database file as the server does;

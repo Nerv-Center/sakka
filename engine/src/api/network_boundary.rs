@@ -84,43 +84,24 @@ pub(super) async fn check(
     }
 
     // A completed rule write on another server must affect this request.
-    // The singleton revision query is the cross-process boundary; the parsed
-    // lists stay cached while that revision is unchanged.
-    let ip_str = ip.to_string();
-    let shared_revision = match sakka_db::firewall::revision(&state.firewall_pool).await {
-        Ok(revision) => revision,
+    // The gate reads the shared revision and keeps the parsed lists cached
+    // while it is unchanged.
+    match state.firewall_gate().verdict(ip).await {
+        Ok(sakka_db::firewall::Verdict::Allowed) => return Ok(extensions),
+        Ok(sakka_db::firewall::Verdict::Blocked) => {
+            return Err(AccessFailure::new(
+                (
+                    StatusCode::FORBIDDEN,
+                    serde_json::json!({ "error": "blocked by firewall" }).to_string(),
+                )
+                    .into_response(),
+            ));
+        }
+        Ok(sakka_db::firewall::Verdict::Unlisted) => {}
         Err(error) => {
-            tracing::error!(%error, "Cannot verify firewall rule revision");
+            tracing::error!(error = %format!("{error:#}"), "Cannot check the firewall rules");
             return Err(AccessFailure::new(firewall_unavailable_response()));
         }
-    };
-    if state.firewall_cache.read().await.revision() < shared_revision {
-        let mut fw = state.firewall_cache.write().await;
-        if fw.revision() < shared_revision {
-            match sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await {
-                Ok(fresh) => *fw = fresh,
-                Err(error) => {
-                    tracing::error!(%error, "Cannot reload firewall rules");
-                    return Err(AccessFailure::new(firewall_unavailable_response()));
-                }
-            }
-        }
-    }
-    let (allowed, blocked) = {
-        let fw = state.firewall_cache.read().await;
-        (fw.is_allowed(&ip_str), fw.is_blocked(&ip_str))
-    };
-    if allowed {
-        return Ok(extensions);
-    }
-    if blocked {
-        return Err(AccessFailure::new(
-            (
-                StatusCode::FORBIDDEN,
-                serde_json::json!({ "error": "blocked by firewall" }).to_string(),
-            )
-                .into_response(),
-        ));
     }
 
     // IP reputation check (if configured). Clone the checker out from behind

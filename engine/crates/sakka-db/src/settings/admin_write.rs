@@ -302,12 +302,22 @@ impl AdminWrite {
         Ok(())
     }
 
+    /// Hold the admission policy lock exclusively until this writer commits.
+    /// Every session, account and token admission takes it shared before
+    /// reading the network policy or the firewall, so a policy or rule
+    /// change that commits through this writer applies to every admission
+    /// that has not yet taken the lock.
+    pub(crate) async fn lock_admission_policy(&mut self) -> Result<()> {
+        let _ = crate::users::registration_policy_row_in(&mut self.tx).await?;
+        Ok(())
+    }
+
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
         if key == crate::settings::MAC_CONFIG {
-            // Open signups lock this row before reading MAC policy. Lock it
+            // Admissions lock this row before reading MAC policy. Lock it
             // before changing MAC so a committed deny cannot be overtaken.
-            let _ = crate::users::registration_open_in(&mut self.tx).await?;
+            self.lock_admission_policy().await?;
         }
         let now = sakka_content::dates::now_seconds();
         sqlx::query(sq(

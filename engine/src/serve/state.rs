@@ -333,6 +333,12 @@ impl AppState {
         CrawlerCache::refresh(&self.crawler_cache, &self.pool).await;
     }
 
+    /// The firewall rules this server decides with, for the network boundary
+    /// and for credential admission.
+    pub fn firewall_gate(&self) -> sakka_db::firewall::Gate<'_> {
+        sakka_db::firewall::Gate::new(&self.firewall_pool, &self.firewall_cache)
+    }
+
     /// Get a backend by name, falling back to the default.
     pub fn backend(&self, name: &str) -> Option<&Arc<dyn MediaBackend>> {
         self.media_backends.get(name)

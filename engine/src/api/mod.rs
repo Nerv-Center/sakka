@@ -230,6 +230,8 @@ mod tests;
 #[cfg(test)]
 mod admin_read_auth_tests;
 #[cfg(test)]
+mod admission_attacks;
+#[cfg(test)]
 mod auth_enforcement;
 #[cfg(test)]
 mod backlink_security_test;
@@ -247,8 +249,6 @@ mod csrf_http_tests;
 mod editor_read_auth_tests;
 #[cfg(test)]
 mod password_revocation_tests;
-#[cfg(test)]
-mod admission_attacks;
 #[cfg(test)]
 mod rbac_http_test;
 

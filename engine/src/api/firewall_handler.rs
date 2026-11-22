@@ -170,10 +170,12 @@ pub async fn move_to_allow(
     headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let writer =
+    let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
-    let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip).await?;
+    let entry =
+        sakka_db::firewall::move_block_to_allow(&mut writer, &state.firewall_pool, &payload.ip)
+            .await?;
     refresh_firewall_snapshot(&state).await?;
     writer.commit().await?;
     Ok((StatusCode::OK, Json(entry)))
@@ -181,12 +183,10 @@ pub async fn move_to_allow(
 
 // ── Allow/Blocklist CRUD ────────────────────────────────────────────────────
 
-/// Apply a successful rule write before its API response returns. Hold the
-/// cache lock while loading so a concurrent polling refresh cannot publish
-/// an older database snapshot after this one.
+/// Apply a successful rule write before its API response returns and before
+/// the writer releases the admission policy lock.
 async fn refresh_firewall_snapshot(state: &AppState) -> Result<(), ApiError> {
-    let mut snapshot = state.firewall_cache.write().await;
-    *snapshot = sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await?;
+    state.firewall_gate().reload().await?;
     Ok(())
 }
 
@@ -238,11 +238,16 @@ pub async fn add_allowlist(
     headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let writer =
+    let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
-    let entry =
-        sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
+    let entry = sakka_db::firewall::allow_add(
+        &mut writer,
+        &state.firewall_pool,
+        &payload.ip,
+        &payload.note,
+    )
+    .await?;
     refresh_firewall_snapshot(&state).await?;
     writer.commit().await?;
     Ok((StatusCode::CREATED, Json(entry)))
@@ -255,10 +260,10 @@ pub async fn remove_allowlist(
     headers: HeaderMap,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
-    let writer =
+    let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
-    let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip).await?;
+    let removed = sakka_db::firewall::allow_remove(&mut writer, &state.firewall_pool, &ip).await?;
     if removed {
         refresh_firewall_snapshot(&state).await?;
     }
@@ -289,11 +294,16 @@ pub async fn add_blocklist(
     headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let writer =
+    let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
-    let entry =
-        sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note).await?;
+    let entry = sakka_db::firewall::block_add(
+        &mut writer,
+        &state.firewall_pool,
+        &payload.ip,
+        &payload.note,
+    )
+    .await?;
     refresh_firewall_snapshot(&state).await?;
     writer.commit().await?;
     Ok((StatusCode::CREATED, Json(entry)))
@@ -306,10 +316,10 @@ pub async fn remove_blocklist(
     headers: HeaderMap,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
-    let writer =
+    let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
-    let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip).await?;
+    let removed = sakka_db::firewall::block_remove(&mut writer, &state.firewall_pool, &ip).await?;
     if removed {
         refresh_firewall_snapshot(&state).await?;
     }
