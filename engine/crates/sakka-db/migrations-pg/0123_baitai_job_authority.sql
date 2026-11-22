@@ -17,7 +17,7 @@ END;
 -- prefix of letters, digits, '-' and '_' (not starting with '_'), then one
 -- filename that does not start with '.' and holds no '/' or '\'.
 UPDATE baitai_jobs SET space = CASE
-    WHEN media_filename ~ '^[A-Za-z0-9-][A-Za-z0-9_-]*/[^/\.][^/\]*$'
+    WHEN media_filename ~ '^[A-Za-z0-9-][A-Za-z0-9_-]*/[^/\\.][^/\\]*$'
     THEN split_part(media_filename, '/', 1)
     ELSE NULL
 END
