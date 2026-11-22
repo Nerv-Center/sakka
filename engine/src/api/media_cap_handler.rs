@@ -8,8 +8,10 @@
 //! claim. Output writes authenticate and acquire shared admission before
 //! buffering, then retain that admission through owned storage completion.
 //!
-//! A cap without a claim digest was minted for a job a remote hub claims;
-//! no local claim stands for it, so only its source is checked.
+//! A cap without a claim digest was minted for a job a remote hub runs, and
+//! names Sakka's record of that job. It acts while the record's creator holds
+//! its authority and the hub answers that the job is processing
+//! (`super::hub_jobs`), checked again wherever a local claim is.
 
 use std::sync::Arc;
 
@@ -62,8 +64,8 @@ async fn get_cap(
     if p.op != CapOp::Read {
         return Err(ApiError::forbidden("capability does not permit reading"));
     }
-    let claim = prove_capability(&state, &p).await?;
-    let bytes = read_bound(&state, claim.as_ref(), &p).await?;
+    let bound = prove_capability(&state, &p).await?;
+    let bytes = read_bound(&state, &bound, &p).await?;
     Ok((StatusCode::OK, bytes).into_response())
 }
 
@@ -78,8 +80,8 @@ async fn put_cap(
     if p.op != CapOp::Write {
         return Err(ApiError::forbidden("capability does not permit writing"));
     }
-    let claim = prove_capability(&state, &p).await?;
-    store_output(state, claim, p, request).await?;
+    let bound = prove_capability(&state, &p).await?;
+    store_output(state, bound, p, request).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -132,14 +134,20 @@ fn job_outputs(job: &JobRow) -> Result<Vec<(String, String)>, ApiError> {
     ))
 }
 
-/// Prove the claim a cap was minted for, and that the cap names that job's
-/// source and one of its outputs. `None` for a cap minted for a hub job.
-async fn prove_capability(
-    state: &AppState,
-    p: &MediaCapPayload,
-) -> Result<Option<LiveClaim>, ApiError> {
+/// What a byte request acts for.
+pub(crate) enum Bound {
+    /// A local worker's live claim.
+    Claim(LiveClaim),
+    /// Sakka's record of a job a remote hub runs.
+    #[cfg(feature = "serve")]
+    Hub(JobRow),
+}
+
+/// Prove what a cap was minted for (a live local claim, or a hub job still
+/// running), and that the cap names that job's source and one of its outputs.
+async fn prove_capability(state: &AppState, p: &MediaCapPayload) -> Result<Bound, ApiError> {
     let Some(digest) = p.claim_digest else {
-        return Ok(None);
+        return prove_hub_capability(state, p).await;
     };
     let presented = Presented::Capability {
         job: p.job_id,
@@ -148,7 +156,27 @@ async fn prove_capability(
     let claim = LiveClaim::prove(&state.pool, presented)
         .await?
         .ok_or_else(|| ApiError::forbidden("capability's job claim is no longer live"))?;
-    let job = claim.job();
+    names_its_job(claim.job(), p)?;
+    Ok(Bound::Claim(claim))
+}
+
+#[cfg(feature = "serve")]
+async fn prove_hub_capability(state: &AppState, p: &MediaCapPayload) -> Result<Bound, ApiError> {
+    let record = sakka_db::baitai_jobs::prove_hub_record(&state.pool, p.job_id)
+        .await?
+        .ok_or_else(|| ApiError::forbidden("capability's hub job may no longer act"))?;
+    names_its_job(&record, p)?;
+    super::hub_jobs::require_processing(state, &record).await?;
+    Ok(Bound::Hub(record))
+}
+
+#[cfg(not(feature = "serve"))]
+async fn prove_hub_capability(_: &AppState, _: &MediaCapPayload) -> Result<Bound, ApiError> {
+    Err(ApiError::forbidden("capability's hub job may no longer act"))
+}
+
+/// Refuse a cap that names another source, backend or output than its job.
+fn names_its_job(job: &JobRow, p: &MediaCapPayload) -> Result<(), ApiError> {
     let path_allowed = match p.op {
         CapOp::Read => p.media_path == job.media_filename,
         CapOp::Write => job_outputs(job)?
@@ -162,19 +190,33 @@ async fn prove_capability(
     {
         return Err(ApiError::forbidden("capability does not match its job"));
     }
-    Ok(Some(claim))
+    Ok(())
 }
 
-/// Check that the claim behind an act is still live and its source current.
-async fn recheck(
-    state: &AppState,
-    claim: Option<&LiveClaim>,
-    p: &MediaCapPayload,
-) -> Result<(), ApiError> {
-    if let Some(claim) = claim
-        && !claim.recheck().await?
-    {
-        return Err(ApiError::forbidden("job claim is no longer live"));
+/// Check that what an act is for may still act, and that its source is
+/// current.
+///
+/// This checks what ends a job: the creator's authority, the claim being the
+/// current one (a lease reclaim hands out a new claim), and for a hub job the
+/// hub still answering `processing`. It does not check lease freshness. A long
+/// output upload can outlive the lease, and a job nobody else claimed in the
+/// meantime is still valid, so its output must not turn into a refusal at the
+/// end. A hub claim check that answers `stale` with reason `lease_expired`,
+/// and no newer claim, is accepted here for the same reason.
+async fn recheck(state: &AppState, bound: &Bound, p: &MediaCapPayload) -> Result<(), ApiError> {
+    match bound {
+        Bound::Claim(claim) => {
+            if !claim.recheck().await? {
+                return Err(ApiError::forbidden("job claim is no longer live"));
+            }
+        }
+        #[cfg(feature = "serve")]
+        Bound::Hub(record) => {
+            let record = sakka_db::baitai_jobs::prove_hub_record(&state.pool, record.id)
+                .await?
+                .ok_or_else(|| ApiError::forbidden("capability's hub job may no longer act"))?;
+            super::hub_jobs::require_processing(state, &record).await?;
+        }
     }
     verify_source(state, p).await
 }
@@ -208,10 +250,10 @@ pub(crate) async fn verify_source(state: &AppState, p: &MediaCapPayload) -> Resu
     Ok(())
 }
 
-/// Read the source `p` names on behalf of `claim` (`None`: a hub job).
+/// Read the source `p` names on behalf of `bound`.
 pub(crate) async fn read_bound(
     state: &AppState,
-    claim: Option<&LiveClaim>,
+    bound: &Bound,
     p: &MediaCapPayload,
 ) -> Result<Vec<u8>, ApiError> {
     if p.op != CapOp::Read || p.media_path != p.source_filename {
@@ -219,20 +261,21 @@ pub(crate) async fn read_bound(
             "capability does not permit source reading",
         ));
     }
-    recheck(state, claim, p).await?;
+    recheck(state, bound, p).await?;
     let backend = state
         .backend(&p.backend)
         .ok_or_else(|| ApiError::internal("media backend not found"))?;
     let data = backend.get(&p.media_path).await?;
-    recheck(state, claim, p).await?;
+    recheck(state, bound, p).await?;
     Ok(data)
 }
 
-/// Store the output `capability` names on behalf of `claim` (`None`: a hub
-/// job).
+/// Store the output `capability` names on behalf of `bound`. What the output
+/// is for is checked before the body is read, so a refused worker uploads
+/// nothing, and again before the output is committed into place.
 pub(crate) async fn store_output(
     state: Arc<AppState>,
-    claim: Option<LiveClaim>,
+    bound: Bound,
     capability: MediaCapPayload,
     request: Request,
 ) -> Result<(), ApiError> {
@@ -241,7 +284,7 @@ pub(crate) async fn store_output(
             "capability does not permit variant writing",
         ));
     }
-    recheck(&state, claim.as_ref(), &capability).await?;
+    recheck(&state, &bound, &capability).await?;
     let permit = state
         .upload_semaphore
         .clone()
@@ -268,7 +311,7 @@ pub(crate) async fn store_output(
         })?;
     tokio::spawn(async move {
         let _permit = permit;
-        write_bound(&state, claim.as_ref(), &capability, body).await
+        write_bound(&state, &bound, &capability, body).await
     })
     .await
     .map_err(|error| {
@@ -279,11 +322,11 @@ pub(crate) async fn store_output(
 
 async fn write_bound(
     state: &AppState,
-    claim: Option<&LiveClaim>,
+    bound: &Bound,
     p: &MediaCapPayload,
     body: Bytes,
 ) -> Result<(), ApiError> {
-    recheck(state, claim, p).await?;
+    recheck(state, bound, p).await?;
     let Some(mut upload) = sakka_db::media::uploads::acquire_for_version(
         &state.pool,
         &p.source_filename,
@@ -292,11 +335,13 @@ async fn write_bound(
     )
     .await?
     else {
-        recheck(state, claim, p).await?;
+        recheck(state, bound, p).await?;
         return Err(ApiError::conflict("file has an active operation"));
     };
     upload.storage_confirmed();
-    recheck(state, claim, p).await?;
+    // The last check before the output is committed into place (see
+    // `recheck` for what it does and does not refuse).
+    recheck(state, bound, p).await?;
     let backend = state
         .backend(&p.backend)
         .ok_or_else(|| ApiError::internal("media backend not found"))?;

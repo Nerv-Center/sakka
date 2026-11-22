@@ -75,13 +75,31 @@ async fn exercise_cancel(revocation: Revocation) {
         sakka_db::users::Role::Admin,
     )
     .await;
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: "example/probe.png".into(),
+            content_type: "image/png".into(),
+            size: 42,
+            sha256: "a".repeat(64),
+            uploaded_at: 0,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+    let record =
+        crate::api::hub_jobs::seed_hub_record(&pool, "example/probe.png", 80, None, 87).await;
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
     state.api_token_hash = Some(crate::api::auth::hash_password("synthetic-global").unwrap());
     state.baitai_hub_url = Some(hub_url);
     state.baitai_admin_key = Some("synthetic-hub-key".into());
     let app = crate::api::router(Arc::new(state));
     let request = crate::api::rbac_http_test::post_request(
-        "/admin/baitai/jobs/87/cancel",
+        &format!("/admin/baitai/jobs/{record}/cancel"),
         Some(&session),
         serde_json::json!({}),
     );
@@ -147,6 +165,19 @@ async fn exercise_cancel(revocation: Revocation) {
             .await
             .unwrap(),
         expected_cancels == 1
+    );
+    let ended = sakka_db::baitai_jobs::get(&pool, record)
+        .await
+        .unwrap()
+        .unwrap()
+        .status;
+    assert_eq!(
+        ended,
+        if expected_cancels == 1 {
+            "canceled"
+        } else {
+            "pending"
+        }
     );
     hub_task.abort();
 }

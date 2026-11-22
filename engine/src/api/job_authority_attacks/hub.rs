@@ -24,13 +24,14 @@ struct HubDesk {
     creator: (i64, String),
 }
 
-async fn hub_key(pool: &baitai_hub::db::Pool, raw: &str, role: &str) -> i64 {
+pub(super) async fn hub_key(pool: &baitai_hub::db::Pool, raw: &str, role: &str) -> i64 {
     baitai_hub::db::keys::create(pool, &baitai_hub::auth::sha256_hex(raw), role, "attack")
         .await
         .unwrap()
 }
 
-async fn hub_desk() -> HubDesk {
+/// A Sakka router configured to send its jobs to a real hub on a local port.
+pub(super) async fn hub_harness() -> (Harness, Arc<baitai_hub::HubState>) {
     let hub_pool = baitai_hub::db::init_in_memory().await.unwrap();
     let hub = baitai_hub::HubState::new(hub_pool.clone());
     hub_key(&hub_pool, HUB_SUBMIT, "submit").await;
@@ -55,6 +56,11 @@ async fn hub_desk() -> HubDesk {
         state,
         app,
     };
+    (h, hub)
+}
+
+async fn hub_desk() -> HubDesk {
+    let (h, hub) = hub_harness().await;
     h.space(VAULT, "private").await;
     let keeper = h.admin("hub-keeper").await;
     let creator = h.admin("hub-creator").await;
@@ -71,7 +77,7 @@ async fn hub_desk() -> HubDesk {
 }
 
 /// The Sakka-relative path of an absolute capability URL.
-fn local(url: &str) -> String {
+pub(super) fn local(url: &str) -> String {
     url.strip_prefix(BASE).expect("absolute cap").to_string()
 }
 
@@ -106,14 +112,7 @@ impl HubDesk {
 
     /// A hub worker claims the next job.
     async fn hub_claim(&self, worker: &str) -> Job {
-        let (status, body) = self
-            .hub_call("GET", "/v1/baitai/jobs/next", worker, None)
-            .await;
-        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
-        serde_json::from_slice::<NextJobResponse>(&body)
-            .unwrap()
-            .job
-            .expect("the hub dispatched the job")
+        hub_claim(&self.hub, worker).await
     }
 
     async fn hub_job(&self, id: i64) -> baitai_hub::db::jobs::JobRow {
@@ -160,6 +159,29 @@ impl HubDesk {
     }
 }
 
+/// A hub worker claims the next job on `hub`.
+pub(super) async fn hub_claim(hub: &Arc<baitai_hub::HubState>, worker: &str) -> Job {
+    let request = Harness::request(
+        "GET",
+        "/v1/baitai/jobs/next",
+        Credential::Bearer(worker),
+        None,
+        Body::empty(),
+        None,
+    );
+    let response = baitai_hub::router(hub.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    serde_json::from_slice::<NextJobResponse>(&body)
+        .unwrap()
+        .job
+        .expect("the hub dispatched the job")
+}
+
 /// The positive control: a live hub claim's capabilities work.
 #[tokio::test(flavor = "multi_thread")]
 async fn hub_capabilities_work_while_the_hub_job_is_processing() {
@@ -171,7 +193,6 @@ async fn hub_capabilities_work_while_the_hub_job_is_processing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "works until Sakka checks hub jobs"]
 async fn hub_capabilities_refused_after_hub_cancel() {
     let d = hub_desk().await;
     hub_key(&d.hub.pool, "hub-worker", "worker").await;
@@ -187,7 +208,6 @@ async fn hub_capabilities_refused_after_hub_cancel() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "works until Sakka checks hub jobs"]
 async fn hub_capabilities_refused_after_hub_completion() {
     let d = hub_desk().await;
     hub_key(&d.hub.pool, "hub-worker", "worker").await;
@@ -211,7 +231,6 @@ async fn hub_capabilities_refused_after_hub_completion() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "works until Sakka checks hub jobs"]
 async fn hub_capabilities_refused_after_creator_demoted() {
     let d = hub_desk().await;
     hub_key(&d.hub.pool, "hub-worker", "worker").await;
@@ -332,7 +351,6 @@ async fn held_put(
 /// The hub cancels the job while the output body is still arriving: nothing
 /// is stored.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "works until Sakka checks hub jobs"]
 async fn hub_cancel_during_an_output_upload_stores_nothing() {
     let d = hub_desk().await;
     hub_key(&d.hub.pool, "hub-worker", "worker").await;

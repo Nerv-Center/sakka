@@ -191,7 +191,21 @@ async fn list_jobs_proxied(
 
     let mut scoped = std::collections::HashMap::new();
     let mut visible_jobs = Vec::new();
-    for job in hub.jobs {
+    for mut job in hub.jobs {
+        // Sakka names a hub job by its own record, and lists only the hub
+        // jobs it admitted. A record ends when the hub reports its job ended.
+        let Some(record) = sakka_db::baitai_jobs::find_by_hub_job_id(&state.pool, job.id).await?
+        else {
+            continue;
+        };
+        crate::api::hub_jobs::follow_hub_status(
+            state,
+            record.id,
+            &job.status,
+            job.last_error.as_deref(),
+        )
+        .await?;
+        job.id = record.id;
         if source_visible(
             state,
             user,

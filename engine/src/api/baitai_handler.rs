@@ -311,7 +311,8 @@ async fn get_source(
 ) -> Result<Response, ApiError> {
     let claim = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
     let capability = super::media_cap_handler::job_capability(claim.job(), None)?;
-    let bytes = super::media_cap_handler::read_bound(&state, Some(&claim), &capability).await?;
+    let bound = super::media_cap_handler::Bound::Claim(claim);
+    let bytes = super::media_cap_handler::read_bound(&state, &bound, &capability).await?;
     Ok((StatusCode::OK, bytes).into_response())
 }
 
@@ -327,7 +328,8 @@ async fn put_variant(
     let claim = claimed_job(&state, id, tid, request_claim_token(request.headers())?).await?;
     let capability = super::media_cap_handler::job_capability(claim.job(), Some(&format))?;
     let stored = capability.media_path.clone();
-    super::media_cap_handler::store_output(state, Some(claim), capability, request).await?;
+    let bound = super::media_cap_handler::Bound::Claim(claim);
+    super::media_cap_handler::store_output(state, bound, capability, request).await?;
     Ok(Json(serde_json::json!({ "stored": stored })))
 }
 

@@ -64,6 +64,8 @@ pub mod git_handler;
 pub mod git_remotes_handler;
 pub mod home_sections;
 pub mod honeypot_handler;
+#[cfg(feature = "serve")]
+pub(crate) mod hub_jobs;
 pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;

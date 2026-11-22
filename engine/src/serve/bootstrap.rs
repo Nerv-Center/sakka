@@ -558,11 +558,15 @@ pub fn run(
         if let (Some(hub_url), Some(admin_key)) =
             (state.baitai_hub_url.clone(), state.baitai_admin_key.clone())
         {
-            crate::api::baitai_client::spawn_admin_event_relay(
-                hub_url,
-                admin_key,
+            // The hub names jobs by its own ids; the admin UI by Sakka's
+            // record ids.
+            let (hub_events, hub_rx) = tokio::sync::broadcast::channel(256);
+            crate::api::hub_jobs::spawn_event_translation(
+                state.pool.clone(),
+                hub_rx,
                 state.baitai_events.clone(),
             );
+            crate::api::baitai_client::spawn_admin_event_relay(hub_url, admin_key, hub_events);
             tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
         }
 

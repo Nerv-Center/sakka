@@ -130,7 +130,10 @@ struct Desk {
 }
 
 async fn desk() -> Desk {
-    let h = Harness::new().await;
+    desk_on(Harness::new().await).await
+}
+
+async fn desk_on(h: Harness) -> Desk {
     h.space(VAULT, "private").await;
     let keeper = h.admin("desk-keeper").await;
     let worker_owner = h.admin("desk-worker-owner").await;
@@ -660,5 +663,46 @@ async fn check(h: &Harness, user: i64, file: &str, case: &str, disagreements: &m
         .unwrap();
     if rule != reach {
         disagreements.push(format!("{case}: access.rs {rule}, REACH {reach}"));
+    }
+}
+
+/// Every authority's submit path, with a remote hub configured, admits the job
+/// into Sakka's record before the hub sees it: the hub job is bound to a
+/// hub-routed record, and its capabilities stop once the authority is lost.
+/// `System` has nothing to lose and keeps acting.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_submit_path_admits_hub_jobs_into_a_record() {
+    for authority in Authority::ALL {
+        let (h, hub) = super::hub::hub_harness().await;
+        let d = desk_on(h).await;
+        let id = d.queue(authority).await;
+        let record = d.h.job(id).await;
+        assert!(record.hub_routed, "{authority:?}: not admitted for the hub");
+        let hub_jobs = baitai_hub::db::jobs::list_recent(&hub.pool, 10).await.unwrap();
+        assert_eq!(hub_jobs.len(), 1, "{authority:?}: hub jobs {hub_jobs:?}");
+        assert_eq!(
+            record.hub_job_id,
+            Some(hub_jobs[0].id.to_string()),
+            "{authority:?}: the hub job is not bound to its record"
+        );
+
+        super::hub::hub_key(&hub.pool, "inventory-hub-worker", "worker").await;
+        let job = super::hub::hub_claim(&hub, "inventory-hub-worker").await;
+        let source = super::hub::local(&job.download_url);
+        assert_eq!(
+            d.h.cap_read(&source).await.0,
+            StatusCode::OK,
+            "{authority:?}: live caps refused"
+        );
+        d.lose(authority).await;
+        let expected = match authority {
+            Authority::System => StatusCode::OK,
+            Authority::Admin | Authority::Uploader | Authority::SubmitKey => StatusCode::FORBIDDEN,
+        };
+        assert_eq!(
+            d.h.cap_read(&source).await.0,
+            expected,
+            "{authority:?}: after the authority was lost"
+        );
     }
 }
