@@ -95,7 +95,7 @@ async fn demoted_worker_key_owner_cannot_read_a_claimed_private_source() {
     let tmp = TempDir::new().unwrap();
     let (state, raw) = state_with_baitai_token(tmp.path()).await;
     let owner =
-        sakka_db::api_tokens::find_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
+        sakka_db::test_support::api_token_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
             .await
             .unwrap()
             .unwrap()

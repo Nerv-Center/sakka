@@ -502,6 +502,7 @@ mod global_token_ua {
                 Request::builder()
                     .uri("/test")
                     .header("authorization", format!("Bearer {RAW_TOKEN}"))
+                    .extension(crate::api::local_peer())
                     .header("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
                     .body(Body::empty())
                     .unwrap(),
@@ -524,6 +525,7 @@ mod global_token_ua {
                 Request::builder()
                     .uri("/test")
                     .header("authorization", format!("Bearer {RAW_TOKEN}"))
+                    .extension(crate::api::local_peer())
                     .header("user-agent", "curl/8.0")
                     .body(Body::empty())
                     .unwrap(),
@@ -546,6 +548,7 @@ mod global_token_ua {
                 Request::builder()
                     .uri("/test")
                     .header("authorization", format!("Bearer {RAW_TOKEN}"))
+                    .extension(crate::api::local_peer())
                     .body(Body::empty())
                     .unwrap(),
             )

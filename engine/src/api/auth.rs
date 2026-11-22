@@ -388,6 +388,24 @@ async fn totp_challenge(
 }
 
 /// The response for a sign-in the admission refused.
+/// The response for an existing credential the network policy refuses in
+/// the request's zone: 401 when a second factor is missing, so the client
+/// signs in again with TOTP, and 403 when the zone is denied.
+pub(crate) fn access_refusal(refusal: sakka_db::admission::Refusal) -> ApiError {
+    use sakka_db::admission::Refusal;
+    match refusal {
+        Refusal::MfaRequired => ApiError(
+            StatusCode::UNAUTHORIZED,
+            "MFA is required for this network zone; sign in again with TOTP.".into(),
+        ),
+        Refusal::ZoneDenied => ApiError(
+            StatusCode::FORBIDDEN,
+            "Access from this network zone is not allowed for this account.".into(),
+        ),
+        _ => ApiError(StatusCode::UNAUTHORIZED, "invalid or missing token".into()),
+    }
+}
+
 pub(crate) fn sign_in_refusal(refusal: sakka_db::admission::Refusal) -> ApiError {
     use sakka_db::admission::Refusal;
     match refusal {

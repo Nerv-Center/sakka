@@ -33,7 +33,6 @@ async fn instance_token_works_on_admin_route_from_localhost() {
 /// The instance token carries the admin role and no second factor. The
 /// default policy refuses an admin without MFA outside localhost.
 #[tokio::test]
-#[ignore = "the instance token works on an admin route from the WAN"]
 async fn instance_token_refused_on_admin_route_from_wan() {
     let h = Harness::new().await;
     let reply = h
@@ -53,7 +52,6 @@ async fn instance_token_refused_on_admin_route_from_wan() {
 
 /// The administrator MFA floor covers the LAN as well.
 #[tokio::test]
-#[ignore = "the instance token works on an admin route from the LAN"]
 async fn instance_token_refused_on_admin_route_from_lan() {
     let h = Harness::new().await;
     let reply = h
@@ -159,7 +157,6 @@ async fn lsp_ticket_minted_on_localhost_works_from_localhost() {
 /// An admin without TOTP signs in on localhost and mints an LSP ticket, then
 /// redeems it from the LAN, where that admin cannot sign in without MFA.
 #[tokio::test]
-#[ignore = "an LSP ticket minted on localhost without MFA works from the LAN"]
 async fn lsp_ticket_minted_on_localhost_refused_from_lan() {
     let (h, session) = ticket_harness().await;
     let ticket = mint_lsp_ticket(&h, &session).await;
@@ -169,7 +166,6 @@ async fn lsp_ticket_minted_on_localhost_refused_from_lan() {
 
 /// The same ticket redeemed from the WAN.
 #[tokio::test]
-#[ignore = "an LSP ticket minted on localhost without MFA works from the WAN"]
 async fn lsp_ticket_minted_on_localhost_refused_from_wan() {
     let (h, session) = ticket_harness().await;
     let ticket = mint_lsp_ticket(&h, &session).await;

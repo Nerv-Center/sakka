@@ -188,6 +188,14 @@ fn firewall_unavailable_response() -> axum::response::Response {
 
 /// The origin of a direct connection from `ip`, for tests that call
 /// admitting handlers without the network boundary.
+/// A direct localhost connection, as a test request extension. The instance
+/// token acts as an administrator without a second factor, which the network
+/// policy accepts only from localhost by default.
+#[cfg(test)]
+pub(crate) fn local_peer() -> axum::extract::ConnectInfo<std::net::SocketAddr> {
+    axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 41000)))
+}
+
 #[cfg(test)]
 pub(crate) fn origin_from(ip: &str) -> axum::Extension<sakka_db::admission::Origin> {
     let ip: std::net::IpAddr = ip.parse().expect("test address parses");

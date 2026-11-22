@@ -4,6 +4,7 @@ use super::*;
 use crate::firewall::FirewallSnapshot;
 use crate::test_support::pool as test_database;
 
+mod access;
 mod account;
 mod session;
 mod token;

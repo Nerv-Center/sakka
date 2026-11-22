@@ -225,6 +225,7 @@ async fn cookie_identity_takes_precedence_over_bearer_identity() {
         header::AUTHORIZATION,
         HeaderValue::from_static("Bearer boundary-global-token"),
     );
+    request.extensions_mut().insert(crate::api::local_peer());
     let response = crate::api::router(state).oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 65536)

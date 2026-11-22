@@ -23,7 +23,7 @@ use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 #[cfg(test)]
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
 #[cfg(test)]
-pub(crate) use network_boundary::{origin_from, origin_unknown};
+pub(crate) use network_boundary::{local_peer, origin_from, origin_unknown};
 use request_auth::unauthorized_response;
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
 pub(crate) use request_policy::require_admin;
@@ -32,13 +32,7 @@ pub(crate) use request_policy::{
     require_content_creator, require_owner_or_admin, require_space_admin, require_space_write,
 };
 #[cfg(test)]
-use web_host::token_authenticates_user_routes;
-
-#[cfg(test)]
 mod rate_limit_burst_tests;
-
-#[cfg(test)]
-mod token_scope_tests;
 
 pub mod access;
 pub mod addons;

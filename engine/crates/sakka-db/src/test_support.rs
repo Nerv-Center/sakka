@@ -8,7 +8,10 @@
 )]
 
 mod credentials;
-pub use credentials::{create_api_token, create_session, create_user};
+pub use credentials::{
+    api_token_by_hash, create_api_token, create_api_token_with_factor, create_session,
+    create_session_with_factor, create_user,
+};
 
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]

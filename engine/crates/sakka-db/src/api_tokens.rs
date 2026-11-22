@@ -16,8 +16,11 @@ pub struct ApiTokenRow {
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::test_support::create_api_token as create;
 
-/// Find a valid (non-expired) token by its hash.
-pub async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
+/// Find a valid (non-expired) token by its hash. Requests authenticate
+/// personal tokens through [`crate::admission::access`]; this lookup is for
+/// tests.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
     let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, ApiTokenRow>(crate::sq(

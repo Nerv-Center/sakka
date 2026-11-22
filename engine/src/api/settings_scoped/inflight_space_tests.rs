@@ -108,7 +108,7 @@ async fn held_patch_case(initial_visibility: &str, revoke_token: bool, expected:
         .expect("request reached body extraction");
 
     if revoke_token {
-        let id = sakka_db::api_tokens::find_by_hash(&pool, &sakka_auth::sha256_hex(&token))
+        let id = sakka_db::test_support::api_token_by_hash(&pool, &sakka_auth::sha256_hex(&token))
             .await
             .unwrap()
             .unwrap()

@@ -30,9 +30,12 @@ use sakka_auth::{
 
 use crate::{Pool, WriteTransaction, firewall, invitations::InvitationRow, users::Role};
 
+mod access;
 mod account;
 mod session;
 mod token;
+
+pub use access::{Access, Presented, Principal, access, current};
 
 /// Setup-token sessions last at most an hour.
 pub const SETUP_TOKEN_SESSION_SECS: i64 = 3600;

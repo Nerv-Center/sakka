@@ -176,7 +176,9 @@ async fn current_admin_and_global_token_can_still_write_rules() {
             request = request.header(header::COOKIE, format!("sakka_session={cookie}"));
         }
         if let Some(authorization) = authorization {
-            request = request.header(header::AUTHORIZATION, authorization);
+            request = request
+                .header(header::AUTHORIZATION, authorization)
+                .extension(crate::api::local_peer());
         }
         let response = app
             .clone()

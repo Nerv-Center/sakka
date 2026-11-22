@@ -317,6 +317,7 @@ async fn global_api_token_is_not_an_operator_account() {
             Request::builder()
                 .uri("/themes/operator-demo/files/static/fixture.js")
                 .header("authorization", "Bearer operator-test-global-token")
+                .extension(crate::api::local_peer())
                 .body(Body::empty())
                 .unwrap(),
         )

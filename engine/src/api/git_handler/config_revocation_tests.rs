@@ -162,6 +162,7 @@ async fn current_operator_can_update_git_config_but_global_token_cannot() {
         .method("PUT")
         .uri("/git/config")
         .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+        .extension(crate::api::local_peer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(r#"{"username":"global-token"}"#))
         .unwrap();
