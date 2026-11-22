@@ -126,7 +126,6 @@ async fn managed_schedule_does_not_publish_after_author_loses_space_grant() {
 /// A legacy file post by the author, due for publication, after the author
 /// was removed from the space.
 #[tokio::test]
-#[ignore = "WORKED: legacy scheduled publication runs with no authority check"]
 async fn legacy_schedule_does_not_publish_after_author_loses_space_grant() {
     let n = newsroom().await;
     let due =
