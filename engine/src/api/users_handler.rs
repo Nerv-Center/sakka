@@ -655,6 +655,7 @@ mod tests {
                 email: None,
                 role: "admin",
                 invited_by: None,
+                issuer: sakka_db::invitations::Issuer::GlobalToken,
                 ttl_secs: 3600,
                 identity_type: None,
                 identity_value: None,
@@ -667,20 +668,24 @@ mod tests {
         )
         .await
         .unwrap();
-        let result = sakka_db::invitations::claim_and_create_user(
+        let result = sakka_db::admission::admit(
             &state.pool,
-            &hash,
-            "user",
-            "blocked-admin",
-            "*",
-            false,
-            Some("8.8.8.8"),
-            sakka_auth::NetworkZone::Wan,
+            state.firewall_gate(),
+            crate::api::origin_from("8.8.8.8").0,
+            sakka_db::admission::Grant::Account(sakka_db::admission::NewAccount::Invitation {
+                token_hash: &hash,
+                expected_role: "user",
+                username: "blocked-admin",
+                password_hash: "*",
+            }),
         )
         .await
         .unwrap();
         assert!(
-            matches!(result, sakka_db::invitations::InvitationAdmission::Invalid),
+            matches!(
+                result.account(),
+                Err(sakka_db::admission::Refusal::InvitationInvalid)
+            ),
             "a changed invitation role requires a fresh policy check"
         );
         assert_eq!(
@@ -715,6 +720,7 @@ mod tests {
                 email: None,
                 role: "admin",
                 invited_by: None,
+                issuer: sakka_db::invitations::Issuer::GlobalToken,
                 ttl_secs: 3600,
                 identity_type: None,
                 identity_value: None,

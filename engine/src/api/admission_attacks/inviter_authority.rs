@@ -60,7 +60,6 @@ async fn invitation_redemption_refused_when_wan_deny_lands_after_policy_check() 
 }
 
 #[tokio::test]
-#[ignore = "an in-flight redemption creates an account after its address is blocked"]
 async fn invitation_redemption_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let token = admin_invitation(&h, &h.operator_session.clone(), "user").await;
@@ -130,7 +129,6 @@ async fn invitation_redemption_refused_from_blocked_address() {
 /// admin role. Localhost keeps the admin MFA floor out of the way, so only the
 /// inviter's authority can refuse it.
 #[tokio::test]
-#[ignore = "an admin invitation from a demoted admin still creates an admin"]
 async fn admin_invitation_grants_no_admin_role_after_inviter_demotion() {
     let h = Harness::new().await;
     let inviter = h.user("demoted-inviter", Role::Admin).await;
@@ -167,7 +165,6 @@ async fn admin_invitation_grants_no_admin_role_after_inviter_demotion() {
 }
 
 #[tokio::test]
-#[ignore = "an admin invitation from a deleted admin still creates an admin"]
 async fn admin_invitation_grants_no_admin_role_after_inviter_deletion() {
     let h = Harness::new().await;
     let inviter = h.user("deleted-inviter", Role::Admin).await;
@@ -212,7 +209,6 @@ async fn admin_invitation_grants_no_admin_role_after_inviter_deletion() {
 
 /// A space invitation redeemed after its inviter lost the space-admin grant.
 #[tokio::test]
-#[ignore = "a space invitation still grants its role after the inviter lost space-admin"]
 async fn space_invitation_grants_no_space_role_after_inviter_loses_space_admin() {
     let h = Harness::new().await;
     crate::api::rbac_http_test::seed_space(h.pool(), &h.state.project_dir, "club", "public").await;

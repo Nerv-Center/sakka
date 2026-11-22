@@ -285,6 +285,7 @@ async fn test_register_with_valid_invitation() {
             email: None,
             role: "editor",
             invited_by: Some(admin_id),
+            issuer: sakka_db::invitations::Issuer::User,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,
@@ -523,6 +524,8 @@ async fn space_scoped_invite_grants_per_space_role_and_logs_redemption() {
         .unwrap();
 
     // A space-scoped invite for "tech" at role "author" (created directly).
+    // Redemption rechecks that the space still exists.
+    crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "tech", "public").await;
     let raw = "redeem-raw-token-abc";
     let hash = sha256_hex(raw);
     sakka_db::invitations::create(
@@ -532,6 +535,7 @@ async fn space_scoped_invite_grants_per_space_role_and_logs_redemption() {
             email: None,
             role: "author",
             invited_by: None,
+            issuer: sakka_db::invitations::Issuer::GlobalToken,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,
@@ -603,6 +607,7 @@ async fn non_space_invite_does_not_create_stray_space_grant() {
             email: None,
             role: "editor",
             invited_by: None,
+            issuer: sakka_db::invitations::Issuer::GlobalToken,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,
@@ -655,6 +660,7 @@ async fn concurrent_registrations_cannot_redeem_one_invitation_twice() {
             email: None,
             role: "admin",
             invited_by: None,
+            issuer: sakka_db::invitations::Issuer::GlobalToken,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,

@@ -303,7 +303,17 @@ pub(crate) async fn current(
             Some(user_id)
         }
     };
+    current_for(tx, user_id, space).await
+}
 
+/// The authority check of [`current`] for a user whose row the caller already
+/// locked, with no presented credential, or for the global token (`None`).
+/// Invitation redemption rechecks the inviter this way.
+pub(crate) async fn current_for(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    user_id: Option<i64>,
+    space: Option<&str>,
+) -> Result<GrantStatus> {
     let visibility = if let Some(space) = space {
         match lock_space(tx, space).await? {
             Some(visibility) => Some(visibility),

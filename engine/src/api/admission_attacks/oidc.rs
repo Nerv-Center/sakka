@@ -380,7 +380,6 @@ async fn oidc_provisioning_network_policy_change_waits_for_in_flight_callback() 
 }
 
 #[tokio::test]
-#[ignore = "an in-flight OIDC callback creates an account after its address is blocked"]
 async fn oidc_provisioning_refused_when_address_block_lands_during_callback() {
     let (h, provider) = oidc_harness("oidc-new-block").await;
     open(&h).await;

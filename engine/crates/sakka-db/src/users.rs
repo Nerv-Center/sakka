@@ -8,11 +8,7 @@ mod registration;
 pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};
 pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
 pub use profile::update_profile_with_credential;
-pub use registration::{RegistrationAdmission, create_if_registration_open};
-pub(crate) use registration::{
-    admission_policy_shared_in, registration_open_in, registration_policy_row_in,
-    role_mac_decision_in,
-};
+pub(crate) use registration::{admission_policy_shared_in, registration_policy_row_in};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct UserRow {
@@ -76,55 +72,6 @@ pub async fn create(pool: &Pool, username: &str, password_hash: &str, role: Role
     .await?;
 
     Ok(id)
-}
-
-/// Create the one and only bootstrap administrator.
-///
-/// The singleton claim and user insert share a transaction. Concurrent setup
-/// requests therefore cannot both observe an empty user table and create two
-/// administrators with the same one-time setup token.
-pub async fn create_first_admin(
-    pool: &Pool,
-    username: &str,
-    password_hash: &str,
-) -> Result<Option<i64>> {
-    let mut tx = pool.begin().await?;
-
-    #[cfg(feature = "sqlite")]
-    sqlx::query("PRAGMA busy_timeout = 5000")
-        .execute(&mut *tx)
-        .await?;
-
-    let now = sakka_content::dates::now_seconds();
-    let claimed = sqlx::query_scalar::<_, i32>(crate::sq(
-        "INSERT INTO bootstrap_claim (id, claimed_at)
-         VALUES (1, $1)
-         ON CONFLICT(id) DO NOTHING
-         RETURNING id",
-    ))
-    .bind(now)
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    if claimed.is_none() {
-        tx.rollback().await?;
-        return Ok(None);
-    }
-
-    let user_id = sqlx::query_scalar::<_, i64>(crate::sq(
-        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
-         VALUES ($1, $2, 'admin', $3, $4)
-         RETURNING id",
-    ))
-    .bind(username)
-    .bind(password_hash)
-    .bind(now)
-    .bind(now)
-    .fetch_one(&mut *tx)
-    .await?;
-
-    tx.commit().await?;
-    Ok(Some(user_id))
 }
 
 pub async fn find_by_id(pool: &Pool, id: i64) -> Result<Option<UserRow>> {

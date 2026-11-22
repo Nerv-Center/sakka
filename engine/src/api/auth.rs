@@ -411,6 +411,11 @@ pub(crate) fn sign_in_refusal(refusal: sakka_db::admission::Refusal) -> ApiError
         Refusal::CodeReplayed => {
             ApiError(StatusCode::UNAUTHORIZED, "TOTP code already used".into())
         }
+        // Account refusals; a session grant does not produce them.
+        Refusal::RegistrationClosed
+        | Refusal::InvitationInvalid
+        | Refusal::InviterRevoked
+        | Refusal::SetupClaimed => ApiError(StatusCode::FORBIDDEN, "sign-in refused".into()),
     }
 }
 

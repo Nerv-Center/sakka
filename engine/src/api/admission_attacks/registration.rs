@@ -86,7 +86,6 @@ async fn registration_refused_when_mfa_requirement_lands_after_policy_check() {
 }
 
 #[tokio::test]
-#[ignore = "an in-flight registration creates an account after its address is blocked"]
 async fn registration_refused_when_address_block_lands_during_request() {
     let h = open_registration().await;
     let held = HeldRequest::new(
@@ -187,7 +186,6 @@ async fn first_admin_setup_refused_from_blocked_address() {
 }
 
 #[tokio::test]
-#[ignore = "an in-flight first-admin setup creates the admin after its address is blocked"]
 async fn first_admin_setup_refused_when_address_block_lands_during_request() {
     let h = setup_harness().await;
     let held = HeldRequest::new(

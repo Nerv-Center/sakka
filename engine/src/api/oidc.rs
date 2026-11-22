@@ -729,35 +729,43 @@ async fn complete_callback(
     );
 
     // --- find or create local user ---
-    let user_id =
-        match find_or_create_user(state, &meta.name, &sub, &userinfo, may_create_account, zone)
-            .await
-        {
-            Ok(AccountResolution::Existing(id) | AccountResolution::Created(id)) => id,
-            Ok(AccountResolution::Closed) => {
-                return Err(Redirect::to("/_kanri/login?oidc_error=registration_closed"));
-            }
-            Ok(AccountResolution::ZoneDenied) => {
-                return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
-            }
-            Ok(AccountResolution::MfaRequired) => {
-                return Err(Redirect::to("/_kanri/login?oidc_error=mfa_required"));
-            }
-            Ok(AccountResolution::PreflightRefused) => {
-                let reason = match new_account_decision {
-                    MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
-                    MacDecision::Allow(MfaRequirement::Required) => {
-                        "/_kanri/login?oidc_error=mfa_required"
-                    }
-                    _ => unreachable!("a permitted new account was refused"),
-                };
-                return Err(Redirect::to(reason));
-            }
-            Err(e) => {
-                tracing::warn!("OIDC find/create user failed: {e}");
-                return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
-            }
-        };
+    let user_id = match find_or_create_user(
+        state,
+        &meta.name,
+        &sub,
+        &userinfo,
+        may_create_account,
+        origin,
+    )
+    .await
+    {
+        Ok(AccountResolution::Existing(id) | AccountResolution::Created(id)) => id,
+        Ok(AccountResolution::Refused(refusal)) => {
+            use sakka_db::admission::Refusal;
+            let error = match refusal {
+                Refusal::RegistrationClosed => "registration_closed",
+                Refusal::ZoneDenied => "zone_denied",
+                Refusal::MfaRequired => "mfa_required",
+                Refusal::Blocked => "blocked",
+                _ => "user_error",
+            };
+            return Err(Redirect::to(&format!("/_kanri/login?oidc_error={error}")));
+        }
+        Ok(AccountResolution::PreflightRefused) => {
+            let reason = match new_account_decision {
+                MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
+                MacDecision::Allow(MfaRequirement::Required) => {
+                    "/_kanri/login?oidc_error=mfa_required"
+                }
+                _ => unreachable!("a permitted new account was refused"),
+            };
+            return Err(Redirect::to(reason));
+        }
+        Err(e) => {
+            tracing::warn!("OIDC find/create user failed: {e}");
+            return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+        }
+    };
 
     // --- MAC enforcement ---
     let Ok(Some(user_row)) = sakka_db::users::find_by_id(&state.pool, user_id).await else {

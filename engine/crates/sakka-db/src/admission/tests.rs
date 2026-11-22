@@ -4,6 +4,7 @@ use super::*;
 use crate::firewall::FirewallSnapshot;
 use crate::test_support::pool as test_database;
 
+mod account;
 mod session;
 
 pub(super) const WAN: &str = "203.0.113.9";

@@ -83,7 +83,7 @@ pub(super) async fn clear(
         },
     };
     let config = match policy_and_firewall(tx, fw, origin).await? {
-        Ok(config) => config,
+        Ok(policy) => policy.mac,
         Err(refusal) => return Ok(Err(refusal)),
     };
     let configured = config.evaluate(user_id, &role, zone);

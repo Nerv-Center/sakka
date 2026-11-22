@@ -1,15 +1,16 @@
-//! The one place that inserts sessions.
+//! The one place that inserts sessions and accounts.
 //!
 //! An admission rechecks, inside the transaction that inserts the row, every
 //! fact the caller established before it: the firewall verdict for the client
-//! address, the network zone policy with the administrator MFA floor, and the
-//! proof rows (password hash, passkey, OIDC link, TOTP secret and code claim,
-//! and for the TOTP step the first factor as well). A change that commits
-//! before the admission takes its locks applies to it; a refused admission
-//! leaves no row behind.
+//! address, the network zone policy with the administrator MFA floor, the
+//! registration policy, the inviter's current authority, and the proof rows
+//! (password hash, passkey, OIDC link, TOTP secret and code claim, and for the
+//! TOTP step the first factor as well). A change that commits before the
+//! admission takes its locks applies to it; a refused admission leaves no row
+//! behind.
 //!
 //! Lock order on PostgreSQL: user rows, the admission policy row (shared),
-//! then factor rows. Policy and firewall writers take the policy row
+//! the space, then factor and invitation rows. Policy and firewall writers take the policy row
 //! exclusively (see [`AdminWrite`](crate::settings::admin_write::AdminWrite)),
 //! so they wait for admissions in flight and admissions after them see the
 //! change. On SQLite the immediate write transaction orders every writer.
@@ -27,8 +28,9 @@ use sakka_auth::{
     mac::{MacConfig, MacDecision, MfaRequirement},
 };
 
-use crate::{Pool, WriteTransaction, firewall};
+use crate::{Pool, WriteTransaction, firewall, invitations::InvitationRow, users::Role};
 
+mod account;
 mod session;
 
 /// Setup-token sessions last at most an hour.
@@ -152,26 +154,80 @@ pub enum Proof<'a> {
     },
 }
 
+/// An account to create, with the authority that allows it. Each password
+/// hash is computed by the caller before the admission starts.
+#[derive(Debug, Clone, Copy)]
+pub enum NewAccount<'a> {
+    /// The first administrator, allowed once by the server setup.
+    Bootstrap {
+        username: &'a str,
+        password_hash: &'a str,
+    },
+    /// A regular account while open registration is enabled.
+    OpenRegistration {
+        username: &'a str,
+        password_hash: &'a str,
+    },
+    /// A regular account linked to a provider identity, while open
+    /// registration is enabled.
+    OidcProvision {
+        username: &'a str,
+        provider: &'a str,
+        subject: &'a str,
+    },
+    /// An account redeeming the invitation `token_hash`, whose role must
+    /// still be `expected_role`.
+    Invitation {
+        token_hash: &'a str,
+        expected_role: &'a str,
+        username: &'a str,
+        password_hash: &'a str,
+    },
+    /// An account created by an operator on the server itself.
+    LocalOperator {
+        username: &'a str,
+        password_hash: &'a str,
+        role: Role,
+    },
+}
+
 /// What an admission creates.
 #[derive(Debug, Clone, Copy)]
 pub enum Grant<'a> {
     Session { proof: Proof<'a>, ttl_secs: i64 },
+    Account(NewAccount<'a>),
 }
 
 /// The outcome of [`admit`].
 #[derive(Debug)]
 pub enum Admission {
     Session(AdmittedSession),
+    Account(AdmittedAccount),
     Refused(Refusal),
 }
 
 impl Admission {
-    /// The admitted session, or why there is none. Call it only on the
-    /// outcome of a session grant.
+    /// The admitted session, or why there is none.
+    ///
+    /// # Panics
+    /// On the outcome of a grant other than a session.
     pub fn session(self) -> std::result::Result<AdmittedSession, Refusal> {
         match self {
             Self::Session(session) => Ok(session),
             Self::Refused(refusal) => Err(refusal),
+            Self::Account(_) => unreachable!("a session grant admits a session"),
+        }
+    }
+
+    /// The admitted account, or why there is none.
+    ///
+    /// # Panics
+    /// On the outcome of a grant other than an account.
+    pub fn account(self) -> std::result::Result<AdmittedAccount, Refusal> {
+        match self {
+            Self::Account(account) => Ok(account),
+            Self::Refused(refusal) => Err(refusal),
+            Self::Session(_) => unreachable!("an account grant admits an account"),
         }
     }
 }
@@ -191,6 +247,15 @@ pub enum Refusal {
     FactorRemoved,
     /// This TOTP code was already redeemed.
     CodeReplayed,
+    /// Open registration is disabled.
+    RegistrationClosed,
+    /// The invitation is missing, used up, expired, or its role changed.
+    InvitationInvalid,
+    /// The inviter is gone or no longer holds the authority the invitation
+    /// grants.
+    InviterRevoked,
+    /// The first administrator already exists.
+    SetupClaimed,
 }
 
 /// A session row this module inserted, with the token that opens it.
@@ -217,6 +282,30 @@ impl AdmittedSession {
     }
 }
 
+/// A user row this module inserted.
+#[derive(Debug)]
+pub struct AdmittedAccount {
+    user_id: i64,
+    role: Role,
+    invitation: Option<InvitationRow>,
+}
+
+impl AdmittedAccount {
+    pub fn user_id(&self) -> i64 {
+        self.user_id
+    }
+
+    /// The system role of the new account.
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
+    /// The invitation this account redeemed, after the claim.
+    pub fn invitation(&self) -> Option<&InvitationRow> {
+        self.invitation.as_ref()
+    }
+}
+
 /// Every check passed; the transaction holds the locks the checks took.
 /// The fields are private, so only this module's insert functions use it.
 struct Cleared {
@@ -226,6 +315,7 @@ struct Cleared {
 
 enum ClearedGrant {
     Session(session::ClearedSession),
+    Account(account::ClearedAccount),
 }
 
 /// Run every check for `grant` and create it in the same transaction.
@@ -242,6 +332,7 @@ pub async fn admit(
     let Cleared { mut tx, grant } = cleared;
     let admission = match grant {
         ClearedGrant::Session(session) => Admission::Session(session.insert(&mut tx).await?),
+        ClearedGrant::Account(account) => Admission::Account(account.insert(&mut tx).await?),
     };
     tx.commit().await?;
     Ok(admission)
@@ -276,6 +367,9 @@ async fn clear(
         Grant::Session { proof, ttl_secs } => session::clear(&mut tx, fw, origin, proof, ttl_secs)
             .await?
             .map(ClearedGrant::Session),
+        Grant::Account(new_account) => account::clear(&mut tx, fw, origin, new_account)
+            .await?
+            .map(ClearedGrant::Account),
     };
     Ok(match cleared {
         Ok(grant) => Ok(Cleared { tx, grant }),
@@ -286,25 +380,31 @@ async fn clear(
     })
 }
 
+/// The policies read under the admission policy lock.
+struct Policy {
+    mac: MacConfig,
+    registration_open: bool,
+}
+
 /// Take the admission policy lock shared, then ask the firewall. Callers lock
 /// the user rows they need before this.
 async fn policy_and_firewall(
     tx: &mut WriteTransaction,
     fw: firewall::Gate<'_>,
     origin: Origin,
-) -> Result<std::result::Result<MacConfig, Refusal>> {
-    anyhow::ensure!(
-        crate::users::admission_policy_shared_in(tx)
-            .await?
-            .is_some(),
-        "missing registration policy lock row"
-    );
+) -> Result<std::result::Result<Policy, Refusal>> {
+    let Some(registration) = crate::users::admission_policy_shared_in(tx).await? else {
+        anyhow::bail!("missing registration policy lock row");
+    };
     if let Some(ip) = origin.firewall_subject()
         && fw.verdict(ip).await? == firewall::Verdict::Blocked
     {
         return Ok(Err(Refusal::Blocked));
     }
-    Ok(Ok(crate::mac::load_config_in(tx).await?))
+    Ok(Ok(Policy {
+        mac: crate::mac::load_config_in(tx).await?,
+        registration_open: registration.trim() == "true",
+    }))
 }
 
 /// The network policy for `role` in `zone`, with the administrator MFA floor,

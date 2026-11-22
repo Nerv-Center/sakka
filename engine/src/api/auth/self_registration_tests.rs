@@ -12,6 +12,7 @@ async fn invited_test_account(pool: &sakka_db::Pool, token: &str) -> String {
             email: None,
             role: "user",
             invited_by: None,
+            issuer: sakka_db::invitations::Issuer::GlobalToken,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,

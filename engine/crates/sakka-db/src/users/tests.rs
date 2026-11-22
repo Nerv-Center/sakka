@@ -548,21 +548,3 @@ async fn set_display_name_defaults_to_null() {
     let row = find_by_id(&pool, uid).await.unwrap().unwrap();
     assert_eq!(row.display_name, None, "no display name set at creation");
 }
-
-#[tokio::test]
-async fn first_admin_claim_creates_exactly_one_administrator() {
-    let pool = crate::test_support::pool().await;
-    let id = create_first_admin(&pool, "first-admin", "hash")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(find_by_id(&pool, id).await.unwrap().unwrap().role, "admin");
-    assert_eq!(
-        create_first_admin(&pool, "second-admin", "hash")
-            .await
-            .unwrap(),
-        None
-    );
-    assert_eq!(count(&pool).await.unwrap(), 1);
-    crate::test_support::cleanup(pool).await;
-}
