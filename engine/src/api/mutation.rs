@@ -35,6 +35,10 @@ pub(crate) async fn read_for_request(
     let user = crate::api::web_host::SakkaWebHost::new(state.clone())
         .source_principal(user, headers)
         .await?;
+    // The caller holds the shared project gate from here on.
+    #[cfg(test)]
+    crate::api::write_after_revocation::check_point("mutation::read_for_request", &user.username)
+        .await;
     Ok((user, sources))
 }
 

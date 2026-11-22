@@ -37,6 +37,12 @@ async fn current_admin(state: &AppState, user: &AuthUser) -> Result<(), ApiError
             .await?
             .is_some_and(|row| row.role == "admin")
     {
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point(
+            "investigations::current_admin",
+            &user.username,
+        )
+        .await;
         Ok(())
     } else {
         Err(ApiError::forbidden("Administrator permission required"))

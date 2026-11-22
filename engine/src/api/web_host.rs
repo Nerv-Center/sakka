@@ -217,6 +217,21 @@ impl RequestHost for SakkaWebHost {
         requirement: &AccessRequirement,
         target: &RequestTarget,
     ) -> Result<(), AccessFailure> {
+        self.authorize_route(user, requirement, target).await?;
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point("after-gate", &user.username).await;
+        Ok(())
+    }
+}
+
+impl SakkaWebHost {
+    /// Apply the route's `AuthLevel` to `user`.
+    pub(crate) async fn authorize_route(
+        &self,
+        user: &auth::AuthUser,
+        requirement: &AccessRequirement,
+        target: &RequestTarget,
+    ) -> Result<(), AccessFailure> {
         if !matches!(requirement, AccessRequirement::HostPolicy(name) if name == "sakka-route") {
             return Err(AccessFailure::new(
                 ApiError::forbidden("unknown host policy").into_response(),
