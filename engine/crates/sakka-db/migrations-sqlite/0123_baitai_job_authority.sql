@@ -3,8 +3,10 @@
 -- refuses the job.
 ALTER TABLE baitai_jobs ADD COLUMN authority TEXT NOT NULL DEFAULT 'unrecorded';
 -- Jobs routed to a remote hub keep a local row so their capabilities can be
--- checked here. Local workers never claim these rows.
+-- checked here. The row is marked hub_routed when it is admitted, before the
+-- hub assigns hub_job_id, and local workers never claim a marked row.
 ALTER TABLE baitai_jobs ADD COLUMN hub_job_id TEXT;
+ALTER TABLE baitai_jobs ADD COLUMN hub_routed INTEGER NOT NULL DEFAULT 0;
 
 UPDATE baitai_jobs SET authority = CASE
     WHEN created_by_key IS NOT NULL THEN 'submit_key'

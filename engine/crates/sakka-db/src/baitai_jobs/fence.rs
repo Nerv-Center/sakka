@@ -96,7 +96,7 @@ pub(super) fn worker(token: &str, now: &str) -> String {
 /// source and (d) the creator still holds its authority.
 pub(super) fn live(token: &str, claim: &str, now: &str) -> String {
     format!(
-        "(j.status = 'processing' AND j.hub_job_id IS NULL
+        "(j.status = 'processing' AND j.hub_routed = FALSE
           AND j.claimed_by = {token} AND j.claim_token = {claim}
           AND {worker} AND {creator})",
         worker = worker(token, now),

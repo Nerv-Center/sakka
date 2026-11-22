@@ -46,14 +46,17 @@ use super::Pool;
 
 mod admit;
 mod fence;
+mod hub;
 mod live_claim;
 mod video_variants;
 
 pub use live_claim::{Failure, LiveClaim, Presented, claim_digest};
 
 pub use admit::{
-    Admission, Admit, Revocation, SUBMIT_KEY_IN_FLIGHT_LIMIT, UPLOADER_IN_FLIGHT_LIMIT, admit,
+    Admission, Admit, JobRoute, Revocation, SUBMIT_KEY_IN_FLIGHT_LIMIT, UPLOADER_IN_FLIGHT_LIMIT,
+    admit,
 };
+pub use hub::{HubEnd, end_hub_record, find_by_hub_job_id, prove_hub_record, set_hub_job_id};
 
 /// The authority a job was queued under, read back from its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +118,8 @@ pub struct JobRow {
     pub authority: String,
     /// Id of the remote hub job this row mirrors.
     pub hub_job_id: Option<String>,
+    /// The job was admitted for a remote hub. Local workers never claim it.
+    pub hub_routed: bool,
 }
 
 impl JobRow {
@@ -402,7 +407,7 @@ pub async fn claim_next(
     let cutoff = now - lease_secs;
     let claimable = "(j.status = 'pending'
         OR (j.status = 'processing' AND j.claimed_at IS NOT NULL AND j.claimed_at < $1))
-        AND j.hub_job_id IS NULL";
+        AND j.hub_routed = FALSE";
     #[cfg(feature = "postgres")]
     let skip_locked = "FOR UPDATE SKIP LOCKED";
     #[cfg(feature = "sqlite")]

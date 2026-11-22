@@ -100,5 +100,6 @@ pub(crate) fn avif<'a>(
         quality: 80,
         params_json: None,
         retry_of: None,
+        route: super::JobRoute::Local,
     }
 }

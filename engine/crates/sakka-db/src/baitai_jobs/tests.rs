@@ -749,6 +749,7 @@ mod admission;
 mod backfill;
 mod fence;
 mod fixture;
+mod hub;
 mod lifecycle;
 mod variant_persistence;
 

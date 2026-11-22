@@ -262,6 +262,7 @@ pub(crate) async fn submit(
             quality: request.quality,
             params_json: request.params_json,
             retry_of: request.retry_of,
+            route: sakka_db::baitai_jobs::JobRoute::Local,
         },
     )
     .await

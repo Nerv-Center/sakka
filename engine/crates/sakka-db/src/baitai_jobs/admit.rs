@@ -33,6 +33,28 @@ pub struct Admission<'a> {
     /// Requeue this terminally failed job instead of inserting a new one. The
     /// job is attributed to the admission's authority from then on.
     pub retry_of: Option<i64>,
+    /// Who runs the job. A retry requeues only a job admitted for the same
+    /// route.
+    pub route: JobRoute,
+}
+
+/// Who runs an admitted job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobRoute {
+    /// Sakka's own worker plane claims it.
+    Local,
+    /// A remote hub claims it. Sakka keeps the row to check the job's
+    /// capabilities and limits; local workers never claim it.
+    Hub,
+}
+
+impl JobRoute {
+    fn is_hub(self) -> bool {
+        match self {
+            Self::Local => false,
+            Self::Hub => true,
+        }
+    }
 }
 
 /// Which check refused a credential.
@@ -154,9 +176,10 @@ async fn insert_in(
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, params_json, status, progress,
-             attempts, created_at, created_by, created_by_key, authority, source_version)
+             attempts, created_at, created_by, created_by_key, authority, source_version,
+             hub_routed)
          VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10,
-                 (SELECT version FROM media_versions WHERE filename = $1))
+                 (SELECT version FROM media_versions WHERE filename = $1), $11)
          RETURNING id",
     ))
     .bind(admission.media_filename)
@@ -169,6 +192,7 @@ async fn insert_in(
     .bind(created_by)
     .bind(created_by_key)
     .bind(fence::JobAuthorityKind::of(admission.authority).as_str())
+    .bind(admission.route.is_hub())
     .fetch_one(&mut **tx)
     .await?;
     Ok(id)
@@ -191,12 +215,13 @@ async fn requeue_in(
                 source_version = (SELECT version FROM media_versions
                                    WHERE filename = baitai_jobs.media_filename),
                 authority = $1, created_by = $2, created_by_key = $3
-          WHERE id = $4 AND status = 'failed' AND hub_job_id IS NULL",
+          WHERE id = $4 AND status = 'failed' AND hub_routed = $5",
     ))
     .bind(fence::JobAuthorityKind::of(admission.authority).as_str())
     .bind(created_by)
     .bind(created_by_key)
     .bind(id)
+    .bind(admission.route.is_hub())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected() == 1)

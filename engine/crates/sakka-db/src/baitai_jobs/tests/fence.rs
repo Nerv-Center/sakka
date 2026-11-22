@@ -110,18 +110,6 @@ async fn an_unknown_authority_fails_at_claim() {
     assert_eq!(status(&pool, id).await.0, "failed");
 }
 
-#[tokio::test]
-async fn a_hub_mirror_row_is_never_claimed_locally() {
-    let pool = test_database().await;
-    media(&pool, "photo.png", None, false).await;
-    let id = system_job(&pool, "photo.png").await;
-    exec(&pool, "UPDATE baitai_jobs SET hub_job_id = 'hub-1'").await;
-
-    let (_, token) = worker(&pool, "worker", true, "baitai").await;
-    assert!(claim_next(&pool, token, 600, &[]).await.unwrap().is_none());
-    assert_eq!(status(&pool, id).await.0, "pending");
-}
-
 /// A live claim on a job in the private `vault` space, queued by a submit key
 /// whose owner can write there, claimed by a worker who can read it.
 async fn live_vault_claim(pool: &Pool) -> LiveClaim {
