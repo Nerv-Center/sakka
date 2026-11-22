@@ -359,14 +359,10 @@ pub fn run(
                     let result = tokio::task::spawn_blocking({
                         let url = discovery_url.clone();
                         move || {
-                            ureq::get(&url)
-                                .call()
-                                .map_err(|e| e.to_string())
-                                .and_then(|r| {
-                                    r.into_body()
-                                        .read_to_string()
-                                        .map_err(|e| e.to_string())
-                                })
+                            crate::api::oidc::fetch_discovery_document(
+                                &url,
+                                crate::api::oidc::OIDC_DISCOVERY_TIMEOUT,
+                            )
                         }
                     })
                     .await;

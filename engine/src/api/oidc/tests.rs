@@ -241,6 +241,7 @@ use std::collections::HashMap;
 use tower::ServiceExt;
 
 mod closed_registration;
+mod discovery;
 mod id_token_expiry;
 mod mac_race;
 mod session_mac_race;
