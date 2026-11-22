@@ -7,6 +7,9 @@
     reason = "test fixtures; a failed setup should fail the test"
 )]
 
+mod credentials;
+pub use credentials::{create_api_token, create_session, create_user};
+
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {

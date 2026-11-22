@@ -5,25 +5,8 @@ use super::Pool;
 use anyhow::Result;
 use sakka_auth::sha256_hex;
 
-/// Create a session for `user_id` that expires in `ttl_secs` seconds.
-/// Only the sha256 hash of `token` is stored — never the raw token.
-pub async fn create(pool: &Pool, token: &str, user_id: i64, ttl_secs: i64) -> Result<()> {
-    let hash = sha256_hex(token);
-    let now = sakka_content::dates::now_seconds();
-    let expires_at = now + ttl_secs;
-
-    sqlx::query(crate::sq(
-        "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1, $2, $3, $4)",
-    ))
-    .bind(&hash)
-    .bind(now)
-    .bind(expires_at)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
-
-    Ok(())
-}
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::test_support::create_session as create;
 
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.

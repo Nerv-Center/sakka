@@ -53,26 +53,8 @@ impl std::fmt::Display for Role {
     }
 }
 
-/// Insert a new user. Returns the auto-assigned id.
-/// `password_hash` must be an argon2id hash — never store plaintext.
-pub async fn create(pool: &Pool, username: &str, password_hash: &str, role: Role) -> Result<i64> {
-    let now = sakka_content::dates::now_seconds();
-
-    let id = sqlx::query_scalar::<_, i64>(crate::sq(
-        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id",
-    ))
-    .bind(username)
-    .bind(password_hash)
-    .bind(role.as_str())
-    .bind(now)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
-
-    Ok(id)
-}
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::test_support::create_user as create;
 
 pub async fn find_by_id(pool: &Pool, id: i64) -> Result<Option<UserRow>> {
     let row = sqlx::query_as::<_, UserRow>(crate::sq("SELECT * FROM users WHERE id = $1"))
