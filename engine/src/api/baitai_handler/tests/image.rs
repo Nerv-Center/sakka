@@ -148,14 +148,11 @@ async fn next_job_relays_submit_time_refs() {
     sakka_db::media::upsert(&state.pool, &media_row)
         .await
         .unwrap();
-    let id = crate::api::baitai_submit::submit(
+    let id = crate::api::baitai_submit::submit_system(
         &state,
         &media_row,
-        Some("blog"),
         baitai_types::JobKind::Avif,
         80,
-        None,
-        None,
         None,
     )
     .await

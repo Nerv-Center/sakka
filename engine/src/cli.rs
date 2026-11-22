@@ -133,7 +133,9 @@ pub enum SetupTokenAction {
 #[cfg(feature = "serve")]
 #[derive(Subcommand)]
 pub enum BaitaiKeyAction {
-    /// Create a key with a role ('submit' or 'worker') and a label
+    /// Create a key with a role ('submit' or 'worker') and a label. A submit
+    /// key needs an owner and at least one --space or --instance-media; it
+    /// reaches only media its owner can read within that scope.
     Create {
         /// Key role: submit | worker
         #[arg(long)]
@@ -141,6 +143,15 @@ pub enum BaitaiKeyAction {
         /// Human label, e.g. "sakka" or "worker-gpu-1"
         #[arg(long)]
         label: String,
+        /// Username of the account that owns a submit key
+        #[arg(long)]
+        owner: Option<String>,
+        /// Space a submit key may reach (repeatable)
+        #[arg(long = "space")]
+        spaces: Vec<String>,
+        /// Let a submit key reach media outside any space
+        #[arg(long)]
+        instance_media: bool,
     },
 }
 

@@ -53,16 +53,66 @@ pub fn validate_baitai_role(role: &str) -> Result<()> {
 #[cfg(feature = "serve")]
 pub fn baitai_key(project_dir: &Path, action: crate::cli::BaitaiKeyAction) -> Result<()> {
     match action {
-        crate::cli::BaitaiKeyAction::Create { role, label } => {
-            baitai_key_create(project_dir, &role, &label)
+        crate::cli::BaitaiKeyAction::Create {
+            role,
+            label,
+            owner,
+            spaces,
+            instance_media,
+        } => {
+            let scope = submit_key_scope(&role, owner, spaces, instance_media)?;
+            baitai_key_create(project_dir, &role, &label, scope)
         }
     }
+}
+
+/// Owner username and scope of a submit key, as given on the command line.
+#[cfg(feature = "serve")]
+struct SubmitKeyScope {
+    owner: String,
+    spaces: Vec<String>,
+    instance_media: bool,
+}
+
+/// A submit key needs an owner and a scope; a worker key takes neither.
+#[cfg(feature = "serve")]
+fn submit_key_scope(
+    role: &str,
+    owner: Option<String>,
+    spaces: Vec<String>,
+    instance_media: bool,
+) -> Result<Option<SubmitKeyScope>> {
+    validate_baitai_role(role)?;
+    if role != "submit" {
+        if owner.is_some() || !spaces.is_empty() || instance_media {
+            return Err(anyhow!(
+                "--owner, --space and --instance-media apply only to submit keys"
+            ));
+        }
+        return Ok(None);
+    }
+    let owner = owner.ok_or_else(|| anyhow!("a submit key needs --owner <username>"))?;
+    if spaces.is_empty() && !instance_media {
+        return Err(anyhow!(
+            "a submit key needs at least one --space <name> or --instance-media"
+        ));
+    }
+    Ok(Some(SubmitKeyScope {
+        owner,
+        spaces,
+        instance_media,
+    }))
 }
 
 /// Generate a random key, store only its sha256 hash in `baitai_api_keys`, and
 /// print the raw key ONCE (it cannot be recovered).
 #[cfg(feature = "serve")]
-fn baitai_key_create(project_dir: &Path, role: &str, label: &str) -> Result<()> {
+fn baitai_key_create(
+    project_dir: &Path,
+    role: &str,
+    label: &str,
+    scope: Option<SubmitKeyScope>,
+) -> Result<()> {
     use rand::RngExt;
     validate_baitai_role(role)?;
 
@@ -77,7 +127,27 @@ fn baitai_key_create(project_dir: &Path, role: &str, label: &str) -> Result<()> 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async {
         let pool = sakka_db::init(project_dir).await?;
-        sakka_db::baitai_api_keys::create(&pool, &hash, role, label).await?;
+        match scope {
+            Some(scope) => {
+                let owner = sakka_db::users::find_by_username(&pool, &scope.owner)
+                    .await?
+                    .ok_or_else(|| anyhow!("no account named '{}'", scope.owner))?;
+                sakka_db::baitai_api_keys::create_submit(
+                    &pool,
+                    &hash,
+                    label,
+                    sakka_db::baitai_api_keys::SubmitScope {
+                        owner_user_id: owner.id,
+                        spaces: &scope.spaces,
+                        instance_media: scope.instance_media,
+                    },
+                )
+                .await?;
+            }
+            None => {
+                sakka_db::baitai_api_keys::create(&pool, &hash, role, label).await?;
+            }
+        }
         Ok::<(), anyhow::Error>(())
     })?;
 
@@ -96,6 +166,21 @@ mod baitai_key_tests {
         assert!(validate_baitai_role("worker").is_ok());
         assert!(validate_baitai_role("admin").is_err());
         assert!(validate_baitai_role("").is_err());
+    }
+
+    #[test]
+    fn submit_key_needs_owner_and_scope() {
+        let space = || vec!["news".to_string()];
+        assert!(submit_key_scope("submit", None, space(), false).is_err());
+        assert!(submit_key_scope("submit", Some("ana".into()), vec![], false).is_err());
+        assert!(submit_key_scope("submit", Some("ana".into()), space(), false).is_ok());
+        assert!(submit_key_scope("submit", Some("ana".into()), vec![], true).is_ok());
+        assert!(submit_key_scope("worker", Some("ana".into()), vec![], false).is_err());
+        assert!(
+            submit_key_scope("worker", None, vec![], false)
+                .unwrap()
+                .is_none()
+        );
     }
 }
 

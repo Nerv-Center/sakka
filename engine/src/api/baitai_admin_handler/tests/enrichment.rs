@@ -12,7 +12,7 @@ async fn list_jobs_exposes_video_params_and_output_path() {
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "studio", "public").await;
 
     let params_json = r#"{"normalize":true,"optimize":true,"crf":28,"av1":true,"max_height":720}"#;
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "studio/clip.mkv",
         Some("studio"),
@@ -81,7 +81,7 @@ async fn list_jobs_exposes_error_log_for_failed_job() {
         .await
         .unwrap();
 
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "studio/clip.mkv",
         Some("studio"),
@@ -150,7 +150,7 @@ async fn list_jobs_avif_job_has_null_params_and_avif_output_path() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "blog", "public").await;
 
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "blog/photo.png",
         Some("blog"),
@@ -226,7 +226,7 @@ async fn list_jobs_video_with_probe_exposes_source_specs() {
     .await
     .unwrap();
 
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "studio/clip.mkv",
         Some("studio"),
@@ -286,7 +286,7 @@ async fn list_jobs_video_without_probe_has_null_source_specs() {
     .await
     .unwrap();
 
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "blog/video.mp4",
         Some("blog"),
@@ -328,7 +328,7 @@ async fn list_jobs_non_video_has_null_source_specs() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "blog", "public").await;
 
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "blog/photo.png",
         Some("blog"),

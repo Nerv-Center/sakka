@@ -8,7 +8,7 @@ async fn list_jobs_hides_unreadable_private_space() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "open", "public").await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "vault", "private").await;
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "open/clip.mp4",
         Some("open"),
@@ -19,7 +19,7 @@ async fn list_jobs_hides_unreadable_private_space() {
     )
     .await
     .unwrap();
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "vault/secret.mp4",
         Some("vault"),
@@ -46,7 +46,7 @@ async fn list_jobs_hides_unreadable_private_space() {
     )
     .await
     .unwrap();
-    sakka_db::baitai_jobs::enqueue(
+    sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "open/private.png",
         Some("open"),
@@ -101,7 +101,7 @@ async fn cancel_private_job_requires_source_access() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "vault", "private").await;
-    let job_id = sakka_db::baitai_jobs::enqueue(
+    let job_id = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "vault/secret.mp4",
         Some("vault"),

@@ -5,20 +5,29 @@ use super::*;
 
 const KEY: &str = "bk_job_authority_submit";
 
+/// A submit key reaching spaces `open` and `vault`, owned by a fresh account
+/// with no role anywhere. Public `open` media is readable by that owner;
+/// private `vault` media is not.
 async fn submit_key(h: &Harness, raw: &str) -> i64 {
-    sakka_db::baitai_api_keys::create(
+    let (owner, _) = h.user(&format!("owner-of-{raw}")).await;
+    sakka_db::baitai_api_keys::create_submit(
         h.pool(),
         &crate::api::auth::sha256_hex(raw),
-        "submit",
         "attack",
+        sakka_db::baitai_api_keys::SubmitScope {
+            owner_user_id: owner,
+            spaces: &["open".to_string(), VAULT.to_string()],
+            instance_media: false,
+        },
     )
     .await
-    .unwrap();
-    sakka_db::baitai_api_keys::find_by_hash(h.pool(), &crate::api::auth::sha256_hex(raw))
-        .await
-        .unwrap()
-        .unwrap()
-        .id
+    .unwrap()
+}
+
+/// Public space `open` holding `open/pic.png`.
+async fn open_pic(h: &Harness) {
+    h.space("open", "public").await;
+    h.media("open/pic.png", PNG, None, false).await;
 }
 
 async fn revoke_key(h: &Harness, raw: &str) {
@@ -50,7 +59,7 @@ async fn job_count(h: &Harness) -> usize {
 async fn submit_refuses_revoked_key() {
     let h = Harness::new().await;
     submit_key(&h, KEY).await;
-    h.media("open/pic.png", PNG, None, false).await;
+    open_pic(&h).await;
     revoke_key(&h, KEY).await;
 
     let (status, body) = submit(&h, KEY, "open/pic.png").await;
@@ -62,23 +71,29 @@ async fn submit_refuses_revoked_key() {
 async fn submit_refuses_key_at_its_queue_ceiling() {
     let h = Harness::new().await;
     let key = submit_key(&h, KEY).await;
-    h.media("open/pic.png", PNG, None, false).await;
-    for _ in 0..1000 {
-        sakka_db::baitai_jobs::enqueue_with_refs(
+    open_pic(&h).await;
+    let hash = crate::api::auth::sha256_hex(KEY);
+    for _ in 0..sakka_db::baitai_jobs::SUBMIT_KEY_IN_FLIGHT_LIMIT {
+        let outcome = sakka_db::baitai_jobs::admit(
             h.pool(),
-            "open/pic.png",
-            Some("open"),
-            "local",
-            "avif",
-            80,
-            None,
-            None,
-            Some(key),
-            None,
-            None,
+            sakka_db::baitai_jobs::Admission {
+                authority: sakka_db::baitai_jobs::JobAuthority::SubmitKey(key),
+                presented: Some(&hash),
+                media_filename: "open/pic.png",
+                backend: "local",
+                kind: "avif",
+                quality: 80,
+                params_json: None,
+                refs: None,
+                retry_of: None,
+            },
         )
         .await
         .unwrap();
+        assert!(
+            matches!(outcome, sakka_db::baitai_jobs::Admit::Admitted(_)),
+            "{outcome:?}"
+        );
     }
 
     let (status, body) = submit(&h, KEY, "open/pic.png").await;
@@ -86,10 +101,9 @@ async fn submit_refuses_key_at_its_queue_ceiling() {
     assert_eq!(job_count(&h).await, 1000);
 }
 
-/// A private file in a private space: the key holder has no Sakka account,
-/// and the queued job makes a worker read the private source.
+/// A private file in a private space the key lists, but whose owner holds no
+/// role there: the queued job would make a worker read the private source.
 #[tokio::test]
-#[ignore = "WORKED: a submit key queues encodes of private space media"]
 async fn submit_refuses_key_for_private_space_media() {
     let h = Harness::new().await;
     h.space(VAULT, "private").await;
@@ -108,7 +122,6 @@ async fn submit_refuses_key_for_private_space_media() {
 /// The answer to a submit for a private name must not differ from the answer
 /// for a name that does not exist.
 #[tokio::test]
-#[ignore = "WORKED: submit answers 200 for private media and 404 for a missing name"]
 async fn submit_does_not_reveal_whether_private_media_exists() {
     let h = Harness::new().await;
     h.space(VAULT, "private").await;
@@ -132,7 +145,7 @@ async fn queued_job_of_revoked_key_does_not_land() {
     let (_, admin) = h.admin("worker-owner").await;
     let (_, worker) = h.worker_token(&admin, "worker").await;
     submit_key(&h, KEY).await;
-    h.media("open/pic.png", PNG, None, false).await;
+    open_pic(&h).await;
     let (status, body) = submit(&h, KEY, "open/pic.png").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let id = body["job_id"].as_i64().unwrap();
@@ -159,7 +172,7 @@ async fn status_refuses_another_keys_job() {
     let h = Harness::new().await;
     submit_key(&h, KEY).await;
     submit_key(&h, "bk_job_authority_other").await;
-    h.media("open/pic.png", PNG, None, false).await;
+    open_pic(&h).await;
     let (status, body) = submit(&h, KEY, "open/pic.png").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let id = body["job_id"].as_i64().unwrap();

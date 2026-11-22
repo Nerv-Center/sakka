@@ -8,7 +8,39 @@ use anyhow::Result;
 
 use super::Pool;
 
+mod admit;
+mod fence;
 mod video_variants;
+
+pub use admit::{
+    Admission, Admit, JobRefs, Revocation, SUBMIT_KEY_IN_FLIGHT_LIMIT, UPLOADER_IN_FLIGHT_LIMIT,
+    admit,
+};
+
+/// The authority a job was queued under, read back from its row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobAuthority {
+    /// A site administrator's manual encode, render or retry.
+    Admin(i64),
+    /// The follow-up encode of a user's upload.
+    Uploader(i64),
+    /// A control-plane submit key.
+    SubmitKey(i64),
+    /// Work with no requesting account, such as an upload through the global
+    /// API token.
+    System,
+}
+
+impl JobAuthority {
+    /// `(created_by, created_by_key)` as stored.
+    pub(crate) fn creator_columns(self) -> (Option<i64>, Option<i64>) {
+        match self {
+            Self::Admin(user) | Self::Uploader(user) => (Some(user), None),
+            Self::SubmitKey(key) => (None, Some(key)),
+            Self::System => (None, None),
+        }
+    }
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct JobRow {
@@ -38,6 +70,31 @@ pub struct JobRow {
     /// Submit-time outputs as a JSON array of `{format,url}` write caps; `None`
     /// for legacy rows minted at claim.
     pub outputs_json: Option<String>,
+    /// Source revision the job was queued for; `None` for legacy rows.
+    pub source_version: Option<String>,
+    /// Stored authority kind: `admin`, `uploader`, `submit_key` or `system`.
+    pub authority: String,
+    /// Id of the remote hub job this row mirrors.
+    pub hub_job_id: Option<String>,
+}
+
+impl JobRow {
+    /// The authority this job acts under. `None` for an unknown stored value
+    /// or one that does not match the creator columns: such a job is refused,
+    /// never given a default.
+    pub fn authority(&self) -> Option<JobAuthority> {
+        match (
+            self.authority.as_str(),
+            self.created_by,
+            self.created_by_key,
+        ) {
+            ("admin", Some(user), None) => Some(JobAuthority::Admin(user)),
+            ("uploader", Some(user), None) => Some(JobAuthority::Uploader(user)),
+            ("submit_key", None, Some(key)) => Some(JobAuthority::SubmitKey(key)),
+            ("system", None, None) => Some(JobAuthority::System),
+            _ => None,
+        }
+    }
 }
 
 /// One per-attempt failure record stored in `error_log` as a JSON array.
@@ -118,8 +175,9 @@ pub async fn video_variant_manifest(
     video_variants::manifest(pool).await
 }
 
-/// Enqueue a pending job with no user attribution. Returns the new job id.
-pub async fn enqueue(
+/// Insert a pending job with no attribution, bypassing [`admit`]. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn enqueue(
     pool: &Pool,
     media_filename: &str,
     space: Option<&str>,
@@ -141,9 +199,9 @@ pub async fn enqueue(
     .await
 }
 
-/// Enqueue a pending job attributed to `created_by` (the requesting user), so
-/// per-user quotas can bound queue/worker flooding. Returns the new job id.
-pub async fn enqueue_attributed(
+/// Insert a pending job attributed to `created_by`, bypassing [`admit`]. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn enqueue_attributed(
     pool: &Pool,
     media_filename: &str,
     space: Option<&str>,
@@ -177,7 +235,8 @@ pub async fn enqueue_attributed(
 /// `created_by` is a Sakka USER id (basis for the per-user upload quota);
 /// `created_by_key` is a baitai SUBMIT-KEY id (basis for the per-key control-plane
 /// ceiling). They index separate id spaces and must not be conflated.
-pub async fn enqueue_with_refs(
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn enqueue_with_refs(
     pool: &Pool,
     media_filename: &str,
     space: Option<&str>,
@@ -209,7 +268,9 @@ pub async fn enqueue_with_refs(
     Ok(id)
 }
 
-/// Insert a job under a caller-held write transaction.
+/// Insert a job under a caller-held write transaction, bypassing [`admit`].
+/// The authority is inferred from the creator columns. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) async fn enqueue_with_refs_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     media_filename: &str,
@@ -226,8 +287,9 @@ pub(crate) async fn enqueue_with_refs_in(
     let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json, source_version)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11, (SELECT version FROM media_versions WHERE filename=$1))
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json, source_version, authority)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11, (SELECT version FROM media_versions WHERE filename=$1),
+                 CASE WHEN $9 IS NOT NULL THEN 'submit_key' WHEN $8 IS NULL THEN 'system' ELSE 'uploader' END)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -270,18 +332,6 @@ pub async fn count_pending_for_creator_key(pool: &Pool, key_id: i64) -> Result<i
     let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
         .bind(key_id)
         .fetch_one(pool)
-        .await?;
-    Ok(n)
-}
-
-/// Count a key's pending jobs under the key-locked acceptance transaction.
-pub(crate) async fn count_pending_for_creator_key_in(
-    tx: &mut sqlx::Transaction<'_, crate::Db>,
-    key_id: i64,
-) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
-        .bind(key_id)
-        .fetch_one(&mut **tx)
         .await?;
     Ok(n)
 }
@@ -680,57 +730,6 @@ pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
         prune_terminal_for_creator(pool, user, key).await?;
     }
     Ok(creator.is_some())
-}
-
-/// Reset a terminally-`failed` job back to `pending` so the worker re-processes
-/// it, clearing claim, errors and capability refs. Dispatch requires fresh
-/// source-bound refs; use `retry_with_refs` to make that transition atomic.
-pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(crate::sq(
-        "UPDATE baitai_jobs
-            SET status='pending', attempts=0, progress=0,
-                claimed_by=NULL, claimed_at=NULL, claim_token=NULL, last_error=NULL, error_log=NULL,
-                download_url=NULL, outputs_json=NULL
-          WHERE id=$1 AND status='failed'",
-    ))
-    .bind(id)
-    .execute(pool)
-    .await?;
-    Ok(res.rows_affected() > 0)
-}
-
-/// Requeue a failed job with refreshed capability refs in the same write.
-/// The caller validates and binds the current source before minting these refs.
-pub async fn retry_with_refs(
-    pool: &Pool,
-    id: i64,
-    download_url: &str,
-    outputs_json: &str,
-) -> Result<bool> {
-    retry_with_refs_in(pool, id, download_url, outputs_json).await
-}
-
-/// Retry a failed job within the caller's current-authority transaction.
-pub async fn retry_with_refs_in<'e, E>(
-    executor: E,
-    id: i64,
-    download_url: &str,
-    outputs_json: &str,
-) -> Result<bool>
-where
-    E: sqlx::Executor<'e, Database = crate::Db>,
-{
-    let result = sqlx::query(crate::sq(
-        "UPDATE baitai_jobs SET status='pending', attempts=0, progress=0,
-         claimed_by=NULL, claimed_at=NULL, claim_token=NULL, last_error=NULL, error_log=NULL,
-         download_url=$1, outputs_json=$2 WHERE id=$3 AND status='failed'",
-    ))
-    .bind(download_url)
-    .bind(outputs_json)
-    .bind(id)
-    .execute(executor)
-    .await?;
-    Ok(result.rows_affected() == 1)
 }
 
 #[cfg(test)]

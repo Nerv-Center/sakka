@@ -175,10 +175,6 @@ pub async fn render_job(
         .ok_or_else(|| ApiError::not_found("no such media file"))?;
     super::access::require_media_source_read(&state, &auth_user, &db_row).await?;
 
-    // ── 4. Derive space from the filename; the backend comes from the stored
-    //       row inside `submit` (the mint authority), not from here. ───────────
-    let space = sakka_media::scoped_prefix(&req.media_filename).map(|s| s.to_string());
-
     // ── 5. Snapshot params and enqueue ───────────────────────────────────────
     // NOTE: `fmt` is already validated against the allow-list above; it is safe
     // to store in params_json.
@@ -189,23 +185,30 @@ pub async fn render_job(
     })
     .map_err(|e| ApiError::internal(format!("failed to serialize BlenderParams: {e}")))?;
 
-    // Attribute the job to the triggering admin. Admin renders are not
-    // quota-limited (the flood vector is the public upload path, not this
-    // require_admin endpoint), but recording the creator keeps attribution
-    // consistent across every enqueue path.
-    let job_id = crate::api::baitai_submit::submit_admin(
+    // The render acts under the triggering admin's authority, rechecked when
+    // it is queued and whenever it acts. Admin renders have no in-flight limit.
+    let (authority, presented) =
+        crate::api::baitai_submit::admin_authority(&state, &auth_user, &headers)?;
+    let outcome = crate::api::baitai_submit::submit(
         &state,
         &db_row,
-        space.as_deref(),
-        baitai_types::JobKind::Blender,
-        0,
-        Some(&params),
-        Some(auth_user.id).filter(|&id| id != 0),
-        &auth_user,
-        &headers,
+        crate::api::baitai_submit::JobRequest {
+            authority,
+            presented: presented.as_deref(),
+            kind: baitai_types::JobKind::Blender,
+            quality: 0,
+            params_json: Some(&params),
+            retry_of: None,
+        },
     )
-    .await?
+    .await
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
+    let sakka_db::baitai_jobs::Admit::Admitted(job_id) = outcome else {
+        return Err(crate::api::baitai_submit::admin_refusal(
+            outcome,
+            "no such media file",
+        ));
+    };
 
     emit(&state, job_id, "pending", 0);
     Ok(Json(RenderResponse { job_id }))
@@ -335,34 +338,37 @@ pub async fn retry_job(
     }
     let kind = baitai_types::JobKind::parse(&job.kind)
         .ok_or_else(|| ApiError::bad_request("Unknown encoding kind"))?;
-    let source_version = super::baitai_submit::current_source_version(&state, &row).await?;
-    let (download_url, outputs) = super::baitai_submit::mint_job_refs(
-        state.share_secret.as_bytes(),
-        "",
-        &row,
-        &source_version,
-        kind,
-        job.params_json.as_deref(),
-        super::baitai_submit::SUBMIT_CAP_TTL_SECS,
-    );
-    if outputs.is_empty() {
+    if super::baitai_submit::derive_outputs(kind, &job.media_filename, job.params_json.as_deref())
+        .is_empty()
+    {
         return Err(ApiError::bad_request("Invalid job output specification"));
     }
-    let outputs_json = serde_json::to_string(&outputs)?;
-    let mut admission =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
-            .await?;
-    let retried = admission
-        .retry_encoding_job(id, &download_url, &outputs_json)
-        .await?;
-    admission.commit().await?;
-    if retried {
-        emit(&state, id, "pending", 0);
-        Ok(Json(RetryResponse { retried: true }))
-    } else {
-        Err(ApiError::not_found(format!(
-            "no failed baitai job with id {id}"
-        )))
+    // The retried job acts under the retrying administrator's authority from
+    // now on, so its reach to the source is what the queue rechecks.
+    let (authority, presented) =
+        super::baitai_submit::admin_authority(&state, &auth_user, &headers)?;
+    let outcome = super::baitai_submit::submit(
+        &state,
+        &row,
+        super::baitai_submit::JobRequest {
+            authority,
+            presented: presented.as_deref(),
+            kind,
+            quality: job.quality,
+            params_json: job.params_json.as_deref(),
+            retry_of: Some(id),
+        },
+    )
+    .await?;
+    match outcome {
+        sakka_db::baitai_jobs::Admit::Admitted(_) => {
+            emit(&state, id, "pending", 0);
+            Ok(Json(RetryResponse { retried: true }))
+        }
+        refused => Err(super::baitai_submit::admin_refusal(
+            refused,
+            &format!("no failed baitai job with id {id}"),
+        )),
     }
 }
 

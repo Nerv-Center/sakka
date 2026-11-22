@@ -154,7 +154,7 @@ async fn retry_failed_job_returns_true_and_resets_status() {
         .unwrap();
 
     // Enqueue and drive to terminal-failed (max_attempts=1).
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/photo.png",
         None,
@@ -262,7 +262,7 @@ async fn retry_failed_manual_job_rejects_replaced_source() {
         }
     })
     .to_string();
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/replaced.png",
         None,
@@ -343,7 +343,7 @@ async fn retry_failed_legacy_job_rejects_newer_source_row() {
     )
     .await
     .unwrap();
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/legacy-replaced.png",
         None,
@@ -426,7 +426,7 @@ async fn retry_non_failed_or_missing_job_returns_404() {
     );
 
     // Pending job (not failed).
-    let pending_id = sakka_db::baitai_jobs::enqueue(
+    let pending_id = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/other.png",
         None,
@@ -489,7 +489,7 @@ async fn cancel_pending_job_returns_true_and_canceled_status() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/clip.mp4",
         None,
@@ -550,7 +550,7 @@ async fn cancel_done_job_returns_404() {
         .await
         .unwrap();
 
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/done.png",
         None,

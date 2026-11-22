@@ -4,6 +4,15 @@ use crate::test_support::pool as test_database;
 const LEASE: i64 = 600;
 const MAX_ATTEMPTS: i64 = 3;
 
+/// Requeue a failed job through `admit` as `System`.
+async fn retry(pool: &Pool, id: i64) -> Result<bool> {
+    let admission = Admission {
+        retry_of: Some(id),
+        ..fixture::avif(JobAuthority::System, None, "")
+    };
+    Ok(matches!(admit(pool, admission).await?, Admit::Admitted(_)))
+}
+
 #[tokio::test]
 async fn worker_failure_stage_is_bounded_in_job_history() {
     let pool = test_database().await;
@@ -115,86 +124,6 @@ async fn submit_key_terminal_history_is_bounded() {
     );
 }
 
-#[tokio::test]
-async fn retry_with_refs_preserves_snapshot_and_updates_only_a_failed_job() {
-    let pool = test_database().await;
-    let token = make_token(&pool, "bound-retry").await;
-    let id = enqueue_with_refs(
-        &pool,
-        "photo.png",
-        None,
-        "local",
-        "avif",
-        80,
-        Some("{\"quality\":80}"),
-        None,
-        None,
-        Some("expired-source"),
-        Some("expired-output"),
-    )
-    .await
-    .unwrap();
-    claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
-    mark_failed(&pool, id, "expired", 0).await.unwrap();
-    assert!(
-        retry_with_refs(&pool, id, "bound-source", "bound-output")
-            .await
-            .unwrap()
-    );
-    let row = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(row.status, "pending");
-    assert_eq!(row.download_url.as_deref(), Some("bound-source"));
-    assert_eq!(row.outputs_json.as_deref(), Some("bound-output"));
-    assert_eq!(row.params_json.as_deref(), Some("{\"quality\":80}"));
-    assert!(
-        !retry_with_refs(&pool, id, "other-source", "other-output")
-            .await
-            .unwrap()
-    );
-    assert_eq!(
-        get(&pool, id)
-            .await
-            .unwrap()
-            .unwrap()
-            .download_url
-            .as_deref(),
-        Some("bound-source")
-    );
-}
-
-#[tokio::test]
-async fn retry_with_refs_rolls_back_with_authority_transaction() {
-    let pool = test_database().await;
-    let token = make_token(&pool, "rollback-retry").await;
-    let id = enqueue_with_refs(
-        &pool,
-        "rollback.png",
-        None,
-        "local",
-        "avif",
-        80,
-        None,
-        None,
-        None,
-        Some("old-source"),
-        Some("old-output"),
-    )
-    .await
-    .unwrap();
-    claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
-    mark_failed(&pool, id, "failed", 0).await.unwrap();
-    let mut tx = pool.begin().await.unwrap();
-    assert!(
-        retry_with_refs_in(&mut *tx, id, "new-source", "new-output")
-            .await
-            .unwrap()
-    );
-    tx.rollback().await.unwrap();
-    let row = get(&pool, id).await.unwrap().unwrap();
-    assert_eq!(row.status, "failed");
-    assert_eq!(row.download_url.as_deref(), Some("old-source"));
-}
-
 /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
 /// `mark_done` only transitions a `processing` job, so the claim is required.
 async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {
@@ -302,43 +231,6 @@ async fn video_variant_manifest_latest_job_wins() {
     enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
     let m = video_variant_manifest(&pool).await.unwrap();
     assert_eq!(m.get("a.mp4"), Some(&false), "latest job wins: {m:?}");
-}
-
-#[tokio::test]
-async fn retry_clears_expired_capabilities_without_changing_the_snapshot() {
-    let pool = test_database().await;
-    let token = make_token(&pool, "retry-caps").await;
-    let params = r#"{"crf":23,"_encoding":{"variant_id":"stable"}}"#;
-    let id = enqueue_with_refs(
-        &pool,
-        "a.mp4",
-        None,
-        "local",
-        "video",
-        80,
-        Some(params),
-        None,
-        None,
-        Some("expired-source-cap"),
-        Some("expired-output-caps"),
-    )
-    .await
-    .unwrap();
-    claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
-    mark_failed(&pool, id, "expired capability", 0)
-        .await
-        .unwrap();
-    assert!(retry(&pool, id).await.unwrap());
-    let row = get(&pool, id).await.unwrap().unwrap();
-    assert!(
-        row.download_url.is_none(),
-        "expired source capability must not be retained"
-    );
-    assert!(
-        row.outputs_json.is_none(),
-        "expired output capabilities must not be retained"
-    );
-    assert_eq!(row.params_json.as_deref(), Some(params));
 }
 
 /// Create a real api_tokens row so claimed_by satisfies the FK constraint.
@@ -751,6 +643,9 @@ async fn enqueue_persists_params_json() {
     assert_eq!(row.kind, "video");
 }
 
+mod admission;
+mod backfill;
+mod fixture;
 mod lifecycle;
 mod variant_persistence;
 

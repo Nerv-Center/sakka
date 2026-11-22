@@ -201,7 +201,7 @@ async fn local_retry_rejects_revoked_presenting_session() {
     )
     .await
     .unwrap();
-    let id = sakka_db::baitai_jobs::enqueue(
+    let id = sakka_db::test_support::baitai_jobs::enqueue(
         &pool,
         "example/probe.png",
         Some("example"),

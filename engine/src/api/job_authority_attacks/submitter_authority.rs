@@ -139,7 +139,6 @@ fn upload(session: &str, space: &str, filename: &str) -> Request<Body> {
 /// The per-user limit of 50 queued encodes holds when one user's uploads
 /// arrive together.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "WORKED: concurrent uploads queue one encode past the per-user limit"]
 async fn upload_job_quota_holds_under_concurrent_uploads() {
     let h = Harness::new().await;
     h.space("news", "public").await;
@@ -147,19 +146,28 @@ async fn upload_job_quota_holds_under_concurrent_uploads() {
     h.grant(author.0, "news", "author").await;
     avif_on_upload(&h).await;
     h.media("news/seed.png", PNG, Some(author.0), false).await;
-    for _ in 0..49 {
-        sakka_db::baitai_jobs::enqueue_attributed(
+    let presented = crate::api::auth::sha256_hex(&author.1);
+    for _ in 0..sakka_db::baitai_jobs::UPLOADER_IN_FLIGHT_LIMIT - 1 {
+        let outcome = sakka_db::baitai_jobs::admit(
             h.pool(),
-            "news/seed.png",
-            Some("news"),
-            "local",
-            "avif",
-            80,
-            None,
-            Some(author.0),
+            sakka_db::baitai_jobs::Admission {
+                authority: sakka_db::baitai_jobs::JobAuthority::Uploader(author.0),
+                presented: Some(&presented),
+                media_filename: "news/seed.png",
+                backend: "local",
+                kind: "avif",
+                quality: 80,
+                params_json: None,
+                refs: None,
+                retry_of: None,
+            },
         )
         .await
         .unwrap();
+        assert!(
+            matches!(outcome, sakka_db::baitai_jobs::Admit::Admitted(_)),
+            "{outcome:?}"
+        );
     }
 
     // The server admits two uploads at a time; send them in concurrent pairs.

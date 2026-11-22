@@ -14,7 +14,7 @@ async fn enqueue_bound(
     params: Option<&str>,
 ) -> anyhow::Result<i64> {
     let Some(parsed) = JobKind::parse(kind).filter(|_| !is_unsafe_media_filename(filename)) else {
-        return sakka_db::baitai_jobs::enqueue(
+        return sakka_db::test_support::baitai_jobs::enqueue(
             &state.pool,
             filename,
             space,
@@ -47,7 +47,7 @@ async fn enqueue_bound(
         sakka_db::media::upsert(&state.pool, &row).await?;
         row
     };
-    crate::api::baitai_submit::submit(state, &row, space, parsed, quality, params, None, None).await
+    crate::api::baitai_submit::submit_system(state, &row, parsed, quality, params).await
 }
 
 async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, String) {

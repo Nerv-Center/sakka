@@ -62,18 +62,9 @@ async fn submit(
     state: &Arc<AppState>,
     row: &sakka_db::media::MediaRow,
 ) -> sakka_db::baitai_jobs::JobRow {
-    let id = baitai_submit::submit(
-        state,
-        row,
-        None,
-        baitai_types::JobKind::Avif,
-        80,
-        None,
-        row.uploaded_by,
-        None,
-    )
-    .await
-    .unwrap();
+    let id = baitai_submit::submit_system(state, row, baitai_types::JobKind::Avif, 80, None)
+        .await
+        .unwrap();
     sakka_db::baitai_jobs::get(&state.pool, id)
         .await
         .unwrap()
@@ -230,18 +221,9 @@ async fn stale_submission_cannot_bind_a_replacement_owners_current_version() {
     let _ = submit(&state, &row).await;
     replace(&state, &user, &row, true).await;
     assert!(
-        baitai_submit::submit(
-            &state,
-            &row,
-            None,
-            baitai_types::JobKind::Avif,
-            80,
-            None,
-            row.uploaded_by,
-            None
-        )
-        .await
-        .is_err()
+        baitai_submit::submit_system(&state, &row, baitai_types::JobKind::Avif, 80, None)
+            .await
+            .is_err()
     );
 }
 
@@ -250,18 +232,10 @@ async fn sibling_formats_and_output_retries_keep_the_same_source_capability_vali
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, _, row) = original(tmp.path()).await;
     let first = submit(&state, &row).await;
-    let second_id = baitai_submit::submit(
-        &state,
-        &row,
-        None,
-        baitai_types::JobKind::Jxl,
-        80,
-        None,
-        row.uploaded_by,
-        None,
-    )
-    .await
-    .unwrap();
+    let second_id =
+        baitai_submit::submit_system(&state, &row, baitai_types::JobKind::Jxl, 80, None)
+            .await
+            .unwrap();
     let second = sakka_db::baitai_jobs::get(&state.pool, second_id)
         .await
         .unwrap()
@@ -318,7 +292,7 @@ async fn explicit_admin_retry_refreshes_bound_refs_atomically_for_an_unchanged_s
     )
     .await
     .unwrap();
-    let id = sakka_db::baitai_jobs::enqueue(
+    let id = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         &row.filename,
         None,

@@ -414,7 +414,7 @@ pub async fn submit(
             )));
         }
     }
-    // Admin batches are bounded above; preserve attribution for existing quotas.
+    let (authority, presented) = super::baitai_submit::admin_authority(&state, &user, &headers)?;
     let mut results = Vec::with_capacity(req.filenames.len());
     for name in req.filenames {
         let row = &rows[&name];
@@ -427,19 +427,29 @@ pub async fn submit(
         let mut params = req.recipe.job_params();
         params[ENCODING_METADATA_KEY] = serde_json::to_value(metadata)?;
         let params_json = params.to_string();
-        let space = sakka_media::scoped_prefix(&name);
-        let outcome = super::baitai_submit::submit_admin(
+        let outcome = match super::baitai_submit::submit(
             &state,
             row,
-            space,
-            req.recipe.kind,
-            i64::from(req.recipe.quality),
-            Some(&params_json),
-            Some(user.id).filter(|id| *id != 0),
-            &user,
-            &headers,
+            super::baitai_submit::JobRequest {
+                authority,
+                presented: presented.as_deref(),
+                kind: req.recipe.kind,
+                quality: i64::from(req.recipe.quality),
+                params_json: Some(&params_json),
+                retry_of: None,
+            },
         )
-        .await?;
+        .await
+        {
+            Ok(sakka_db::baitai_jobs::Admit::Admitted(id)) => Ok(id),
+            Ok(refused) => {
+                return Err(super::baitai_submit::admin_refusal(
+                    refused,
+                    &format!("No such media file: {name}"),
+                ));
+            }
+            Err(error) => Err(error),
+        };
         let (job_id, error) = match outcome {
             Ok(id) => {
                 super::baitai_admin_handler::emit(&state, id, "pending", 0);

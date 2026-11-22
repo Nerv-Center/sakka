@@ -4,10 +4,17 @@ use super::*;
 async fn unbound_legacy_job_requires_resubmission() {
     let tmp = TempDir::new().unwrap();
     let (state, raw) = state_with_baitai_token(tmp.path()).await;
-    let id =
-        sakka_db::baitai_jobs::enqueue(&state.pool, "photo.png", None, "local", "avif", 80, None)
-            .await
-            .unwrap();
+    let id = sakka_db::test_support::baitai_jobs::enqueue(
+        &state.pool,
+        "photo.png",
+        None,
+        "local",
+        "avif",
+        80,
+        None,
+    )
+    .await
+    .unwrap();
     let response = crate::api::router(state.clone())
         .oneshot(
             Request::builder()
