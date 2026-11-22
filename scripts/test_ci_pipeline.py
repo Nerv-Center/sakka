@@ -178,6 +178,17 @@ class ReleaseOrderTests(unittest.TestCase):
                 self.assertEqual(1, len(commands))
                 self.assertIn(' -p sakka ', commands[0])
 
+    def test_no_step_rewrites_the_shared_cargo_configuration(self):
+        # Steps share the workspace, and .cargo/config.toml sets the SQLite
+        # build flags for every engine build, the release builds included.
+        config = (Path(__file__).resolve().parent.parent / '.cargo/config.toml').read_text()
+        self.assertIn('LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"', config)
+        for name, step in self.steps.items():
+            with self.subTest(step=name):
+                self.assertFalse([command for command in step.get('commands', []) if '.cargo/config' in command])
+        self.assertEqual('aarch64-linux-gnu-gcc',
+                         self.steps['build-arm64']['environment']['CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER'])
+
     def test_release_builds_do_not_share_a_cargo_target_directory(self):
         outputs = {'build-amd64': 'release/sakka dist/sakka-linux-x86_64',
                    'build-arm64': 'aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64'}

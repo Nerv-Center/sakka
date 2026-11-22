@@ -137,8 +137,8 @@ def build_key(parts: list[bytes]) -> str:
 def toolchain_facts() -> tuple[bytes, str, bytes, bytes]:
     """rustc -vV, the target triple, the C library and the Rust flags."""
     # Builds use the toolchain that rust-toolchain.toml selects here. The
-    # key leaves out .cargo/config.toml: the only one CI writes sets the
-    # aarch64 linker, which these host builds do not use.
+    # key leaves out .cargo/config.toml: it only sets LIBSQLITE3_FLAGS, which
+    # only libsqlite3-sys reads, and none of these executables links it.
     toolchain = subprocess.run(["rustc", "-vV"], cwd=ROOT, check=True,
                                capture_output=True, text=True).stdout
     triple = next(line.removeprefix("host: ") for line in toolchain.splitlines()
