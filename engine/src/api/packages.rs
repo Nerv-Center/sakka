@@ -11,6 +11,7 @@ use crate::serve::AppState;
 
 const INDEX_URL: &str = "https://packages.typst.org/preview/index.json";
 const CACHE_TTL: Duration = Duration::from_secs(3600); // 1 hour
+const INDEX_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_PER_PAGE: usize = 24;
 const MAX_PER_PAGE: usize = 100;
 
@@ -98,12 +99,20 @@ struct PackageEntry {
 }
 
 pub struct PackageCache {
+    index_url: String,
+    fetch_timeout: Duration,
     inner: Mutex<Option<CachedIndex>>,
 }
 
 impl PackageCache {
     pub fn new() -> Self {
+        Self::reading(INDEX_URL.to_string(), INDEX_FETCH_TIMEOUT)
+    }
+
+    fn reading(index_url: String, fetch_timeout: Duration) -> Self {
         Self {
+            index_url,
+            fetch_timeout,
             inner: Mutex::new(None),
         }
     }
@@ -121,7 +130,7 @@ impl PackageCache {
         }
 
         // Try to fetch fresh data
-        match fetch_and_dedup() {
+        match fetch_and_dedup(&self.index_url, self.fetch_timeout) {
             Ok((packages, categories)) => {
                 *guard = Some(CachedIndex {
                     packages: packages.clone(),
@@ -160,8 +169,21 @@ impl PackageCache {
 }
 
 /// Fetch the index and deduplicate to latest version per package name.
-fn fetch_and_dedup() -> Result<(Vec<PackageEntry>, Vec<String>), String> {
-    let response = ureq::get(INDEX_URL)
+///
+/// `timeout` covers the whole fetch, from the DNS lookup to the end of the
+/// body. ureq sets no timeout by default, and the cache holds its lock while
+/// it fetches, so a server that never answers would otherwise keep this
+/// blocking thread and every later package request waiting forever.
+fn fetch_and_dedup(
+    index_url: &str,
+    timeout: Duration,
+) -> Result<(Vec<PackageEntry>, Vec<String>), String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
+    let response = agent
+        .get(index_url)
         .call()
         .map_err(|e| format!("HTTP request failed: {}", e))?;
 
@@ -404,10 +426,33 @@ mod tests {
         assert_eq!(pkg.description, "new");
     }
 
+    /// Only for a call that never returns. The fetch under test gives up after
+    /// 200 ms; this limit does not measure it.
+    const HANG_LIMIT: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn index_fetch_gives_up_on_a_server_that_never_answers() {
+        // The kernel completes the connection, and nothing ever reads the
+        // request or writes a response.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/index.json", listener.local_addr().unwrap());
+        let cache = PackageCache::reading(url, Duration::from_millis(200));
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(cache.get_or_refresh().map(|_| ()));
+        });
+        let result = finished
+            .recv_timeout(HANG_LIMIT)
+            .unwrap_or_else(|_| panic!("the index fetch did not return within {HANG_LIMIT:?}"));
+        assert!(result.is_err(), "a server that never answers gave an index");
+        drop(listener);
+    }
+
     #[test]
     #[ignore] // Requires network access
     fn fetch_live_index() {
-        let (packages, categories) = fetch_and_dedup().expect("Failed to fetch index");
+        let (packages, categories) =
+            fetch_and_dedup(INDEX_URL, INDEX_FETCH_TIMEOUT).expect("Failed to fetch index");
         assert!(
             packages.len() > 100,
             "Expected >100 deduplicated packages, got {}",
