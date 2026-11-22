@@ -13,6 +13,10 @@ use anyhow::{Context, Result};
 use baitai_types::{BaitaiEvent, HubAdminJob, HubAdminJobsResponse, HubSubmit};
 use serde::Deserialize;
 use tokio::sync::broadcast;
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{
+    Buffers, ConnectionDetails, Connector, DefaultConnector, NextTimeout, Transport,
+};
 
 /// Connect timeout for every hub call (requests + the relay's initial connect).
 const HUB_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -211,6 +215,75 @@ const RELAY_BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Max bytes buffered for one SSE line. A hostile hub could otherwise stream a
 /// single newline-less multi-GB "line" and OOM this thread; abort past this.
 const MAX_SSE_LINE: usize = 64 * 1024;
+/// Longest silence the relay accepts on the event stream before it drops the
+/// connection and reconnects. The hub sends a keep-alive comment after 15 s
+/// without events, so a working stream is never silent for longer than that.
+/// 45 s is three keep-alive intervals, so one late or lost keep-alive does not
+/// drop a working stream.
+const RELAY_IDLE_LIMIT: Duration = Duration::from_secs(45);
+
+/// Connector step that wraps each transport the relay opens in
+/// [`IdleLimitTransport`].
+#[derive(Debug)]
+struct IdleLimit(Duration);
+
+impl<In: Transport> Connector<In> for IdleLimit {
+    type Out = IdleLimitTransport<In>;
+
+    fn connect(
+        &self,
+        _details: &ConnectionDetails,
+        chained: Option<In>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        Ok(chained.map(|inner| IdleLimitTransport {
+            inner,
+            idle_limit: self.0,
+        }))
+    }
+}
+
+/// Transport that bounds every wait for input by `idle_limit`, on top of the
+/// limit ureq passes in. ureq's body timeout covers the whole body, and an event
+/// stream's body never ends; this limit applies to each read, so it measures
+/// how long the hub has sent nothing.
+#[derive(Debug)]
+struct IdleLimitTransport<T> {
+    inner: T,
+    idle_limit: Duration,
+}
+
+impl<T: Transport> Transport for IdleLimitTransport<T> {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        self.inner.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        self.inner.transmit_output(amount, timeout)
+    }
+
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        let idle_limit = ureq::unversioned::transport::time::Duration::Exact(self.idle_limit);
+        let timeout = if timeout.after <= idle_limit {
+            timeout
+        } else {
+            // The connect and the response headers have shorter limits of their
+            // own, so the wait shortened here is the stream body.
+            NextTimeout {
+                after: idle_limit,
+                reason: ureq::Timeout::RecvBody,
+            }
+        };
+        self.inner.await_input(timeout)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.inner.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.inner.is_tls()
+    }
+}
 
 /// Parse one SSE line into a `BaitaiEvent`. Returns `None` for non-`data:` lines
 /// (comments `:`, `event:`, blank keep-alive lines) and for `data:` payloads that
@@ -247,20 +320,23 @@ fn read_capped_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>, cap: usize) -> Res
 
 /// Open ONE connection to the hub's admin SSE and forward every event into `tx`
 /// until the stream ends or errors. `Ok(())` on a clean stream end. Uses a
-/// connect timeout, `response_timeout` for the response headers (but no body
-/// timeout — the stream is long-lived) and a hard per-line size cap, so a
-/// hostile hub can neither hang the connect or the response nor OOM us.
+/// connect timeout, `response_timeout` for the response headers, `idle_limit`
+/// for each wait for data after that (no limit on the whole body: the stream is
+/// long-lived) and a hard per-line size cap, so a hostile or vanished hub can
+/// neither hang the connect, the response or the stream nor OOM us.
 fn connect_and_read(
     url: &str,
     admin_key: &str,
     tx: &broadcast::Sender<BaitaiEvent>,
     response_timeout: Duration,
+    idle_limit: Duration,
 ) -> Result<()> {
-    let agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .timeout_connect(Some(HUB_CONNECT_TIMEOUT))
         .timeout_recv_response(Some(response_timeout))
-        .build()
-        .new_agent();
+        .build();
+    let connector = DefaultConnector::default().chain(IdleLimit(idle_limit));
+    let agent = ureq::Agent::with_parts(config, connector, DefaultResolver::default());
     let resp = agent
         .get(url)
         .header("authorization", &format!("Bearer {admin_key}"))
@@ -291,7 +367,7 @@ fn relay_admin_events(hub_url: &str, admin_key: &str, tx: broadcast::Sender<Bait
     let mut backoff = RELAY_BACKOFF_MIN;
     let mut last_err: Option<String> = None;
     loop {
-        match connect_and_read(&url, admin_key, &tx, HUB_CALL_TIMEOUT) {
+        match connect_and_read(&url, admin_key, &tx, HUB_CALL_TIMEOUT, RELAY_IDLE_LIMIT) {
             Ok(()) => {
                 // Clean stream end (e.g. hub restart): reset, reconnect promptly.
                 backoff = RELAY_BACKOFF_MIN;
@@ -538,7 +614,13 @@ mod tests {
         let (tx, _rx) = broadcast::channel::<BaitaiEvent>(4);
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = connect_and_read(&url, "admin-key", &tx, Duration::from_millis(200));
+            let result = connect_and_read(
+                &url,
+                "admin-key",
+                &tx,
+                Duration::from_millis(200),
+                RELAY_IDLE_LIMIT,
+            );
             let _ = done.send(result.is_err());
         });
         // Only for a call that never returns; the call gives up after 200 ms.
@@ -548,6 +630,56 @@ mod tests {
             .unwrap_or_else(|_| panic!("the relay did not return within {hang_limit:?}"));
         assert!(failed, "a hub that never answers opened a stream");
         drop(listener);
+    }
+
+    #[test]
+    fn relay_gives_up_on_a_stream_that_goes_silent() {
+        use std::io::{Read, Write};
+        // The hub answers, sends one event, then keeps the connection open and
+        // sends nothing more: no keep-alive, no close.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/admin/events", listener.local_addr().unwrap());
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && socket.read(&mut byte).unwrap() == 1 {
+                request.push(byte[0]);
+            }
+            let event = "data: {\"job_id\":7,\"status\":\"processing\",\"progress\":33}\n\n";
+            let head = "HTTP/1.1 200 OK\r\n\
+                        content-type: text/event-stream\r\n\
+                        transfer-encoding: chunked\r\n\r\n";
+            let chunk = format!("{:x}\r\n{event}\r\n", event.len());
+            socket.write_all(head.as_bytes()).unwrap();
+            socket.write_all(chunk.as_bytes()).unwrap();
+            // Hold the socket open until the test ends.
+            let _ = released.recv();
+        });
+        let (tx, mut rx) = broadcast::channel::<BaitaiEvent>(4);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = connect_and_read(
+                &url,
+                "admin-key",
+                &tx,
+                HUB_CALL_TIMEOUT,
+                Duration::from_millis(300),
+            );
+            let _ = done.send(result.map_err(|error| format!("{error:#}")));
+        });
+        // Only for a call that never returns; the call gives up after 300 ms of
+        // silence.
+        let hang_limit = Duration::from_secs(30);
+        let result = finished
+            .recv_timeout(hang_limit)
+            .unwrap_or_else(|_| panic!("the relay did not return within {hang_limit:?}"));
+        let error = result.expect_err("a silent stream ended as if the hub had closed it");
+        assert!(error.contains("timeout"), "expected a timeout, got: {error}");
+        let event = rx.try_recv().expect("the event sent before the silence was not relayed");
+        assert_eq!(event.job_id, 7);
+        drop(release);
     }
 
     #[test]
