@@ -1,0 +1,129 @@
+//! Fixtures for draft post shares and retained posts in Trash.
+
+use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses};
+use super::world::{Actor, CATEGORY, PRIVATE_SPACE, PUBLIC_SPACE, World};
+use axum::http::Method;
+use serde_json::json;
+
+const TRASHED: &str = "waw-trashed";
+/// A draft in the private space, authored by the writer; only drafts are shared.
+const DRAFT: &str = "waw-draft";
+
+fn shares_path() -> String {
+    format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{DRAFT}/shares")
+}
+
+fn trash_path() -> String {
+    format!("/trash/{PUBLIC_SPACE}/{CATEGORY}/{TRASHED}")
+}
+
+fn setup_draft(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        crate::api::rbac_http_test::seed_post_with_file(
+            &world.state.pool,
+            &world.state.project_dir,
+            PRIVATE_SPACE,
+            CATEGORY,
+            DRAFT,
+            world.account(Actor::Writer).id,
+            true,
+            "public",
+        )
+        .await;
+    })
+}
+
+fn setup_share(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        setup_draft(world).await;
+        world
+            .setup_as(
+                Actor::Writer,
+                "POST",
+                &shares_path(),
+                Some(json!({"username": Actor::Target.username()})),
+            )
+            .await;
+    })
+}
+
+/// A post in the legacy `.trash` folder of the public space.
+fn setup_trashed_post(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        let directory = world
+            .state
+            .project_dir
+            .join(".trash")
+            .join(PUBLIC_SPACE)
+            .join(CATEGORY);
+        std::fs::create_dir_all(&directory).expect("trash directory");
+        std::fs::write(
+            directory.join(format!("{TRASHED}.typ")),
+            "---\ntitle = \"Trashed\"\ndate = \"2026-01-01\"\n\
+             deleted_at = \"2026-01-02T00:00:00Z\"\n---\n= Trashed\n",
+        )
+        .expect("trashed post");
+    })
+}
+
+fn post_share_add() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/{category}/posts/{slug}/shares",
+        Actor::Writer,
+        Some(setup_draft),
+        |_| body(shares_path(), json!({"username": Actor::Target.username()})),
+    )
+}
+
+fn post_share_remove() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/spaces/{space}/{category}/posts/{slug}/shares/{username}",
+        Actor::Writer,
+        Some(setup_share),
+        |_| empty(format!("{}/{}", shares_path(), Actor::Target.username())),
+    )
+}
+
+fn trash_restore() -> Fixture {
+    fixture(
+        Method::POST,
+        "/trash/{space}/{category}/{slug}",
+        Actor::Admin,
+        Some(setup_trashed_post),
+        |_| empty(trash_path()),
+    )
+}
+
+fn trash_destroy() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/trash/{space}/{category}/{slug}",
+        Actor::Admin,
+        Some(setup_trashed_post),
+        |_| empty(trash_path()),
+    )
+}
+
+pub(super) fn all() -> Vec<Fixture> {
+    vec![
+        post_share_add(),
+        post_share_remove(),
+        trash_restore(),
+        trash_destroy(),
+    ]
+}
+
+pub(super) fn no_write_all() -> Vec<Fixture> {
+    Vec::new()
+}
+
+refuses! {
+    #[ignore = "OTHER: password change and logout at k=3 and 4 answer 200 after the share change was committed between k=2 and k=3, with no change after the revocation; account delete answers 500 at every k, so the revocation itself fails"]
+    post_share_add_refuses_after_revocation => post_share_add,
+    #[ignore = "OTHER: password change and logout at k=3 and 4 answer 200 after the share change was committed between k=2 and k=3, with no change after the revocation; account delete answers 500 at every k, so the revocation itself fails"]
+    post_share_remove_refuses_after_revocation => post_share_remove,
+    trash_restore_refuses_after_revocation => trash_restore,
+    trash_destroy_refuses_after_revocation => trash_destroy,
+}

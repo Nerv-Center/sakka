@@ -140,6 +140,18 @@ pub(super) fn exemptions() -> Vec<Exemption> {
             NoLastingWrite,
             "renders a saved document with unsaved changes",
         ),
+        exempt(
+            Method::POST,
+            "/addon-preview",
+            NoLastingWrite,
+            "returns the combined CSS of draft placements",
+        ),
+        exempt(
+            Method::POST,
+            "/preview/html",
+            NoLastingWrite,
+            "holds the HTML in the short-lived in-memory preview store",
+        ),
     ]
 }
 

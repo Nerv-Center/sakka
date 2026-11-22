@@ -110,10 +110,14 @@ pub(super) fn all() -> Vec<Fixture> {
     let mut fixtures = super::fixtures_access::all();
     fixtures.extend(super::fixtures_operations::all());
     fixtures.extend(super::fixtures_pages::all());
+    fixtures.extend(super::fixtures_post_trash::all());
+    fixtures.extend(super::fixtures_previews::all());
+    fixtures.extend(super::fixtures_protected_a::all());
     fixtures.extend(super::fixtures_self_service::all());
     fixtures.extend(super::fixtures_site::all());
+    fixtures.extend(super::fixtures_site_layout::all());
+    fixtures.extend(super::fixtures_space_pages::all());
     fixtures.extend(super::fixtures_theme_details::all());
-    fixtures.extend(super::fixtures_protected_a::all());
     fixtures
 }
 
@@ -123,10 +127,14 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
     let mut fixtures = super::fixtures_access::no_write_all();
     fixtures.extend(super::fixtures_operations::no_write_all());
     fixtures.extend(super::fixtures_pages::no_write_all());
+    fixtures.extend(super::fixtures_post_trash::no_write_all());
+    fixtures.extend(super::fixtures_previews::no_write_all());
+    fixtures.extend(super::fixtures_protected_a::no_write_all());
     fixtures.extend(super::fixtures_self_service::no_write_all());
     fixtures.extend(super::fixtures_site::no_write_all());
+    fixtures.extend(super::fixtures_site_layout::no_write_all());
+    fixtures.extend(super::fixtures_space_pages::no_write_all());
     fixtures.extend(super::fixtures_theme_details::no_write_all());
-    fixtures.extend(super::fixtures_protected_a::no_write_all());
     fixtures
 }
 
