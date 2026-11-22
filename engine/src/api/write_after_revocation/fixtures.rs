@@ -14,7 +14,6 @@ pub(super) type SetupFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 pub(super) enum RequestBody {
     Empty,
     Json(serde_json::Value),
-    #[expect(dead_code, reason = "no fixture sends a raw body yet")]
     Raw {
         content_type: &'static str,
         bytes: Vec<u8>,
@@ -72,6 +71,9 @@ pub(super) fn all() -> Vec<Fixture> {
     let mut fixtures = super::fixtures_access::all();
     fixtures.extend(super::fixtures_operations::all());
     fixtures.extend(super::fixtures_pages::all());
+    fixtures.extend(super::fixtures_self_service::all());
+    fixtures.extend(super::fixtures_site::all());
+    fixtures.extend(super::fixtures_theme_details::all());
     fixtures
 }
 
@@ -81,6 +83,9 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
     let mut fixtures = super::fixtures_access::no_write_all();
     fixtures.extend(super::fixtures_operations::no_write_all());
     fixtures.extend(super::fixtures_pages::no_write_all());
+    fixtures.extend(super::fixtures_self_service::no_write_all());
+    fixtures.extend(super::fixtures_site::no_write_all());
+    fixtures.extend(super::fixtures_theme_details::no_write_all());
     fixtures
 }
 

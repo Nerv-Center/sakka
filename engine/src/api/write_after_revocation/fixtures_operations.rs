@@ -77,7 +77,7 @@ fn setup_git_remote_with_repository(world: &World) -> SetupFuture<'_> {
 }
 
 /// The on-disk layout of an empty bare git repository.
-fn init_bare_repository(path: &std::path::Path) {
+pub(super) fn init_bare_repository(path: &std::path::Path) {
     for directory in ["objects/info", "objects/pack", "refs/heads", "refs/tags"] {
         std::fs::create_dir_all(path.join(directory)).expect("bare repository directory");
     }
