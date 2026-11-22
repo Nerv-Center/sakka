@@ -103,7 +103,7 @@ async fn blender_render_does_not_land_after_submitter_demoted() {
     assert_nothing_landed(outcome, "render submitter demoted from administrator");
 }
 
-async fn avif_on_upload(h: &Harness) {
+pub(super) async fn avif_on_upload(h: &Harness) {
     sakka_db::settings::set(h.pool(), sakka_db::settings::MEDIA_CONVERT_AVIF, "true")
         .await
         .unwrap();
@@ -113,7 +113,7 @@ async fn avif_on_upload(h: &Harness) {
 }
 
 /// `POST /media` with one PNG into `space`.
-fn upload(session: &str, space: &str, filename: &str) -> Request<Body> {
+pub(super) fn upload(session: &str, space: &str, filename: &str) -> Request<Body> {
     let boundary = "job-authority";
     let mut body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"space\"\r\n\r\n{space}\r\n\

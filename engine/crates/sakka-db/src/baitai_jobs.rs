@@ -669,6 +669,23 @@ pub(crate) async fn mark_failed(
     mark_failed_detailed(pool, id, error, "encode", None, "", max_attempts).await
 }
 
+/// Whether `user_id` can read `media_filename` under the fence's `REACH`, the
+/// SQL copy of the media read rule. Exposed so the engine can test that it
+/// agrees with that rule.
+pub async fn reaches(pool: &Pool, user_id: i64, media_filename: &str) -> Result<bool> {
+    let space = sakka_content::media_scope::scoped_prefix(media_filename);
+    let reachable = sqlx::query_scalar::<_, bool>(crate::sq(&format!(
+        "SELECT {} FROM (SELECT CAST($2 AS TEXT) AS media_filename, CAST($3 AS TEXT) AS space) j",
+        fence::reach("$1")
+    )))
+    .bind(user_id)
+    .bind(media_filename)
+    .bind(space)
+    .fetch_one(pool)
+    .await?;
+    Ok(reachable)
+}
+
 /// Fetch one job by id.
 pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
     let row = sqlx::query_as::<_, JobRow>(crate::sq("SELECT * FROM baitai_jobs WHERE id=$1"))
