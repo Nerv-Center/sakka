@@ -19,6 +19,7 @@ mod fixtures;
 mod fixtures_access;
 mod fixtures_operations;
 mod fixtures_pages;
+mod fixtures_protected_a;
 mod fixtures_self_service;
 mod fixtures_site;
 mod fixtures_theme_details;

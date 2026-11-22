@@ -3,13 +3,17 @@
 //! `all` and `no_write_all` list every one of them for the route walk.
 
 use super::world::{Actor, World};
-use serde_json::Value;
+use axum::Router;
 use axum::http::Method;
+use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
 
 pub(super) type Setup = for<'a> fn(&'a World) -> SetupFuture<'a>;
 pub(super) type SetupFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+/// Wraps the world's router before setup, for example to add a request
+/// extension that replaces a network client.
+pub(super) type RouterLayer = fn(Router) -> Router;
 
 pub(super) enum RequestBody {
     Empty,
@@ -32,6 +36,28 @@ pub(super) struct Fixture {
     pub(super) actor: Actor,
     pub(super) setup: Option<Setup>,
     pub(super) request: fn(&World) -> FixtureRequest,
+    pub(super) router: Option<RouterLayer>,
+    /// The space whose permission a space-permission removal takes away,
+    /// for a route whose path names no `{space}`.
+    pub(super) space: Option<&'static str>,
+}
+
+impl Fixture {
+    /// Send the setup and every run through `layer(router)`.
+    pub(super) fn with_router(self, layer: RouterLayer) -> Self {
+        Self {
+            router: Some(layer),
+            ..self
+        }
+    }
+
+    /// Name the space the request acts in when its path names none.
+    pub(super) fn in_space(self, space: &'static str) -> Self {
+        Self {
+            space: Some(space),
+            ..self
+        }
+    }
 }
 
 /// A request without a body.
@@ -39,6 +65,17 @@ pub(super) fn empty(uri: impl Into<String>) -> FixtureRequest {
     FixtureRequest {
         uri: uri.into(),
         body: RequestBody::Empty,
+    }
+}
+
+/// A request with a raw body of `content_type`.
+pub(super) fn raw(uri: impl Into<String>, content_type: &'static str, bytes: Vec<u8>) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Raw {
+            content_type,
+            bytes,
+        },
     }
 }
 
@@ -63,6 +100,8 @@ pub(super) fn fixture(
         actor,
         setup,
         request,
+        router: None,
+        space: None,
     }
 }
 
@@ -74,6 +113,7 @@ pub(super) fn all() -> Vec<Fixture> {
     fixtures.extend(super::fixtures_self_service::all());
     fixtures.extend(super::fixtures_site::all());
     fixtures.extend(super::fixtures_theme_details::all());
+    fixtures.extend(super::fixtures_protected_a::all());
     fixtures
 }
 
@@ -86,6 +126,7 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
     fixtures.extend(super::fixtures_self_service::no_write_all());
     fixtures.extend(super::fixtures_site::no_write_all());
     fixtures.extend(super::fixtures_theme_details::no_write_all());
+    fixtures.extend(super::fixtures_protected_a::no_write_all());
     fixtures
 }
 

@@ -134,6 +134,12 @@ pub(super) fn exemptions() -> Vec<Exemption> {
             NoLastingWrite,
             "streams a zip of existing media",
         ),
+        exempt(
+            Method::POST,
+            "/post-documents/{postId}/preview",
+            NoLastingWrite,
+            "renders a saved document with unsaved changes",
+        ),
     ]
 }
 

@@ -1,0 +1,263 @@
+//! Space, category, legacy post and media routes.
+//!
+//! Space routes are site-admin routes on the public space. Category, post and
+//! media routes are sent by the writer, who authors the seeded posts and holds
+//! the `author` role in both spaces. Category routes use the public space;
+//! post and media routes use the private space.
+
+use super::support::{MULTIPART, pdf_upload, setup_raw};
+use crate::api::write_after_revocation::fixtures::{
+    Fixture, SetupFuture, body, empty, fixture, raw, refuses,
+};
+use crate::api::write_after_revocation::world::{
+    Actor, CATEGORY, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_SPACE, World,
+};
+use axum::http::Method;
+use serde_json::json;
+
+const EXTRA_CATEGORY: &str = "extra";
+
+fn space_create() -> Fixture {
+    fixture(Method::POST, "/spaces", Actor::Admin, None, |_| {
+        body(
+            "/spaces",
+            json!({"name": "waw-created", "visibility": "public"}),
+        )
+    })
+}
+
+fn space_update() -> Fixture {
+    fixture(Method::PUT, "/spaces/{space}", Actor::Admin, None, |_| {
+        body(
+            format!("/spaces/{PUBLIC_SPACE}"),
+            json!({"description": "Changed description"}),
+        )
+    })
+}
+
+/// A second category in the public space.
+fn extra_category(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        world
+            .setup_as(
+                Actor::Writer,
+                "POST",
+                &format!("/spaces/{PUBLIC_SPACE}/categories"),
+                Some(json!({"name": EXTRA_CATEGORY})),
+            )
+            .await;
+    })
+}
+
+fn category_create() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/categories",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/categories"),
+                json!({"name": "Late category"}),
+            )
+        },
+    )
+}
+
+fn category_update() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/spaces/{space}/categories/{slug}",
+        Actor::Writer,
+        Some(extra_category),
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
+                json!({"description": "Changed description"}),
+            )
+        },
+    )
+}
+
+fn category_delete() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/spaces/{space}/categories/{slug}",
+        Actor::Writer,
+        Some(extra_category),
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
+                json!({}),
+            )
+        },
+    )
+}
+
+fn post_create() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/{category}/posts",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts"),
+                json!({"title": "Late post", "body": "Late text"}),
+            )
+        },
+    )
+}
+
+fn post_update() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/spaces/{space}/{category}/posts/{slug}",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}"),
+                json!({"body": "Changed text"}),
+            )
+        },
+    )
+}
+
+fn post_delete() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/spaces/{space}/{category}/posts/{slug}",
+        Actor::Writer,
+        None,
+        |_| {
+            empty(format!(
+                "/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}"
+            ))
+        },
+    )
+}
+
+fn post_move() -> Fixture {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/{category}/posts/{slug}/move",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}/move"),
+                json!({
+                    "target_space": PUBLIC_SPACE,
+                    "target_category": CATEGORY,
+                }),
+            )
+        },
+    )
+}
+
+/// One PDF uploaded by the writer into the private space. Records its stored
+/// name as `media` and its current privacy flag as `private`.
+fn uploaded(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        let entries = setup_raw(
+            world,
+            Actor::Writer,
+            "/media",
+            MULTIPART,
+            pdf_upload(Some(PRIVATE_SPACE), "synthetic.pdf"),
+        )
+        .await;
+        let name = entries[0]["name"]
+            .as_str()
+            .unwrap_or_else(|| panic!("upload answered no name: {entries}"))
+            .to_owned();
+        let row = sakka_db::media::find(&world.state.pool, &name)
+            .await
+            .expect("media lookup")
+            .unwrap_or_else(|| panic!("no media row for {name}"));
+        world.set("private", row.is_private.to_string());
+        world.set("media", name);
+    })
+}
+
+fn media_upload() -> Fixture {
+    fixture(Method::POST, "/media", Actor::Writer, None, |_| {
+        raw(
+            "/media",
+            MULTIPART,
+            pdf_upload(Some(PRIVATE_SPACE), "late.pdf"),
+        )
+    })
+    .in_space(PRIVATE_SPACE)
+}
+
+fn media_delete() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/media/{*filename}",
+        Actor::Writer,
+        Some(uploaded),
+        |world| empty(format!("/media/{}", world.get("media"))),
+    )
+    .in_space(PRIVATE_SPACE)
+}
+
+fn media_visibility() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/media/visibility/{*path}",
+        Actor::Writer,
+        Some(uploaded),
+        |world| {
+            let private: bool = world.get("private").parse().expect("privacy flag");
+            body(
+                format!("/media/visibility/{}", world.get("media")),
+                json!({"is_private": !private}),
+            )
+        },
+    )
+    .in_space(PRIVATE_SPACE)
+}
+
+pub(super) fn all() -> Vec<Fixture> {
+    vec![
+        space_create(),
+        space_update(),
+        category_create(),
+        category_update(),
+        category_delete(),
+        post_create(),
+        post_update(),
+        post_delete(),
+        post_move(),
+        media_upload(),
+        media_delete(),
+        media_visibility(),
+    ]
+}
+
+refuses! {
+    space_create_refuses_after_revocation => space_create,
+    space_update_refuses_after_revocation => space_update,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    category_create_refuses_after_revocation => category_create,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    category_update_refuses_after_revocation => category_update,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    category_delete_refuses_after_revocation => category_delete,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_create_refuses_after_revocation => post_create,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_update_refuses_after_revocation => post_update,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_delete_refuses_after_revocation => post_delete,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_move_refuses_after_revocation => post_move,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    media_upload_refuses_after_revocation => media_upload,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    media_delete_refuses_after_revocation => media_delete,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    media_visibility_refuses_after_revocation => media_visibility,
+}
