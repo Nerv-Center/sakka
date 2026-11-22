@@ -307,7 +307,7 @@ async fn explicit_admin_retry_refreshes_bound_refs_atomically_for_an_unchanged_s
         .await
         .unwrap()
         .unwrap();
-    sakka_db::baitai_jobs::mark_failed(&state.pool, id, "unbound legacy work", 0)
+    sakka_db::test_support::baitai_jobs::mark_failed(&state.pool, id, "unbound legacy work", 0)
         .await
         .unwrap();
     let session = sakka_auth::generate_token();

@@ -148,6 +148,7 @@ async fn next_job_relays_submit_time_refs() {
     sakka_db::media::upsert(&state.pool, &media_row)
         .await
         .unwrap();
+    public_space(&state, "blog/cat.png").await;
     let id = crate::api::baitai_submit::submit_system(
         &state,
         &media_row,

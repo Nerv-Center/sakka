@@ -136,7 +136,7 @@ async fn saturated_legacy_worker_upload_rejects_without_polling_the_body() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{}/variant/avif", job.id))
                 .header("authorization", format!("Bearer {raw}"))
-                .header("x-baitai-claim", claim.claim_token.unwrap())
+                .header("x-baitai-claim", claim.claim_token.clone().unwrap())
                 .body(body)
                 .unwrap(),
         )

@@ -405,7 +405,7 @@ async fn encoding_output_links_use_the_admin_gate_and_exact_assigned_path() {
         .upload(&outputs[0].1, b"encoded-test-output", "video/mp4")
         .await
         .unwrap();
-    sakka_db::baitai_jobs::mark_done(&state.pool, id)
+    sakka_db::test_support::baitai_jobs::mark_done(&state.pool, id)
         .await
         .unwrap();
     let (_, jobs) = call(&app, "GET", "/admin/baitai/jobs", &token, Value::Null).await;

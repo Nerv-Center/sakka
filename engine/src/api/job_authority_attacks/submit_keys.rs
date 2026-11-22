@@ -139,7 +139,6 @@ async fn submit_does_not_reveal_whether_private_media_exists() {
 }
 
 #[tokio::test]
-#[ignore = "WORKED: a revoked submit key's queued job is still claimed and completed"]
 async fn queued_job_of_revoked_key_does_not_land() {
     let h = Harness::new().await;
     let (_, admin) = h.admin("worker-owner").await;

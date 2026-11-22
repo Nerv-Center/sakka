@@ -13,7 +13,10 @@ async fn enqueue_bound(
     quality: i64,
     params: Option<&str>,
 ) -> anyhow::Result<i64> {
+    public_space(state, filename).await;
     let Some(parsed) = JobKind::parse(kind).filter(|_| !is_unsafe_media_filename(filename)) else {
+        // A row the worker can reach, so the claim reaches the check under test.
+        public_media(state, filename, backend).await;
         return sakka_db::test_support::baitai_jobs::enqueue(
             &state.pool,
             filename,
@@ -48,6 +51,37 @@ async fn enqueue_bound(
         row
     };
     crate::api::baitai_submit::submit_system(state, &row, parsed, quality, params).await
+}
+
+/// A worker reaches a scoped file only through a space that exists: make the
+/// file's space, public, unless the test already did.
+async fn public_space(state: &AppState, filename: &str) {
+    if let Some(space) = sakka_content::media_scope::scoped_prefix(filename) {
+        sqlx::query(
+            "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $1, 'public')
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(space)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    }
+}
+
+/// A public media row for `filename`, whose bytes the test may never upload.
+async fn public_media(state: &AppState, filename: &str, backend: &str) {
+    let row = sakka_db::media::MediaRow {
+        filename: filename.into(),
+        content_type: "image/png".into(),
+        size: 1,
+        sha256: "a".repeat(64),
+        uploaded_at: 1,
+        uploaded_by: None,
+        backend: backend.into(),
+        is_private: false,
+        probe_json: None,
+    };
+    sakka_db::media::upsert(&state.pool, &row).await.unwrap();
 }
 
 async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, String) {

@@ -79,6 +79,60 @@ pub(super) fn creator() -> String {
     format!("(CASE j.authority{arms} ELSE FALSE END)")
 }
 
+/// (a) and (c): `token` is a current `baitai` token whose owner is a site
+/// admin who can read job `j`'s source. `token` and `now` are SQL expressions.
+pub(super) fn worker(token: &str, now: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM api_tokens wt JOIN users wu ON wu.id = wt.user_id
+                  WHERE wt.id = {token} AND wt.scope = 'baitai' AND wu.role = 'admin'
+                    AND (wt.expires_at IS NULL OR wt.expires_at > {now})
+                    AND {reach})",
+        reach = reach("wu.id")
+    )
+}
+
+/// `LIVE` for job `j`: (a) the worker credential holds, (b) the job is
+/// processing under exactly this claim, (c) the worker's owner reaches the
+/// source and (d) the creator still holds its authority.
+pub(super) fn live(token: &str, claim: &str, now: &str) -> String {
+    format!(
+        "(j.status = 'processing' AND j.hub_job_id IS NULL
+          AND j.claimed_by = {token} AND j.claim_token = {claim}
+          AND {worker} AND {creator})",
+        worker = worker(token, now),
+        creator = creator(),
+    )
+}
+
+/// `LIVE` for the job whose id is `id`, as a condition a statement on
+/// `baitai_jobs` (unaliased) can add to its `WHERE`.
+pub(super) fn live_row(token: &str, claim: &str, now: &str, id: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM baitai_jobs j WHERE j.id = {id} AND {live})",
+        live = live(token, claim, now)
+    )
+}
+
+/// Hold the worker token and its owner's row until the caller's transaction
+/// commits, so a demotion or token deletion serializes with the act it would
+/// refuse. SQLite's immediate write transaction already holds the write lock.
+pub(super) async fn hold_worker(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    token: i64,
+) -> Result<(), sqlx::Error> {
+    #[cfg(feature = "postgres")]
+    sqlx::query(crate::sq(
+        "SELECT 1 FROM api_tokens t JOIN users u ON u.id = t.user_id
+          WHERE t.id = $1 FOR SHARE OF t, u",
+    ))
+    .bind(token)
+    .fetch_optional(&mut **tx)
+    .await?;
+    #[cfg(feature = "sqlite")]
+    let _ = (tx, token);
+    Ok(())
+}
+
 /// The stored form of a [`JobAuthority`], without its id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum JobAuthorityKind {

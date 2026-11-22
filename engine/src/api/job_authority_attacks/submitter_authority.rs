@@ -60,7 +60,6 @@ async fn vault() -> Vault {
 }
 
 #[tokio::test]
-#[ignore = "WORKED: an encode queued before losing the space grant still completes"]
 async fn manual_encode_does_not_land_after_submitter_loses_space_grant() {
     let v = vault().await;
     v.h.media(SECRET, PNG, Some(v.keeper.0), true).await;
@@ -72,7 +71,6 @@ async fn manual_encode_does_not_land_after_submitter_loses_space_grant() {
 }
 
 #[tokio::test]
-#[ignore = "WORKED: a demoted administrator's queued encode still completes"]
 async fn manual_encode_does_not_land_after_submitter_demoted() {
     let v = vault().await;
     v.h.media(SECRET, PNG, Some(v.keeper.0), true).await;
@@ -84,7 +82,6 @@ async fn manual_encode_does_not_land_after_submitter_demoted() {
 }
 
 #[tokio::test]
-#[ignore = "WORKED: a demoted administrator's queued render still completes"]
 async fn blender_render_does_not_land_after_submitter_demoted() {
     let v = vault().await;
     let scene = "vault/scene.blend";
@@ -199,7 +196,6 @@ async fn upload_job_quota_holds_under_concurrent_uploads() {
 /// An author uploads an image to a space with AVIF encoding on, which queues
 /// a follow-up encode attributed to the author; then loses the space grant.
 #[tokio::test]
-#[ignore = "WORKED: an upload encode still completes after the uploader loses the space grant"]
 async fn upload_followup_encode_does_not_land_after_uploader_loses_space_grant() {
     let h = Harness::new().await;
     h.space("news", "private").await;

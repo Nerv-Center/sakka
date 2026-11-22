@@ -13,6 +13,106 @@ async fn retry(pool: &Pool, id: i64) -> Result<bool> {
     Ok(matches!(admit(pool, admission).await?, Admit::Admitted(_)))
 }
 
+/// A public source for `filename` (and a public space for a scoped name),
+/// unless the test already made one, so a worker can reach the job.
+async fn reachable(pool: &Pool, filename: &str) {
+    if let Some(space) = sakka_content::media_scope::scoped_prefix(filename) {
+        sqlx::query(crate::sq(
+            "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $1, 'public')
+             ON CONFLICT DO NOTHING",
+        ))
+        .bind(space)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let present: Option<i64> =
+        sqlx::query_scalar(crate::sq("SELECT 1 FROM media WHERE filename = $1"))
+            .bind(filename)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+    if present.is_none() {
+        fixture::media(pool, filename, None, false).await;
+    }
+}
+
+async fn enqueue(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+) -> Result<i64> {
+    reachable(pool, media_filename).await;
+    super::enqueue(
+        pool,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+    )
+    .await
+}
+
+async fn enqueue_attributed(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+) -> Result<i64> {
+    reachable(pool, media_filename).await;
+    super::enqueue_attributed(
+        pool,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+        created_by,
+    )
+    .await
+}
+
+async fn enqueue_with_refs(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    created_by_key: Option<i64>,
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<i64> {
+    reachable(pool, media_filename).await;
+    super::enqueue_with_refs(
+        pool,
+        media_filename,
+        space,
+        backend,
+        kind,
+        quality,
+        params_json,
+        created_by,
+        created_by_key,
+        download_url,
+        outputs_json,
+    )
+    .await
+}
+
 #[tokio::test]
 async fn worker_failure_stage_is_bounded_in_job_history() {
     let pool = test_database().await;
@@ -233,7 +333,7 @@ async fn video_variant_manifest_latest_job_wins() {
     assert_eq!(m.get("a.mp4"), Some(&false), "latest job wins: {m:?}");
 }
 
-/// Create a real api_tokens row so claimed_by satisfies the FK constraint.
+/// A `baitai` token of a site admin, so a claim passes the worker check.
 /// The baitai_jobs.claimed_by column is REFERENCES api_tokens(id).
 async fn make_token(pool: &Pool, suffix: &str) -> i64 {
     // api_tokens requires a user; users requires a username.
@@ -241,7 +341,7 @@ async fn make_token(pool: &Pool, suffix: &str) -> i64 {
         pool,
         &format!("worker-{suffix}"),
         "$2b$hash",
-        crate::users::Role::User,
+        crate::users::Role::Admin,
     )
     .await
     .unwrap();
@@ -250,7 +350,7 @@ async fn make_token(pool: &Pool, suffix: &str) -> i64 {
         uid,
         &format!("token-{suffix}"),
         &format!("hash-{suffix}"),
-        "user",
+        "baitai",
         None,
     )
     .await
@@ -304,9 +404,12 @@ async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
     let pool = test_database().await;
     let token = make_token(&pool, "cpfu").await;
 
-    // created_by has no FK, so arbitrary user ids are fine here.
-    const ALICE: i64 = 100;
-    const BOB: i64 = 200;
+    // Uploaders who still own their files, so a claim does not fail their jobs.
+    let alice = fixture::user(&pool, "alice", false).await;
+    let bob = fixture::user(&pool, "bob", false).await;
+    fixture::media(&pool, "a1.png", Some(alice), false).await;
+    fixture::media(&pool, "a2.png", Some(alice), false).await;
+    fixture::media(&pool, "b1.png", Some(bob), false).await;
 
     // Alice: two jobs; Bob: one; plus one unattributed (system) job.
     enqueue_attributed(
@@ -317,7 +420,7 @@ async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
         "avif",
         80,
         None,
-        Some(ALICE),
+        Some(alice),
     )
     .await
     .unwrap();
@@ -329,11 +432,11 @@ async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
         "avif",
         80,
         None,
-        Some(ALICE),
+        Some(alice),
     )
     .await
     .unwrap();
-    enqueue_attributed(&pool, "b1.png", None, "local", "avif", 80, None, Some(BOB))
+    enqueue_attributed(&pool, "b1.png", None, "local", "avif", 80, None, Some(bob))
         .await
         .unwrap();
     enqueue(&pool, "sys.png", None, "local", "avif", 80, None)
@@ -341,8 +444,8 @@ async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
         .unwrap();
 
     // Pending jobs count; the unattributed job counts for nobody.
-    assert_eq!(count_pending_for_user(&pool, ALICE).await.unwrap(), 2);
-    assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1);
+    assert_eq!(count_pending_for_user(&pool, alice).await.unwrap(), 2);
+    assert_eq!(count_pending_for_user(&pool, bob).await.unwrap(), 1);
     assert_eq!(count_pending_for_user(&pool, 999).await.unwrap(), 0);
 
     // Claim the oldest job (Alice's a1) → it becomes 'processing'. An
@@ -356,7 +459,7 @@ async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
         "oldest job (Alice's a1) is claimed first"
     );
     assert_eq!(
-        count_pending_for_user(&pool, ALICE).await.unwrap(),
+        count_pending_for_user(&pool, alice).await.unwrap(),
         2,
         "processing (in-flight) still counts toward the quota"
     );
@@ -364,12 +467,12 @@ async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
     // Finishing the claimed job drops it from the count.
     mark_done(&pool, claimed.id).await.unwrap();
     assert_eq!(
-        count_pending_for_user(&pool, ALICE).await.unwrap(),
+        count_pending_for_user(&pool, alice).await.unwrap(),
         1,
         "done jobs no longer count"
     );
     assert_eq!(
-        count_pending_for_user(&pool, BOB).await.unwrap(),
+        count_pending_for_user(&pool, bob).await.unwrap(),
         1,
         "Bob unaffected"
     );
@@ -384,8 +487,10 @@ async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_u
     let pool = test_database().await;
     let token = make_token(&pool, "cpfck").await;
 
-    const KEY: i64 = 7;
-    const USER_SAME_NUMERIC_ID: i64 = 7; // same number, different id space
+    // A key whose owner reaches the files, so a claim does not fail its jobs.
+    let owner = fixture::user(&pool, "key-owner", true).await;
+    let (key, _) = fixture::submit_key(&pool, owner, &[], true).await;
+    let user_same_numeric_id = key; // same number, different id space
 
     // Two jobs attributed to submit KEY 7 (created_by_key), and one to USER 7
     // (created_by) — the user job must be invisible to the per-key count.
@@ -398,7 +503,7 @@ async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_u
         80,
         None,
         None,
-        Some(KEY),
+        Some(key),
         None,
         None,
     )
@@ -413,7 +518,7 @@ async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_u
         80,
         None,
         None,
-        Some(KEY),
+        Some(key),
         None,
         None,
     )
@@ -427,16 +532,16 @@ async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_u
         "avif",
         80,
         None,
-        Some(USER_SAME_NUMERIC_ID),
+        Some(user_same_numeric_id),
     )
     .await
     .unwrap();
 
     // Key 7 sees only its own two jobs; the user-7 job is invisible to it, and
     // the per-user count sees only the user job, not the key jobs.
-    assert_eq!(count_pending_for_creator_key(&pool, KEY).await.unwrap(), 2);
+    assert_eq!(count_pending_for_creator_key(&pool, key).await.unwrap(), 2);
     assert_eq!(
-        count_pending_for_user(&pool, USER_SAME_NUMERIC_ID)
+        count_pending_for_user(&pool, user_same_numeric_id)
             .await
             .unwrap(),
         1
@@ -449,7 +554,7 @@ async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_u
         .expect("a job");
     assert_eq!(claimed.media_filename, "k1.png");
     assert_eq!(
-        count_pending_for_creator_key(&pool, KEY).await.unwrap(),
+        count_pending_for_creator_key(&pool, key).await.unwrap(),
         2,
         "processing (in-flight) still counts toward the ceiling"
     );
@@ -457,7 +562,7 @@ async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_u
     // Finishing it drops it from the count.
     mark_done(&pool, claimed.id).await.unwrap();
     assert_eq!(
-        count_pending_for_creator_key(&pool, KEY).await.unwrap(),
+        count_pending_for_creator_key(&pool, key).await.unwrap(),
         1,
         "done jobs no longer count"
     );
@@ -563,11 +668,7 @@ async fn an_old_claim_cannot_finish_after_the_same_token_reclaims_a_job() {
         .unwrap();
     assert_eq!(first.claimed_by, second.claimed_by);
     assert_ne!(first.claim_token, second.claim_token);
-    assert!(
-        !mark_done_claimed(&pool, id, worker, first.claim_token.as_deref().unwrap())
-            .await
-            .unwrap()
-    );
+    assert!(!first.complete().await.unwrap());
     assert_eq!(get(&pool, id).await.unwrap().unwrap().status, "processing");
 }
 
@@ -645,6 +746,7 @@ async fn enqueue_persists_params_json() {
 
 mod admission;
 mod backfill;
+mod fence;
 mod fixture;
 mod lifecycle;
 mod variant_persistence;

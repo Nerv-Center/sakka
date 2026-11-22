@@ -66,21 +66,6 @@ async fn list_jobs_exposes_error_log_for_failed_job() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "studio", "public").await;
 
-    // Create an API token owner (claimed_by FK).
-    let hash = crate::api::auth::hash_password("pw").expect("hash");
-    let uid = sakka_db::users::create(
-        &state.pool,
-        "enc-owner-err",
-        &hash,
-        sakka_db::users::Role::User,
-    )
-    .await
-    .unwrap();
-    let tok_hash = crate::api::auth::sha256_hex("baitai-raw-tok-err");
-    let tid = sakka_db::api_tokens::create(&state.pool, uid, "enc-err", &tok_hash, "baitai", None)
-        .await
-        .unwrap();
-
     let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "studio/clip.mkv",
@@ -94,10 +79,10 @@ async fn list_jobs_exposes_error_log_for_failed_job() {
     .unwrap();
 
     // Claim and drive to terminal-failed with full diagnostics.
-    sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+    sakka_db::test_support::baitai_jobs::start(&state.pool, jid)
         .await
         .unwrap();
-    sakka_db::baitai_jobs::mark_failed_detailed(
+    sakka_db::test_support::baitai_jobs::mark_failed_detailed(
         &state.pool,
         jid,
         "boom",

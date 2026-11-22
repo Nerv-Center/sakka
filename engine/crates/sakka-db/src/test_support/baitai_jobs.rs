@@ -46,6 +46,19 @@ pub async fn enqueue_for_key(pool: &Pool, media_filename: &str, key_id: i64) -> 
     .await
 }
 
+/// Move a pending job to `processing` as if a worker had claimed it.
+pub async fn start(pool: &Pool, id: i64) -> Result<()> {
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET status = 'processing', claimed_at = $1
+          WHERE id = $2 AND status = 'pending'",
+    ))
+    .bind(sakka_content::dates::now_seconds())
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Mark a processing job done without a claim.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     crate::baitai_jobs::mark_done(pool, id).await
@@ -54,4 +67,26 @@ pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
 /// Record a failure of a processing job without a claim.
 pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
     crate::baitai_jobs::mark_failed(pool, id, error, max_attempts).await
+}
+
+/// Record a failure with diagnostics for a processing job without a claim.
+pub async fn mark_failed_detailed(
+    pool: &Pool,
+    id: i64,
+    summary: &str,
+    stage: &str,
+    exit_code: Option<i64>,
+    log_tail: &str,
+    max_attempts: i64,
+) -> Result<()> {
+    crate::baitai_jobs::mark_failed_detailed(
+        pool,
+        id,
+        summary,
+        stage,
+        exit_code,
+        log_tail,
+        max_attempts,
+    )
+    .await
 }

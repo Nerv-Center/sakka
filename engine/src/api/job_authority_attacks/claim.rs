@@ -5,7 +5,6 @@ use super::*;
 /// The worker of an administrator with no grant in private space `vault`
 /// must not receive a vault job, whose claim carries the private source URL.
 #[tokio::test]
-#[ignore = "WORKED: any administrator's worker claims private space jobs and reads their source"]
 async fn claim_refuses_private_space_job_to_worker_of_outsider_admin() {
     let p = private_job().await;
     let (_, outsider) = p.h.admin("outsider-admin").await;
