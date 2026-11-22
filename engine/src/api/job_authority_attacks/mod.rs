@@ -22,6 +22,7 @@ use crate::serve::AppState;
 
 mod capabilities;
 mod claim;
+mod hub;
 mod inventory;
 mod schedules;
 mod submit_keys;
