@@ -246,6 +246,8 @@ mod csrf_http_tests;
 #[cfg(test)]
 mod editor_read_auth_tests;
 #[cfg(test)]
+mod job_authority_attacks;
+#[cfg(test)]
 mod password_revocation_tests;
 #[cfg(test)]
 mod rbac_http_test;
