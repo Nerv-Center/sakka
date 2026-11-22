@@ -1,0 +1,25 @@
+//! Read-access walk: every GET route, requested through the real router and
+//! database by actors who may and may not see each seeded item.
+//!
+//! The world (`world.rs`) seeds a private, an unlisted and a public space,
+//! each holding posts in every state, media, a page, a theme, Git history,
+//! a member and an invitation, plus instance-level items. Each item carries a
+//! unique marker string; `markers.rs` states which actors may see it. A route
+//! fixture (`fixtures/`) gives concrete URIs; the runner (`walk.rs`) checks a
+//! control actor sees the expected marker, then fails on any marker an
+//! attacker may not see, and on a response that tells a private item apart
+//! from one that never existed. `coverage.rs` fails when a GET route has
+//! neither a fixture nor a written exemption. `public_output.rs` runs the
+//! site build through its route and searches the output after each change
+//! that must withdraw content from it.
+//!
+//! The walk finds what the seeded items and the listed actors can reach. It
+//! does not cover write routes, WebSocket upgrades, or data this world does
+//! not seed.
+
+mod coverage;
+mod fixtures;
+mod markers;
+mod public_output;
+mod walk;
+mod world;
