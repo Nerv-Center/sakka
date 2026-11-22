@@ -582,12 +582,13 @@ mod global_token_ua {
 
 // Regression: fix(engine) passkey auth must create mfa_pending token
 // when MAC requires MFA and TOTP is enrolled, instead of issuing a
-// full session that bypasses TOTP verification.
+// full session that bypasses TOTP verification. Session admission
+// reports the requirement as `Refusal::MfaRequired`.
 #[test]
 fn regression_passkey_requires_totp_when_mac_mfa_required() {
     let src = include_str!("webauthn_handler.rs");
     let required = src
-        .find("MacDecision::Allow(MfaRequirement::Required)")
+        .find("Err(sakka_db::admission::Refusal::MfaRequired)")
         .expect("passkey auth must check required MFA");
     let section = &src[required..];
     assert!(
