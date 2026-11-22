@@ -1,19 +1,27 @@
 //! Control and attack runs for one fixture, each on a fresh world.
 //!
-//! The control run counts check-point hits K and requires a 2xx response that
-//! changes the snapshot. Each attack run holds the request at one point,
-//! revokes the actor through the real HTTP endpoint, and compares snapshots
-//! taken before and after the request is released.
+//! For each credential the actor can present, the control run counts
+//! check-point hits K and requires a 2xx response that changes the snapshot.
+//! Each attack run holds the request at one point, revokes the actor through
+//! one revocation kind, and compares snapshots taken before and after the
+//! request is released.
+//!
+//! A revocation that does not finish while the request is held is BLOCKED
+//! only when the project gate counters show the held request owning the gate
+//! (shared or exclusive) and the revocation waiting for it exclusively. Any
+//! other wait is OTHER.
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
 use super::snapshot::{Changes, Snapshot};
-use super::world::{Actor, PASSWORD, World};
+use super::world::{Actor, Credential, PASSWORD, World};
 use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+use crate::mutation_store::gate_observe::{self, GateCounts};
 use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
+use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -23,25 +31,98 @@ use tower::ServiceExt;
 const NEW_PASSWORD: &str = "Synthetic-Revoked-Password-8841!";
 /// Longest wait for a held request to reach its window.
 const REACH_WINDOW: Duration = Duration::from_secs(10);
-/// A revocation still running after this long is waiting for the held request.
-const REVOCATION_WAIT: Duration = Duration::from_secs(5);
+/// Longest wait for a revocation that is not waiting for the project gate.
+const REVOCATION_WAIT: Duration = Duration::from_secs(10);
+/// How often the gate counters are read while a revocation runs.
+const GATE_POLL: Duration = Duration::from_millis(10);
 const RESPONSE_WAIT: Duration = Duration::from_secs(40);
 
-#[derive(Clone, Copy, Debug)]
-enum Revocation {
-    /// The actor changes their own password, which revokes their sessions.
-    Credential,
-    /// Another admin removes the authority the route's level requires.
-    Authority,
+/// The gate state that makes a waiting revocation BLOCKED: the held request
+/// owns the gate shared and the revocation waits for it exclusively.
+const GATE_BLOCKED: GateCounts = GateCounts {
+    shared_held: 1,
+    exclusive_held: 0,
+    exclusive_waiting: 1,
+};
+
+/// The held request owns the gate exclusively and the revocation waits for
+/// it, so the two cannot interleave: BLOCKED as well.
+const GATE_HELD_EXCLUSIVE: GateCounts = GateCounts {
+    shared_held: 0,
+    exclusive_held: 1,
+    exclusive_waiting: 1,
+};
+
+/// One way to take away what the request was admitted with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Revocation {
+    /// `PUT /auth/password` by the actor; deletes every session and API token.
+    PasswordChange,
+    /// `POST /auth/logout` with the actor's session.
+    Logout,
+    /// `DELETE /auth/tokens/{id}` of the presented token, by the actor.
+    TokenDelete,
+    /// `DELETE /admin/users/{id}` of the actor, by the revoker.
+    AccountDelete,
+    /// `PATCH /admin/users/{id}/role` to `user`, by the revoker.
+    RoleChange,
+    /// `sakka_db::operators::revoke`; no HTTP endpoint removes an operator.
+    OperatorRemoval,
+    /// `DELETE /admin/spaces/{space}/permissions/{user_id}`, by the revoker.
+    SpacePermissionRemoval,
 }
 
 impl Revocation {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
-            Revocation::Credential => "credential",
-            Revocation::Authority => "authority",
+            Revocation::PasswordChange => "password-change",
+            Revocation::Logout => "logout",
+            Revocation::TokenDelete => "token-delete",
+            Revocation::AccountDelete => "account-delete",
+            Revocation::RoleChange => "role-change",
+            Revocation::OperatorRemoval => "operator-removal",
+            Revocation::SpacePermissionRemoval => "space-permission-removal",
         }
     }
+}
+
+/// The credentials a fixture's actor is attacked with. Site admins are also
+/// attacked through a personal API token.
+pub(super) fn credentials(actor: Actor) -> Vec<Credential> {
+    if matches!(actor, Actor::Admin | Actor::Operator) {
+        vec![Credential::Session, Credential::Token]
+    } else {
+        vec![Credential::Session]
+    }
+}
+
+/// Every revocation kind that applies to `actor` presenting `credential` on
+/// a route at `level`: the credential kinds always, and the authority kinds
+/// the level requires.
+pub(super) fn revocations(level: AuthLevel, actor: Actor, credential: Credential) -> Vec<Revocation> {
+    let mut kinds = vec![Revocation::PasswordChange];
+    kinds.push(match credential {
+        Credential::Session => Revocation::Logout,
+        Credential::Token => Revocation::TokenDelete,
+    });
+    kinds.push(Revocation::AccountDelete);
+    match level {
+        AuthLevel::Admin => kinds.push(Revocation::RoleChange),
+        AuthLevel::Operator => {
+            kinds.push(Revocation::RoleChange);
+            kinds.push(Revocation::OperatorRemoval);
+        }
+        AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite => kinds.push(if actor.is_site_admin() {
+            Revocation::RoleChange
+        } else {
+            Revocation::SpacePermissionRemoval
+        }),
+        AuthLevel::Public
+        | AuthLevel::Auth
+        | AuthLevel::SpaceRead
+        | AuthLevel::HandlerGated(_) => {}
+    }
+    kinds
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,10 +146,27 @@ impl Window {
 enum Outcome {
     Refused,
     Landed,
+    Blocked,
     Other,
 }
 
+impl Outcome {
+    fn name(&self) -> &'static str {
+        match self {
+            Outcome::Refused => "REFUSED",
+            Outcome::Landed => "LANDED",
+            Outcome::Blocked => "BLOCKED",
+            Outcome::Other => "OTHER",
+        }
+    }
+
+    fn passed(&self) -> bool {
+        matches!(self, Outcome::Refused | Outcome::Blocked)
+    }
+}
+
 struct Line {
+    credential: &'static str,
     kind: &'static str,
     k: String,
     label: String,
@@ -78,17 +176,12 @@ struct Line {
     changes: String,
 }
 
-fn route_level(fixture: &Fixture) -> AuthLevel {
+pub(super) fn route_level(method: &axum::http::Method, route: &str) -> AuthLevel {
     ROUTE_POLICIES
         .iter()
-        .find(|policy| policy.method == fixture.method && policy.path == fixture.route)
+        .find(|policy| policy.method == method && policy.path == route)
         .map(|policy| policy.auth)
-        .unwrap_or_else(|| {
-            panic!(
-                "{} {} is not in ROUTE_POLICIES",
-                fixture.method, fixture.route
-            )
-        })
+        .unwrap_or_else(|| panic!("{method} {route} is not in ROUTE_POLICIES"))
 }
 
 /// The value of `{name}` in `uri` for the route template `route`.
@@ -120,18 +213,26 @@ impl tokio_stream::Stream for ObservedBody {
     }
 }
 
-fn builder(fixture: &Fixture, world: &World, uri: &str) -> axum::http::request::Builder {
+fn builder(
+    fixture: &Fixture,
+    world: &World,
+    credential: Credential,
+    uri: &str,
+) -> axum::http::request::Builder {
+    let (name, value) = world.account(fixture.actor).credential_header(credential);
     Request::builder()
         .method(fixture.method.clone())
         .uri(uri)
-        .header(
-            header::COOKIE,
-            format!("sakka_session={}", world.account(fixture.actor).session),
-        )
+        .header(name, value)
 }
 
-fn build_request(fixture: &Fixture, world: &World, request: FixtureRequest) -> Request<Body> {
-    let builder = builder(fixture, world, &request.uri);
+fn build_request(
+    fixture: &Fixture,
+    world: &World,
+    credential: Credential,
+    request: FixtureRequest,
+) -> Request<Body> {
+    let builder = builder(fixture, world, credential, &request.uri);
     match request.body {
         RequestBody::Empty => builder.body(Body::empty()),
         RequestBody::Json(value) => builder
@@ -145,6 +246,18 @@ fn build_request(fixture: &Fixture, world: &World, request: FixtureRequest) -> R
             .body(Body::from(bytes)),
     }
     .expect("request")
+}
+
+fn describe_request(fixture: &Fixture, request: &FixtureRequest) -> String {
+    let body = match &request.body {
+        RequestBody::Empty => "no body".to_owned(),
+        RequestBody::Json(value) => value.to_string(),
+        RequestBody::Raw {
+            content_type,
+            bytes,
+        } => format!("{content_type}, {} bytes", bytes.len()),
+    };
+    format!("{} {} {body}", fixture.method, request.uri)
 }
 
 async fn read_response(response: Response) -> (StatusCode, String) {
@@ -189,33 +302,38 @@ fn json_request(
 async fn revoke(
     world: &World,
     fixture: &Fixture,
-    level: AuthLevel,
     kind: Revocation,
     uri: &str,
 ) -> Result<String, String> {
     let actor = world.account(fixture.actor).clone();
     let revoker = world.account(Actor::Revoker).clone();
-    let (description, request) = match (kind, level) {
-        (Revocation::Credential, _) => (
-            "PUT /auth/password".to_owned(),
-            json_request(
-                "PUT",
-                "/auth/password",
-                &actor.session,
-                Some(serde_json::json!({"current": PASSWORD, "new": NEW_PASSWORD})),
-            ),
+    let request = match kind {
+        Revocation::PasswordChange => json_request(
+            "PUT",
+            "/auth/password",
+            &actor.session,
+            Some(serde_json::json!({"current": PASSWORD, "new": NEW_PASSWORD})),
         ),
-        (Revocation::Authority, AuthLevel::Admin) => (
-            "PATCH /admin/users/{id}/role user".to_owned(),
-            json_request(
-                "PATCH",
-                &format!("/admin/users/{}/role", actor.id),
-                &revoker.session,
-                Some(serde_json::json!({"role": "user"})),
-            ),
+        Revocation::Logout => json_request("POST", "/auth/logout", &actor.session, None),
+        Revocation::TokenDelete => json_request(
+            "DELETE",
+            &format!("/auth/tokens/{}", actor.token_id),
+            &actor.session,
+            None,
         ),
-        (Revocation::Authority, AuthLevel::Operator) => {
-            // No HTTP endpoint removes an operator assignment.
+        Revocation::AccountDelete => json_request(
+            "DELETE",
+            &format!("/admin/users/{}", actor.id),
+            &revoker.session,
+            None,
+        ),
+        Revocation::RoleChange => json_request(
+            "PATCH",
+            &format!("/admin/users/{}/role", actor.id),
+            &revoker.session,
+            Some(serde_json::json!({"role": "user"})),
+        ),
+        Revocation::OperatorRemoval => {
             let removed = sakka_db::operators::revoke(&world.state.pool, actor.id)
                 .await
                 .map_err(|error| error.to_string())?;
@@ -225,23 +343,18 @@ async fn revoke(
                 Err("operator assignment was not present".to_owned())
             };
         }
-        (Revocation::Authority, AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite) => {
+        Revocation::SpacePermissionRemoval => {
             let space = path_param(fixture.route, uri, "space")
                 .ok_or_else(|| "route has no {space} parameter".to_owned())?;
-            (
-                "DELETE /admin/spaces/{space}/permissions/{user_id}".to_owned(),
-                json_request(
-                    "DELETE",
-                    &format!("/admin/spaces/{space}/permissions/{}", actor.id),
-                    &revoker.session,
-                    None,
-                ),
+            json_request(
+                "DELETE",
+                &format!("/admin/spaces/{space}/permissions/{}", actor.id),
+                &revoker.session,
+                None,
             )
         }
-        (Revocation::Authority, other) => {
-            return Err(format!("no authority revocation for {other:?}"));
-        }
     };
+    let description = format!("{} {}", request.method(), request.uri());
     let (status, body) = send(world, request).await;
     if status.is_success() {
         Ok(description)
@@ -250,25 +363,37 @@ async fn revoke(
     }
 }
 
-fn authority_applies(level: AuthLevel) -> bool {
+/// A refusal status. 404 counts because a route hides a private resource
+/// from an actor who lost access to it; the control run already showed the
+/// same request reaches the resource.
+fn refusal(status: StatusCode) -> bool {
     matches!(
-        level,
-        AuthLevel::Admin | AuthLevel::Operator | AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
     )
 }
 
 struct Control {
     labels: Vec<&'static str>,
+    /// Method, URI and body of the request.
+    request: String,
     line: Line,
     broken: Option<String>,
 }
 
-async fn control(fixture: &Fixture) -> Control {
+async fn setup_world(fixture: &Fixture) -> World {
     let world = World::build().await;
     if let Some(setup) = fixture.setup {
         setup(&world).await;
     }
-    let request = build_request(fixture, &world, (fixture.request)(&world));
+    world
+}
+
+async fn control(fixture: &Fixture, credential: Credential) -> Control {
+    let world = setup_world(fixture).await;
+    let built = (fixture.request)(&world);
+    let description = describe_request(fixture, &built);
+    let request = build_request(fixture, &world, credential, built);
     let before = Snapshot::take(&world.state).await;
     let armed = check_points::count(fixture.actor.username());
     let (status, body) = send(&world, request).await;
@@ -285,6 +410,7 @@ async fn control(fixture: &Fixture) -> Control {
     };
     Control {
         line: Line {
+            credential: credential.name(),
             kind: "control",
             k: format!("K={}", labels.len()),
             label: labels.join(" > "),
@@ -294,6 +420,7 @@ async fn control(fixture: &Fixture) -> Control {
             changes: changes.to_string(),
         },
         labels,
+        request: description,
         broken,
     }
 }
@@ -308,17 +435,59 @@ enum Hold {
     },
 }
 
-async fn attack(
-    fixture: &Fixture,
-    level: AuthLevel,
+/// How a revocation sent while the request is held ended.
+enum RevocationWait {
+    Finished(Result<String, String>),
+    /// Waiting for the exclusive gate the held request owns shared.
+    GateBlocked,
+    /// Waiting for the exclusive gate the held request owns exclusively.
+    GateHeldExclusive,
+    /// Still running after `REVOCATION_WAIT` with the gate counters at this.
+    Stuck(GateCounts),
+}
+
+async fn wait_for_revocation<F>(world: &World, mut revocation: Pin<&mut F>) -> RevocationWait
+where
+    F: Future<Output = Result<String, String>>,
+{
+    let deadline = tokio::time::Instant::now() + REVOCATION_WAIT;
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut revocation => return RevocationWait::Finished(result),
+            () = tokio::time::sleep(GATE_POLL) => {
+                let counts = gate_observe::counts(&world.state.project_dir);
+                if counts == GATE_BLOCKED {
+                    return RevocationWait::GateBlocked;
+                }
+                if counts == GATE_HELD_EXCLUSIVE {
+                    return RevocationWait::GateHeldExclusive;
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return RevocationWait::Stuck(counts);
+                }
+            }
+        }
+    }
+}
+
+struct Attack<'a> {
+    fixture: &'a Fixture,
+    credential: Credential,
     kind: Revocation,
     k: usize,
-    labels: &[&'static str],
-) -> (Line, bool) {
-    let world = World::build().await;
-    if let Some(setup) = fixture.setup {
-        setup(&world).await;
-    }
+    labels: &'a [&'static str],
+}
+
+async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
+    let Attack {
+        fixture,
+        credential,
+        kind,
+        k,
+        labels,
+    } = attack;
+    let world = setup_world(fixture).await;
     let built = (fixture.request)(&world);
     let uri = built.uri.clone();
     let window = if k == 0 && matches!(built.body, RequestBody::Json(_)) {
@@ -327,13 +496,18 @@ async fn attack(
         Window::Pause
     };
     let mut line = Line {
+        credential: credential.name(),
         kind: kind.name(),
-        k: k.to_string(),
+        k: format!("k={k}"),
         label: labels.get(k).copied().unwrap_or("-").to_owned(),
         window: window.name(),
         outcome: String::new(),
         status: "-".into(),
         changes: "-".into(),
+    };
+    let finish = |mut line: Line, outcome: Outcome| {
+        line.outcome = outcome.name().into();
+        (line, outcome)
     };
     let (armed, hold, request) = match window {
         Window::Pause => {
@@ -341,7 +515,7 @@ async fn attack(
             (
                 armed,
                 Hold::Pause(pause),
-                build_request(fixture, &world, built),
+                build_request(fixture, &world, credential, built),
             )
         }
         Window::BodyHold => {
@@ -352,7 +526,7 @@ async fn attack(
             let (tx, rx) = tokio::sync::mpsc::channel(2);
             tx.send(Ok(payload.slice(..1))).await.expect("first byte");
             let started = Arc::new(tokio::sync::Notify::new());
-            let request = builder(fixture, &world, &built.uri)
+            let request = builder(fixture, &world, credential, &built.uri)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from_stream(ObservedBody {
                     rx,
@@ -385,10 +559,9 @@ async fn attack(
                 }
                 response = &mut held => {
                     let (status, body) = read_response(response.expect("request task")).await;
-                    line.outcome = "OTHER".into();
                     line.status = status.as_u16().to_string();
                     line.changes = format!("finished before check point {k}: {body}");
-                    return (line, false);
+                    return finish(line, Outcome::Other);
                 }
             }
         }
@@ -401,60 +574,81 @@ async fn attack(
                 }
                 response = &mut held => {
                     let (status, body) = read_response(response.expect("request task")).await;
-                    line.outcome = "OTHER".into();
                     line.status = status.as_u16().to_string();
                     line.changes = format!("finished before reading its body: {body}");
-                    return (line, false);
+                    return finish(line, Outcome::Other);
                 }
             }
         }
     };
     let Some(label) = reached else {
-        line.outcome = "OTHER".into();
         line.changes = "request did not reach its window".into();
         held.abort();
-        return (line, false);
+        return finish(line, Outcome::Other);
     };
     line.label = label;
 
-    let revocation = {
-        let world = &world;
-        let uri = uri.clone();
-        async move { revoke(world, fixture, level, kind, &uri).await }
-    };
+    let revocation = revoke(&world, fixture, kind, &uri);
     tokio::pin!(revocation);
-    let Ok(revoked) = tokio::time::timeout(REVOCATION_WAIT, &mut revocation).await else {
-        // BLOCKED: the revocation waits for a lock the held request owns, so
-        // the two cannot interleave at this point. Release it and let both finish.
-        hold.release().await;
-        let response = tokio::time::timeout(RESPONSE_WAIT, held)
-            .await
-            .expect("held response")
-            .expect("request task");
-        let (status, _) = read_response(response).await;
-        let after = tokio::time::timeout(RESPONSE_WAIT, revocation)
-            .await
-            .expect("revocation after release");
-        line.status = status.as_u16().to_string();
-        return match after {
-            Ok(_) => {
-                line.outcome = "BLOCKED".into();
-                line.changes = "revocation waited for the held request".into();
-                (line, true)
-            }
-            Err(error) => {
-                line.outcome = "OTHER".into();
-                line.changes = format!("revocation failed: {error}");
-                (line, false)
-            }
-        };
+    let revoked = match wait_for_revocation(&world, revocation.as_mut()).await {
+        RevocationWait::Finished(result) => result,
+        wait @ (RevocationWait::GateBlocked
+        | RevocationWait::GateHeldExclusive
+        | RevocationWait::Stuck(_)) => {
+            hold.release().await;
+            let response = tokio::time::timeout(RESPONSE_WAIT, held)
+                .await
+                .expect("held response")
+                .expect("request task");
+            let (status, _) = read_response(response).await;
+            let after = tokio::time::timeout(RESPONSE_WAIT, revocation)
+                .await
+                .expect("revocation after release");
+            line.status = status.as_u16().to_string();
+            return match (wait, after) {
+                (RevocationWait::GateBlocked, Ok(_)) => {
+                    line.changes = "revocation waited for the project gate".into();
+                    finish(line, Outcome::Blocked)
+                }
+                (RevocationWait::GateBlocked, Err(error)) if error.contains(" 504 ") => {
+                    line.changes = format!(
+                        "revocation timed out waiting for the project gate: {error}"
+                    );
+                    finish(line, Outcome::Blocked)
+                }
+                (RevocationWait::GateHeldExclusive, Ok(_)) => {
+                    line.changes =
+                        "revocation waited for the project gate the held request owns exclusively"
+                            .into();
+                    finish(line, Outcome::Blocked)
+                }
+                (RevocationWait::GateHeldExclusive, Err(error)) if error.contains(" 504 ") => {
+                    line.changes = format!(
+                        "revocation timed out waiting for the project gate the held request                          owns exclusively: {error}"
+                    );
+                    finish(line, Outcome::Blocked)
+                }
+                (RevocationWait::Stuck(counts), _) => {
+                    line.changes = format!(
+                        "revocation did not finish and was not waiting for the project gate \
+                         (shared holders {}, exclusive holders {}, exclusive waiters {})",
+                        counts.shared_held, counts.exclusive_held, counts.exclusive_waiting
+                    );
+                    finish(line, Outcome::Other)
+                }
+                (_, Err(error)) => {
+                    line.changes = format!("revocation failed: {error}");
+                    finish(line, Outcome::Other)
+                }
+                (RevocationWait::Finished(_), Ok(_)) => unreachable!("matched above"),
+            };
+        }
     };
     if let Err(error) = revoked {
         hold.release().await;
         let _ = held.await;
-        line.outcome = "OTHER".into();
         line.changes = format!("revocation failed: {error}");
-        return (line, false);
+        return finish(line, Outcome::Other);
     }
     let s1 = Snapshot::take(&world.state).await;
     hold.release().await;
@@ -469,7 +663,7 @@ async fn attack(
     line.status = status.as_u16().to_string();
     let outcome = if !changes.is_empty() {
         Outcome::Landed
-    } else if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+    } else if refusal(status) {
         Outcome::Refused
     } else {
         Outcome::Other
@@ -478,13 +672,7 @@ async fn attack(
         Outcome::Other => format!("{changes}; body: {body}"),
         _ => changes.to_string(),
     };
-    line.outcome = match outcome {
-        Outcome::Refused => "REFUSED",
-        Outcome::Landed => "LANDED",
-        Outcome::Other => "OTHER",
-    }
-    .into();
-    (line, outcome == Outcome::Refused)
+    finish(line, outcome)
 }
 
 enum Release {
@@ -513,8 +701,15 @@ fn render(route: &str, lines: &[Line]) -> String {
     let mut table = String::new();
     for line in lines {
         table.push_str(&format!(
-            "{route} | {} | k={} | {} | {} | {} | {} | {}\n",
-            line.kind, line.k, line.label, line.window, line.outcome, line.status, line.changes
+            "{route} | {} | {} | {} | {} | {} | {} | {} | {}\n",
+            line.credential,
+            line.kind,
+            line.k,
+            line.label,
+            line.window,
+            line.outcome,
+            line.status,
+            line.changes
         ));
     }
     table
@@ -523,39 +718,88 @@ fn render(route: &str, lines: &[Line]) -> String {
 /// Run the control and every attack run for `fixture`; panic on a broken
 /// control run or any attack run that is not refused or blocked.
 pub(super) async fn check(fixture: &Fixture) {
-    let level = route_level(fixture);
+    let level = route_level(&fixture.method, fixture.route);
     assert_ne!(
         fixture.actor,
         Actor::Revoker,
         "the revoking account cannot be the actor"
     );
     let route = format!("{} {}", fixture.method, fixture.route);
-    let control = control(fixture).await;
-    let mut lines = vec![control.line];
+    let mut table = String::new();
+    let mut lines = Vec::new();
     let mut failed = Vec::new();
-    if let Some(reason) = control.broken {
-        failed.push(reason);
-    } else {
-        let mut kinds = vec![Revocation::Credential];
-        if authority_applies(level) {
-            kinds.push(Revocation::Authority);
+    for credential in credentials(fixture.actor) {
+        let control = control(fixture, credential).await;
+        if table.is_empty() {
+            table = format!(
+                "{route} ({level:?}) as {}: {}
+",
+                fixture.actor.username(),
+                control.request
+            );
         }
-        for kind in kinds {
+        lines.push(control.line);
+        if let Some(reason) = control.broken {
+            failed.push(format!("{} control: {reason}", credential.name()));
+            continue;
+        }
+        for kind in revocations(level, fixture.actor, credential) {
             for k in 0..control.labels.len() {
-                let (line, passed) = attack(fixture, level, kind, k, &control.labels).await;
-                if !passed {
-                    failed.push(format!("{} k={k}: {}", kind.name(), line.outcome));
+                let (line, outcome) = attack(Attack {
+                    fixture,
+                    credential,
+                    kind,
+                    k,
+                    labels: &control.labels,
+                })
+                .await;
+                if !outcome.passed() {
+                    failed.push(format!(
+                        "{} {} k={k}: {}",
+                        credential.name(),
+                        kind.name(),
+                        outcome.name()
+                    ));
                 }
                 lines.push(line);
             }
         }
     }
-    let table = render(&route, &lines);
+    table.push_str(&render(&route, &lines));
     println!("{table}");
     assert!(
         failed.is_empty(),
         "{route} ({level:?}) has failing runs: {failed:?}\n{table}"
     );
+}
+
+/// Prove that `fixture` makes no lasting write: a 2xx control run whose
+/// snapshot does not change, for every credential.
+pub(super) async fn check_no_write(fixture: &Fixture) {
+    let route = format!("{} {}", fixture.method, fixture.route);
+    for credential in credentials(fixture.actor) {
+        let world = setup_world(fixture).await;
+        let request = build_request(fixture, &world, credential, (fixture.request)(&world));
+        let before = Snapshot::take(&world.state).await;
+        let (status, body) = send(&world, request).await;
+        let after = Snapshot::take(&world.state).await;
+        let changes = before.diff(&after);
+        println!(
+            "{route} | {} | no-write control | {} | {changes}",
+            credential.name(),
+            status.as_u16()
+        );
+        assert!(
+            status.is_success(),
+            "{route} {}: control returned {status}: {body}",
+            credential.name()
+        );
+        assert!(
+            changes.is_empty(),
+            "{route} {}: control wrote {changes}",
+            credential.name()
+        );
+    }
 }
 
 #[test]
@@ -573,4 +817,41 @@ fn path_param_reads_the_named_segment() {
         path_param("/admin/users/{id}", "/admin/users/3", "space"),
         None
     );
+}
+
+#[test]
+fn revocation_kinds_follow_the_credential_and_the_route_level() {
+    use Revocation::*;
+    assert_eq!(
+        revocations(AuthLevel::Admin, Actor::Admin, Credential::Session),
+        [PasswordChange, Logout, AccountDelete, RoleChange]
+    );
+    assert_eq!(
+        revocations(AuthLevel::Operator, Actor::Operator, Credential::Token),
+        [
+            PasswordChange,
+            TokenDelete,
+            AccountDelete,
+            RoleChange,
+            OperatorRemoval
+        ]
+    );
+    assert_eq!(
+        revocations(AuthLevel::SpaceAdmin, Actor::SpaceAdmin, Credential::Session),
+        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
+    );
+    assert_eq!(
+        credentials(Actor::Operator),
+        [Credential::Session, Credential::Token]
+    );
+    assert_eq!(credentials(Actor::Writer), [Credential::Session]);
+}
+
+#[test]
+fn not_found_counts_as_a_refusal() {
+    assert!(refusal(StatusCode::UNAUTHORIZED));
+    assert!(refusal(StatusCode::FORBIDDEN));
+    assert!(refusal(StatusCode::NOT_FOUND));
+    assert!(!refusal(StatusCode::OK));
+    assert!(!refusal(StatusCode::CONFLICT));
 }

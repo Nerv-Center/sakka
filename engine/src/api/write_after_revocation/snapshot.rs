@@ -1,6 +1,6 @@
 //! Whole-state snapshots: every row of every table in each database pool of
 //! `AppState`, and every file under the project directory with a content
-//! hash. Rows are rendered as text by the database and sorted, so two dumps of
+//! hash, taken once the site build queue is idle. Rows are rendered as text by the database and sorted, so two dumps of
 //! the same state compare equal. A diff names the tables and files that
 //! changed.
 
@@ -11,8 +11,11 @@ use std::path::Path;
 
 /// Columns left out of every dump, as `(table, column)`. An entry belongs
 /// here only when the column changes during a request whose write was
-/// refused. None does for the current fixtures.
-const IGNORED_COLUMNS: &[(&str, &str)] = &[];
+/// refused.
+///
+/// - `api_tokens.last_used_at`: token authentication sets it on every
+///   request it admits, before the handler runs.
+const IGNORED_COLUMNS: &[(&str, &str)] = &[("api_tokens", "last_used_at")];
 
 /// Tables left out of every dump, on the same rule. None so far.
 const IGNORED_TABLES: &[&str] = &[];
@@ -21,6 +24,9 @@ const IGNORED_TABLES: &[&str] = &[];
 /// relative to the project directory, with `/` separators, on the same rule.
 /// None so far.
 const IGNORED_FILES: &[&str] = &[];
+
+/// Longest wait for a background site build before a snapshot.
+const BUILD_IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
@@ -61,7 +67,12 @@ impl std::fmt::Display for Changes {
 }
 
 impl Snapshot {
+    /// Dump every table and file once no site build is running, so the
+    /// files a background build writes and locks are settled first.
     pub(super) async fn take(state: &AppState) -> Self {
+        tokio::time::timeout(BUILD_IDLE_WAIT, state.build_queue.idle())
+            .await
+            .expect("site build finished before the snapshot");
         let mut tables = BTreeMap::new();
         tables.insert("main".to_owned(), dump_pool(&state.pool).await);
         tables.insert("firewall".to_owned(), dump_pool(&state.firewall_pool).await);

@@ -192,3 +192,22 @@ async fn rollback_retains_writer_until_competing_build_can_read_snapshot() {
     drop(writer);
     assert_eq!(competing.await.unwrap(), "Published");
 }
+
+#[tokio::test]
+async fn idle_waits_for_a_background_build_to_finish() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let queue = BuildQueue::new(temp.path().into(), temp.path().join("public"), pool);
+    queue.requests.lock().unwrap().running = true;
+    let waiting = tokio::spawn({
+        let queue = queue.clone();
+        async move { queue.idle().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!waiting.is_finished(), "idle returned while a build runs");
+    queue.requests.lock().unwrap().running = false;
+    tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        .await
+        .expect("idle after the build")
+        .unwrap();
+}
