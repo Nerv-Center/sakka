@@ -51,6 +51,26 @@ async fn instance_token_refused_on_admin_route_from_wan() {
     assert!(refused(reply.status), "{} {}", reply.status, reply.body);
 }
 
+/// The administrator MFA floor covers the LAN as well.
+#[tokio::test]
+#[ignore = "the instance token works on an admin route from the LAN"]
+async fn instance_token_refused_on_admin_route_from_lan() {
+    let h = Harness::new().await;
+    let reply = h
+        .send(bearer_request(
+            Method::GET,
+            "/admin/users",
+            LAN,
+            GLOBAL_TOKEN,
+        ))
+        .await;
+    eprintln!(
+        "GET /admin/users from {LAN} with the instance token: {}",
+        reply.status
+    );
+    assert!(refused(reply.status), "{} {}", reply.status, reply.body);
+}
+
 /// A harness that trusts its loopback peer as a proxy, with one space the
 /// admin `ticket-admin` (no TOTP) can write to. Returns that admin's session,
 /// signed in on localhost.
