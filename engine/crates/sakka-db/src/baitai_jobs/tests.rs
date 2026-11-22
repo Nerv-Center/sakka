@@ -26,13 +26,14 @@ async fn reachable(pool: &Pool, filename: &str) {
         .await
         .unwrap();
     }
-    let present: Option<i64> =
-        sqlx::query_scalar(crate::sq("SELECT 1 FROM media WHERE filename = $1"))
-            .bind(filename)
-            .fetch_optional(pool)
-            .await
-            .unwrap();
-    if present.is_none() {
+    let present: bool = sqlx::query_scalar(crate::sq(
+        "SELECT EXISTS (SELECT 1 FROM media WHERE filename = $1)",
+    ))
+    .bind(filename)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    if !present {
         fixture::media(pool, filename, None, false).await;
     }
 }
