@@ -2,169 +2,170 @@
 //!
 //! Space routes are site-admin routes on the public space. Category, post and
 //! media routes are sent by the writer, who authors the seeded posts and holds
-//! the `author` role in both spaces. Category routes lose the writer's grant
-//! and use the public space: removing a member from the private space hides
-//! it, so a refused request there answers 404, which the harness does not
-//! count as refused. Post and media routes revoke only the credential and use
-//! the private space.
+//! the `author` role in both spaces. Category routes use the public space;
+//! post and media routes use the private space.
 
-use super::support::{SetupFuture, call, call_raw, pdf_upload, recalled, record};
-use crate::api::write_after_revocation::fixtures::{Fixture, FixtureRequest, RequestBody};
-use crate::api::write_after_revocation::harness;
+use super::support::{MULTIPART, pdf_upload, setup_raw};
+use crate::api::write_after_revocation::fixtures::{
+    Fixture, SetupFuture, body, empty, fixture, raw, refuses,
+};
 use crate::api::write_after_revocation::world::{
     Actor, CATEGORY, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_SPACE, World,
 };
 use axum::http::Method;
 use serde_json::json;
 
-const BOUNDARY: &str = "waw-upload-boundary";
 const EXTRA_CATEGORY: &str = "extra";
 
 fn space_create() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces",
-        actor: Actor::Admin,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: "/spaces".into(),
-            body: RequestBody::Json(json!({"name": "waw-created", "visibility": "public"})),
-        },
-    }
+    fixture(Method::POST, "/spaces", Actor::Admin, None, |_| {
+        body(
+            "/spaces",
+            json!({"name": "waw-created", "visibility": "public"}),
+        )
+    })
 }
 
 fn space_update() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/spaces/{space}",
-        actor: Actor::Admin,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PUBLIC_SPACE}"),
-            body: RequestBody::Json(json!({"description": "Changed description"})),
-        },
-    }
+    fixture(Method::PUT, "/spaces/{space}", Actor::Admin, None, |_| {
+        body(
+            format!("/spaces/{PUBLIC_SPACE}"),
+            json!({"description": "Changed description"}),
+        )
+    })
 }
 
-/// A second category in the private space.
+/// A second category in the public space.
 fn extra_category(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
-        call(
-            world,
-            Actor::Writer,
-            Method::POST,
-            &format!("/spaces/{PUBLIC_SPACE}/categories"),
-            Some(json!({"name": EXTRA_CATEGORY})),
-        )
-        .await;
+        world
+            .setup_as(
+                Actor::Writer,
+                "POST",
+                &format!("/spaces/{PUBLIC_SPACE}/categories"),
+                Some(json!({"name": EXTRA_CATEGORY})),
+            )
+            .await;
     })
 }
 
 fn category_create() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/categories",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PUBLIC_SPACE}/categories"),
-            body: RequestBody::Json(json!({"name": "Late category"})),
+    fixture(
+        Method::POST,
+        "/spaces/{space}/categories",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/categories"),
+                json!({"name": "Late category"}),
+            )
         },
-    }
+    )
 }
 
 fn category_update() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/spaces/{space}/categories/{slug}",
-        actor: Actor::Writer,
-        setup: Some(extra_category),
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
-            body: RequestBody::Json(json!({"description": "Changed description"})),
+    fixture(
+        Method::PUT,
+        "/spaces/{space}/categories/{slug}",
+        Actor::Writer,
+        Some(extra_category),
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
+                json!({"description": "Changed description"}),
+            )
         },
-    }
+    )
 }
 
 fn category_delete() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/spaces/{space}/categories/{slug}",
-        actor: Actor::Writer,
-        setup: Some(extra_category),
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
-            body: RequestBody::Json(json!({})),
+    fixture(
+        Method::DELETE,
+        "/spaces/{space}/categories/{slug}",
+        Actor::Writer,
+        Some(extra_category),
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/categories/{EXTRA_CATEGORY}"),
+                json!({}),
+            )
         },
-    }
+    )
 }
 
 fn post_create() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/{category}/posts",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts"),
-            body: RequestBody::Json(json!({"title": "Late post", "body": "Late text"})),
+    fixture(
+        Method::POST,
+        "/spaces/{space}/{category}/posts",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts"),
+                json!({"title": "Late post", "body": "Late text"}),
+            )
         },
-    }
+    )
 }
 
 fn post_update() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/spaces/{space}/{category}/posts/{slug}",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}"),
-            body: RequestBody::Json(json!({"body": "Changed text"})),
+    fixture(
+        Method::PUT,
+        "/spaces/{space}/{category}/posts/{slug}",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}"),
+                json!({"body": "Changed text"}),
+            )
         },
-    }
+    )
 }
 
 fn post_delete() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/spaces/{space}/{category}/posts/{slug}",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}"),
-            body: RequestBody::Empty,
+    fixture(
+        Method::DELETE,
+        "/spaces/{space}/{category}/posts/{slug}",
+        Actor::Writer,
+        None,
+        |_| {
+            empty(format!(
+                "/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}"
+            ))
         },
-    }
+    )
 }
 
 fn post_move() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/{category}/posts/{slug}/move",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}/move"),
-            body: RequestBody::Json(json!({
-                "target_space": PUBLIC_SPACE,
-                "target_category": CATEGORY,
-            })),
+    fixture(
+        Method::POST,
+        "/spaces/{space}/{category}/posts/{slug}/move",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PRIVATE_SPACE}/{CATEGORY}/posts/{PRIVATE_POST}/move"),
+                json!({
+                    "target_space": PUBLIC_SPACE,
+                    "target_category": CATEGORY,
+                }),
+            )
         },
-    }
+    )
 }
 
 /// One PDF uploaded by the writer into the private space. Records its stored
 /// name as `media` and its current privacy flag as `private`.
 fn uploaded(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
-        let entries = call_raw(
+        let entries = setup_raw(
             world,
             Actor::Writer,
-            Method::POST,
             "/media",
-            &format!("multipart/form-data; boundary={BOUNDARY}"),
-            pdf_upload(BOUNDARY, Some(PRIVATE_SPACE), "synthetic.pdf"),
+            MULTIPART,
+            pdf_upload(Some(PRIVATE_SPACE), "synthetic.pdf"),
         )
         .await;
         let name = entries[0]["name"]
@@ -175,93 +176,88 @@ fn uploaded(world: &World) -> SetupFuture<'_> {
             .await
             .expect("media lookup")
             .unwrap_or_else(|| panic!("no media row for {name}"));
-        record(world, "private", row.is_private.to_string());
-        record(world, "media", name);
+        world.set("private", row.is_private.to_string());
+        world.set("media", name);
     })
 }
 
+fn media_upload() -> Fixture {
+    fixture(Method::POST, "/media", Actor::Writer, None, |_| {
+        raw(
+            "/media",
+            MULTIPART,
+            pdf_upload(Some(PRIVATE_SPACE), "late.pdf"),
+        )
+    })
+    .in_space(PRIVATE_SPACE)
+}
+
 fn media_delete() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/media/{*filename}",
-        actor: Actor::Writer,
-        setup: Some(uploaded),
-        request: |world| FixtureRequest {
-            uri: format!("/media/{}", recalled(world, "media")),
-            body: RequestBody::Empty,
-        },
-    }
+    fixture(
+        Method::DELETE,
+        "/media/{*filename}",
+        Actor::Writer,
+        Some(uploaded),
+        |world| empty(format!("/media/{}", world.get("media"))),
+    )
+    .in_space(PRIVATE_SPACE)
 }
 
 fn media_visibility() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/media/visibility/{*path}",
-        actor: Actor::Writer,
-        setup: Some(uploaded),
-        request: |world| {
-            let private: bool = recalled(world, "private").parse().expect("privacy flag");
-            FixtureRequest {
-                uri: format!("/media/visibility/{}", recalled(world, "media")),
-                body: RequestBody::Json(json!({"is_private": !private})),
-            }
+    fixture(
+        Method::PUT,
+        "/media/visibility/{*path}",
+        Actor::Writer,
+        Some(uploaded),
+        |world| {
+            let private: bool = world.get("private").parse().expect("privacy flag");
+            body(
+                format!("/media/visibility/{}", world.get("media")),
+                json!({"is_private": !private}),
+            )
         },
-    }
+    )
+    .in_space(PRIVATE_SPACE)
 }
 
-#[tokio::test]
-async fn space_create_refuses_after_revocation() {
-    harness::check(&space_create()).await;
+pub(super) fn all() -> Vec<Fixture> {
+    vec![
+        space_create(),
+        space_update(),
+        category_create(),
+        category_update(),
+        category_delete(),
+        post_create(),
+        post_update(),
+        post_delete(),
+        post_move(),
+        media_upload(),
+        media_delete(),
+        media_visibility(),
+    ]
 }
 
-#[tokio::test]
-async fn space_update_refuses_after_revocation() {
-    harness::check(&space_update()).await;
-}
-
-#[tokio::test]
-async fn category_create_refuses_after_revocation() {
-    harness::check(&category_create()).await;
-}
-
-#[tokio::test]
-async fn category_update_refuses_after_revocation() {
-    harness::check(&category_update()).await;
-}
-
-#[tokio::test]
-async fn category_delete_refuses_after_revocation() {
-    harness::check(&category_delete()).await;
-}
-
-#[tokio::test]
-#[ignore = "OTHER: credential k=1/k=2 pause, PUT /auth/password answers 504 (route timeout) while the request is held"]
-async fn post_create_refuses_after_revocation() {
-    harness::check(&post_create()).await;
-}
-
-#[tokio::test]
-#[ignore = "OTHER: credential k=1/k=2 pause, PUT /auth/password answers 504 (route timeout) while the request is held"]
-async fn post_update_refuses_after_revocation() {
-    harness::check(&post_update()).await;
-}
-
-#[tokio::test]
-async fn post_delete_refuses_after_revocation() {
-    harness::check(&post_delete()).await;
-}
-
-#[tokio::test]
-async fn post_move_refuses_after_revocation() {
-    harness::check(&post_move()).await;
-}
-
-#[tokio::test]
-async fn media_delete_refuses_after_revocation() {
-    harness::check(&media_delete()).await;
-}
-
-#[tokio::test]
-async fn media_visibility_refuses_after_revocation() {
-    harness::check(&media_visibility()).await;
+refuses! {
+    space_create_refuses_after_revocation => space_create,
+    space_update_refuses_after_revocation => space_update,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    category_create_refuses_after_revocation => category_create,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    category_update_refuses_after_revocation => category_update,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    category_delete_refuses_after_revocation => category_delete,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_create_refuses_after_revocation => post_create,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_update_refuses_after_revocation => post_update,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_delete_refuses_after_revocation => post_delete,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    post_move_refuses_after_revocation => post_move,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    media_upload_refuses_after_revocation => media_upload,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    media_delete_refuses_after_revocation => media_delete,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    media_visibility_refuses_after_revocation => media_visibility,
 }

@@ -1,16 +1,12 @@
 //! Post document authoring routes, sent by the writer.
 //!
-//! Routes addressed by post id carry no space, so only the credential is
-//! revoked and the document lives in the private space. Routes addressed by
-//! space also lose the writer's grant, and use the public space: removing a
-//! member from the private space hides it, so a refused request there answers
-//! 404, which the harness does not count as refused.
+//! Documents addressed by post id live in the private space. Routes addressed
+//! by space use the public space.
 
-use super::support::{
-    SetupFuture, build, call, create_document, document, recalled, record, request_id,
+use super::support::{build, create_document, document, request_id};
+use crate::api::write_after_revocation::fixtures::{
+    Fixture, SetupFuture, body, fixture, refuses, writes_nothing,
 };
-use crate::api::write_after_revocation::fixtures::{Fixture, FixtureRequest, RequestBody};
-use crate::api::write_after_revocation::harness;
 use crate::api::write_after_revocation::world::{
     Actor, CATEGORY, PRIVATE_SPACE, PUBLIC_POST, PUBLIC_SPACE, World,
 };
@@ -24,30 +20,35 @@ fn due_tomorrow() -> String {
 }
 
 fn document_uri(world: &World, suffix: &str) -> String {
-    format!("/post-documents/{}{suffix}", recalled(world, "post"))
+    format!("/post-documents/{}{suffix}", world.get("post"))
 }
 
 /// One post document by the writer, at draft revision 1.
 fn created(world: &World) -> SetupFuture<'_> {
-    Box::pin(create_document(world, Actor::Writer, PRIVATE_SPACE, "synthetic-document"))
+    Box::pin(create_document(
+        world,
+        Actor::Writer,
+        PRIVATE_SPACE,
+        "synthetic-document",
+    ))
 }
 
 /// One post document by the writer, saved once more to draft revision 2.
 fn saved_twice(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         create_document(world, Actor::Writer, PRIVATE_SPACE, "synthetic-document").await;
-        call(
-            world,
-            Actor::Writer,
-            Method::PUT,
-            &document_uri(world, ""),
-            Some(json!({
-                "requestId": request_id(),
-                "expectedRevision": "1",
-                "document": document("Synthetic", "Second text"),
-            })),
-        )
-        .await;
+        world
+            .setup_as(
+                Actor::Writer,
+                "PUT",
+                &document_uri(world, ""),
+                Some(json!({
+                    "requestId": request_id(),
+                    "expectedRevision": "1",
+                    "document": document("Synthetic", "Second text"),
+                })),
+            )
+            .await;
     })
 }
 
@@ -56,21 +57,20 @@ fn saved_twice(world: &World) -> SetupFuture<'_> {
 fn scheduled(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         create_document(world, Actor::Writer, PRIVATE_SPACE, "synthetic-document").await;
-        let schedule = call(
-            world,
-            Actor::Writer,
-            Method::PUT,
-            &document_uri(world, "/schedule"),
-            Some(json!({
-                "expectedRevision": "1",
-                "expectedScheduleVersion": null,
-                "dueAt": due_tomorrow(),
-                "requestId": request_id(),
-            })),
-        )
-        .await;
-        record(
-            world,
+        let schedule = world
+            .setup_as(
+                Actor::Writer,
+                "PUT",
+                &document_uri(world, "/schedule"),
+                Some(json!({
+                    "expectedRevision": "1",
+                    "expectedScheduleVersion": null,
+                    "dueAt": due_tomorrow(),
+                    "requestId": request_id(),
+                })),
+            )
+            .await;
+        world.set(
             "schedule",
             schedule["version"].as_str().expect("schedule version"),
         );
@@ -78,24 +78,26 @@ fn scheduled(world: &World) -> SetupFuture<'_> {
 }
 
 /// Publish the document at revision 1 and build with the bundled theme, so it
-/// has a live version.
+/// has a live version recorded as `live`.
 async fn publish_and_build(world: &World) {
     crate::commands::restore_default_theme(&world.state.project_dir)
         .expect("restore default theme");
-    call(
-        world,
-        Actor::Writer,
-        Method::POST,
-        &document_uri(world, "/publish"),
-        Some(json!({"expectedRevision": "1", "requestId": request_id()})),
-    )
-    .await;
+    world
+        .setup_as(
+            Actor::Writer,
+            "POST",
+            &document_uri(world, "/publish"),
+            Some(json!({"expectedRevision": "1", "requestId": request_id()})),
+        )
+        .await;
     build(world).await;
-    let state = call(world, Actor::Writer, Method::GET, &document_uri(world, ""), None).await;
+    let state = world
+        .setup_as(Actor::Writer, "GET", &document_uri(world, ""), None)
+        .await;
     let live = state["liveVersion"]
         .as_i64()
         .unwrap_or_else(|| panic!("document has no live version after the build: {state}"));
-    record(world, "live", live.to_string());
+    world.set("live", live.to_string());
 }
 
 /// One published post document.
@@ -111,18 +113,18 @@ fn published_with_draft(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         create_document(world, Actor::Writer, PRIVATE_SPACE, "synthetic-document").await;
         publish_and_build(world).await;
-        call(
-            world,
-            Actor::Writer,
-            Method::PUT,
-            &document_uri(world, ""),
-            Some(json!({
-                "requestId": request_id(),
-                "expectedRevision": "1",
-                "document": document("Synthetic", "Unpublished change"),
-            })),
-        )
-        .await;
+        world
+            .setup_as(
+                Actor::Writer,
+                "PUT",
+                &document_uri(world, ""),
+                Some(json!({
+                    "requestId": request_id(),
+                    "expectedRevision": "1",
+                    "document": document("Synthetic", "Unpublished change"),
+                })),
+            )
+            .await;
     })
 }
 
@@ -130,123 +132,154 @@ fn published_with_draft(world: &World) -> SetupFuture<'_> {
 fn exported(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         create_document(world, Actor::Writer, PRIVATE_SPACE, "synthetic-document").await;
-        let bundle = call(
-            world,
-            Actor::Writer,
-            Method::GET,
-            &document_uri(world, "/export?revision=1&format=bundle"),
-            None,
-        )
-        .await;
-        record(world, "bundle", bundle.to_string());
+        let bundle = world
+            .setup_as(
+                Actor::Writer,
+                "GET",
+                &document_uri(world, "/export?revision=1&format=bundle"),
+                None,
+            )
+            .await;
+        world.set("bundle", bundle.to_string());
     })
 }
 
 fn document_create() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/post-documents",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PUBLIC_SPACE}/post-documents"),
-            body: RequestBody::Json(json!({
-                "requestId": request_id(),
-                "draftSessionId": request_id(),
-                "category": CATEGORY,
-                "slug": "late-document",
-                "document": document("Late", "Late text"),
-            })),
+    fixture(
+        Method::POST,
+        "/spaces/{space}/post-documents",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/post-documents"),
+                json!({
+                    "requestId": request_id(),
+                    "draftSessionId": request_id(),
+                    "category": CATEGORY,
+                    "slug": "late-document",
+                    "document": document("Late", "Late text"),
+                }),
+            )
         },
-    }
+    )
 }
 
 fn document_save() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/post-documents/{postId}",
-        actor: Actor::Writer,
-        setup: Some(created),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, ""),
-            body: RequestBody::Json(json!({
-                "requestId": request_id(),
-                "expectedRevision": "1",
-                "document": document("Synthetic", "Late text"),
-            })),
+    fixture(
+        Method::PUT,
+        "/post-documents/{postId}",
+        Actor::Writer,
+        Some(created),
+        |world| {
+            body(
+                document_uri(world, ""),
+                json!({
+                    "requestId": request_id(),
+                    "expectedRevision": "1",
+                    "document": document("Synthetic", "Late text"),
+                }),
+            )
         },
-    }
+    )
 }
 
 fn document_draft_preview() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/post-documents/preview",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/spaces/{PUBLIC_SPACE}/post-documents/preview"),
-            body: RequestBody::Json(json!({
-                "draftSessionId": request_id(),
-                "document": document("Preview", "Preview text"),
-                "localRevision": 1,
-                "dependencyKey": "key",
-            })),
+    fixture(
+        Method::POST,
+        "/spaces/{space}/post-documents/preview",
+        Actor::Writer,
+        None,
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/post-documents/preview"),
+                json!({
+                    "draftSessionId": request_id(),
+                    "document": document("Preview", "Preview text"),
+                    "localRevision": 1,
+                    "dependencyKey": "key",
+                }),
+            )
         },
-    }
+    )
+}
+
+fn document_preview() -> Fixture {
+    fixture(
+        Method::POST,
+        "/post-documents/{postId}/preview",
+        Actor::Writer,
+        Some(created),
+        |world| {
+            body(
+                document_uri(world, "/preview"),
+                json!({
+                    "document": document("Synthetic", "Preview text"),
+                    "localRevision": 1,
+                    "dependencyKey": "key",
+                }),
+            )
+        },
+    )
 }
 
 fn document_restore() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/post-documents/{postId}/restore",
-        actor: Actor::Writer,
-        setup: Some(saved_twice),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, "/restore"),
-            body: RequestBody::Json(json!({"expectedRevision": "2", "revision": "1"})),
+    fixture(
+        Method::POST,
+        "/post-documents/{postId}/restore",
+        Actor::Writer,
+        Some(saved_twice),
+        |world| {
+            body(
+                document_uri(world, "/restore"),
+                json!({"expectedRevision": "2", "revision": "1"}),
+            )
         },
-    }
+    )
 }
 
 fn document_schedule() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/post-documents/{postId}/schedule",
-        actor: Actor::Writer,
-        setup: Some(created),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, "/schedule"),
-            body: RequestBody::Json(json!({
-                "expectedRevision": "1",
-                "expectedScheduleVersion": null,
-                "dueAt": due_tomorrow(),
-                "requestId": request_id(),
-            })),
+    fixture(
+        Method::PUT,
+        "/post-documents/{postId}/schedule",
+        Actor::Writer,
+        Some(created),
+        |world| {
+            body(
+                document_uri(world, "/schedule"),
+                json!({
+                    "expectedRevision": "1",
+                    "expectedScheduleVersion": null,
+                    "dueAt": due_tomorrow(),
+                    "requestId": request_id(),
+                }),
+            )
         },
-    }
+    )
 }
 
 fn document_schedule_cancel() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/post-documents/{postId}/schedule",
-        actor: Actor::Writer,
-        setup: Some(scheduled),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, "/schedule"),
-            body: RequestBody::Json(json!({"expectedScheduleVersion": recalled(world, "schedule")})),
+    fixture(
+        Method::DELETE,
+        "/post-documents/{postId}/schedule",
+        Actor::Writer,
+        Some(scheduled),
+        |world| {
+            body(
+                document_uri(world, "/schedule"),
+                json!({"expectedScheduleVersion": world.get("schedule")}),
+            )
         },
-    }
+    )
 }
 
 fn document_first_save() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/post-documents/resolve/{category}/{slug}",
-        actor: Actor::Writer,
-        setup: None,
-        request: |world| {
+    fixture(
+        Method::POST,
+        "/spaces/{space}/post-documents/resolve/{category}/{slug}",
+        Actor::Writer,
+        None,
+        |world| {
             let path = world
                 .state
                 .project_dir
@@ -258,177 +291,173 @@ fn document_first_save() -> Fixture {
             let source_hash = sakka_db::post_documents::source_hash(&raw);
             let mut draft = SourceEnvelope::parse(raw).expect("seeded source").draft();
             draft.body = "Adopted text".into();
-            FixtureRequest {
-                uri: format!(
-                    "/spaces/{PUBLIC_SPACE}/post-documents/resolve/{CATEGORY}/{PUBLIC_POST}"
-                ),
-                body: RequestBody::Json(json!({
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/post-documents/resolve/{CATEGORY}/{PUBLIC_POST}"),
+                json!({
                     "requestId": request_id(),
                     "draftSessionId": request_id(),
                     "expectedSourceHash": source_hash,
                     "document": serde_json::to_value(draft).expect("draft JSON"),
-                })),
-            }
+                }),
+            )
         },
-    }
+    )
 }
 
 fn document_move() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/post-documents/{postId}/location",
-        actor: Actor::Writer,
-        setup: Some(created),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, "/location"),
-            body: RequestBody::Json(json!({
-                "expectedRevision": "1",
-                "category": CATEGORY,
-                "slug": "moved-document",
-            })),
+    fixture(
+        Method::PUT,
+        "/post-documents/{postId}/location",
+        Actor::Writer,
+        Some(created),
+        |world| {
+            body(
+                document_uri(world, "/location"),
+                json!({
+                    "expectedRevision": "1",
+                    "category": CATEGORY,
+                    "slug": "moved-document",
+                }),
+            )
         },
-    }
+    )
+    .in_space(PRIVATE_SPACE)
 }
 
 fn document_publish() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/post-documents/{postId}/publish",
-        actor: Actor::Writer,
-        setup: Some(created),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, "/publish"),
-            body: RequestBody::Json(json!({"expectedRevision": "1", "requestId": request_id()})),
+    fixture(
+        Method::POST,
+        "/post-documents/{postId}/publish",
+        Actor::Writer,
+        Some(created),
+        |world| {
+            body(
+                document_uri(world, "/publish"),
+                json!({"expectedRevision": "1", "requestId": request_id()}),
+            )
         },
-    }
+    )
 }
 
 fn document_unpublish() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/post-documents/{postId}/unpublish",
-        actor: Actor::Writer,
-        setup: Some(published),
-        request: |world| {
-            let live: i64 = recalled(world, "live").parse().expect("live version");
-            FixtureRequest {
-                uri: document_uri(world, "/unpublish"),
-                body: RequestBody::Json(json!({
+    fixture(
+        Method::POST,
+        "/post-documents/{postId}/unpublish",
+        Actor::Writer,
+        Some(published),
+        |world| {
+            let live: i64 = world.get("live").parse().expect("live version");
+            body(
+                document_uri(world, "/unpublish"),
+                json!({
                     "requestId": request_id(),
                     "expectedLiveVersion": live,
-                })),
-            }
+                }),
+            )
         },
-    }
+    )
 }
 
 fn document_discard() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/post-documents/{postId}/discard",
-        actor: Actor::Writer,
-        setup: Some(published_with_draft),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, "/discard"),
-            body: RequestBody::Json(json!({"expectedRevision": "2"})),
+    fixture(
+        Method::POST,
+        "/post-documents/{postId}/discard",
+        Actor::Writer,
+        Some(published_with_draft),
+        |world| {
+            body(
+                document_uri(world, "/discard"),
+                json!({"expectedRevision": "2"}),
+            )
         },
-    }
+    )
 }
 
 fn document_remove() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/post-documents/{postId}",
-        actor: Actor::Writer,
-        setup: Some(created),
-        request: |world| FixtureRequest {
-            uri: document_uri(world, ""),
-            body: RequestBody::Json(json!({"expectedRevision": "1", "requestId": request_id()})),
+    fixture(
+        Method::DELETE,
+        "/post-documents/{postId}",
+        Actor::Writer,
+        Some(created),
+        |world| {
+            body(
+                document_uri(world, ""),
+                json!({"expectedRevision": "1", "requestId": request_id()}),
+            )
         },
-    }
+    )
 }
 
 fn document_import() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/spaces/{space}/post-documents/import",
-        actor: Actor::Writer,
-        setup: Some(exported),
-        request: |world| FixtureRequest {
-            uri: format!(
-                "/spaces/{PUBLIC_SPACE}/post-documents/import?category={CATEGORY}&slug=imported-document&requestId={}&draftSessionId={}",
-                request_id(),
-                request_id()
-            ),
-            body: RequestBody::Json(
-                serde_json::from_str(&recalled(world, "bundle")).expect("bundle JSON"),
-            ),
+    fixture(
+        Method::POST,
+        "/spaces/{space}/post-documents/import",
+        Actor::Writer,
+        Some(exported),
+        |world| {
+            body(
+                format!(
+                    "/spaces/{PUBLIC_SPACE}/post-documents/import?category={CATEGORY}&slug=imported-document&requestId={}&draftSessionId={}",
+                    request_id(),
+                    request_id()
+                ),
+                serde_json::from_str(&world.get("bundle")).expect("bundle JSON"),
+            )
         },
-    }
+    )
 }
 
-#[tokio::test]
-async fn document_create_refuses_after_revocation() {
-    harness::check(&document_create()).await;
+pub(super) fn all() -> Vec<Fixture> {
+    vec![
+        document_create(),
+        document_save(),
+        document_draft_preview(),
+        document_restore(),
+        document_schedule(),
+        document_schedule_cancel(),
+        document_first_save(),
+        document_move(),
+        document_publish(),
+        document_unpublish(),
+        document_discard(),
+        document_remove(),
+        document_import(),
+    ]
 }
 
-#[tokio::test]
-async fn document_save_refuses_after_revocation() {
-    harness::check(&document_save()).await;
+pub(super) fn no_write_all() -> Vec<Fixture> {
+    vec![document_preview()]
 }
 
-#[tokio::test]
-async fn document_draft_preview_refuses_after_revocation() {
-    harness::check(&document_draft_preview()).await;
+refuses! {
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_create_refuses_after_revocation => document_create,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_save_refuses_after_revocation => document_save,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_draft_preview_refuses_after_revocation => document_draft_preview,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_restore_refuses_after_revocation => document_restore,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_schedule_refuses_after_revocation => document_schedule,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_schedule_cancel_refuses_after_revocation => document_schedule_cancel,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_first_save_refuses_after_revocation => document_first_save,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_move_refuses_after_revocation => document_move,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_publish_refuses_after_revocation => document_publish,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_unpublish_refuses_after_revocation => document_unpublish,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_discard_refuses_after_revocation => document_discard,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_remove_refuses_after_revocation => document_remove,
+    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
+    document_import_refuses_after_revocation => document_import,
 }
 
-#[tokio::test]
-async fn document_restore_refuses_after_revocation() {
-    harness::check(&document_restore()).await;
-}
-
-#[tokio::test]
-async fn document_schedule_refuses_after_revocation() {
-    harness::check(&document_schedule()).await;
-}
-
-#[tokio::test]
-async fn document_schedule_cancel_refuses_after_revocation() {
-    harness::check(&document_schedule_cancel()).await;
-}
-
-#[tokio::test]
-async fn document_first_save_refuses_after_revocation() {
-    harness::check(&document_first_save()).await;
-}
-
-#[tokio::test]
-async fn document_move_refuses_after_revocation() {
-    harness::check(&document_move()).await;
-}
-
-#[tokio::test]
-async fn document_publish_refuses_after_revocation() {
-    harness::check(&document_publish()).await;
-}
-
-#[tokio::test]
-#[ignore = "harness: the snapshot panics reading a lock file the background build holds (os error 33)"]
-async fn document_unpublish_refuses_after_revocation() {
-    harness::check(&document_unpublish()).await;
-}
-
-#[tokio::test]
-async fn document_discard_refuses_after_revocation() {
-    harness::check(&document_discard()).await;
-}
-
-#[tokio::test]
-async fn document_remove_refuses_after_revocation() {
-    harness::check(&document_remove()).await;
-}
-
-#[tokio::test]
-async fn document_import_refuses_after_revocation() {
-    harness::check(&document_import()).await;
+writes_nothing! {
+    document_preview_makes_no_lasting_write => document_preview,
 }

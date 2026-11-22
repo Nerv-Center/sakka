@@ -2,17 +2,11 @@
 //!
 //! Instance settings are sent by a site admin, secrets and themes by the
 //! operator, user preferences by the writer and space settings by the
-//! space-admin of the public space (a refused request in the private space
-//! answers 404 once the space-admin is removed, which the harness does not
-//! count as refused).
-//!
-//! Theme setups settle the mutation store first, as a running instance has
-//! after its first write, so the lock files a refused request opens are not
-//! counted as its write.
+//! space-admin of the public space.
 
-use super::support::{SetupFuture, call};
-use crate::api::write_after_revocation::fixtures::{Fixture, FixtureRequest, RequestBody};
-use crate::api::write_after_revocation::harness;
+use crate::api::write_after_revocation::fixtures::{
+    Fixture, SetupFuture, body, empty, fixture, refuses,
+};
 use crate::api::write_after_revocation::world::{Actor, PUBLIC_SPACE, World};
 use axum::http::Method;
 use serde_json::json;
@@ -22,89 +16,73 @@ const BASE_THEME: &str = "waw-base";
 const DOOMED_THEME: &str = "waw-doomed";
 
 fn settings_instance_patch() -> Fixture {
-    Fixture {
-        method: Method::PATCH,
-        route: "/settings/instance",
-        actor: Actor::Admin,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: "/settings/instance".into(),
-            body: RequestBody::Json(json!({"site.title": "Changed title"})),
-        },
-    }
+    fixture(
+        Method::PATCH,
+        "/settings/instance",
+        Actor::Admin,
+        None,
+        |_| body("/settings/instance", json!({"site.title": "Changed title"})),
+    )
 }
 
 fn settings_secret_put() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/settings/instance/secrets/{key}",
-        actor: Actor::Operator,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/settings/instance/secrets/{SECRET_KEY}"),
-            body: RequestBody::Json(json!({"value": "synthetic-secret"})),
+    fixture(
+        Method::PUT,
+        "/settings/instance/secrets/{key}",
+        Actor::Operator,
+        None,
+        |_| {
+            body(
+                format!("/settings/instance/secrets/{SECRET_KEY}"),
+                json!({"value": "synthetic-secret"}),
+            )
         },
-    }
+    )
 }
 
 /// The secret set once by the operator.
 fn secret_set(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
-        call(
-            world,
-            Actor::Operator,
-            Method::PUT,
-            &format!("/settings/instance/secrets/{SECRET_KEY}"),
-            Some(json!({"value": "synthetic-secret"})),
-        )
-        .await;
+        world
+            .setup_as(
+                Actor::Operator,
+                "PUT",
+                &format!("/settings/instance/secrets/{SECRET_KEY}"),
+                Some(json!({"value": "synthetic-secret"})),
+            )
+            .await;
     })
 }
 
 fn settings_secret_delete() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/settings/instance/secrets/{key}",
-        actor: Actor::Operator,
-        setup: Some(secret_set),
-        request: |_| FixtureRequest {
-            uri: format!("/settings/instance/secrets/{SECRET_KEY}"),
-            body: RequestBody::Empty,
-        },
-    }
+    fixture(
+        Method::DELETE,
+        "/settings/instance/secrets/{key}",
+        Actor::Operator,
+        Some(secret_set),
+        |_| empty(format!("/settings/instance/secrets/{SECRET_KEY}")),
+    )
 }
 
 fn settings_user_patch() -> Fixture {
-    Fixture {
-        method: Method::PATCH,
-        route: "/settings/user",
-        actor: Actor::Writer,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: "/settings/user".into(),
-            body: RequestBody::Json(json!({"sidebar-side": "right"})),
-        },
-    }
+    fixture(Method::PATCH, "/settings/user", Actor::Writer, None, |_| {
+        body("/settings/user", json!({"sidebar-side": "right"}))
+    })
 }
 
 fn settings_space_patch() -> Fixture {
-    Fixture {
-        method: Method::PATCH,
-        route: "/settings/space/{space}",
-        actor: Actor::SpaceAdmin,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: format!("/settings/space/{PUBLIC_SPACE}"),
-            body: RequestBody::Json(json!({"description": "Changed description"})),
+    fixture(
+        Method::PATCH,
+        "/settings/space/{space}",
+        Actor::SpaceAdmin,
+        None,
+        |_| {
+            body(
+                format!("/settings/space/{PUBLIC_SPACE}"),
+                json!({"description": "Changed description"}),
+            )
         },
-    }
-}
-
-/// Settle the mutation store, which creates its format and lock files.
-async fn settle_mutations(world: &World) {
-    crate::mutation_store::recovery::recover(&world.state.project_dir, &world.state.pool)
-        .await
-        .expect("settle mutation store");
+    )
 }
 
 fn write_theme(world: &World, name: &str) {
@@ -115,162 +93,134 @@ fn write_theme(world: &World, name: &str) {
 
 /// A minimal theme directory to copy from or write into.
 fn base_theme(world: &World) -> SetupFuture<'_> {
-    Box::pin(async move {
-        settle_mutations(world).await;
-        write_theme(world, BASE_THEME);
-    })
+    Box::pin(async move { write_theme(world, BASE_THEME) })
 }
 
 /// A minimal theme nothing uses, so it can be deleted.
 fn doomed_theme(world: &World) -> SetupFuture<'_> {
-    Box::pin(async move {
-        settle_mutations(world).await;
-        write_theme(world, DOOMED_THEME);
-    })
+    Box::pin(async move { write_theme(world, DOOMED_THEME) })
 }
 
 /// The bundled default theme, whose token and structure settings exist.
 fn default_theme(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
-        settle_mutations(world).await;
         crate::commands::restore_default_theme(&world.state.project_dir)
             .expect("restore default theme");
     })
 }
 
 fn theme_create() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/themes",
-        actor: Actor::Operator,
-        setup: Some(base_theme),
-        request: |_| FixtureRequest {
-            uri: "/themes".into(),
-            body: RequestBody::Json(json!({"name": "waw-created", "from": BASE_THEME})),
+    fixture(
+        Method::POST,
+        "/themes",
+        Actor::Operator,
+        Some(base_theme),
+        |_| {
+            body(
+                "/themes",
+                json!({"name": "waw-created", "from": BASE_THEME}),
+            )
         },
-    }
+    )
 }
 
 fn theme_delete() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/themes/{name}",
-        actor: Actor::Operator,
-        setup: Some(doomed_theme),
-        request: |_| FixtureRequest {
-            uri: format!("/themes/{DOOMED_THEME}"),
-            body: RequestBody::Empty,
-        },
-    }
+    fixture(
+        Method::DELETE,
+        "/themes/{name}",
+        Actor::Operator,
+        Some(doomed_theme),
+        |_| empty(format!("/themes/{DOOMED_THEME}")),
+    )
 }
 
 fn theme_file_put() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/themes/{name}/files/{*path}",
-        actor: Actor::Operator,
-        setup: Some(base_theme),
-        request: |_| FixtureRequest {
-            uri: format!("/themes/{BASE_THEME}/files/static/late.txt"),
-            body: RequestBody::Json(json!({"content": "late content"})),
+    fixture(
+        Method::PUT,
+        "/themes/{name}/files/{*path}",
+        Actor::Operator,
+        Some(base_theme),
+        |_| {
+            body(
+                format!("/themes/{BASE_THEME}/files/static/late.txt"),
+                json!({"content": "late content"}),
+            )
         },
-    }
+    )
 }
 
 fn theme_tokens_put() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/themes/{name}/tokens",
-        actor: Actor::Operator,
-        setup: Some(default_theme),
-        request: |_| FixtureRequest {
-            uri: "/themes/vanilla-base/tokens?scope=default".into(),
-            body: RequestBody::Json(json!({"light": {"ornament.glyph": "late"}, "dark": {}})),
+    fixture(
+        Method::PUT,
+        "/themes/{name}/tokens",
+        Actor::Operator,
+        Some(default_theme),
+        |_| {
+            body(
+                "/themes/vanilla-base/tokens?scope=default",
+                json!({"light": {"ornament.glyph": "late"}, "dark": {}}),
+            )
         },
-    }
+    )
 }
 
 fn theme_structure_put() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/themes/{name}/structure",
-        actor: Actor::Operator,
-        setup: Some(default_theme),
-        request: |_| FixtureRequest {
-            uri: "/themes/vanilla-base/structure?scope=default".into(),
-            body: RequestBody::Json(json!({"density": "compact"})),
+    fixture(
+        Method::PUT,
+        "/themes/{name}/structure",
+        Actor::Operator,
+        Some(default_theme),
+        |_| {
+            body(
+                "/themes/vanilla-base/structure?scope=default",
+                json!({"density": "compact"}),
+            )
         },
-    }
+    )
 }
 
 fn theme_background_put() -> Fixture {
-    Fixture {
-        method: Method::PUT,
-        route: "/themes/{name}/background",
-        actor: Actor::Operator,
-        setup: Some(default_theme),
-        request: |_| FixtureRequest {
-            uri: "/themes/vanilla-base/background?scope=default".into(),
-            body: RequestBody::Json(json!({"effect": "starfield"})),
+    fixture(
+        Method::PUT,
+        "/themes/{name}/background",
+        Actor::Operator,
+        Some(default_theme),
+        |_| {
+            body(
+                "/themes/vanilla-base/background?scope=default",
+                json!({"effect": "starfield"}),
+            )
         },
-    }
+    )
 }
 
-#[tokio::test]
-async fn settings_instance_patch_refuses_after_revocation() {
-    harness::check(&settings_instance_patch()).await;
+pub(super) fn all() -> Vec<Fixture> {
+    vec![
+        settings_instance_patch(),
+        settings_secret_put(),
+        settings_secret_delete(),
+        settings_user_patch(),
+        settings_space_patch(),
+        theme_create(),
+        theme_delete(),
+        theme_file_put(),
+        theme_tokens_put(),
+        theme_structure_put(),
+        theme_background_put(),
+    ]
 }
 
-#[tokio::test]
-async fn settings_secret_put_refuses_after_revocation() {
-    harness::check(&settings_secret_put()).await;
-}
-
-#[tokio::test]
-async fn settings_secret_delete_refuses_after_revocation() {
-    harness::check(&settings_secret_delete()).await;
-}
-
-#[tokio::test]
-#[ignore = "LANDED: credential k=0 body-hold, PATCH /settings/user writes user_preferences with 200 after the password change"]
-async fn settings_user_patch_refuses_after_revocation() {
-    harness::check(&settings_user_patch()).await;
-}
-
-#[tokio::test]
-async fn settings_space_patch_refuses_after_revocation() {
-    harness::check(&settings_space_patch()).await;
-}
-
-#[tokio::test]
-#[ignore = "harness: the snapshot panics reading a lock file the background build holds (os error 33)"]
-async fn theme_create_refuses_after_revocation() {
-    harness::check(&theme_create()).await;
-}
-
-#[tokio::test]
-async fn theme_delete_refuses_after_revocation() {
-    harness::check(&theme_delete()).await;
-}
-
-#[tokio::test]
-async fn theme_file_put_refuses_after_revocation() {
-    harness::check(&theme_file_put()).await;
-}
-
-#[tokio::test]
-async fn theme_tokens_put_refuses_after_revocation() {
-    harness::check(&theme_tokens_put()).await;
-}
-
-#[tokio::test]
-#[ignore = "harness: the snapshot panics reading a lock file the background build holds (os error 33)"]
-async fn theme_structure_put_refuses_after_revocation() {
-    harness::check(&theme_structure_put()).await;
-}
-
-#[tokio::test]
-#[ignore = "harness: the snapshot panics reading a lock file the background build holds (os error 33)"]
-async fn theme_background_put_refuses_after_revocation() {
-    harness::check(&theme_background_put()).await;
+refuses! {
+    settings_instance_patch_refuses_after_revocation => settings_instance_patch,
+    settings_secret_put_refuses_after_revocation => settings_secret_put,
+    settings_secret_delete_refuses_after_revocation => settings_secret_delete,
+    #[ignore = "LANDED: k=0 body-hold, PATCH /settings/user writes user_preferences with 200 after password change and logout; account delete answers 500 for the writer"]
+    settings_user_patch_refuses_after_revocation => settings_user_patch,
+    settings_space_patch_refuses_after_revocation => settings_space_patch,
+    theme_create_refuses_after_revocation => theme_create,
+    theme_delete_refuses_after_revocation => theme_delete,
+    theme_file_put_refuses_after_revocation => theme_file_put,
+    theme_tokens_put_refuses_after_revocation => theme_tokens_put,
+    theme_structure_put_refuses_after_revocation => theme_structure_put,
+    theme_background_put_refuses_after_revocation => theme_background_put,
 }
