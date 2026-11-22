@@ -6,7 +6,7 @@ use sakka_db::users::Role;
 
 /// Sign in through the real endpoints from `ip` and return the session cookie.
 /// Completes the TOTP step when the password step asks for it.
-async fn sign_in(h: &Harness, username: &str, ip: &str) -> String {
+pub(super) async fn sign_in(h: &Harness, username: &str, ip: &str) -> String {
     let reply = h
         .send(request(
             Method::POST,
