@@ -240,24 +240,14 @@ pub(super) fn all() -> Vec<Fixture> {
 refuses! {
     space_create_refuses_after_revocation => space_create,
     space_update_refuses_after_revocation => space_update,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     category_create_refuses_after_revocation => category_create,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     category_update_refuses_after_revocation => category_update,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     category_delete_refuses_after_revocation => category_delete,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     post_create_refuses_after_revocation => post_create,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     post_update_refuses_after_revocation => post_update,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     post_delete_refuses_after_revocation => post_delete,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     post_move_refuses_after_revocation => post_move,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     media_upload_refuses_after_revocation => media_upload,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     media_delete_refuses_after_revocation => media_delete,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     media_visibility_refuses_after_revocation => media_visibility,
 }

@@ -430,31 +430,18 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
 }
 
 refuses! {
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_create_refuses_after_revocation => document_create,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_save_refuses_after_revocation => document_save,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_draft_preview_refuses_after_revocation => document_draft_preview,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_restore_refuses_after_revocation => document_restore,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_schedule_refuses_after_revocation => document_schedule,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_schedule_cancel_refuses_after_revocation => document_schedule_cancel,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_first_save_refuses_after_revocation => document_first_save,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_move_refuses_after_revocation => document_move,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_publish_refuses_after_revocation => document_publish,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_unpublish_refuses_after_revocation => document_unpublish,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_discard_refuses_after_revocation => document_discard,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_remove_refuses_after_revocation => document_remove,
-    #[ignore = "OTHER: account delete of the writer answers 500 before any attack; DELETE /admin/users/{id} fails for an account that authored posts"]
     document_import_refuses_after_revocation => document_import,
 }
 
