@@ -8,7 +8,6 @@ fn token_body() -> serde_json::Value {
 }
 
 #[tokio::test]
-#[ignore = "an in-flight token creation completes after its address is blocked"]
 async fn token_creation_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let id = h.user("token-block-race", Role::User).await;
@@ -51,7 +50,6 @@ async fn token_creation_refused_from_blocked_address() {
 }
 
 #[tokio::test]
-#[ignore = "a personal token is minted after the zone was denied mid-request"]
 async fn token_creation_refused_when_wan_deny_lands_during_request() {
     let h = Harness::new().await;
     let id = h.user("token-deny-race", Role::User).await;
@@ -76,7 +74,6 @@ async fn token_creation_refused_when_wan_deny_lands_during_request() {
 
 /// A session admitted earlier, presented from a zone the policy now denies.
 #[tokio::test]
-#[ignore = "a personal token is minted from a zone the network policy denies"]
 async fn token_creation_refused_from_denied_zone() {
     let h = Harness::new().await;
     let id = h.user("token-denied-zone", Role::User).await;

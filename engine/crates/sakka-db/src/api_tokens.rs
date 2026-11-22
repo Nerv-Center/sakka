@@ -44,41 +44,6 @@ pub async fn create(
     Ok(id)
 }
 
-/// Mint a token only while the presenting session or personal user token is
-/// still active. Locking the user row serializes this check and insert with
-/// password replacement, which updates that row before revoking credentials.
-/// A request admitted before revocation cannot create a successor afterward.
-pub async fn create_if_credential_active(
-    pool: &Pool,
-    user_id: i64,
-    presenting_hash: &str,
-    name: &str,
-    new_token_hash: &str,
-    scope: &str,
-    expires_at: Option<i64>,
-) -> Result<Option<i64>> {
-    let mut tx = pool.begin().await?;
-    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
-        tx.rollback().await?;
-        return Ok(None);
-    }
-    let now = sakka_content::dates::now_seconds();
-    let id = sqlx::query_scalar::<_, i64>(crate::sq(
-        "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-    ))
-    .bind(user_id)
-    .bind(name)
-    .bind(new_token_hash)
-    .bind(scope)
-    .bind(now)
-    .bind(expires_at)
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Some(id))
-}
-
 /// Find a valid (non-expired) token by its hash.
 pub async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
     let now = sakka_content::dates::now_seconds();

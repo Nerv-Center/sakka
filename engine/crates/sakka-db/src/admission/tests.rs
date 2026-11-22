@@ -6,6 +6,7 @@ use crate::test_support::pool as test_database;
 
 mod account;
 mod session;
+mod token;
 
 pub(super) const WAN: &str = "203.0.113.9";
 pub(super) const LAN: &str = "192.168.1.9";

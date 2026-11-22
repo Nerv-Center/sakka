@@ -1,4 +1,4 @@
-//! The one place that inserts sessions and accounts.
+//! The one place that inserts sessions, accounts and API tokens.
 //!
 //! An admission rechecks, inside the transaction that inserts the row, every
 //! fact the caller established before it: the firewall verdict for the client
@@ -32,6 +32,7 @@ use crate::{Pool, WriteTransaction, firewall, invitations::InvitationRow, users:
 
 mod account;
 mod session;
+mod token;
 
 /// Setup-token sessions last at most an hour.
 pub const SETUP_TOKEN_SESSION_SECS: i64 = 3600;
@@ -109,6 +110,15 @@ impl SecondFactor {
         match self {
             Self::Totp => "totp",
             Self::SetupToken => "setup-token",
+        }
+    }
+
+    /// The factor a stored `second_factor` value names.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "totp" => Some(Self::Totp),
+            "setup-token" => Some(Self::SetupToken),
+            _ => None,
         }
     }
 }
@@ -194,8 +204,21 @@ pub enum NewAccount<'a> {
 /// What an admission creates.
 #[derive(Debug, Clone, Copy)]
 pub enum Grant<'a> {
-    Session { proof: Proof<'a>, ttl_secs: i64 },
+    Session {
+        proof: Proof<'a>,
+        ttl_secs: i64,
+    },
     Account(NewAccount<'a>),
+    /// An API token for `user_id`, minted with the active session or
+    /// personal token `presenting_hash`. The new token records that
+    /// credential's second factor.
+    Token {
+        user_id: i64,
+        presenting_hash: &'a str,
+        name: &'a str,
+        scope: &'a str,
+        expires_at: Option<i64>,
+    },
 }
 
 /// The outcome of [`admit`].
@@ -203,6 +226,7 @@ pub enum Grant<'a> {
 pub enum Admission {
     Session(AdmittedSession),
     Account(AdmittedAccount),
+    Token(AdmittedToken),
     Refused(Refusal),
 }
 
@@ -215,7 +239,9 @@ impl Admission {
         match self {
             Self::Session(session) => Ok(session),
             Self::Refused(refusal) => Err(refusal),
-            Self::Account(_) => unreachable!("a session grant admits a session"),
+            Self::Account(_) | Self::Token(_) => {
+                unreachable!("a session grant admits a session")
+            }
         }
     }
 
@@ -227,7 +253,23 @@ impl Admission {
         match self {
             Self::Account(account) => Ok(account),
             Self::Refused(refusal) => Err(refusal),
-            Self::Session(_) => unreachable!("an account grant admits an account"),
+            Self::Session(_) | Self::Token(_) => {
+                unreachable!("an account grant admits an account")
+            }
+        }
+    }
+
+    /// The admitted token, or why there is none.
+    ///
+    /// # Panics
+    /// On the outcome of a grant other than a token.
+    pub fn token(self) -> std::result::Result<AdmittedToken, Refusal> {
+        match self {
+            Self::Token(token) => Ok(token),
+            Self::Refused(refusal) => Err(refusal),
+            Self::Session(_) | Self::Account(_) => {
+                unreachable!("a token grant admits a token")
+            }
         }
     }
 }
@@ -306,6 +348,29 @@ impl AdmittedAccount {
     }
 }
 
+/// An API token row this module inserted, with the raw token.
+#[derive(Debug)]
+pub struct AdmittedToken {
+    id: i64,
+    token: String,
+    created_at: i64,
+}
+
+impl AdmittedToken {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    /// The raw token, shown once. Only its hash is stored.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn created_at(&self) -> i64 {
+        self.created_at
+    }
+}
+
 /// Every check passed; the transaction holds the locks the checks took.
 /// The fields are private, so only this module's insert functions use it.
 struct Cleared {
@@ -316,6 +381,7 @@ struct Cleared {
 enum ClearedGrant {
     Session(session::ClearedSession),
     Account(account::ClearedAccount),
+    Token(token::ClearedToken),
 }
 
 /// Run every check for `grant` and create it in the same transaction.
@@ -333,6 +399,7 @@ pub async fn admit(
     let admission = match grant {
         ClearedGrant::Session(session) => Admission::Session(session.insert(&mut tx).await?),
         ClearedGrant::Account(account) => Admission::Account(account.insert(&mut tx).await?),
+        ClearedGrant::Token(token) => Admission::Token(token.insert(&mut tx).await?),
     };
     tx.commit().await?;
     Ok(admission)
@@ -370,6 +437,24 @@ async fn clear(
         Grant::Account(new_account) => account::clear(&mut tx, fw, origin, new_account)
             .await?
             .map(ClearedGrant::Account),
+        Grant::Token {
+            user_id,
+            presenting_hash,
+            name,
+            scope,
+            expires_at,
+        } => {
+            let request = token::Request {
+                user_id,
+                presenting_hash,
+                name,
+                scope,
+                expires_at,
+            };
+            token::clear(&mut tx, fw, origin, request)
+                .await?
+                .map(ClearedGrant::Token)
+        }
     };
     Ok(match cleared {
         Ok(grant) => Ok(Cleared { tx, grant }),
