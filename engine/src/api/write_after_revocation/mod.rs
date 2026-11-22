@@ -14,7 +14,11 @@
 //! authority. None sits inside a held write transaction or write queue.
 
 mod check_points;
+mod coverage;
 mod fixtures;
+mod fixtures_access;
+mod fixtures_operations;
+mod fixtures_pages;
 mod harness;
 mod snapshot;
 mod world;

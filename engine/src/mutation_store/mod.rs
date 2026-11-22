@@ -4,6 +4,8 @@
 mod actions;
 mod cleanup;
 mod gate;
+#[cfg(test)]
+pub(crate) use gate::observe as gate_observe;
 pub(crate) use gate::{ReadGate, WriteGate};
 mod journal;
 mod manifest;

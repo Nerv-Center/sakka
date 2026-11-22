@@ -11,6 +11,8 @@ use std::time::Duration;
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 pub(crate) struct WriteGate {
+    #[cfg(test)]
+    _counted: observe::Counted,
     // Close the OS lock before releasing the local queue to its next owner.
     _file: File,
     _local: OwnedRwLockWriteGuard<()>,
@@ -18,6 +20,8 @@ pub(crate) struct WriteGate {
 }
 
 pub(crate) struct ReadGate {
+    #[cfg(test)]
+    _counted: observe::Counted,
     _file: File,
     _local: OwnedRwLockReadGuard<()>,
     project: PathBuf,
@@ -88,6 +92,8 @@ async fn wait(mut file: File, exclusive: bool) -> Result<File> {
 
 pub(crate) async fn exclusive(path: &Path) -> Result<WriteGate> {
     let project = project(path).await?;
+    #[cfg(test)]
+    let waiting = observe::Counted::exclusive_waiting(&project);
     let local = queue(&project).write_owned().await;
     let file = wait(open(&project).await?, true).await?;
     // Initialization keeps the OS owner in its blocking task even if its
@@ -100,7 +106,11 @@ pub(crate) async fn exclusive(path: &Path) -> Result<WriteGate> {
         }
     })
     .await??;
+    #[cfg(test)]
+    drop(waiting);
     Ok(WriteGate {
+        #[cfg(test)]
+        _counted: observe::Counted::exclusive_held(&project),
         _file: file,
         _local: local,
         project,
@@ -112,11 +122,15 @@ pub(crate) async fn shared(path: &Path) -> Result<ReadGate> {
     let local = queue(&project).read_owned().await;
     let file = wait(open(&project).await?, false).await?;
     Ok(ReadGate {
+        #[cfg(test)]
+        _counted: observe::Counted::shared_held(&project),
         _file: file,
         _local: local,
         project,
     })
 }
 
+#[cfg(test)]
+pub(crate) mod observe;
 #[cfg(test)]
 mod tests;
