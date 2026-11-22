@@ -72,7 +72,6 @@ async fn totp_session_refused_when_admin_wan_deny_lands_after_policy_check() {
 }
 
 #[tokio::test]
-#[ignore = "an in-flight TOTP step creates a session after its address is blocked"]
 async fn totp_session_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let (id, mfa) = challenged(&h, "totp-block-race", Role::User, WAN).await;

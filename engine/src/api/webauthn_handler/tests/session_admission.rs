@@ -41,8 +41,13 @@ async fn held_verified_passkey_cannot_issue_session_after_wan_deny() {
     let held_state = state.clone();
     let held_user = user.clone();
     let request = tokio::spawn(async move {
-        finish_verified_passkey_login(&held_state, &held_user, "aabbccdd", Some("203.0.113.71"))
-            .await
+        finish_verified_passkey_login(
+            &held_state,
+            &held_user,
+            "aabbccdd",
+            crate::api::origin_from("203.0.113.71").0,
+        )
+        .await
     });
     tokio::time::timeout(Duration::from_secs(5), started)
         .await
@@ -71,7 +76,13 @@ async fn held_verified_passkey_cannot_issue_session_after_key_deletion() {
     let held_state = state.clone();
     let held_user = user.clone();
     let request = tokio::spawn(async move {
-        finish_verified_passkey_login(&held_state, &held_user, "aabbccdd", Some("127.0.0.1")).await
+        finish_verified_passkey_login(
+            &held_state,
+            &held_user,
+            "aabbccdd",
+            crate::api::origin_from("127.0.0.1").0,
+        )
+        .await
     });
     tokio::time::timeout(Duration::from_secs(5), started)
         .await

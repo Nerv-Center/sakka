@@ -222,7 +222,7 @@ async fn register_user(state: Arc<AppState>, username: &str, password: &str) -> 
     // calls go through the registration_open path (also fine with loopback).
     let resp = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: username.to_string(),
             password: password.to_string(),
@@ -246,7 +246,7 @@ async fn test_login_success() {
 
     let resp = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(LoginRequest {
             username: "alice".to_string(),
             password: "hunter2hunter2".to_string(),
@@ -270,7 +270,7 @@ async fn test_login_wrong_password() {
 
     let err = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(LoginRequest {
             username: "bob".to_string(),
             password: "wrongpassword".to_string(),
@@ -288,7 +288,7 @@ async fn test_login_nonexistent_user() {
 
     let err = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(LoginRequest {
             username: "nobody".to_string(),
             password: "somepassword".to_string(),
@@ -313,7 +313,7 @@ async fn test_login_totp_user_returns_202() {
 
     let resp = login(
         State(state.clone()),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(LoginRequest {
             username: "mfauser".to_string(),
             password: "hunter2hunter2".to_string(),
@@ -383,7 +383,7 @@ async fn test_register_bootstrap_first_user_becomes_admin() {
 
     let resp = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "first_admin".to_string(),
             password: "password12345".to_string(),
@@ -406,7 +406,7 @@ async fn test_register_bootstrap_rejects_non_localhost() {
     // No users yet — bootstrap mode. Non-loopback IP must be rejected.
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+        crate::api::origin_from("203.0.113.5"),
         Json(RegisterRequest {
             username: "remote_attacker".to_string(),
             password: "password12345".to_string(),
@@ -428,7 +428,7 @@ async fn test_register_bootstrap_requires_setup_token_in_production() {
 
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "first_admin".to_string(),
             password: "password12345".to_string(),
@@ -450,7 +450,7 @@ async fn test_register_bootstrap_accepts_valid_setup_token_remotely() {
 
     let resp = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+        crate::api::origin_from("203.0.113.5"),
         Json(RegisterRequest {
             username: "token_admin".to_string(),
             password: "password12345".to_string(),
@@ -481,7 +481,7 @@ async fn concurrent_bootstrap_requests_create_only_one_admin() {
     let request = |state: Arc<AppState>, username: &str| {
         register(
             State(state),
-            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+            crate::api::origin_from("203.0.113.5"),
             Json(RegisterRequest {
                 username: username.to_string(),
                 password: "password12345".to_string(),
@@ -592,7 +592,7 @@ async fn test_register_when_open() {
 
     let resp = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "newuser".to_string(),
             password: "password12345".to_string(),
@@ -619,7 +619,7 @@ async fn test_register_when_closed_no_invitation() {
 
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "hacker".to_string(),
             password: "password12345".to_string(),
@@ -670,7 +670,7 @@ async fn test_register_with_valid_invitation() {
 
     let resp = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "invited".to_string(),
             password: "password12345".to_string(),
@@ -701,7 +701,7 @@ async fn test_register_duplicate_username() {
 
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "taken".to_string(),
             password: "anotherpassword".to_string(),
@@ -751,7 +751,7 @@ async fn test_register_password_too_short() {
 
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "newuser".to_string(),
             password: "short".to_string(),
@@ -773,7 +773,7 @@ async fn test_register_username_too_short() {
     let state = make_state(tmp.path()).await;
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "ab".to_string(),
             password: "password12345".to_string(),
@@ -793,7 +793,7 @@ async fn test_register_username_too_long() {
     let state = make_state(tmp.path()).await;
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "a".repeat(65),
             password: "password12345".to_string(),
@@ -815,7 +815,7 @@ async fn test_register_username_invalid_chars() {
     for bad in &["us er", "us@er", "us/er", "аdmin", "us\0er"] {
         let err = register(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            crate::api::origin_from("127.0.0.1"),
             Json(RegisterRequest {
                 username: bad.to_string(),
                 password: "password12345".to_string(),
@@ -841,7 +841,7 @@ async fn test_register_password_too_long() {
     // 257 chars — one over the 256-char limit.
     let err = register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "newuser".to_string(),
             password: "p".repeat(257),
@@ -905,7 +905,7 @@ async fn test_mac_denies_wan_admin() {
 
     let err = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "admin".to_string(),
             password: "password12345".to_string(),
@@ -943,7 +943,7 @@ async fn test_mac_requires_mfa_not_enrolled() {
 
     let err = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "admin".to_string(),
             password: "password12345".to_string(),
@@ -963,7 +963,7 @@ async fn test_mac_default_allows_localhost() {
 
     let resp = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(LoginRequest {
             username: "admin".to_string(),
             password: "password12345".to_string(),
@@ -982,7 +982,7 @@ async fn test_mac_default_blocks_admin_wan_without_mfa() {
 
     let err = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "admin".to_string(),
             password: "password12345".to_string(),
@@ -1008,7 +1008,7 @@ async fn test_mac_admin_wan_with_mfa_gets_202() {
 
     let resp = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "admin".to_string(),
             password: "password12345".to_string(),
@@ -1049,7 +1049,7 @@ async fn test_mac_admin_wan_exempt_is_floored_to_required() {
 
     let err = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "admin".to_string(),
             password: "password12345".to_string(),
@@ -1073,7 +1073,7 @@ async fn test_mac_non_admin_wan_no_mfa_allowed() {
 
     let resp = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "writer".to_string(),
             password: "password12345".to_string(),
@@ -1114,7 +1114,7 @@ async fn security_login_sets_session_cookie() {
 
     let resp = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(LoginRequest {
             username: "cookie_user".to_string(),
             password: "password12345".to_string(),
@@ -1229,7 +1229,7 @@ async fn register_with_invite(
 ) -> Result<axum::response::Response, ApiError> {
     register(
         State(state),
-        Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: username.to_string(),
             password: "password12345".to_string(),

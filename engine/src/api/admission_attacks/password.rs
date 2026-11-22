@@ -47,7 +47,6 @@ async fn password_session_refused_when_mfa_requirement_lands_after_policy_check(
 }
 
 #[tokio::test]
-#[ignore = "an in-flight password sign-in creates a session after its address is blocked"]
 async fn password_session_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let id = h.user("pw-block-race", Role::User).await;

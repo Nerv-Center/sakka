@@ -13,10 +13,11 @@ use super::*;
 /// - A valid invitation token is provided
 pub async fn register(
     State(state): State<Arc<AppState>>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     Json(body): Json<RegisterRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
+    let ip = origin.client().map(|ip| ip.to_string());
 
     // --- Bootstrap: allow first user regardless of registration settings ---
     let user_count = sakka_db::users::count(pool).await.unwrap_or(0);
@@ -298,43 +299,41 @@ pub async fn register(
     credential_race_tests::pause("register", username).await;
 
     // --- Create session ---
-    let token = generate_token();
-    let admission = sakka_db::sessions::create_if_credentials_current(
+    let proof = if setup_token_verified {
+        sakka_db::admission::Proof::SetupToken {
+            user_id,
+            password_hash: &password_hash,
+            role: role_enum.as_str(),
+        }
+    } else {
+        sakka_db::admission::Proof::Password {
+            user_id,
+            password_hash: &password_hash,
+            role: role_enum.as_str(),
+        }
+    };
+    let admission = sakka_db::admission::admit(
         pool,
-        &token,
-        user_id,
-        &password_hash,
-        role_enum.as_str(),
-        classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
-        if setup_token_verified {
-            sakka_db::sessions::SessionSecondFactor::VerifiedSetupToken
-        } else {
-            sakka_db::sessions::SessionSecondFactor::None
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof,
+            ttl_secs: SESSION_TTL_SECS,
         },
-        SESSION_TTL_SECS,
     )
     .await?;
-    match admission {
-        sakka_db::sessions::CredentialSessionOutcome::Created => {}
-        sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "Credentials changed; sign in again.".into(),
-            ));
-        }
-        sakka_db::sessions::CredentialSessionOutcome::ZoneDenied => {
+    let session = match admission.session() {
+        Ok(session) => session,
+        Err(sakka_db::admission::Refusal::ZoneDenied) => {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
                 "registration from this network zone is not allowed".into(),
             ));
         }
-        sakka_db::sessions::CredentialSessionOutcome::MfaRequired => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone; sign in again.".into(),
-            ));
+        Err(refusal) => {
+            return Err(sign_in_refusal(refusal));
         }
-    }
+    };
 
     // Fire-and-forget audit event: new user created
     let pool_clone = state.pool.clone();
@@ -352,11 +351,11 @@ pub async fn register(
         .await;
     });
 
-    let cookie = session_cookie(&token, state.is_https);
+    let cookie = session_cookie(&session, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(AuthResponse {
-            token,
+            token: session.token().to_owned(),
             user: UserInfo {
                 id: user_id,
                 username: username.to_string(),

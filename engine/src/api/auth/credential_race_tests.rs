@@ -129,7 +129,7 @@ async fn credential_race_registration_cannot_mint_a_session_after_reset() {
     let registration = tokio::spawn(async move {
         register(
             State(registering_state),
-            Extension(ClientIp(Some("127.0.0.1".into()))),
+            crate::api::origin_from("127.0.0.1"),
             Json(RegisterRequest {
                 username: "raced-registration".into(),
                 password: "old-credential123".into(),
@@ -164,7 +164,7 @@ async fn credential_role_promotion_revokes_preexisting_login_session() {
     let (_tmp, state, id) = fixture("existing-promoted-login").await;
     let response = login(
         State(state.clone()),
-        Extension(ClientIp(Some("8.8.8.8".into()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: "existing-promoted-login".into(),
             password: "old-credential123".into(),
@@ -208,7 +208,7 @@ async fn credential_race_old_password_login_cannot_mint_a_session_after_reset() 
     let logging_in = tokio::spawn(async move {
         login(
             State(login_state),
-            Extension(ClientIp(Some("127.0.0.1".into()))),
+            crate::api::origin_from("127.0.0.1"),
             Json(LoginRequest {
                 username: "raced-login".into(),
                 password: "old-credential123".into(),
@@ -285,7 +285,7 @@ async fn pending_mfa(
         .unwrap();
     let response = login(
         State(state),
-        Extension(ClientIp(Some("8.8.8.8".into()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(LoginRequest {
             username: username.into(),
             password: "old-credential123".into(),
@@ -321,7 +321,7 @@ async fn credential_race_pending_mfa_from_old_password_cannot_survive_reset() {
     reset(state.clone(), id).await;
     let result = crate::api::totp_handler::verify(
         State(state),
-        Extension(ClientIp(Some("8.8.8.8".into()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(proof),
     )
     .await;
@@ -340,7 +340,7 @@ async fn credential_race_redeemed_mfa_cannot_mint_a_session_after_reset() {
     let verification = tokio::spawn(async move {
         crate::api::totp_handler::verify(
             State(verifying_state),
-            Extension(ClientIp(Some("8.8.8.8".into()))),
+            crate::api::origin_from("8.8.8.8"),
             Json(proof),
         )
         .await
@@ -366,7 +366,7 @@ async fn credential_race_control_unchanged_mfa_credentials_issue_a_session() {
     let proof = pending_mfa(state.clone(), id, "mfa-control", 0x69).await;
     let response = crate::api::totp_handler::verify(
         State(state.clone()),
-        Extension(ClientIp(Some("8.8.8.8".into()))),
+        crate::api::origin_from("8.8.8.8"),
         Json(proof),
     )
     .await
@@ -392,7 +392,7 @@ async fn credential_race_login_cannot_use_role_policy_from_before_promotion() {
     let logging_in = tokio::spawn(async move {
         login(
             State(login_state),
-            Extension(ClientIp(Some("8.8.8.8".into()))),
+            crate::api::origin_from("8.8.8.8"),
             Json(LoginRequest {
                 username: "raced-role".into(),
                 password: "old-credential123".into(),

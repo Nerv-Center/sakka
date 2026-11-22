@@ -45,7 +45,7 @@ async fn invalid_mac_policy_cannot_authorize_a_password_login() {
     let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
     let result = login(
         State(state),
-        Extension(crate::api::ClientIp(Some("203.0.113.77".into()))),
+        crate::api::origin_from("203.0.113.77"),
         Json(LoginRequest {
             username: "ctf-mac-denied-user".into(),
             password: "Synthetic-Password-8317!".into(),

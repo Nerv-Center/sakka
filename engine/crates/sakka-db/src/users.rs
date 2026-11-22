@@ -10,7 +10,8 @@ pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authori
 pub use profile::update_profile_with_credential;
 pub use registration::{RegistrationAdmission, create_if_registration_open};
 pub(crate) use registration::{
-    registration_open_in, registration_policy_row_in, role_mac_decision_in,
+    admission_policy_shared_in, registration_open_in, registration_policy_row_in,
+    role_mac_decision_in,
 };
 
 #[derive(Debug, Clone, sqlx::FromRow)]

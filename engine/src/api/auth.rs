@@ -53,15 +53,32 @@ pub(super) fn session_cookie_name(is_https: bool) -> &'static str {
     }
 }
 
-/// Build a `Set-Cookie` header value for session authentication.
-pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
+/// Build the `Set-Cookie` header value for an admitted session. Only
+/// [`sakka_db::admission`] produces an [`AdmittedSession`], so every session
+/// cookie names a row that passed admission.
+///
+/// [`AdmittedSession`]: sakka_db::admission::AdmittedSession
+pub(crate) fn session_cookie(
+    session: &sakka_db::admission::AdmittedSession,
+    is_https: bool,
+) -> String {
+    format_session_cookie(session.token(), is_https, session.ttl_secs())
+}
+
+fn format_session_cookie(token: &str, is_https: bool, ttl_secs: i64) -> String {
     kiban::credentials::format_session_cookie(
         session_cookie_name(is_https),
         token,
         is_https,
-        SESSION_TTL_SECS,
+        ttl_secs,
     )
     .expect("generated session token and configured cookie name are valid")
+}
+
+/// The cookie text for an arbitrary token, for tests of the cookie format.
+#[cfg(test)]
+pub(crate) fn session_cookie_text(token: &str, is_https: bool) -> String {
+    format_session_cookie(token, is_https, SESSION_TTL_SECS)
 }
 
 fn clear_session_cookie(is_https: bool) -> String {
@@ -191,9 +208,10 @@ async fn enforce_mac(
 /// "user not found" and "wrong password" to prevent user enumeration.
 pub async fn login(
     State(state): State<Arc<AppState>>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     Json(body): Json<LoginRequest>,
 ) -> Result<axum::response::Response, ApiError> {
+    let ip = origin.client().map(|ip| ip.to_string());
     // Registration caps usernames at 64 bytes. Reject impossible identities
     // before a failed login can retain them in the backoff map or audit log.
     validate_username(&body.username)?;
@@ -281,15 +299,7 @@ pub async fn login(
         }
         _ if has_totp => {
             // MFA enrolled and not exempt — require TOTP verification.
-            let mfa_token = issue_mfa_challenge(&state, user.id, user.password_hash.clone()).await;
-            return Ok((
-                StatusCode::ACCEPTED,
-                Json(LoginResult::MfaRequired(MfaRequiredResponse {
-                    needs_totp: true,
-                    mfa_token,
-                })),
-            )
-                .into_response());
+            return Ok(totp_challenge(&state, &user).await);
         }
         _ => {
             // No MFA enrolled, not required — proceed to session creation.
@@ -299,39 +309,34 @@ pub async fn login(
     #[cfg(test)]
     credential_race_tests::pause("login-session", &user.username).await;
 
-    let token = generate_token();
-    let admission = sakka_db::sessions::create_if_credentials_current(
+    let admission = sakka_db::admission::admit(
         &state.pool,
-        &token,
-        user.id,
-        &user.password_hash,
-        &user.role,
-        classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
-        sakka_db::sessions::SessionSecondFactor::None,
-        SESSION_TTL_SECS,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof: sakka_db::admission::Proof::Password {
+                user_id: user.id,
+                password_hash: &user.password_hash,
+                role: &user.role,
+            },
+            ttl_secs: SESSION_TTL_SECS,
+        },
     )
     .await?;
-    match admission {
-        sakka_db::sessions::CredentialSessionOutcome::Created => {}
-        sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "Credentials changed; sign in again.".into(),
-            ));
+    let session = match admission.session() {
+        Ok(session) => session,
+        Err(refusal) => {
+            return match refusal {
+                // An authenticator enrolled after the check above.
+                sakka_db::admission::Refusal::MfaRequired
+                    if sakka_db::totp::has_totp(&state.pool, user.id).await? =>
+                {
+                    Ok(totp_challenge(&state, &user).await)
+                }
+                refusal => Err(sign_in_refusal(refusal)),
+            };
         }
-        sakka_db::sessions::CredentialSessionOutcome::ZoneDenied => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "login from this network zone is not allowed for this account".into(),
-            ));
-        }
-        sakka_db::sessions::CredentialSessionOutcome::MfaRequired => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone; sign in again.".into(),
-            ));
-        }
-    }
+    };
 
     // Fire-and-forget audit event: successful login
     let pool = state.pool.clone();
@@ -349,12 +354,64 @@ pub async fn login(
         .await;
     });
 
-    let cookie = session_cookie(&token, state.is_https);
+    let cookie = session_cookie(&session, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
-        Json(LoginResult::Success(build_auth_response(token, &user))),
+        Json(LoginResult::Success(build_auth_response(
+            session.token().to_owned(),
+            &user,
+        ))),
     )
         .into_response())
+}
+
+/// Answer a verified password with a TOTP challenge.
+async fn totp_challenge(
+    state: &AppState,
+    user: &sakka_db::users::UserRow,
+) -> axum::response::Response {
+    let mfa_token = issue_mfa_challenge(
+        state,
+        user.id,
+        user.password_hash.clone(),
+        sakka_db::admission::FirstFactor::Password,
+    )
+    .await;
+    (
+        StatusCode::ACCEPTED,
+        Json(LoginResult::MfaRequired(MfaRequiredResponse {
+            needs_totp: true,
+            mfa_token,
+        })),
+    )
+        .into_response()
+}
+
+/// The response for a sign-in the admission refused.
+pub(crate) fn sign_in_refusal(refusal: sakka_db::admission::Refusal) -> ApiError {
+    use sakka_db::admission::Refusal;
+    match refusal {
+        Refusal::Blocked => ApiError(StatusCode::FORBIDDEN, "blocked by firewall".into()),
+        Refusal::ZoneDenied => ApiError(
+            StatusCode::FORBIDDEN,
+            "login from this network zone is not allowed for this account".into(),
+        ),
+        Refusal::MfaRequired => ApiError(
+            StatusCode::FORBIDDEN,
+            "MFA is required for this network zone; sign in again.".into(),
+        ),
+        Refusal::CredentialsChanged => ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credentials changed; sign in again.".into(),
+        ),
+        Refusal::FactorRemoved => ApiError(
+            StatusCode::UNAUTHORIZED,
+            "The sign-in method was removed; sign in again.".into(),
+        ),
+        Refusal::CodeReplayed => {
+            ApiError(StatusCode::UNAUTHORIZED, "TOTP code already used".into())
+        }
+    }
 }
 
 /// `POST /auth/logout`

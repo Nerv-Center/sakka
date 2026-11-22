@@ -3,6 +3,7 @@
 use super::*;
 use axum::body::Body;
 use axum::http::Request;
+use sakka_auth::mac::MfaRequirement;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -88,8 +89,13 @@ async fn passkey_admin_nonlocal_mfa_floor_blocks_unenrolled_accounts() {
             .await
             .unwrap();
         for ip in ["10.0.0.20", "203.0.113.20"] {
-            let result =
-                finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some(ip)).await;
+            let result = finish_verified_passkey_login(
+                &state,
+                &user,
+                POLICY_CREDENTIAL_ID,
+                crate::api::origin_from(ip).0,
+            )
+            .await;
             assert!(
                 matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))),
                 "admin with {mfa:?} at {ip} must not receive a session without MFA enrollment"
@@ -106,10 +112,14 @@ async fn passkey_admin_nonlocal_mfa_floor_challenges_enrolled_accounts() {
     sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP")
         .await
         .unwrap();
-    let response =
-        finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some("203.0.113.20"))
-            .await
-            .unwrap();
+    let response = finish_verified_passkey_login(
+        &state,
+        &user,
+        POLICY_CREDENTIAL_ID,
+        crate::api::origin_from("203.0.113.20").0,
+    )
+    .await
+    .unwrap();
     assert!(response.headers().get(header::SET_COOKIE).is_none());
     let body = axum::body::to_bytes(response.into_body(), 8192)
         .await
@@ -129,9 +139,14 @@ async fn passkey_local_admin_and_regular_user_keep_configured_access() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let user = policy_user(&state, role).await;
-        let response = finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some(ip))
-            .await
-            .unwrap();
+        let response = finish_verified_passkey_login(
+            &state,
+            &user,
+            POLICY_CREDENTIAL_ID,
+            crate::api::origin_from(ip).0,
+        )
+        .await
+        .unwrap();
         assert!(response.headers().get(header::SET_COOKIE).is_some());
     }
 }
@@ -144,9 +159,13 @@ async fn invalid_mac_policy_cannot_issue_a_passkey_session() {
     sakka_db::settings::set(&state.pool, sakka_db::settings::MAC_CONFIG, "{")
         .await
         .unwrap();
-    let result =
-        finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some("203.0.113.20"))
-            .await;
+    let result = finish_verified_passkey_login(
+        &state,
+        &user,
+        POLICY_CREDENTIAL_ID,
+        crate::api::origin_from("203.0.113.20").0,
+    )
+    .await;
     assert!(matches!(
         result,
         Err(ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, _))
@@ -174,9 +193,13 @@ async fn passkey_blocked_zone_still_denies_an_enrolled_admin() {
     sakka_db::mac::save_config(&state.pool, &config)
         .await
         .unwrap();
-    let result =
-        finish_verified_passkey_login(&state, &user, POLICY_CREDENTIAL_ID, Some("203.0.113.20"))
-            .await;
+    let result = finish_verified_passkey_login(
+        &state,
+        &user,
+        POLICY_CREDENTIAL_ID,
+        crate::api::origin_from("203.0.113.20").0,
+    )
+    .await;
     assert!(matches!(
         result,
         Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))
@@ -439,7 +462,7 @@ async fn test_authenticate_finish_invalid_state_id() {
 
     let err = authenticate_finish(
         State(state),
-        Extension(crate::api::ClientIp(None)),
+        crate::api::origin_unknown(),
         Json(AuthenticateFinishPayload {
             state_id: "no-such-state".to_string(),
             credential: dummy_auth_cred(),

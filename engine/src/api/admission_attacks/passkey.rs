@@ -173,7 +173,6 @@ async fn passkey_session_refused_when_mfa_requirement_lands_after_policy_check()
 }
 
 #[tokio::test]
-#[ignore = "an in-flight passkey sign-in creates a session after its address is blocked"]
 async fn passkey_session_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let id = passkey_user(&h, "pk-block-race", Role::User).await;

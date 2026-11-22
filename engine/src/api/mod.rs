@@ -22,6 +22,8 @@ pub(crate) use network_boundary::apply_global_limits;
 use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 #[cfg(test)]
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
+#[cfg(test)]
+pub(crate) use network_boundary::{origin_from, origin_unknown};
 use request_auth::unauthorized_response;
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
 pub(crate) use request_policy::require_admin;

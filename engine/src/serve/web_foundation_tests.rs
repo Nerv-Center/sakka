@@ -197,7 +197,7 @@ fn handler_csp_is_preserved_on_outer_response() {
 
 #[test]
 fn browser_session_cookie_keeps_host_isolation_and_flags() {
-    let secure = auth::session_cookie("test-token", true);
+    let secure = auth::session_cookie_text("test-token", true);
     assert!(secure.starts_with("__Host-sakka_session="));
     for attribute in [
         "HttpOnly",
@@ -212,7 +212,7 @@ fn browser_session_cookie_keeps_host_isolation_and_flags() {
         );
     }
     assert!(!secure.contains("Domain="));
-    let local = auth::session_cookie("test-token", false);
+    let local = auth::session_cookie_text("test-token", false);
     assert!(local.starts_with("sakka_session="));
     assert!(!local.contains("Secure"));
 }

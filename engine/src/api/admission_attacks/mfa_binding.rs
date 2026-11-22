@@ -6,7 +6,6 @@ use super::*;
 use sakka_db::users::Role;
 
 #[tokio::test]
-#[ignore = "the TOTP step creates a session after its passkey first factor was deleted"]
 async fn totp_step_refused_after_its_passkey_first_factor_is_removed() {
     let h = Harness::new().await;
     let id = h.user("pk-totp-admin", Role::Admin).await;

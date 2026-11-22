@@ -611,7 +611,7 @@ mod tests {
             .unwrap();
         let response = crate::api::auth::register(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("8.8.8.8".into()))),
+            crate::api::origin_from("8.8.8.8"),
             Json(crate::api::auth::RegisterRequest {
                 username: "wan-user".into(),
                 password: "registration-password123".into(),
@@ -730,7 +730,7 @@ mod tests {
 
         let result = crate::api::auth::register(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("8.8.8.8".into()))),
+            crate::api::origin_from("8.8.8.8"),
             Json(crate::api::auth::RegisterRequest {
                 username: "invited-admin".into(),
                 password: "registration-password123".into(),

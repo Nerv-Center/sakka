@@ -222,7 +222,6 @@ async fn oidc_session_network_policy_change_waits_for_in_flight_callback() {
 }
 
 #[tokio::test]
-#[ignore = "an in-flight OIDC callback creates a session after its address is blocked"]
 async fn oidc_session_refused_when_address_block_lands_during_callback() {
     let (h, provider) = oidc_harness("oidc-block-race").await;
     let id = linked(&h, "oidc-block-race").await;
@@ -300,7 +299,6 @@ async fn oidc_session_refused_for_admin_without_mfa_outside_localhost() {
 /// The callback admits the session; the policy then denies the zone before
 /// the browser redeems its exchange code.
 #[tokio::test]
-#[ignore = "the OIDC exchange sets the session cookie after the zone was denied"]
 async fn oidc_exchange_sets_no_cookie_after_zone_denied_since_callback() {
     let (h, provider) = oidc_harness("oidc-exchange-deny").await;
     linked(&h, "oidc-exchange-deny").await;

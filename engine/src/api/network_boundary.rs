@@ -77,6 +77,9 @@ pub(super) async fn check(
     } else {
         Some(ip.to_string())
     }));
+    // Credential admission repeats the firewall decision inside its own
+    // transaction and needs the same exemption this boundary grants.
+    extensions.insert(sakka_db::admission::Origin::network(peer, ip));
     // Genuinely-local admin traffic bypasses firewall + reputation. See
     // `is_local_bypass` for why both the peer and the resolved IP must be loopback.
     if is_local_bypass(peer, ip) {
@@ -181,6 +184,24 @@ fn firewall_unavailable_response() -> axum::response::Response {
         serde_json::json!({ "error": "firewall unavailable" }).to_string(),
     )
         .into_response()
+}
+
+/// The origin of a direct connection from `ip`, for tests that call
+/// admitting handlers without the network boundary.
+#[cfg(test)]
+pub(crate) fn origin_from(ip: &str) -> axum::Extension<sakka_db::admission::Origin> {
+    let ip: std::net::IpAddr = ip.parse().expect("test address parses");
+    axum::Extension(sakka_db::admission::Origin::network(ip, ip))
+}
+
+/// The origin of a request without a known client address.
+#[cfg(test)]
+pub(crate) fn origin_unknown() -> axum::Extension<sakka_db::admission::Origin> {
+    let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+    axum::Extension(sakka_db::admission::Origin::network(
+        unspecified,
+        unspecified,
+    ))
 }
 
 #[cfg(test)]
