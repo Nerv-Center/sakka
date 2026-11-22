@@ -15,6 +15,7 @@
 
 mod check_points;
 mod fixtures;
+mod fixtures_protected_a;
 mod harness;
 mod snapshot;
 mod world;
