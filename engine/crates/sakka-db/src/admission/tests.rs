@@ -6,6 +6,7 @@ use crate::test_support::pool as test_database;
 
 mod access;
 mod account;
+mod inserts;
 mod session;
 mod token;
 

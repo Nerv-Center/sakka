@@ -5,7 +5,7 @@ use crate::api::auth::credential_race_tests::install;
 use sakka_db::users::Role;
 
 #[tokio::test]
-async fn password_session_refused_when_wan_deny_lands_after_policy_check() {
+pub(super) async fn password_session_refused_when_wan_deny_lands_after_policy_check() {
     let h = Harness::new().await;
     let id = h.user("pw-deny-race", Role::User).await;
     let (started, resume) = install("login-session", "pw-deny-race");
@@ -47,7 +47,7 @@ async fn password_session_refused_when_mfa_requirement_lands_after_policy_check(
 }
 
 #[tokio::test]
-async fn password_session_refused_when_address_block_lands_during_request() {
+pub(super) async fn password_session_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let id = h.user("pw-block-race", Role::User).await;
     let held = HeldRequest::new(

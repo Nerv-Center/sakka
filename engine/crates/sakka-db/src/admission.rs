@@ -19,6 +19,63 @@
 //! private fields, so code outside this crate holds one only from [`admit`].
 //!
 //! It does not check IP reputation, which stays at the network boundary.
+//!
+//! Code outside this crate cannot make an admitted session itself:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::admission::AdmittedSession {
+//!     token: String::new(),
+//!     user_id: 1,
+//!     ttl_secs: 3600,
+//! };
+//! ```
+//!
+//! The checked inserts this module replaced are gone:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::sessions::create_if_credentials_current;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::sessions::create_with_totp_if_current;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::sessions::create_if_passkey_current;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::users::create_first_admin;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::users::create_if_registration_open;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::oidc::create_if_registration_open;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::invitations::claim_and_create_user;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::api_tokens::create_if_credential_active;
+//! ```
+//!
+//! A request reads a personal token only through [`access`]:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::api_tokens::find_by_hash;
+//! ```
+//!
+//! ```no_run
+//! # async fn check(pool: &sakka_db::Pool, origin: sakka_db::admission::Origin) {
+//! let presented = sakka_db::admission::Presented::PersonalToken("token");
+//! let _ = sakka_db::admission::access(pool, origin, presented).await;
+//! # }
+//! ```
 
 use std::net::IpAddr;
 
@@ -165,6 +222,43 @@ pub enum Proof<'a> {
         password_hash: &'a str,
         role: &'a str,
     },
+}
+
+/// The kinds of [`Proof`], so tests can name an attack for each one.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProofKind {
+    Password,
+    Passkey,
+    Oidc,
+    Totp,
+    SetupToken,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl ProofKind {
+    /// Every kind, in declaration order.
+    pub const ALL: [ProofKind; 5] = [
+        Self::Password,
+        Self::Passkey,
+        Self::Oidc,
+        Self::Totp,
+        Self::SetupToken,
+    ];
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Proof<'_> {
+    /// This proof's kind. A new proof variant needs a new kind here.
+    pub fn kind(&self) -> ProofKind {
+        match self {
+            Self::Password { .. } => ProofKind::Password,
+            Self::Passkey { .. } => ProofKind::Passkey,
+            Self::Oidc { .. } => ProofKind::Oidc,
+            Self::Totp { .. } => ProofKind::Totp,
+            Self::SetupToken { .. } => ProofKind::SetupToken,
+        }
+    }
 }
 
 /// An account to create, with the authority that allows it. Each password

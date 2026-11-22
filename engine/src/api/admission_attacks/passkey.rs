@@ -141,7 +141,7 @@ async fn passkey_sign_in_from_wan_creates_a_session_when_policy_allows() {
 }
 
 #[tokio::test]
-async fn passkey_session_refused_when_wan_deny_lands_after_policy_check() {
+pub(super) async fn passkey_session_refused_when_wan_deny_lands_after_policy_check() {
     let h = Harness::new().await;
     let id = passkey_user(&h, "pk-deny-race", Role::User).await;
     let body = signed_assertion(&h, WAN, id).await;
@@ -173,7 +173,7 @@ async fn passkey_session_refused_when_mfa_requirement_lands_after_policy_check()
 }
 
 #[tokio::test]
-async fn passkey_session_refused_when_address_block_lands_during_request() {
+pub(super) async fn passkey_session_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let id = passkey_user(&h, "pk-block-race", Role::User).await;
     let body = signed_assertion(&h, WAN, id).await;

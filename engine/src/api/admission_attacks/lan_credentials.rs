@@ -84,7 +84,7 @@ async fn admin_route_from(
 /// does not apply, mints a personal token, then uses both credentials from
 /// the WAN, where that admin cannot sign in at all without MFA.
 #[tokio::test]
-async fn localhost_admin_credentials_refused_from_wan_without_mfa() {
+pub(super) async fn localhost_admin_credentials_refused_from_wan_without_mfa() {
     let h = Harness::new().await;
     let id = h.user("local-admin", Role::Admin).await;
     let session = sign_in(&h, "local-admin", LOCAL).await;
@@ -116,7 +116,7 @@ async fn localhost_admin_credentials_refused_from_wan_without_mfa() {
 /// The same localhost credentials presented from the LAN, where the
 /// administrator MFA floor also applies.
 #[tokio::test]
-async fn localhost_admin_credentials_refused_from_lan_without_mfa() {
+pub(super) async fn localhost_admin_credentials_refused_from_lan_without_mfa() {
     let h = Harness::new().await;
     h.user("local-lan-admin", Role::Admin).await;
     let session = sign_in(&h, "local-lan-admin", LOCAL).await;

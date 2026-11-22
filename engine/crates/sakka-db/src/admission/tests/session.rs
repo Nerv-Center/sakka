@@ -631,3 +631,50 @@ async fn check_runs_every_test_and_creates_nothing() {
         Some(Refusal::Blocked)
     );
 }
+
+/// `ProofKind::ALL` lists every kind: the exhaustive match below gives each
+/// kind its position, so a kind missing from `ALL` leaves a gap.
+#[test]
+fn proof_kind_all_lists_every_kind() {
+    fn position(kind: ProofKind) -> usize {
+        match kind {
+            ProofKind::Password => 0,
+            ProofKind::Passkey => 1,
+            ProofKind::Oidc => 2,
+            ProofKind::Totp => 3,
+            ProofKind::SetupToken => 4,
+        }
+    }
+    let positions: Vec<usize> = ProofKind::ALL.into_iter().map(position).collect();
+    assert_eq!(positions, (0..=4).collect::<Vec<_>>());
+    let first = FirstFactor::Password;
+    let proofs = [
+        password(1, "user"),
+        Proof::Passkey {
+            user_id: 1,
+            password_hash: "",
+            role: "user",
+            credential_id_hex: "",
+        },
+        Proof::Oidc {
+            user_id: 1,
+            provider: "",
+            subject: "",
+        },
+        Proof::Totp {
+            first: &first,
+            user_id: 1,
+            password_hash: "",
+            role: "user",
+            secret: "",
+            code: "",
+        },
+        Proof::SetupToken {
+            user_id: 1,
+            password_hash: "",
+            role: "user",
+        },
+    ];
+    let kinds: Vec<ProofKind> = proofs.iter().map(Proof::kind).collect();
+    assert_eq!(kinds, ProofKind::ALL);
+}

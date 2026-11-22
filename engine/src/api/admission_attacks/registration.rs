@@ -186,7 +186,7 @@ async fn first_admin_setup_refused_from_blocked_address() {
 }
 
 #[tokio::test]
-async fn first_admin_setup_refused_when_address_block_lands_during_request() {
+pub(super) async fn first_admin_setup_refused_when_address_block_lands_during_request() {
     let h = setup_harness().await;
     let held = HeldRequest::new(
         Method::POST,

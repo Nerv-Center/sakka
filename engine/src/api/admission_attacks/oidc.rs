@@ -199,7 +199,7 @@ async fn change_during_callback(
 // ── Linked account: callback session ───────────────────────────────────────
 
 #[tokio::test]
-async fn oidc_session_network_policy_change_waits_for_in_flight_callback() {
+pub(super) async fn oidc_session_network_policy_change_waits_for_in_flight_callback() {
     let (h, provider) = oidc_harness("oidc-deny-race").await;
     let id = linked(&h, "oidc-deny-race").await;
     let mut cookies = Cookies::default();
@@ -222,7 +222,7 @@ async fn oidc_session_network_policy_change_waits_for_in_flight_callback() {
 }
 
 #[tokio::test]
-async fn oidc_session_refused_when_address_block_lands_during_callback() {
+pub(super) async fn oidc_session_refused_when_address_block_lands_during_callback() {
     let (h, provider) = oidc_harness("oidc-block-race").await;
     let id = linked(&h, "oidc-block-race").await;
     let mut cookies = Cookies::default();

@@ -30,7 +30,7 @@ fn verify_body(mfa_token: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn totp_session_refused_when_wan_deny_lands_after_policy_check() {
+pub(super) async fn totp_session_refused_when_wan_deny_lands_after_policy_check() {
     let h = Harness::new().await;
     let (id, mfa) = challenged(&h, "totp-deny-race", Role::User, WAN).await;
     let (started, resume) = install("totp-session", "totp-deny-race");
@@ -72,7 +72,7 @@ async fn totp_session_refused_when_admin_wan_deny_lands_after_policy_check() {
 }
 
 #[tokio::test]
-async fn totp_session_refused_when_address_block_lands_during_request() {
+pub(super) async fn totp_session_refused_when_address_block_lands_during_request() {
     let h = Harness::new().await;
     let (id, mfa) = challenged(&h, "totp-block-race", Role::User, WAN).await;
     let held = HeldRequest::new(
