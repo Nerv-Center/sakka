@@ -65,7 +65,9 @@ variables:
 
 # Disposable database for test-engine-postgres. Each test fixture migrates
 # its own schema and most leave it behind, so the container must not outlive
-# the run.
+# the run. The server does not flush to disk: with PostgreSQL's defaults each
+# of the 122 migrations in each test waits for a flush, and the data is gone
+# when the run ends anyway.
 services:
   postgres:
     image: postgres:16
@@ -73,6 +75,7 @@ services:
       POSTGRES_USER: sakka
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
+    entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off]
 
 steps:
   # ── Editor WASM assets (push + tag) ────────────────────────────────────
@@ -340,16 +343,13 @@ steps:
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/arm64
+      # Set here, not in .cargo/config.toml: the steps share the workspace,
+      # and every engine build reads the SQLite flags in that file.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     commands:
       - dpkg --add-architecture arm64
       - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu pkg-config libssl-dev libssl-dev:arm64
       - rustup target add aarch64-unknown-linux-gnu
-      - |
-        mkdir -p .cargo
-        cat > .cargo/config.toml << 'TOML'
-        [target.aarch64-unknown-linux-gnu]
-        linker = "aarch64-linux-gnu-gcc"
-        TOML
       - export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-linux-gnu
       - export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
       - cargo build --release --locked -p sakka --target aarch64-unknown-linux-gnu --features s3,analytics,monitor

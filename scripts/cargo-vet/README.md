@@ -8,8 +8,8 @@ The published 0.10.2 lockfile contains yanked dependencies. The pinned upstream
 commit fixes those, but still locks networking dependencies with known security
 advisories. `dependencies.patch` updates reqwest to 0.12.28 and indicatif to
 0.18.6. The accompanying lockfile also updates affected backtrace, allocation,
-compression, TLS certificate verification, async runtime (tokio) and test
-dependencies, preserving unrelated versions.
+compression, TLS certificate verification, URL parsing, async runtime (tokio)
+and test dependencies, preserving unrelated versions.
 
 Run on Linux with Rust 1.94, Git and cargo-audit installed:
 
@@ -36,7 +36,7 @@ RUSTSEC-2026-0543 (chrono is unmaintained, has no fixed release, and cargo-vet
 requires it).
 
 Lockfile SHA-256:
-`a9e49f8cee0a98956558a6f86f48e264a8a6a65b3ca14ad2509c925e97c1c52e`.
+`b93658ee51377d20cfa072daf1b543347c0f6bbfd4d7928b52a564602a9a54fa`.
 
 When a supported cargo-vet release includes maintained dependencies, test that
 release on Linux and Windows, audit its own lockfile without exceptions, then

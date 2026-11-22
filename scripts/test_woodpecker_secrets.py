@@ -11,9 +11,12 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
+import urllib.error
 from urllib.parse import parse_qs
 
-from _woodpecker_secrets import ApiError, SecretUse, fetch_secrets, image_allowed, main, problems, secret_uses
+from _woodpecker_secrets import (ApiError, SecretUse, fetch_secrets, image_allowed, main, problems, secret_uses,
+                                 stop_after)
 
 ROOT = Path(__file__).resolve().parent.parent
 URL = 'https://ci.example.org/repos/1/settings/secrets'
@@ -339,6 +342,23 @@ class FetchTests(unittest.TestCase):
                 fetch_secrets(api.url, 1, FAKE_TOKEN, total_timeout=0.5)
             self.assertLess(time.monotonic() - started, 2)
 
+    def test_a_socket_timeout_at_the_time_limit_is_the_time_limit(self):
+        # A connection that stalls fails in urlopen as a URLError; an answer
+        # that stalls after the request was sent fails as a TimeoutError.
+        for stalled in (urllib.error.URLError(TimeoutError('timed out')), TimeoutError('timed out')):
+            with self.subTest(error=type(stalled).__name__), \
+                    mock.patch('urllib.request.urlopen', side_effect=stalled):
+                with self.assertRaises(ApiError) as caught:
+                    fetch_secrets('http://127.0.0.1:9', 1, FAKE_TOKEN, total_timeout=2)
+                self.assertEqual('the listing did not finish within 2 seconds', str(caught.exception))
+        # With more time left than one request may take, the request's own
+        # timeout is the reason.
+        with mock.patch('urllib.request.urlopen', side_effect=urllib.error.URLError(TimeoutError('timed out'))):
+            with self.assertRaises(ApiError) as caught:
+                fetch_secrets('http://127.0.0.1:9', 1, FAKE_TOKEN, total_timeout=60)
+        self.assertEqual('the Woodpecker API at http://127.0.0.1:9 could not be reached (timed out)',
+                         str(caught.exception))
+
     def test_an_error_after_a_redirect_names_the_redirect(self):
         with FakeWoodpecker({'/api/repos/1': 401}) as other:
             def redirect(handler):
@@ -489,6 +509,46 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual('! woodpecker  the listing did not finish within 2 seconds\n', result.stderr)
         self.assertEqual('', result.stdout)
         self.assertLess(elapsed, 10)
+
+    def test_a_request_that_stalls_ends_at_the_time_limit_whichever_thread_wakes_first(self):
+        # The stalled request's socket timeout and the timer both end at the
+        # time limit, and a loaded machine decides which thread runs first.
+        # Each socket operation gets the 2 seconds, so the request ends 2 to
+        # 4 seconds in: the connection fails after 2, or opens sooner and its
+        # answer gets 2 more. A timer moved to 5 seconds, then to 1.5, makes
+        # each order happen on demand.
+        code = ('import os, sys, threading, _woodpecker_secrets as w\n'
+                'class Shifted(threading.Timer):\n'
+                '    def __init__(self, interval, function):\n'
+                '        super().__init__(interval + float(sys.argv[2]), function)\n'
+                'threading.Timer = Shifted\n'
+                'raise SystemExit(w.main(["_woodpecker_secrets.py", sys.argv[1]], os.environ, time_limit=2))')
+        for shift in ('3', '-0.5'):
+            answer = threading.Event()
+            with self.subTest(timer_shift=shift), \
+                    woodpecker(repo_id=16660, **{'/api/repos/16660': lambda handler: answer.wait(30)}) as api:
+                try:
+                    started = time.monotonic()
+                    result = subprocess.run([sys.executable, '-c', code, api.url, shift], cwd=ROOT / 'scripts',
+                                            capture_output=True, text=True, encoding='utf-8',
+                                            env={**os.environ, 'WOODPECKER_TOKEN': FAKE_TOKEN},
+                                            stdin=subprocess.DEVNULL, timeout=60)
+                    elapsed = time.monotonic() - started
+                finally:
+                    answer.set()
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertEqual('! woodpecker  the listing did not finish within 2 seconds\n', result.stderr)
+                self.assertEqual('', result.stdout)
+                self.assertLess(elapsed, 10)
+
+    def test_the_timer_prints_nothing_once_the_main_thread_reports(self):
+        reporting = threading.Lock()
+        reporting.acquire()
+        errors = io.StringIO()
+        with mock.patch('os._exit') as exit_process, contextlib.redirect_stderr(errors):
+            stop_after(0, reporting).join()
+        exit_process.assert_not_called()
+        self.assertEqual('', errors.getvalue())
 
     def test_main_needs_the_token_in_its_environment(self):
         errors = io.StringIO()

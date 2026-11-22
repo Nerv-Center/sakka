@@ -65,6 +65,14 @@ class ApiError(Exception):
     """The secret list could not be read. The message names no token or value."""
 
 
+class OutOfTime(Exception):
+    """A request ended because the listing ran out of time."""
+
+
+def time_limit_message(seconds: float) -> str:
+    return f'the listing did not finish within {seconds:g} seconds'
+
+
 @dataclass(frozen=True)
 class SecretUse:
     secret: str
@@ -246,10 +254,18 @@ def string_items(value: Any) -> list[str]:
 
 
 def get_json(base: str, path: str, token: str, deadline: float) -> Any:
-    """GET {base}/api/{path} with the token, within the deadline (time.monotonic)."""
+    """GET {base}/api/{path} with the token, within the deadline (time.monotonic).
+
+    Raises OutOfTime when the deadline ends the request.
+    """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise ApiError(f'the Woodpecker API at {base} did not answer within the time the listing has')
+        raise OutOfTime
+    # With no more time left than one request may take, the socket waits
+    # what the listing has left, so a socket timeout means the listing is
+    # out of time. stop_after's timer ends the listing at that moment too,
+    # with the same message.
+    limited_by_listing = remaining <= REQUEST_TIMEOUT
     request = urllib.request.Request(f'{base}/api/{path}', headers={'User-Agent': 'sakka-pre-push'})
     # Not sent again when the API redirects, so another host never gets it.
     request.add_unredirected_header('Authorization', f'Bearer {token}')
@@ -273,8 +289,12 @@ def get_json(base: str, path: str, token: str, deadline: float) -> Any:
     # Other errors give only their kind: http.client puts a header it cannot
     # send, token included, in the text of its ValueError.
     except urllib.error.URLError as error:
+        if limited_by_listing and isinstance(error.reason, TimeoutError):
+            raise OutOfTime from None
         raise ApiError(f'the Woodpecker API at {base} could not be reached ({error.reason})') from None
     except (OSError, http.client.HTTPException, ValueError) as error:
+        if limited_by_listing and isinstance(error, TimeoutError):
+            raise OutOfTime from None
         raise ApiError(f'the Woodpecker API at {base} could not be read ({type(error).__name__})') from None
     try:
         return json.loads(body)
@@ -310,29 +330,36 @@ def fetch_secrets(base: str, repo_id: int, token: str, *,
         raise ApiError('WOODPECKER_TOKEN holds a space, a line break or a character outside ASCII, which a '
                        'Woodpecker token cannot. Store it again with: just -g secret set WOODPECKER_TOKEN')
     deadline = time.monotonic() + total_timeout
-    repo = get_json(base, f'repos/{repo_id}', token, deadline)
-    if not isinstance(repo, dict) or not isinstance(repo.get('org_id'), int):
-        raise ApiError(f'the Woodpecker API sent repository {repo_id} in an unknown format')
-    lists = [('repository', f'repos/{repo_id}/secrets')]
-    if repo['org_id']:
-        lists.append(('organization', f'orgs/{repo["org_id"]}/secrets'))
-    lists.append(('global', 'secrets'))
-    return [{'name': item['name'], 'events': string_items(item.get('events')),
-             'images': string_items(item.get('images')), 'level': level}
-            for level, path in lists for item in fetch_list(base, path, token, deadline)]
+    try:
+        repo = get_json(base, f'repos/{repo_id}', token, deadline)
+        if not isinstance(repo, dict) or not isinstance(repo.get('org_id'), int):
+            raise ApiError(f'the Woodpecker API sent repository {repo_id} in an unknown format')
+        lists = [('repository', f'repos/{repo_id}/secrets')]
+        if repo['org_id']:
+            lists.append(('organization', f'orgs/{repo["org_id"]}/secrets'))
+        lists.append(('global', 'secrets'))
+        return [{'name': item['name'], 'events': string_items(item.get('events')),
+                 'images': string_items(item.get('images')), 'level': level}
+                for level, path in lists for item in fetch_list(base, path, token, deadline)]
+    except OutOfTime:
+        raise ApiError(time_limit_message(total_timeout)) from None
 
 
-def stop_after(seconds: float) -> threading.Timer:
+def stop_after(seconds: float, reporting: threading.Lock) -> threading.Timer:
     """Ends this process when the listing runs `seconds` long.
 
     A socket timeout limits each read, so an answer that trickles in keeps
     one request open past any deadline checked between requests. Killing
     the process from the hook does not help either: just/secret.py starts
     it as its own child, and the hook's timeout ends only secret.py.
+
+    The main thread takes `reporting` before it prints its result. Only the
+    thread that takes it first prints, so the process prints one result.
     """
     def stop() -> None:
-        print(f'! woodpecker  the listing did not finish within {seconds:g} seconds', file=sys.stderr, flush=True)
-        os._exit(1)
+        if reporting.acquire(blocking=False):
+            print(f'! woodpecker  {time_limit_message(seconds)}', file=sys.stderr, flush=True)
+            os._exit(1)
     timer = threading.Timer(seconds, stop)
     timer.daemon = True
     timer.start()
@@ -346,14 +373,18 @@ def main(argv: list[str], env: Mapping[str, str], time_limit: float = TOTAL_TIME
         print('! woodpecker  WOODPECKER_TOKEN is not set. Run this through: '
               'just/secret.py run WOODPECKER_TOKEN -- ...', file=sys.stderr)
         return 1
-    timer = stop_after(time_limit)
+    # Once the timer holds it, acquire() waits until the timer ends the process.
+    reporting = threading.Lock()
+    timer = stop_after(time_limit, reporting)
     try:
         secrets = fetch_secrets(base, REPO_ID, token, total_timeout=time_limit)
     except ApiError as error:
+        reporting.acquire()
         print(f'! woodpecker  {error}', file=sys.stderr)
         return 1
     finally:
         timer.cancel()
+    reporting.acquire()
     print(json.dumps(secrets))
     return 0
 

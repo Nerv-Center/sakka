@@ -3,6 +3,10 @@ use super::*;
 use axum::{Extension, Router, routing::get};
 use std::{net::SocketAddr, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+/// Only for a response that never ends, such as a connection the server keeps
+/// open. How long an answer takes depends on the machine and its load, so the
+/// test does not limit it.
+const HANG_LIMIT: Duration = Duration::from_secs(30);
 async fn request(
     address: SocketAddr,
     method: &str,
@@ -19,13 +23,10 @@ async fn request(
     message.push_str("\r\n");
     stream.write_all(message.as_bytes()).await.unwrap();
     let mut bytes = Vec::new();
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        stream.take(128 * 1024).read_to_end(&mut bytes),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    tokio::time::timeout(HANG_LIMIT, stream.take(128 * 1024).read_to_end(&mut bytes))
+        .await
+        .unwrap_or_else(|_| panic!("{method} {path}: no complete response after {HANG_LIMIT:?}"))
+        .unwrap();
     let response = String::from_utf8(bytes).unwrap();
     let status = response.split_whitespace().nth(1).unwrap().parse().unwrap();
     (status, response)

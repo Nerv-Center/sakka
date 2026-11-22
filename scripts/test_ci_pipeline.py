@@ -178,6 +178,17 @@ class ReleaseOrderTests(unittest.TestCase):
                 self.assertEqual(1, len(commands))
                 self.assertIn(' -p sakka ', commands[0])
 
+    def test_no_step_rewrites_the_shared_cargo_configuration(self):
+        # Steps share the workspace, and .cargo/config.toml sets the SQLite
+        # build flags for every engine build, the release builds included.
+        config = (Path(__file__).resolve().parent.parent / '.cargo/config.toml').read_text()
+        self.assertIn('LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"', config)
+        for name, step in self.steps.items():
+            with self.subTest(step=name):
+                self.assertFalse([command for command in step.get('commands', []) if '.cargo/config' in command])
+        self.assertEqual('aarch64-linux-gnu-gcc',
+                         self.steps['build-arm64']['environment']['CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER'])
+
     def test_release_builds_do_not_share_a_cargo_target_directory(self):
         outputs = {'build-amd64': 'release/sakka dist/sakka-linux-x86_64',
                    'build-arm64': 'aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64'}
@@ -216,6 +227,15 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertNotIn(postgres, {self.steps[build]['environment']['CARGO_TARGET_DIR']
                                     for build in ('build-amd64', 'build-arm64')})
         self.assertNotIn('CARGO_TARGET_DIR', self.steps['test-engine'].get('environment', {}))
+
+    def test_the_test_database_does_not_wait_for_the_disk(self):
+        # Each PostgreSQL test migrates its own schema, and with the server's
+        # defaults every commit waits for a disk flush.
+        command = self.config['services']['postgres']['entrypoint']
+        self.assertEqual(['docker-entrypoint.sh', 'postgres'], command[:2])
+        settings = dict(setting.split('=', 1) for flag, setting in zip(command[2::2], command[3::2]) if flag == '-c')
+        self.assertEqual({'fsync': 'off', 'synchronous_commit': 'off', 'full_page_writes': 'off'}, settings)
+        self.assertEqual(len(command), 2 + 2 * len(settings))
 
 
 class PipelineTests(unittest.TestCase):
