@@ -3,6 +3,8 @@ use anyhow::Result;
 
 mod authorized_delete;
 mod authorized_role;
+#[cfg(test)]
+mod content_delete_tests;
 mod profile;
 mod registration;
 pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};

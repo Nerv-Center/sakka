@@ -326,6 +326,7 @@ async fn body_bytes(resp: axum::response::Response) -> bytes::Bytes {
 }
 
 mod admin_controls;
+mod authorless_posts;
 mod build_preview;
 mod card_tests;
 mod draft_share_revocation;
