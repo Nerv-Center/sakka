@@ -99,7 +99,6 @@ pub(crate) fn avif<'a>(
         kind: "avif",
         quality: 80,
         params_json: None,
-        refs: None,
         retry_of: None,
     }
 }

@@ -122,7 +122,7 @@ async fn claim_download_complete_round_trip() {
 }
 
 #[tokio::test]
-async fn next_job_relays_submit_time_refs() {
+async fn next_job_mints_caps_bound_to_the_claim() {
     // A job enqueued via the cap authority (submit-time minting) must have
     // next_job RELAY the stored caps verbatim — not re-mint at claim.
     let tmp = TempDir::new().unwrap();
@@ -163,16 +163,9 @@ async fn next_job_relays_submit_time_refs() {
         .await
         .unwrap()
         .unwrap();
-    let stored_dl = stored
-        .download_url
-        .clone()
-        .expect("submit stores a download_url");
-    assert!(
-        stored_dl.starts_with("/media-cap/"),
-        "stored ref is a capability URL"
-    );
+    assert!(stored.download_url.is_none(), "submit stores no caps");
 
-    let res = crate::api::router(state)
+    let res = crate::api::router(state.clone())
         .oneshot(
             Request::builder()
                 .uri("/v1/baitai/jobs/next")
@@ -189,9 +182,20 @@ async fn next_job_relays_submit_time_refs() {
         .unwrap()
         .job
         .expect("a job");
+    let token = job.download_url.strip_prefix("/media-cap/").unwrap();
+    let cap = sakka_auth::media_cap::validate_media_cap(
+        state.share_secret.as_bytes(),
+        token,
+        sakka_content::dates::now_seconds() as u64,
+    )
+    .unwrap();
+    assert_eq!(cap.job_id, id, "the cap names the claimed job");
     assert_eq!(
-        job.download_url, stored_dl,
-        "next_job must relay the stored cap, not re-mint"
+        cap.claim_digest,
+        Some(sakka_db::baitai_jobs::claim_digest(
+            job.claim_token.as_deref().unwrap()
+        )),
+        "the cap is bound to this claim"
     );
     assert_eq!(job.outputs.len(), 1);
     assert_eq!(job.outputs[0].format, "avif");

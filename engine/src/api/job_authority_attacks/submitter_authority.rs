@@ -155,7 +155,6 @@ async fn upload_job_quota_holds_under_concurrent_uploads() {
                 kind: "avif",
                 quality: 80,
                 params_json: None,
-                refs: None,
                 retry_of: None,
             },
         )

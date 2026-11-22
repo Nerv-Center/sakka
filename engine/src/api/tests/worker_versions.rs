@@ -58,7 +58,8 @@ async fn original_named(
     )
 }
 
-async fn submit(
+/// Queue an AVIF encode of `row`, unclaimed.
+async fn queue(
     state: &Arc<AppState>,
     row: &sakka_db::media::MediaRow,
 ) -> sakka_db::baitai_jobs::JobRow {
@@ -69,6 +70,46 @@ async fn submit(
         .await
         .unwrap()
         .unwrap()
+}
+
+/// Queue an AVIF encode of `row` and claim it as its uploader's worker.
+async fn submit(state: &Arc<AppState>, row: &sakka_db::media::MediaRow) -> baitai_types::Job {
+    queue(state, row).await;
+    claim(state, row.uploaded_by.unwrap()).await
+}
+
+/// Claim the oldest job through `GET /v1/baitai/jobs/next` with a new worker
+/// token of `owner`, returning the job and the caps minted for the claim.
+async fn claim(state: &Arc<AppState>, owner: i64) -> baitai_types::Job {
+    let raw = sakka_auth::generate_token();
+    sakka_db::api_tokens::create(
+        &state.pool,
+        owner,
+        "worker",
+        &crate::api::auth::sha256_hex(&raw),
+        "baitai",
+        None,
+    )
+    .await
+    .unwrap();
+    let response = crate::api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/baitai/jobs/next")
+                .header("authorization", format!("Bearer {raw}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    serde_json::from_slice::<baitai_types::NextJobResponse>(&body)
+        .unwrap()
+        .job
+        .expect("a claimable job")
 }
 
 async fn replace(
@@ -120,7 +161,7 @@ async fn old_source_capability_cannot_read_a_reused_private_filename() {
     let response = crate::api::router(state)
         .oneshot(
             Request::builder()
-                .uri(job.download_url.unwrap())
+                .uri(&job.download_url)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -138,8 +179,7 @@ async fn old_output_capability_cannot_publish_private_derivatives_after_public_r
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, user, row) = original(tmp.path()).await;
     let job = submit(&state, &row).await;
-    let outputs: Vec<baitai_types::JobOutput> =
-        serde_json::from_str(job.outputs_json.as_deref().unwrap()).unwrap();
+    let outputs = job.outputs.clone();
     replace(&state, &user, &row, false).await;
     let response = crate::api::router(state.clone())
         .oneshot(
@@ -180,7 +220,7 @@ async fn legacy_worker_routes_cannot_access_a_reused_filename() {
     )
     .await
     .unwrap();
-    let job = submit(&state, &row).await;
+    let job = queue(&state, &row).await;
     let claimed = sakka_db::baitai_jobs::claim_next(&state.pool, token_id, 600, &[])
         .await
         .unwrap()
@@ -232,21 +272,16 @@ async fn sibling_formats_and_output_retries_keep_the_same_source_capability_vali
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, _, row) = original(tmp.path()).await;
     let first = submit(&state, &row).await;
-    let second_id =
-        baitai_submit::submit_system(&state, &row, baitai_types::JobKind::Jxl, 80, None)
-            .await
-            .unwrap();
-    let second = sakka_db::baitai_jobs::get(&state.pool, second_id)
+    baitai_submit::submit_system(&state, &row, baitai_types::JobKind::Jxl, 80, None)
         .await
-        .unwrap()
         .unwrap();
+    let second = claim(&state, row.uploaded_by.unwrap()).await;
     let revision = sakka_db::media::versions::get(&state.pool, &row.filename)
         .await
         .unwrap();
     let app = crate::api::router(state.clone());
     for job in [&first, &first, &second] {
-        let outputs: Vec<baitai_types::JobOutput> =
-            serde_json::from_str(job.outputs_json.as_deref().unwrap()).unwrap();
+        let outputs = job.outputs.clone();
         let response = app
             .clone()
             .oneshot(
@@ -269,7 +304,7 @@ async fn sibling_formats_and_output_retries_keep_the_same_source_capability_vali
     let source = app
         .oneshot(
             Request::builder()
-                .uri(first.download_url.unwrap())
+                .uri(&first.download_url)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -279,7 +314,7 @@ async fn sibling_formats_and_output_retries_keep_the_same_source_capability_vali
 }
 
 #[tokio::test]
-async fn explicit_admin_retry_refreshes_bound_refs_atomically_for_an_unchanged_source() {
+async fn explicit_admin_retry_rebinds_an_unchanged_source_for_the_next_claim() {
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, user, row) = original(tmp.path()).await;
     let token = sakka_db::api_tokens::create(
@@ -321,22 +356,26 @@ async fn explicit_admin_retry_refreshes_bound_refs_atomically_for_an_unchanged_s
     );
     let Json(response) = crate::api::baitai_admin_handler::retry_job(
         State(state.clone()),
-        Extension(user),
+        Extension(user.clone()),
         headers,
         Path(id),
     )
     .await
     .unwrap();
     assert!(response.retried);
-    let job = sakka_db::baitai_jobs::get(&state.pool, id)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(job.status, "pending");
+    assert_eq!(
+        sakka_db::baitai_jobs::get(&state.pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "pending"
+    );
+    let job = claim(&state, user.id).await;
     let source = crate::api::router(state)
         .oneshot(
             Request::builder()
-                .uri(job.download_url.unwrap())
+                .uri(&job.download_url)
                 .body(Body::empty())
                 .unwrap(),
         )

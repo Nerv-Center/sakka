@@ -18,13 +18,6 @@ pub const UPLOADER_IN_FLIGHT_LIMIT: i64 = 50;
 /// bound than an interactive uploader.
 pub const SUBMIT_KEY_IN_FLIGHT_LIMIT: i64 = 1000;
 
-/// Capability refs minted before the job row exists.
-#[derive(Clone, Copy)]
-pub struct JobRefs<'a> {
-    pub download_url: &'a str,
-    pub outputs_json: &'a str,
-}
-
 /// A request to queue a job, or to queue a failed one again.
 pub struct Admission<'a> {
     pub authority: JobAuthority,
@@ -37,7 +30,6 @@ pub struct Admission<'a> {
     pub kind: &'a str,
     pub quality: i64,
     pub params_json: Option<&'a str>,
-    pub refs: Option<JobRefs<'a>>,
     /// Requeue this terminally failed job instead of inserting a new one. The
     /// job is attributed to the admission's authority from then on.
     pub retry_of: Option<i64>,
@@ -162,9 +154,8 @@ async fn insert_in(
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, params_json, status, progress,
-             attempts, created_at, created_by, created_by_key, download_url, outputs_json,
-             authority, source_version)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11, $12,
+             attempts, created_at, created_by, created_by_key, authority, source_version)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10,
                  (SELECT version FROM media_versions WHERE filename = $1))
          RETURNING id",
     ))
@@ -177,16 +168,14 @@ async fn insert_in(
     .bind(now)
     .bind(created_by)
     .bind(created_by_key)
-    .bind(admission.refs.map(|refs| refs.download_url))
-    .bind(admission.refs.map(|refs| refs.outputs_json))
     .bind(fence::JobAuthorityKind::of(admission.authority).as_str())
     .fetch_one(&mut **tx)
     .await?;
     Ok(id)
 }
 
-/// Requeue a failed job under the admission's authority. False when no failed
-/// job has that id.
+/// Requeue a failed job under the admission's authority, bound to the
+/// source's current revision. False when no failed job has that id.
 async fn requeue_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     id: i64,
@@ -198,12 +187,12 @@ async fn requeue_in(
             SET status = 'pending', attempts = 0, progress = 0,
                 claimed_by = NULL, claimed_at = NULL, claim_token = NULL,
                 last_error = NULL, error_log = NULL,
-                download_url = $1, outputs_json = $2,
-                authority = $3, created_by = $4, created_by_key = $5
-          WHERE id = $6 AND status = 'failed' AND hub_job_id IS NULL",
+                download_url = NULL, outputs_json = NULL,
+                source_version = (SELECT version FROM media_versions
+                                   WHERE filename = baitai_jobs.media_filename),
+                authority = $1, created_by = $2, created_by_key = $3
+          WHERE id = $4 AND status = 'failed' AND hub_job_id IS NULL",
     ))
-    .bind(admission.refs.map(|refs| refs.download_url))
-    .bind(admission.refs.map(|refs| refs.outputs_json))
     .bind(fence::JobAuthorityKind::of(admission.authority).as_str())
     .bind(created_by)
     .bind(created_by_key)

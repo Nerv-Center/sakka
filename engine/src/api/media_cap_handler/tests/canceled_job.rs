@@ -1,4 +1,4 @@
-//! Canceling an encode job must revoke its signed variant write URL.
+//! Canceling an encode job must end its signed source and variant URLs.
 
 use super::*;
 
@@ -13,25 +13,7 @@ async fn canceled_job_cannot_store_variant_through_its_capability() {
     let read_cap = bound_cap(&state, &backend, "blog/cat.png", CapOp::Read, now() + 3600).await;
     let source_url = format!("/media-cap/{read_cap}");
     let output_url = format!("/media-cap/{cap}");
-    let outputs = serde_json::json!([{"format":"avif","url":output_url}]).to_string();
-    let job_id = sakka_db::test_support::baitai_jobs::enqueue(
-        &state.pool,
-        "blog/cat.png",
-        Some("blog"),
-        &backend,
-        "avif",
-        80,
-        None,
-    )
-    .await
-    .unwrap();
-    sqlx::query("UPDATE baitai_jobs SET download_url = $1, outputs_json = $2 WHERE id = $3")
-        .bind(&source_url)
-        .bind(&outputs)
-        .bind(job_id)
-        .execute(&state.pool)
-        .await
-        .unwrap();
+    let job_id = claimed_job(&state, "blog/cat.png", &backend).await.id;
     let (_, admin_token) = crate::api::rbac_http_test::create_test_user(
         &state.pool,
         "cancel-cap-admin",

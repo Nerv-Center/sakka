@@ -1,19 +1,18 @@
 //! The cap authority: Sakka derives a job's output paths and mints its
-//! capability refs (a source read cap + a write cap per output) at SUBMIT time,
-//! then enqueues the job carrying those refs. `next_job` relays them instead of
-//! minting at claim.
+//! capability refs (a source read cap + a write cap per output). Local jobs
+//! get theirs at claim, bound to that claim (`next_job`); a job sent to a
+//! remote hub gets them at submit, since the hub claims it.
 //!
-//! This centralizes the variant-path scheme + cap minting on the Sakka side —
+//! This centralizes the variant-path scheme + cap minting on the Sakka side,
 //! where it belongs once baitai is a separate process (baitai never holds
-//! Sakka's signing secret). In 3a it runs in-tree; in 3b it lifts into the
-//! Sakka→baitai client unchanged.
+//! Sakka's signing secret).
 
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, StatusCode};
 use baitai_types::{BlenderParams, JobKind, JobOutput, VideoParams};
-use sakka_auth::media_cap::{CapOp, create_media_cap};
-use sakka_db::baitai_jobs::{Admission, Admit, JobAuthority, JobRefs, Revocation};
+use sakka_auth::media_cap::{CapOp, MediaCapPayload, create_media_cap};
+use sakka_db::baitai_jobs::{Admission, Admit, JobAuthority, Revocation};
 use sakka_media as media;
 
 use crate::{
@@ -21,8 +20,9 @@ use crate::{
     serve::AppState,
 };
 
-/// Submit-time cap TTL. Must cover worst-case queue wait + the lease window so a
-/// job that waits before being claimed still has a valid cap. Tunable.
+/// Cap TTL. A hub job's caps are minted at submit, so this must cover the
+/// worst-case queue wait plus the lease window. A local job's caps also end
+/// when its claim does. Tunable.
 pub const SUBMIT_CAP_TTL_SECS: i64 = 6 * 3600;
 
 /// Server-derived storage path for a job's variant of `fmt`. `frame` is used
@@ -112,6 +112,32 @@ pub(crate) fn derive_outputs(
         .collect()
 }
 
+/// The job and source a set of caps is minted for.
+pub(crate) struct CapSource<'a> {
+    pub job_id: i64,
+    /// SHA-256 of the claim token; `None` for a job a remote hub claims.
+    pub claim_digest: Option<[u8; 32]>,
+    pub backend: &'a str,
+    pub media_filename: &'a str,
+    pub source_version: &'a str,
+}
+
+impl CapSource<'_> {
+    /// The payload of a cap for `op` on `media_path`, expiring at `expires_at`.
+    pub(crate) fn payload(&self, media_path: &str, op: CapOp, expires_at: u64) -> MediaCapPayload {
+        MediaCapPayload {
+            job_id: self.job_id,
+            claim_digest: self.claim_digest,
+            source_filename: self.media_filename.to_string(),
+            source_version: self.source_version.to_string(),
+            backend: self.backend.to_string(),
+            media_path: media_path.to_string(),
+            op,
+            expires_at,
+        }
+    }
+}
+
 /// Mint a source read cap + a write cap per output, valid for `ttl_secs`.
 /// Returns `(download_url, outputs)` as `/media-cap/{cap}` refs.
 /// `base` prefixes every cap URL: `""` for the in-tree byte plane (relative
@@ -121,37 +147,21 @@ pub(crate) fn derive_outputs(
 pub(crate) fn mint_job_refs(
     secret: &[u8],
     base: &str,
-    media: &sakka_db::media::MediaRow,
-    source_version: &str,
+    source: &CapSource<'_>,
     kind: JobKind,
     params_json: Option<&str>,
     ttl_secs: i64,
 ) -> (String, Vec<JobOutput>) {
-    let backend = media.backend.as_str();
-    let media_filename = media.filename.as_str();
     let expiry = (sakka_content::dates::now_seconds() + ttl_secs).max(0) as u64;
     let read_cap = create_media_cap(
         secret,
-        backend,
-        media_filename,
-        CapOp::Read,
-        expiry,
-        media_filename,
-        source_version,
+        &source.payload(source.media_filename, CapOp::Read, expiry),
     );
     let download_url = format!("{base}/media-cap/{read_cap}");
-    let outputs = derive_outputs(kind, media_filename, params_json)
+    let outputs = derive_outputs(kind, source.media_filename, params_json)
         .into_iter()
         .map(|(format, path)| {
-            let write_cap = create_media_cap(
-                secret,
-                backend,
-                &path,
-                CapOp::Write,
-                expiry,
-                media_filename,
-                source_version,
-            );
+            let write_cap = create_media_cap(secret, &source.payload(&path, CapOp::Write, expiry));
             JobOutput {
                 format,
                 url: format!("{base}/media-cap/{write_cap}"),
@@ -159,6 +169,20 @@ pub(crate) fn mint_job_refs(
         })
         .collect();
     (download_url, outputs)
+}
+
+/// Caps for a job a remote hub claims: no local row or claim stands for it.
+pub(crate) fn hub_cap_source<'a>(
+    media: &'a sakka_db::media::MediaRow,
+    source_version: &'a str,
+) -> CapSource<'a> {
+    CapSource {
+        job_id: 0,
+        claim_digest: None,
+        backend: &media.backend,
+        media_filename: &media.filename,
+        source_version,
+    }
 }
 
 /// What a caller asks [`submit`] to queue, and under whose authority.
@@ -173,10 +197,11 @@ pub(crate) struct JobRequest<'a> {
     pub retry_of: Option<i64>,
 }
 
-/// Mint submit-time caps and admit the job carrying them. The single enqueue
-/// path for every caller (upload, manual encode, render, retry, control-plane
-/// submit). The job store rechecks the presented credential, the creator's
-/// reach to the source and its in-flight limit in the write that queues it.
+/// Admit the job, or send it with submit-time caps to the remote hub when one
+/// is configured. The single enqueue path for every caller (upload, manual
+/// encode, render, retry, control-plane submit). The job store rechecks the
+/// presented credential, the creator's reach to the source and its in-flight
+/// limit in the write that queues it.
 ///
 /// The backend is derived from `media_row` (its authoritative storage backend),
 /// never a caller-supplied string: minting a cap for any `(backend, path)`
@@ -204,8 +229,7 @@ pub(crate) async fn submit(
         let (download_url, outputs) = mint_job_refs(
             state.share_secret.as_bytes(),
             &base,
-            media_row,
-            &source_version,
+            &hub_cap_source(media_row, &source_version),
             request.kind,
             request.params_json,
             SUBMIT_CAP_TTL_SECS,
@@ -227,16 +251,6 @@ pub(crate) async fn submit(
             .map(Admit::Admitted);
     }
 
-    let (download_url, outputs) = mint_job_refs(
-        state.share_secret.as_bytes(),
-        "",
-        media_row,
-        &source_version,
-        request.kind,
-        request.params_json,
-        SUBMIT_CAP_TTL_SECS,
-    );
-    let outputs_json = serde_json::to_string(&outputs)?;
     sakka_db::baitai_jobs::admit(
         &state.pool,
         Admission {
@@ -247,10 +261,6 @@ pub(crate) async fn submit(
             kind: request.kind.as_str(),
             quality: request.quality,
             params_json: request.params_json,
-            refs: Some(JobRefs {
-                download_url: &download_url,
-                outputs_json: &outputs_json,
-            }),
             retry_of: request.retry_of,
         },
     )
@@ -437,8 +447,7 @@ mod tests {
         let (dl, outs) = mint_job_refs(
             secret,
             "",
-            &media,
-            "source-version",
+            &hub_cap_source(&media, "source-version"),
             JobKind::Avif,
             None,
             3600,
@@ -452,8 +461,7 @@ mod tests {
         let (dl, outs) = mint_job_refs(
             secret,
             "https://sakka.example/api",
-            &media,
-            "source-version",
+            &hub_cap_source(&media, "source-version"),
             JobKind::Avif,
             None,
             3600,

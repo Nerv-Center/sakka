@@ -251,7 +251,14 @@ async fn encoding_presets_snapshot_jobs_without_changing_defaults() {
         .await
         .unwrap();
     assert_eq!(rows.len(), 2);
-    assert_ne!(rows[0].outputs_json, rows[1].outputs_json);
+    let outputs = |row: &sakka_db::baitai_jobs::JobRow| {
+        crate::api::baitai_submit::derive_outputs(
+            baitai_types::JobKind::Video,
+            &row.media_filename,
+            row.params_json.as_deref(),
+        )
+    };
+    assert_ne!(outputs(&rows[0]), outputs(&rows[1]));
     let params: Value = serde_json::from_str(rows[0].params_json.as_ref().unwrap()).unwrap();
     assert_eq!(params["crf"], 30);
     assert_eq!(params["_encoding"]["preset"]["revision"], 1);

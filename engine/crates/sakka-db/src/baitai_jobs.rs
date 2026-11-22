@@ -52,8 +52,7 @@ mod video_variants;
 pub use live_claim::{Failure, LiveClaim, Presented, claim_digest};
 
 pub use admit::{
-    Admission, Admit, JobRefs, Revocation, SUBMIT_KEY_IN_FLIGHT_LIMIT, UPLOADER_IN_FLIGHT_LIMIT,
-    admit,
+    Admission, Admit, Revocation, SUBMIT_KEY_IN_FLIGHT_LIMIT, UPLOADER_IN_FLIGHT_LIMIT, admit,
 };
 
 /// The authority a job was queued under, read back from its row.
@@ -104,10 +103,11 @@ pub struct JobRow {
     pub created_by: Option<i64>,
     /// Submit key that owns this job, if it came through the control plane.
     pub created_by_key: Option<i64>,
-    /// Submit-time source read-cap URL; `None` for legacy rows minted at claim.
+    /// Source read-cap URL stored by earlier releases. Capabilities are now
+    /// minted per claim and never stored; cancel still revokes these.
     pub download_url: Option<String>,
-    /// Submit-time outputs as a JSON array of `{format,url}` write caps; `None`
-    /// for legacy rows minted at claim.
+    /// Output write caps (a JSON array of `{format,url}`) stored by earlier
+    /// releases; see `download_url`.
     pub outputs_json: Option<String>,
     /// Source revision the job was queued for; `None` for legacy rows.
     pub source_version: Option<String>,
@@ -266,10 +266,8 @@ pub(crate) async fn enqueue_attributed(
     .await
 }
 
-/// Enqueue a job carrying pre-minted capability refs (submit-time minting):
-/// `download_url` is the source read-cap URL and `outputs_json` is a JSON array
-/// of `{format,url}` write caps. `next_job` relays these instead of minting at
-/// claim. Both `None` reproduces the legacy claim-time path.
+/// Insert a pending job, optionally carrying capability refs as earlier
+/// releases stored them (`download_url`, `outputs_json`), bypassing [`admit`].
 ///
 /// `created_by` is a Sakka USER id (basis for the per-user upload quota);
 /// `created_by_key` is a baitai SUBMIT-KEY id (basis for the per-key control-plane

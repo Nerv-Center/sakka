@@ -269,8 +269,7 @@ pub async fn retry_job(
         let (download_url, outputs) = super::baitai_submit::mint_job_refs(
             state.share_secret.as_bytes(),
             &base,
-            &row,
-            &source_version,
+            &super::baitai_submit::hub_cap_source(&row, &source_version),
             kind,
             params.as_deref(),
             super::baitai_submit::SUBMIT_CAP_TTL_SECS,

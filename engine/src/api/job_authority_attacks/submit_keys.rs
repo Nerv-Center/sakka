@@ -84,7 +84,6 @@ async fn submit_refuses_key_at_its_queue_ceiling() {
                 kind: "avif",
                 quality: 80,
                 params_json: None,
-                refs: None,
                 retry_of: None,
             },
         )

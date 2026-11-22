@@ -734,24 +734,18 @@ mod tests {
             .unwrap();
         let parsed: baitai_types::SubmitResponse = serde_json::from_slice(&bytes).unwrap();
 
-        // The minted read cap must bind the ROW's backend ("local"), not "other".
+        // The job, whose caps are minted from it at claim, binds the ROW's
+        // backend ("local"), not "other".
         let row = sakka_db::baitai_jobs::get(&state.pool, parsed.job_id)
             .await
             .unwrap()
             .unwrap();
-        let dl = row.download_url.expect("submit stores a download_url");
-        let cap = dl
-            .strip_prefix("/media-cap/")
-            .expect("relative media-cap ref");
-        let now = sakka_content::dates::now_seconds() as u64;
-        let payload =
-            sakka_auth::media_cap::validate_media_cap(state.share_secret.as_bytes(), cap, now)
-                .expect("cap must validate");
         assert_eq!(
-            payload.backend, "local",
-            "cap must bind the row's real backend, not the caller-supplied one"
+            row.backend, "local",
+            "job must bind the row's real backend, not the caller-supplied one"
         );
-        assert_eq!(payload.media_path, "blog/cat.png");
+        assert_eq!(row.media_filename, "blog/cat.png");
+        assert!(row.download_url.is_none(), "caps are not stored at submit");
     }
 
     /// A single submit key must not fill the queue unboundedly: once it has

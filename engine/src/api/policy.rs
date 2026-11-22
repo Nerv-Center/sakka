@@ -115,16 +115,17 @@ pub(crate) const OTHER_AUTHED_ROUTES: &[OtherAuthedRoute] = &[
     // No middleware layer — the signed HMAC capability token in `{cap}` IS the
     // authorization (presigned-URL pattern), validated per-handler by
     // `validate_media_cap` (403 on invalid/expired, and the op read/write is
-    // pinned by the cap). Intentionally reachable without a session.
+    // pinned by the cap), then by proving the job claim the cap was minted for
+    // is still live. Intentionally reachable without a session.
     OtherAuthedRoute {
         method: Method::GET,
         path: "/media-cap/{cap}",
-        auth_mechanism: "HMAC media-cap token in path (validate_media_cap); session-public by design",
+        auth_mechanism: "HMAC media-cap token in path (validate_media_cap) bound to a live job claim; session-public by design",
     },
     OtherAuthedRoute {
         method: Method::PUT,
         path: "/media-cap/{cap}",
-        auth_mechanism: "HMAC media-cap token in path (validate_media_cap); session-public by design",
+        auth_mechanism: "HMAC media-cap token in path (validate_media_cap) bound to a live job claim; session-public by design",
     },
 ];
 

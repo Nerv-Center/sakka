@@ -103,85 +103,71 @@ async fn assert_variant_refused(end: End) {
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the source URL still reads the private source after the worker owner is demoted"]
 async fn source_url_refused_after_owner_demotion() {
     assert_source_refused(End::OwnerDemoted).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the variant URL still writes after the worker owner is demoted"]
 async fn variant_url_refused_after_owner_demotion() {
     assert_variant_refused(End::OwnerDemoted).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the source URL still reads the private source after the worker token is deleted"]
 async fn source_url_refused_after_worker_token_deletion() {
     assert_source_refused(End::TokenDeleted).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the variant URL still writes after the worker token is deleted"]
 async fn variant_url_refused_after_worker_token_deletion() {
     assert_variant_refused(End::TokenDeleted).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the source URL still reads the private source after the owner password change"]
 async fn source_url_refused_after_owner_password_change() {
     assert_source_refused(End::OwnerPasswordChanged).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the variant URL still writes after the owner password change"]
 async fn variant_url_refused_after_owner_password_change() {
     assert_variant_refused(End::OwnerPasswordChanged).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: a reclaimed worker still reads the private source through its URL"]
 async fn source_url_refused_after_lease_reclaimed_by_another_worker() {
     assert_source_refused(End::LeaseReclaimed).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: a reclaimed worker still writes the variant through its URL"]
 async fn variant_url_refused_after_lease_reclaimed_by_another_worker() {
     assert_variant_refused(End::LeaseReclaimed).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the source URL still reads the private source after the job is done"]
 async fn source_url_refused_after_job_completed() {
     assert_source_refused(End::Completed).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the variant URL still overwrites the variant after the job is done"]
 async fn variant_url_refused_after_job_completed() {
     assert_variant_refused(End::Completed).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the source URL still reads the private source after the job failed"]
 async fn source_url_refused_after_job_failed() {
     assert_source_refused(End::FailedTerminally).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: the variant URL still writes the variant after the job failed"]
 async fn variant_url_refused_after_job_failed() {
     assert_variant_refused(End::FailedTerminally).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: retry mints new URLs without revoking the earlier attempt's source URL"]
 async fn earlier_attempt_source_url_refused_after_retry() {
     assert_source_refused(End::Retried).await;
 }
 
 #[tokio::test]
-#[ignore = "WORKED: retry mints new URLs without revoking the earlier attempt's variant URL"]
 async fn earlier_attempt_variant_url_refused_after_retry() {
     assert_variant_refused(End::Retried).await;
 }

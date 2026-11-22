@@ -1,11 +1,15 @@
 //! Unauthenticated capability media endpoints (presigned-URL style).
 //!
-//! `GET/PUT /media-cap/{cap}` — the `cap` (a signed [`sakka_auth::media_cap`]
-//! token) IS the authorization, bound to one canonical source revision. The
-//! byte plane rejects changed or uncertain sources even before token expiry.
-//! Submit and explicit retry mint the refs; dispatch relays them to workers.
-//! Output writes authenticate and acquire shared admission before buffering,
-//! then retain that admission through owned storage completion.
+//! `GET/PUT /media-cap/{cap}`: the `cap` (a signed [`sakka_auth::media_cap`]
+//! token) names one job claim and one canonical source revision. A cap acts
+//! only while that claim is live (`LiveClaim`), and the claim is proven again
+//! at every point the source is checked. The byte plane rejects changed or
+//! uncertain sources even before token expiry. Dispatch mints the refs per
+//! claim. Output writes authenticate and acquire shared admission before
+//! buffering, then retain that admission through owned storage completion.
+//!
+//! A cap without a claim digest was minted for a job a remote hub claims;
+//! no local claim stands for it, so only its source is checked.
 
 use std::sync::Arc;
 
@@ -17,6 +21,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
 use sakka_auth::media_cap::{CapOp, MediaCapPayload, create_media_cap, validate_media_cap};
+use sakka_db::baitai_jobs::{JobRow, LiveClaim, Presented, claim_digest};
 
 use super::ApiError;
 use crate::serve::AppState;
@@ -57,7 +62,8 @@ async fn get_cap(
     if p.op != CapOp::Read {
         return Err(ApiError::forbidden("capability does not permit reading"));
     }
-    let bytes = read_bound(&state, &p).await?;
+    let claim = prove_capability(&state, &p).await?;
+    let bytes = read_bound(&state, claim.as_ref(), &p).await?;
     Ok((StatusCode::OK, bytes).into_response())
 }
 
@@ -72,20 +78,109 @@ async fn put_cap(
     if p.op != CapOp::Write {
         return Err(ApiError::forbidden("capability does not permit writing"));
     }
-    store_output(state, p, request).await?;
+    let claim = prove_capability(&state, &p).await?;
+    store_output(state, claim, p, request).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The source a job's caps are minted for, bound to its current claim.
+pub(crate) fn job_source(job: &JobRow) -> Result<super::baitai_submit::CapSource<'_>, ApiError> {
+    let source_version = job
+        .source_version
+        .as_deref()
+        .ok_or_else(|| ApiError::forbidden("job has no bound source revision"))?;
+    let claim = job
+        .claim_token
+        .as_deref()
+        .ok_or_else(|| ApiError::forbidden("job is not claimed"))?;
+    Ok(super::baitai_submit::CapSource {
+        job_id: job.id,
+        claim_digest: Some(claim_digest(claim)),
+        backend: &job.backend,
+        media_filename: &job.media_filename,
+        source_version,
+    })
+}
+
+/// The source read (`output` `None`) or the write of output slot `output`
+/// that job `job`'s current claim may perform.
+pub(crate) fn job_capability(
+    job: &JobRow,
+    output: Option<&str>,
+) -> Result<MediaCapPayload, ApiError> {
+    let source = job_source(job)?;
+    let expires_at =
+        (sakka_content::dates::now_seconds() + super::baitai_submit::SUBMIT_CAP_TTL_SECS) as u64;
+    let Some(format) = output else {
+        return Ok(source.payload(&job.media_filename, CapOp::Read, expires_at));
+    };
+    let path = job_outputs(job)?
+        .into_iter()
+        .find(|(slot, _)| slot == format)
+        .map(|(_, path)| path)
+        .ok_or_else(|| ApiError::bad_request("format is not an output of this job"))?;
+    Ok(source.payload(&path, CapOp::Write, expires_at))
+}
+
+fn job_outputs(job: &JobRow) -> Result<Vec<(String, String)>, ApiError> {
+    let kind = baitai_types::JobKind::parse(&job.kind)
+        .ok_or_else(|| ApiError::bad_request("unrecognised job kind"))?;
+    Ok(super::baitai_submit::derive_outputs(
+        kind,
+        &job.media_filename,
+        job.params_json.as_deref(),
+    ))
+}
+
+/// Prove the claim a cap was minted for, and that the cap names that job's
+/// source and one of its outputs. `None` for a cap minted for a hub job.
+async fn prove_capability(
+    state: &AppState,
+    p: &MediaCapPayload,
+) -> Result<Option<LiveClaim>, ApiError> {
+    let Some(digest) = p.claim_digest else {
+        return Ok(None);
+    };
+    let presented = Presented::Capability {
+        job: p.job_id,
+        claim_digest: digest,
+    };
+    let claim = LiveClaim::prove(&state.pool, presented)
+        .await?
+        .ok_or_else(|| ApiError::forbidden("capability's job claim is no longer live"))?;
+    let job = claim.job();
+    let path_allowed = match p.op {
+        CapOp::Read => p.media_path == job.media_filename,
+        CapOp::Write => job_outputs(job)?
+            .iter()
+            .any(|(_, path)| *path == p.media_path),
+    };
+    if !path_allowed
+        || p.backend != job.backend
+        || p.source_filename != job.media_filename
+        || job.source_version.as_deref() != Some(p.source_version.as_str())
+    {
+        return Err(ApiError::forbidden("capability does not match its job"));
+    }
+    Ok(Some(claim))
+}
+
+/// Check that the claim behind an act is still live and its source current.
+async fn recheck(
+    state: &AppState,
+    claim: Option<&LiveClaim>,
+    p: &MediaCapPayload,
+) -> Result<(), ApiError> {
+    if let Some(claim) = claim
+        && !claim.recheck().await?
+    {
+        return Err(ApiError::forbidden("job claim is no longer live"));
+    }
+    verify_source(state, p).await
+}
+
 pub(crate) async fn verify_source(state: &AppState, p: &MediaCapPayload) -> Result<(), ApiError> {
-    let token = create_media_cap(
-        state.share_secret.as_bytes(),
-        &p.backend,
-        &p.media_path,
-        p.op,
-        p.expires_at,
-        &p.source_filename,
-        &p.source_version,
-    );
+    let token = create_media_cap(state.share_secret.as_bytes(), p);
     let token_hash = super::auth::sha256_hex(&token);
     if sakka_db::media_cap_revocations::contains(&state.pool, &token_hash).await? {
         return Err(ApiError::forbidden("media capability was revoked"));
@@ -113,23 +208,31 @@ pub(crate) async fn verify_source(state: &AppState, p: &MediaCapPayload) -> Resu
     Ok(())
 }
 
-pub(crate) async fn read_bound(state: &AppState, p: &MediaCapPayload) -> Result<Vec<u8>, ApiError> {
+/// Read the source `p` names on behalf of `claim` (`None`: a hub job).
+pub(crate) async fn read_bound(
+    state: &AppState,
+    claim: Option<&LiveClaim>,
+    p: &MediaCapPayload,
+) -> Result<Vec<u8>, ApiError> {
     if p.op != CapOp::Read || p.media_path != p.source_filename {
         return Err(ApiError::forbidden(
             "capability does not permit source reading",
         ));
     }
-    verify_source(state, p).await?;
+    recheck(state, claim, p).await?;
     let backend = state
         .backend(&p.backend)
         .ok_or_else(|| ApiError::internal("media backend not found"))?;
     let data = backend.get(&p.media_path).await?;
-    verify_source(state, p).await?;
+    recheck(state, claim, p).await?;
     Ok(data)
 }
 
+/// Store the output `capability` names on behalf of `claim` (`None`: a hub
+/// job).
 pub(crate) async fn store_output(
     state: Arc<AppState>,
+    claim: Option<LiveClaim>,
     capability: MediaCapPayload,
     request: Request,
 ) -> Result<(), ApiError> {
@@ -138,7 +241,7 @@ pub(crate) async fn store_output(
             "capability does not permit variant writing",
         ));
     }
-    verify_source(&state, &capability).await?;
+    recheck(&state, claim.as_ref(), &capability).await?;
     let permit = state
         .upload_semaphore
         .clone()
@@ -165,7 +268,7 @@ pub(crate) async fn store_output(
         })?;
     tokio::spawn(async move {
         let _permit = permit;
-        write_bound(&state, &capability, body).await
+        write_bound(&state, claim.as_ref(), &capability, body).await
     })
     .await
     .map_err(|error| {
@@ -174,9 +277,14 @@ pub(crate) async fn store_output(
     })?
 }
 
-async fn write_bound(state: &AppState, p: &MediaCapPayload, body: Bytes) -> Result<(), ApiError> {
-    verify_source(state, p).await?;
-    let Some(mut claim) = sakka_db::media::uploads::acquire_for_version(
+async fn write_bound(
+    state: &AppState,
+    claim: Option<&LiveClaim>,
+    p: &MediaCapPayload,
+    body: Bytes,
+) -> Result<(), ApiError> {
+    recheck(state, claim, p).await?;
+    let Some(mut upload) = sakka_db::media::uploads::acquire_for_version(
         &state.pool,
         &p.source_filename,
         &p.source_version,
@@ -184,15 +292,15 @@ async fn write_bound(state: &AppState, p: &MediaCapPayload, body: Bytes) -> Resu
     )
     .await?
     else {
-        verify_source(state, p).await?;
+        recheck(state, claim, p).await?;
         return Err(ApiError::conflict("file has an active operation"));
     };
-    claim.storage_confirmed();
-    verify_source(state, p).await?;
+    upload.storage_confirmed();
+    recheck(state, claim, p).await?;
     let backend = state
         .backend(&p.backend)
         .ok_or_else(|| ApiError::internal("media backend not found"))?;
-    claim.storage_started();
+    upload.storage_started();
     let result: anyhow::Result<()> = async {
         backend.delete(&p.media_path).await?;
         backend
@@ -202,12 +310,12 @@ async fn write_bound(state: &AppState, p: &MediaCapPayload, body: Bytes) -> Resu
     }
     .await;
     if let Err(error) = result {
-        claim.uncertain().await?;
+        upload.uncertain().await?;
         tracing::error!(%error, "worker output storage outcome is uncertain");
         return Err(ApiError::internal("worker output storage failed"));
     }
-    claim.storage_confirmed();
-    claim.finish().await?;
+    upload.storage_confirmed();
+    upload.finish().await?;
     Ok(())
 }
 
@@ -288,18 +396,101 @@ mod tests {
             .await
             .unwrap();
         }
-        let version = sakka_db::media::versions::ensure(&state.pool, source)
+        sakka_db::media::versions::ensure(&state.pool, source)
             .await
             .unwrap();
+        let claim = claimed_job(state, source, backend).await;
+        caps_for(state, &claim, path, op, expiry)
+    }
+
+    /// A cap for `op` on `path` on behalf of job `claim`'s current claim.
+    fn caps_for(
+        state: &Arc<AppState>,
+        claim: &sakka_db::baitai_jobs::JobRow,
+        path: &str,
+        op: CapOp,
+        expiry: u64,
+    ) -> String {
         create_media_cap(
             state.share_secret.as_bytes(),
-            backend,
-            path,
-            op,
-            expiry,
-            source,
-            &version,
+            &MediaCapPayload {
+                job_id: claim.id,
+                claim_digest: Some(claim_digest(claim.claim_token.as_deref().unwrap())),
+                source_filename: claim.media_filename.clone(),
+                source_version: claim.source_version.clone().unwrap(),
+                backend: claim.backend.clone(),
+                media_path: path.into(),
+                op,
+                expires_at: expiry,
+            },
         )
+    }
+
+    /// The AVIF job for `source` an administrator's worker holds a live claim
+    /// on, claimed by the first call.
+    async fn claimed_job(
+        state: &Arc<AppState>,
+        source: &str,
+        backend: &str,
+    ) -> sakka_db::baitai_jobs::JobRow {
+        let held: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM baitai_jobs WHERE media_filename = $1 AND status = 'processing'",
+        )
+        .bind(source)
+        .fetch_optional(&state.pool)
+        .await
+        .unwrap();
+        if let Some(id) = held {
+            return sakka_db::baitai_jobs::get(&state.pool, id)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        if let Some(space) = sakka_content::media_scope::scoped_prefix(source) {
+            sqlx::query(
+                "INSERT INTO spaces (slug, name, visibility) VALUES ($1, $1, 'public')
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(space)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        let owner = sakka_db::users::create(
+            &state.pool,
+            "cap-worker",
+            "synthetic-hash",
+            sakka_db::users::Role::Admin,
+        )
+        .await
+        .unwrap();
+        let token = sakka_db::api_tokens::create(
+            &state.pool,
+            owner,
+            "cap-worker",
+            "cap-worker-hash",
+            "baitai",
+            None,
+        )
+        .await
+        .unwrap();
+        sakka_db::test_support::baitai_jobs::enqueue(
+            &state.pool,
+            source,
+            None,
+            backend,
+            "avif",
+            80,
+            None,
+        )
+        .await
+        .unwrap();
+        sakka_db::baitai_jobs::claim_next(&state.pool, token, 600, &[])
+            .await
+            .unwrap()
+            .expect("the job is claimable")
+            .job()
+            .clone()
     }
 
     #[tokio::test]
