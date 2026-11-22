@@ -99,17 +99,24 @@ struct PackageEntry {
 }
 
 pub struct PackageCache {
-    index_url: String,
+    /// None: there is no index to read, and every lookup takes the fallbacks.
+    index_url: Option<String>,
     fetch_timeout: Duration,
     inner: Mutex<Option<CachedIndex>>,
 }
 
 impl PackageCache {
     pub fn new() -> Self {
-        Self::reading(INDEX_URL.to_string(), INDEX_FETCH_TIMEOUT)
+        Self::reading(Some(INDEX_URL.to_string()), INDEX_FETCH_TIMEOUT)
     }
 
-    fn reading(index_url: String, fetch_timeout: Duration) -> Self {
+    /// For tests, which must not depend on packages.typst.org.
+    #[cfg(test)]
+    pub(crate) fn offline() -> Self {
+        Self::reading(None, INDEX_FETCH_TIMEOUT)
+    }
+
+    fn reading(index_url: Option<String>, fetch_timeout: Duration) -> Self {
         Self {
             index_url,
             fetch_timeout,
@@ -130,7 +137,11 @@ impl PackageCache {
         }
 
         // Try to fetch fresh data
-        match fetch_and_dedup(&self.index_url, self.fetch_timeout) {
+        let fetched = match self.index_url.as_deref() {
+            Some(url) => fetch_and_dedup(url, self.fetch_timeout),
+            None => Err("no package index is configured".to_string()),
+        };
+        match fetched {
             Ok((packages, categories)) => {
                 *guard = Some(CachedIndex {
                     packages: packages.clone(),
@@ -436,7 +447,7 @@ mod tests {
         // request or writes a response.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/index.json", listener.local_addr().unwrap());
-        let cache = PackageCache::reading(url, Duration::from_millis(200));
+        let cache = PackageCache::reading(Some(url), Duration::from_millis(200));
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = done.send(cache.get_or_refresh().map(|_| ()));
@@ -446,6 +457,21 @@ mod tests {
             .unwrap_or_else(|_| panic!("the index fetch did not return within {HANG_LIMIT:?}"));
         assert!(result.is_err(), "a server that never answers gave an index");
         drop(listener);
+    }
+
+    #[test]
+    fn an_offline_cache_answers_without_an_index() {
+        let cache = PackageCache::offline();
+        assert!(cache.get_or_refresh().is_err());
+        assert!(cache.lookup_packages(&["cetz"]).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_test_app_state_reads_no_package_index() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = crate::serve::test_app_state(tmp.path(), pool).await;
+        assert_eq!(state.package_cache.index_url, None);
     }
 
     #[test]
