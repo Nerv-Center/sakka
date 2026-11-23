@@ -11,17 +11,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
-## 1.0.0-rc.29 - 2026-11-22
+## 1.0.0-rc.29 - 2026-11-23
 #### Features
 - (**scripts**) refuse release tags while Woodpecker lacks a secret - (71c8e36) - 0xdev
 #### Bug Fixes
 - (**api**) give up on a package index that never answers - (3d63a64) - 0xdev
+- (**ci**) keep the test database's shared memory out of /dev/shm - (5fde3c0) - 0xdev
+- (**ci**) fetch the advisory database once, with retries - (2cfcfab) - 0xdev
 - (**ci**) update time in the cyclonedx lockfile for RUSTSEC-2026-0009 - (e43bbcf) - 0xdev
 - (**ci**) update url in the CI tool lockfiles for RUSTSEC-2026-0592 - (510f7a2) - 0xdev
 - (**ci**) say when a prebuilt pin no longer matches its inputs - (88a9ed5) - 0xdev
 - (**deps**) update url to 2.5.9 for RUSTSEC-2026-0592 - (1abe952) - 0xdev
 - (**release**) make a version again after its failed tag is deleted - (81eae54) - 0xdev
 - (**scripts**) end a stalled secret listing with one time-limit line - (b94ede9) - 0xdev
+- (**web**) stop the composition test racing two real timers - (6562177) - 0xdev
 #### Performance Improvements
 - (**ci**) run the test database without flushing to disk - (6d9ec90) - 0xdev
 - optimize Argon2 and SQLite in debug and test builds - (ef65171) - 0xdev
@@ -38,6 +41,7 @@ All notable changes to this project will be documented in this file. See [conven
 #### Refactoring
 - (**css**) move the vendored parser tests out of nesting/tests.rs - (682ed97) - 0xdev
 #### Miscellaneous Chores
+- merge the composition test and advisory fetch fixes - (9777953) - 0xdev
 - merge the url advisory fix and same-version releases - (cb239ee) - 0xdev
 - merge the Woodpecker secret check and test fixes - (7384382) - 0xdev
 
