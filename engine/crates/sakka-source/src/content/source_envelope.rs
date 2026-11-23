@@ -225,7 +225,7 @@ impl SourceEnvelope {
             )?;
         }
         let mut header = original.to_owned();
-        patches.sort_by(|left, right| right.0.start.cmp(&left.0.start));
+        patches.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
         let mut previous_start = original.len();
         for (range, _) in &patches {
             if range.start > range.end

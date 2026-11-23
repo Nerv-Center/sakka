@@ -12,7 +12,7 @@ import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 vi.mock('../../api/client', () => ({ listLibModules: async () => [] }))
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
+afterEach(() => { vi.useRealTimers(); wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 function mountSource(session: ReturnType<typeof createSourceSession>) {
   const wrapper = mount(ManagedSourceEditor, { props: { session, active: true, lsp: { enabled: false, projectRootUri: '', space: 'blog', documentPath: 'content/blog/journal/a-story.typ' } }, attachTo: document.body })
   wrappers.push(wrapper)
@@ -28,12 +28,17 @@ it('waits for canonical composition after native compositionend before Save and 
   const { wrapper, view } = mountSource(owner.session)
   compose(view, 'compositionstart')
   view.dispatch({ changes: { from: 0, insert: 'に' }, userEvent: 'input.type.compose' })
+  // The adapter keeps the composition open for 50 ms after compositionend. Fake timers make that
+  // window independent of how fast the machine runs the lines between the two checks.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   compose(view, 'compositionend')
   view.dispatch({ changes: { from: 0, to: 1, insert: '日本' }, selection: { anchor: 2 }, userEvent: 'input.type.compose' })
   const save = wrapper.vm.settled().then(() => owner.save({ category: 'journal', slug: 'a-story' }))
-  await new Promise(resolve => setTimeout(resolve, 5))
+  await vi.advanceTimersByTimeAsync(49)
   expect(transport).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
   await save
+  vi.useRealTimers()
   expect(transport.mock.calls[0]![0].requested.document.body).toBe('日本a')
   const current = owner.session.snapshot()
   const visual = owner.session.transact({ baseRevision: current.revision, origin: 'visual', historyGroup: 'visual',

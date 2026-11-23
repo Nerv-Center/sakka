@@ -21,10 +21,12 @@ disable_changelog = true
 pre_bump_hooks = [
     "python scripts/_changelog.py {{version}}",
     # Sync the workspace + web/package.json versions so the artifacts
-    # CI rebuilds against the new version.
+    # CI rebuilds against the new version. A version whose tag CI failed is
+    # made again after its tag is deleted, so each hook must accept the
+    # version the files already have.
     "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
     "cargo update --workspace",
-    """cd web && pnpm version "{{version}}" --no-git-tag-version""",
+    """cd web && pnpm version "{{version}}" --no-git-tag-version --allow-same-version""",
     "just check release",
 ]
 

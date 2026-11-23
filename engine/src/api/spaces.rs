@@ -358,9 +358,7 @@ pub async fn create(
                 let t = l.trim().to_string();
                 if t.is_empty() { None } else { Some(t) }
             }),
-            accent_color: payload
-                .accent_color
-                .and_then(|a| if a.is_empty() { None } else { Some(a) }),
+            accent_color: payload.accent_color.filter(|color| !color.is_empty()),
             card_source: payload.card_source,
             card_animation: payload.card_animation,
         };

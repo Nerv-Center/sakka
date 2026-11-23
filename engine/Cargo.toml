@@ -2,6 +2,7 @@
 name    = "sakka"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 
 [lints]
@@ -14,10 +15,10 @@ ignored = ["rquickjs"]
 kiban = { workspace = true, features = ["http"], optional = true }
 # Always present — needed by CLI commands and build pipeline
 sakka-content = { path = "crates/sakka-content" }
-sakka-git     = { path = "crates/sakka-git" }
 
 # Serve-only — gated by the serve feature (mirrors current #[cfg] pattern)
 sakka-db             = { path = "crates/sakka-db",             optional = true, default-features = false }
+sakka-git            = { path = "crates/sakka-git",            optional = true }
 sakka-media          = { path = "crates/sakka-media",          optional = true }
 baitai-types  = { path = "crates/baitai-types",  optional = true }
 
@@ -27,8 +28,8 @@ sakka-analytics = { path = "crates/sakka-analytics", optional = true }
 # Opt-in error reporting (--features monitor)
 banpei = { workspace = true, optional = true }
 
-# Security: rate limiting, crawlers, IP reputation, headers
-mamori = { workspace = true }
+# Security: rate limiting, crawlers, IP reputation, headers (serve only)
+mamori = { workspace = true, optional = true }
 
 # Portable auth types, validation, password hashing (argon2id)
 sakka-auth = { path = "crates/sakka-auth" }
@@ -117,7 +118,9 @@ postgres = ["sakka-db?/postgres"]
 serve = [
     "tracing-subscriber/env-filter",
     "dep:kiban",
+    "dep:mamori",
     "dep:sakka-db",
+    "dep:sakka-git",
     "dep:sakka-media",
     "dep:baitai-types",
     "dep:axum",

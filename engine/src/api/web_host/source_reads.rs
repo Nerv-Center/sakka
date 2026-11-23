@@ -57,6 +57,10 @@ impl SakkaWebHost {
         })
     }
     /// The caller holds its source lease through this check and response construction.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the error is the response the source middleware returns unchanged, once per request"
+    )]
     pub(crate) async fn revalidate_source_request(
         &self,
         request: &mut Request,
