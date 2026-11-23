@@ -73,8 +73,14 @@ fn the_route_level_picks_the_scope() {
     assert_eq!(refused.0, StatusCode::INTERNAL_SERVER_ERROR);
 }
 
-/// Every engine write opened with the authorized opener goes through
-/// `WriteAuthority::begin`, which takes the scope from the route.
+/// The authorized openers, split so this file does not name them whole.
+const OPENERS: [&str; 2] = [
+    concat!("sakka_db::authorized::", "begin("),
+    concat!("sakka_db::authorized::", "begin_content("),
+];
+
+/// Every engine write opened with an authorized opener goes through
+/// `WriteAuthority`, which takes the scope from the route.
 #[test]
 fn only_this_module_calls_the_authorized_opener() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -88,9 +94,11 @@ fn only_this_module_calls_the_authorized_opener() {
                 pending.push(path);
             } else if path.extension().is_some_and(|extension| extension == "rs")
                 && path != own
-                && std::fs::read_to_string(&path)
-                    .expect("source file")
-                    .contains(concat!("sakka_db::authorized::", "begin("))
+                && OPENERS.iter().any(|opener| {
+                    std::fs::read_to_string(&path)
+                        .expect("source file")
+                        .contains(opener)
+                })
             {
                 callers.push(path.display().to_string());
             }

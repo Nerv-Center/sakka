@@ -844,9 +844,13 @@ async fn trash_destroy_orphans_children() {
     // Step 2: hard-delete parent from trash. This must orphan the child.
     let _ = crate::api::trash::destroy(
         State(state.clone()),
-        Extension(auth_user),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            auth_user,
+            &headers,
+            crate::api::policy::AuthLevel::Admin,
+            Some("docs"),
+        ),
         Path(("docs".into(), "general".into(), "parent_post".into())),
-        headers,
     )
     .await
     .expect("hard purge must succeed");
@@ -954,9 +958,13 @@ async fn soft_trash_then_restore_preserves_child_subtree() {
     // DB row from the on-disk frontmatter, bringing the subtree back.
     let _ = crate::api::trash::restore(
         State(state.clone()),
-        Extension(auth_user),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            auth_user,
+            &headers,
+            crate::api::policy::AuthLevel::Admin,
+            Some("docs"),
+        ),
         Path(("docs".into(), "general".into(), "parent_post".into())),
-        headers,
     )
     .await
     .expect("restore must succeed");

@@ -110,6 +110,37 @@ pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     restore_row_in(conn, row).await
 }
 
+/// [`restore_in`] under an administrator's authorized write, opened with
+/// [`crate::authorized::begin_content`].
+pub async fn restore_authorized(
+    write: &mut crate::authorized::Authorized,
+    row: &PostRow,
+) -> Result<()> {
+    restore_in(write.tx(), row).await
+}
+
+/// [`forget_trashed_in`] under an administrator's authorized write, opened
+/// with [`crate::authorized::begin_content`].
+pub async fn forget_trashed_authorized(
+    write: &mut crate::authorized::Authorized,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<()> {
+    forget_trashed_in(write.tx(), space, category, slug).await
+}
+
+/// [`update_file_mtime_in`] under an authorized write.
+pub async fn update_file_mtime_authorized(
+    write: &mut crate::authorized::Authorized,
+    space: &str,
+    category: &str,
+    slug: &str,
+    file_mtime: i64,
+) -> Result<()> {
+    update_file_mtime_in(write.tx(), space, category, slug, file_mtime).await
+}
+
 pub(crate) async fn restore_row_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
     let exists: i64 = sqlx::query_scalar(sq(
         "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",

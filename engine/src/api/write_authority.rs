@@ -95,6 +95,22 @@ impl WriteAuthority {
         }
     }
 
+    /// The authority of `user` presenting the credential in `headers` (an
+    /// HTTP test request) on a route at `level` in `space`.
+    #[cfg(test)]
+    pub(crate) fn for_test_headers(
+        user: AuthUser,
+        headers: &axum::http::HeaderMap,
+        level: AuthLevel,
+        space: Option<&str>,
+    ) -> Self {
+        let presenting_hash = (user.id != 0).then(|| {
+            crate::api::presented_credential_hash(headers, false)
+                .expect("test request presents a credential")
+        });
+        Self::for_test(user, presenting_hash, level, space.map(str::to_owned))
+    }
+
     pub(crate) fn user(&self) -> &AuthUser {
         &self.user
     }
@@ -115,6 +131,16 @@ impl WriteAuthority {
 
     /// Open the write transaction with the route's authority rechecked in it.
     pub(crate) async fn begin(&self, state: &AppState) -> Result<Authorized, ApiError> {
+        self.open(state, Opener::Plain).await
+    }
+
+    /// [`Self::begin`] for a write to posts or their access, which takes the
+    /// publication queue lock before the authority check.
+    pub(crate) async fn begin_content(&self, state: &AppState) -> Result<Authorized, ApiError> {
+        self.open(state, Opener::Content).await
+    }
+
+    async fn open(&self, state: &AppState, opener: Opener) -> Result<Authorized, ApiError> {
         let scope = self.scope()?;
         #[cfg(test)]
         crate::api::write_after_revocation::check_point(
@@ -122,7 +148,13 @@ impl WriteAuthority {
             &self.user.username,
         )
         .await;
-        match sakka_db::authorized::begin(&state.pool, self.actor(), scope).await? {
+        let began = match opener {
+            Opener::Plain => sakka_db::authorized::begin(&state.pool, self.actor(), scope).await?,
+            Opener::Content => {
+                sakka_db::authorized::begin_content(&state.pool, self.actor(), scope).await?
+            }
+        };
+        match began {
             Begin::Granted(write) => {
                 // PostgreSQL only: on SQLite the paused request would hold the
                 // single write queue the harness's revocation waits in.
@@ -142,6 +174,12 @@ impl WriteAuthority {
             Begin::Hidden => Err(ApiError::not_found("Space not found")),
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Opener {
+    Plain,
+    Content,
 }
 
 /// The scope a write on a route at `level` rechecks. `space` is the route's

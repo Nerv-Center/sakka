@@ -75,7 +75,24 @@ pub struct Authorized {
 
 /// Open a write transaction and check `actor`'s authority for `scope` in it.
 pub async fn begin(pool: &Pool, actor: GrantActor<'_>, scope: Scope<'_>) -> Result<Begin> {
+    let tx = crate::begin_write(pool).await?;
+    check(tx, actor, scope).await
+}
+
+/// [`begin`] for a write to posts and their access, which publication
+/// captures read. The publication queue is locked before the user and the
+/// space, the order every content write takes.
+pub async fn begin_content(pool: &Pool, actor: GrantActor<'_>, scope: Scope<'_>) -> Result<Begin> {
     let mut tx = crate::begin_write(pool).await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    check(tx, actor, scope).await
+}
+
+async fn check(
+    mut tx: crate::WriteTransaction,
+    actor: GrantActor<'_>,
+    scope: Scope<'_>,
+) -> Result<Begin> {
     let user_id = match actor {
         GrantActor::GlobalToken => None,
         GrantActor::Personal { user_id, .. } => Some(user_id),

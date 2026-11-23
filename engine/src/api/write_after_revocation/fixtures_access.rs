@@ -559,13 +559,9 @@ refuses! {
     post_access_revoke_refuses_after_revocation => post_access_revoke,
     post_share_create_refuses_after_revocation => post_share_create,
     post_share_revoke_refuses_after_revocation => post_share_revoke,
-    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still assigns the post bit and grants the reader at k=0 (body hold), 3 and 4"]
     private_post_access_grant_refuses_after_revocation => private_post_access_grant,
-    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still clears the reader's access bit at k=3 and 4"]
     private_post_access_revoke_refuses_after_revocation => private_post_access_revoke,
-    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still sets the post's share nonce at k=0 (body hold), 3 and 4"]
     private_post_share_create_refuses_after_revocation => private_post_share_create,
-    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still rotates the post's share nonce at k=3 and 4"]
     private_post_share_revoke_refuses_after_revocation => private_post_share_revoke,
 }
 

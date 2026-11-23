@@ -165,8 +165,6 @@ refuses! {
     post_share_remove_refuses_after_revocation => post_share_remove,
     trash_restore_refuses_after_revocation => trash_restore,
     trash_destroy_refuses_after_revocation => trash_destroy,
-    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still restores the trashed post at k=3 and 4"]
     private_trash_restore_refuses_after_revocation => private_trash_restore,
-    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still deletes the trashed post's file at k=3 and 4"]
     private_trash_destroy_refuses_after_revocation => private_trash_destroy,
 }
