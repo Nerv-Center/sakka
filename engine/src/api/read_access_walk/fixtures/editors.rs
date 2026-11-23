@@ -4,12 +4,10 @@
 use super::{item, per_post, per_space};
 use crate::api::read_access_walk::markers::{Actor, Kind, Marker, Space};
 use crate::api::read_access_walk::walk::Case;
-use crate::api::read_access_walk::world::{CATEGORY, World, post_slug};
+use crate::api::read_access_walk::world::{ABSENT_ID, CATEGORY, World, post_slug};
 use std::collections::HashMap;
 
 const MANAGED: [Kind; 2] = [Kind::ManagedDraft, Kind::ManagedLive];
-/// A well-formed post id no post has.
-const ABSENT_ID: &str = "00000000-0000-4000-8000-00000000f00d";
 
 fn answers(uri: &str) -> Vec<Case> {
     vec![Case::answers(
@@ -163,11 +161,11 @@ fixtures! {
             .absent_as(item(Kind::ManagedLive, space), id.clone(), ABSENT_ID)
         })
         .collect();
-    post_document_resolve: "/spaces/{space}/post-documents/resolve/{category}/{slug}" => |_| per_post(
+    post_document_resolve: "/spaces/{space}/post-documents/resolve/{category}/{document_slug}" => |_| per_post(
         |s, slug| format!("/spaces/{s}/post-documents/resolve/{CATEGORY}/{slug}"),
         true,
     );
-    post_document_resolve_source: "/spaces/{space}/post-documents/resolve/{category}/{slug}/source" => |_| per_post(
+    post_document_resolve_source: "/spaces/{space}/post-documents/resolve/{category}/{document_slug}/source" => |_| per_post(
         |s, slug| format!("/spaces/{s}/post-documents/resolve/{CATEGORY}/{slug}/source"),
         true,
     );

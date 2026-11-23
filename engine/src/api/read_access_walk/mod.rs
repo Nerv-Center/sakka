@@ -18,6 +18,7 @@
 //! not seed.
 
 mod coverage;
+mod existence;
 mod fixtures;
 mod markers;
 mod public_output;

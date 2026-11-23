@@ -253,11 +253,15 @@ impl SakkaWebHost {
             // A route naming a space resolves it first, at every level, so a
             // space the caller cannot see answers like a missing one before
             // any role decides.
-            let scope = match target
-                .params
-                .as_ref()
-                .and_then(|params| params.get("space"))
-            {
+            let named = |class: policy::ScopeParam| {
+                target.params.as_ref().and_then(|params| {
+                    params
+                        .iter()
+                        .find(|(name, _)| policy::scope_param(name) == Some(class))
+                        .map(|(_, value)| value.as_str())
+                })
+            };
+            let scope = match named(policy::ScopeParam::Space) {
                 Some(space) => {
                     Some(access::SpaceScope::resolve(&self.state.pool, Some(user), space).await?)
                 }

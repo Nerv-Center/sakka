@@ -21,6 +21,8 @@ use tower::ServiceExt;
 pub(super) const CATEGORY: &str = "general";
 /// A name no seeded item uses, for existence comparisons.
 pub(super) const ABSENT: &str = "qznoitemn";
+/// A well-formed managed post id no post has.
+pub(super) const ABSENT_ID: &str = "00000000-0000-4000-8000-00000000f00d";
 
 /// One response, read in full.
 pub(super) struct Reply {
