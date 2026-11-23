@@ -196,11 +196,8 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
 }
 
 refuses! {
-    #[ignore = "LANDED: the password changes and the user's tokens are deleted after logout or token delete at k=0 (body hold); OTHER: password change at k=0 answers 400 current password is incorrect with no change"]
     password_change_refuses_after_revocation => password_change,
-    #[ignore = "LANDED: an audit_log row is written after password change, logout and account delete at k=0"]
     logout_refuses_after_revocation => logout,
-    #[ignore = "LANDED: the token is deleted after logout (session) or token delete (token) at k=0"]
     token_delete_refuses_after_revocation => token_delete,
     passkey_delete_refuses_after_revocation => passkey_delete,
     totp_setup_confirm_refuses_after_revocation => totp_setup_confirm,

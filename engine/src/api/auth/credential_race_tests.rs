@@ -233,15 +233,24 @@ async fn credential_race_old_password_login_cannot_mint_a_session_after_reset() 
 async fn credential_race_self_change_cannot_overwrite_a_completed_local_reset() {
     let (_tmp, state, id) = fixture("raced-change").await;
     let (started, resume) = install("change", "raced-change");
+    let session = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &session, id, 3600)
+        .await
+        .unwrap();
     let changing_state = state.clone();
     let changing = tokio::spawn(async move {
         change_password_handler(
             State(changing_state),
-            Extension(AuthUser {
-                id,
-                username: "raced-change".into(),
-                role: "user".into(),
-            }),
+            crate::api::write_authority::WriteAuthority::for_test(
+                AuthUser {
+                    id,
+                    username: "raced-change".into(),
+                    role: "user".into(),
+                },
+                Some(sha256_hex(&session)),
+                crate::api::policy::AuthLevel::Auth,
+                None,
+            ),
             Json(ChangePasswordRequest {
                 current: "old-credential123".into(),
                 new: "self-change123".into(),

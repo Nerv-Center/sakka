@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::access;
 use crate::api::auth::AuthUser;
 use crate::api::responses::DeletedId;
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -152,26 +153,21 @@ pub async fn create(
 
 /// `DELETE /api/auth/tokens/:id`
 ///
-/// Deletes one of the current user's API tokens. The user can only delete
-/// their own tokens (enforced by listing and checking ownership).
+/// Deletes one of the current user's API tokens. The delete runs under the
+/// caller's credential write and matches the owner, so another user's token
+/// and a token deleted after the caller's credential was revoked both stay.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path(id): Path<i64>,
 ) -> Result<Json<DeletedId>, ApiError> {
     let _mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
-    // Verify ownership before deletion.
-    let owned = sakka_db::api_tokens::list_for_user(&state.pool, auth_user.id)
-        .await?
-        .into_iter()
-        .any(|t| t.id == id);
-
-    if !owned {
+    let mut write = authority.begin(&state).await?;
+    if !sakka_db::api_tokens::delete_owned(&mut write, id).await? {
         return Err(ApiError::not_found("token not found"));
     }
-
-    sakka_db::api_tokens::delete(&state.pool, id).await?;
+    write.commit().await?;
     Ok(Json(DeletedId { deleted: id }))
 }
 
@@ -209,6 +205,26 @@ mod tests {
             Json(payload),
         )
         .await
+    }
+
+    /// `DELETE` as the router calls it: under `auth_user`'s credential
+    /// write, presenting a fresh session of that user.
+    async fn delete(
+        State(state): State<Arc<AppState>>,
+        Extension(auth_user): Extension<AuthUser>,
+        Path(id): Path<i64>,
+    ) -> Result<Json<DeletedId>, ApiError> {
+        let credential = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &credential, auth_user.id, 3600)
+            .await
+            .unwrap();
+        let authority = WriteAuthority::for_test(
+            auth_user,
+            Some(sha256_hex(&credential)),
+            crate::api::policy::AuthLevel::Auth,
+            None,
+        );
+        super::delete(State(state), authority, Path(id)).await
     }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {

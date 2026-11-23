@@ -40,10 +40,25 @@ pub async fn set(pool: &Pool, user_id: i64, key: &str, value: &str) -> Result<()
     Ok(())
 }
 
-/// Set multiple preferences at once (upsert each).
-pub async fn set_batch(pool: &Pool, user_id: i64, prefs: &HashMap<String, String>) -> Result<()> {
+/// Set the acting user's preferences (upsert each) under its credential
+/// write. The caller commits `write`.
+pub async fn set_batch(
+    write: &mut crate::authorized::Authorized,
+    prefs: &HashMap<String, String>,
+) -> Result<()> {
+    let Some(user_id) = write.user_id() else {
+        anyhow::bail!("preferences belong to a user account");
+    };
     for (key, value) in prefs {
-        set(pool, user_id, key, value).await?;
+        sqlx::query(crate::sq(
+            "INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
+        ))
+        .bind(user_id)
+        .bind(key)
+        .bind(value)
+        .execute(&mut ***write.tx())
+        .await?;
     }
     Ok(())
 }
@@ -101,7 +116,24 @@ mod tests {
         let mut batch = HashMap::new();
         batch.insert("font-size".into(), "16".into());
         batch.insert("word-wrap".into(), "1".into());
-        set_batch(&pool, user.id, &batch).await.unwrap();
+        let hash = sakka_auth::sha256_hex("testuser");
+        crate::api_tokens::create(&pool, user.id, "prefs", &hash, "user", None)
+            .await
+            .unwrap();
+        let crate::authorized::Begin::Granted(mut write) = crate::authorized::begin(
+            &pool,
+            crate::grant_authority::GrantActor::Personal {
+                user_id: user.id,
+                presenting_hash: &hash,
+            },
+            crate::authorized::Scope::Credential,
+        )
+        .await
+        .unwrap() else {
+            panic!("the user's own token opens a credential write");
+        };
+        set_batch(&mut write, &batch).await.unwrap();
+        write.commit().await.unwrap();
 
         let all = get_all(&pool, user.id).await.unwrap();
         assert_eq!(all.len(), 3);
