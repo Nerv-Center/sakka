@@ -52,6 +52,7 @@ pub(super) async fn search(
     let rows = sakka_db::destinations::search(
         &state.pool,
         &owner.key,
+        user.id,
         sakka_db::destinations::Search {
             selected_owner: selected,
             kind,

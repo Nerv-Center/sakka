@@ -67,10 +67,12 @@ pub async fn log(
     let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
     let scope = visibility::scope_key(&mut tx, action, resource_type, resource_id, detail).await?;
+    let post = visibility::post_address(resource_type, resource_id);
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key,
+          post_space, post_category, post_slug)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     ))
     .bind(user_id)
     .bind(action)
@@ -80,6 +82,9 @@ pub async fn log(
     .bind(ip_addr)
     .bind(now)
     .bind(scope)
+    .bind(post.map(|(space, _, _)| space))
+    .bind(post.map(|(_, category, _)| category))
+    .bind(post.map(|(_, _, slug)| slug))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -211,6 +216,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn upgrade_fills_post_address_from_resource_id() {
+        let pool = crate::test_support::pool_at_version(122).await;
+        for (kind, id) in [
+            ("post", "vault/general/canary"),
+            ("post", "hello"),
+            ("post", "vault/general/canary/extra"),
+            ("media", "vault/general/canary"),
+        ] {
+            sqlx::query(crate::sq(
+                "INSERT INTO audit_log (action,resource_type,resource_id,created_at)
+                 VALUES ('post.update',$1,$2,1)",
+            ))
+            .bind(kind)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        crate::test_support::finish_migrations(&pool).await;
+
+        type Address = (Option<String>, Option<String>, Option<String>);
+        let rows: Vec<(String, Option<String>, Option<String>, Option<String>)> =
+            sqlx::query_as(crate::sq(
+                "SELECT resource_id,post_space,post_category,post_slug FROM audit_log ORDER BY id",
+            ))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let address = |row: &(String, Option<String>, Option<String>, Option<String>)| -> Address {
+            (row.1.clone(), row.2.clone(), row.3.clone())
+        };
+        assert_eq!(
+            address(&rows[0]),
+            (
+                Some("vault".into()),
+                Some("general".into()),
+                Some("canary".into())
+            )
+        );
+        for row in &rows[1..] {
+            assert_eq!(address(row), (None, None, None), "{}", row.0);
+        }
+    }
+
+    #[test]
+    fn post_address_needs_a_post_with_three_parts() {
+        assert_eq!(
+            visibility::post_address(Some("post"), Some("vault/general/canary")),
+            Some(("vault", "general", "canary"))
+        );
+        assert_eq!(visibility::post_address(Some("post"), Some("hello")), None);
+        assert_eq!(
+            visibility::post_address(Some("post"), Some("a/b/c/d")),
+            None
+        );
+        assert_eq!(visibility::post_address(Some("media"), Some("a/b/c")), None);
+        assert_eq!(visibility::post_address(Some("post"), None), None);
+    }
+
+    #[tokio::test]
     async fn upgrade_restores_only_aggregate_crawler_audit_visibility() {
         let pool = crate::test_support::pool_at_version(99).await;
         let uid = make_user(&pool, "crawler-auditor").await;
@@ -252,12 +318,12 @@ mod tests {
             .await
             .unwrap();
         }
-        assert!(
-            visibility::list(&pool, uid, None, None, 10, 0)
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        // Rows written before the ownership snapshot carry no visible scope.
+        let scopes: Vec<String> = sqlx::query_scalar("SELECT DISTINCT scope_key FROM audit_log")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(scopes, ["*"]);
 
         crate::test_support::finish_migrations(&pool).await;
 

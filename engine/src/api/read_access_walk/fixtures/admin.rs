@@ -46,15 +46,12 @@ fixtures! {
         Case::shows(format!("/admin/investigations/{}/content", world.investigation), Actor::Owner, item(Kind::Published, Space::Private)),
     ];
     settings_export: "/admin/settings/export" => |_| answers("/admin/settings/export");
-    #[ignore = "LEAKED: /admin/audit SiteAdmin, Operator, TokenAdmin draft, scheduled and private post slugs"]
     audit: "/admin/audit" => |_| vec![
         Case::shows("/admin/audit", Actor::Owner, item(Kind::Published, Space::Private)),
     ];
-    #[ignore = "LEAKED: /admin/audit/user/{id} SiteAdmin, Operator, TokenAdmin draft, scheduled and private post slugs"]
     audit_user: "/admin/audit/user/{id}" => |world| vec![
         Case::shows(format!("/admin/audit/user/{}", world.id(Actor::Owner)), Actor::Owner, item(Kind::Published, Space::Private)),
     ];
-    #[ignore = "LEAKED: /admin/audit/resource SiteAdmin, Operator, TokenAdmin existence of draft, scheduled and private posts"]
     audit_resource: "/admin/audit/resource" => |_| per_post(
         |s, slug| format!("/admin/audit/resource?type=post&id={s}/{CATEGORY}/{slug}"),
         true,
@@ -131,9 +128,7 @@ fixtures! {
         world.instance_publication.as_deref().unwrap_or("0")
     ));
     instance_page: "/admin/pages/{slug}" => |_| answers(&format!("/admin/pages/{INSTANCE_PAGE}"));
-    #[ignore = "LEAKED: /admin/remixes/by-file/{*filename} SiteAdmin, Operator, TokenAdmin existence and label of private media remixes"]
     remixes_by_file: "/admin/remixes/by-file/{*filename}" => |_| per_media(|name| format!("/admin/remixes/by-file/{name}"), false);
-    #[ignore = "LEAKED: /admin/remixes/{id} SiteAdmin, Operator, TokenAdmin private media remix label"]
     remix: "/admin/remixes/{id}" => |world| Space::ALL
         .into_iter()
         .map(|space| Case::shows(
@@ -151,7 +146,6 @@ fixtures! {
         ))
         .collect();
     table_sources: "/spaces/{space}/table-sources" => |_| per_space(|s| format!("/spaces/{s}/table-sources"), |_| None);
-    #[ignore = "LEAKED: /spaces/{space}/destinations SiteAdmin, Operator, TokenAdmin, UnlistedAdmin draft, scheduled, private and managed draft titles; Outsider, PublicWriter, UnlistedAdmin private space existence"]
     destinations: "/spaces/{space}/destinations" => |_| per_space(
         |s| format!("/spaces/{s}/destinations"),
         |space| Some(item(Kind::Published, space)),

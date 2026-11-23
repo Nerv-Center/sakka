@@ -14,23 +14,66 @@ use crate::serve::AppState;
 
 // ── Handlers ─────────────────────────────────────────────────────────
 
+/// Whether `user` may read the image `filename`. A file the caller may not
+/// read answers like one that has no remixes.
+async fn file_readable(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    filename: &str,
+) -> Result<bool, ApiError> {
+    let row = sakka_db::media::find(&state.pool, filename)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
+    match crate::api::access::require_media_filename_read(state, user, filename, row.as_ref()).await
+    {
+        Ok(()) => Ok(true),
+        Err(error)
+            if matches!(
+                error.status(),
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The remix `id`, when its image is one `user` may read.
+async fn readable_remix(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    id: i64,
+) -> Result<sakka_db::media_remixes::Remix, ApiError> {
+    let missing = || ApiError::not_found(format!("Remix {id} not found"));
+    let remix = sakka_db::media_remixes::get(&state.pool, id)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?
+        .ok_or_else(missing)?;
+    if !file_readable(state, user, &remix.filename).await? {
+        return Err(missing());
+    }
+    Ok(remix)
+}
+
 /// GET /api/admin/remixes/{id} — get a single remix.
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Extension(user): Extension<AuthUser>,
 ) -> Result<Json<sakka_db::media_remixes::Remix>, ApiError> {
-    let remix = sakka_db::media_remixes::get(&state.pool, id)
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?
-        .ok_or_else(|| ApiError::not_found(format!("Remix {id} not found")))?;
-    Ok(Json(remix))
+    Ok(Json(readable_remix(&state, &user, id).await?))
 }
 
 /// GET /api/admin/remixes/by-file/{filename} — list remixes for an image.
 pub async fn list_for_file(
     State(state): State<Arc<AppState>>,
     Path(filename): Path<String>,
+    Extension(user): Extension<AuthUser>,
 ) -> Result<Json<Vec<sakka_db::media_remixes::Remix>>, ApiError> {
+    if !file_readable(&state, &user, &filename).await? {
+        return Ok(Json(Vec::new()));
+    }
     let remixes = sakka_db::media_remixes::list_for_file(&state.pool, &filename)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -175,7 +218,9 @@ pub struct RemixUsage {
 pub async fn usage(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Extension(user): Extension<AuthUser>,
 ) -> Result<Json<RemixUsage>, ApiError> {
+    readable_remix(&state, &user, id).await?;
     let spaces = sakka_db::media_remixes::spaces_using_remix(&state.pool, id)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;

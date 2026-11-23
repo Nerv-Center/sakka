@@ -92,7 +92,6 @@ fixtures! {
     profile: "/users/{identity}" => |_| vec![
         Case::shows(format!("/users/{OWNER_IDENTITY}"), Actor::Anonymous, item(Kind::Published, Space::Public)),
     ];
-    #[ignore = "LEAKED: /settings UnlistedAdmin private space theme name"]
     settings_public: "/settings" => |_| vec![
         Case::shows("/settings", Actor::Owner, Marker::SitePublic),
     ];

@@ -102,6 +102,21 @@ pub async fn get_all_visible(pool: &Pool, actor: i64) -> Result<Vec<(String, Str
         .await?)
 }
 
+/// Themes `actor` may not learn about: every scope they are assigned to is a
+/// space `actor` may not read. `None` is an anonymous caller. A theme with no
+/// assignment is not listed.
+pub async fn hidden_themes(pool: &Pool, actor: Option<i64>) -> Result<Vec<String>> {
+    let sql = format!(
+        "SELECT a.theme_slug FROM theme_assignments a GROUP BY a.theme_slug
+         HAVING SUM(CASE WHEN a.scope LIKE 'space.%' AND NOT {} THEN 0 ELSE 1 END) = 0",
+        crate::reach::space("$1", "substr(a.scope, 7)")
+    );
+    Ok(sqlx::query_scalar(crate::sq(&sql))
+        .bind(actor)
+        .fetch_all(pool)
+        .await?)
+}
+
 /// Migrate space-level theme assignments from the `spaces.theme` column
 /// to `theme_assignments` (scope = "space.{slug}"). After migration, the
 /// space's `theme` column is set to NULL.
