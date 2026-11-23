@@ -243,7 +243,7 @@ fn render_wiki_page(
     // Admin bar: edit path for this wiki page
     ctx.insert(
         "edit_path",
-        &format!("{}/{}/{}", sub_data.slug, cat_data.slug, &content_slug),
+        &format!("{}/{}/{}", sub_data.slug, cat_data.slug, content_slug),
     );
 
     // Parent page breadcrumb

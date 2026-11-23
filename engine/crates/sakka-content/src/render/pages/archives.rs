@@ -412,7 +412,7 @@ pub(super) fn render_notes_index(
             count: n.backlink_count,
         })
         .collect();
-    most_connected.sort_by(|a, b| b.count.cmp(&a.count));
+    most_connected.sort_by_key(|entry| std::cmp::Reverse(entry.count));
     most_connected.truncate(10);
 
     // Recently edited notes (sorted by date descending, top 5)
