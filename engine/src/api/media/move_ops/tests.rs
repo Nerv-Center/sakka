@@ -93,18 +93,10 @@ async fn outsider_admin_cannot_move_public_media_into_another_space() {
                 .body(Body::from(payload.to_string()))
                 .unwrap()
         };
+        // A denied item aborts a bulk move with the refusal, as it does a
+        // single move.
         let denied = app.clone().oneshot(send(&outsider_session)).await.unwrap();
-        if bulk {
-            assert_eq!(denied.status(), StatusCode::OK);
-            let body = axum::body::to_bytes(denied.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
-            assert_eq!(result["failed"].as_array().unwrap().len(), 1);
-        } else {
-            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-        }
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND, "bulk={bulk}");
         assert_eq!(backend.get(source).await.unwrap(), bytes);
         assert!(backend.get(destination).await.is_err());
 
@@ -204,18 +196,10 @@ async fn outsider_admin_cannot_move_private_source_into_own_space() {
                 .body(Body::from(payload.to_string()))
                 .unwrap()
         };
+        // A denied item aborts a bulk move with the refusal, as it does a
+        // single move.
         let denied = app.clone().oneshot(send(&outsider_session)).await.unwrap();
-        if bulk {
-            assert_eq!(denied.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(denied.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
-            assert_eq!(result["failed"].as_array().unwrap().len(), 1);
-        } else {
-            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-        }
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND, "bulk={bulk}");
         assert_eq!(backend.get(source).await.unwrap(), b"private canary");
         assert!(backend.get(destination).await.is_err());
 
@@ -295,6 +279,7 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
     let Json(preview) = migrate(
         State(state.clone()),
         Extension(outsider.clone()),
+        crate::api::media::test_session_headers(&pool, outsider_id).await,
         Json(request(true)),
     )
     .await
@@ -304,6 +289,7 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
     let Json(result) = migrate(
         State(state.clone()),
         Extension(outsider),
+        crate::api::media::test_session_headers(&pool, outsider_id).await,
         Json(request(false)),
     )
     .await
@@ -320,9 +306,14 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
         username: "migration-owner".into(),
         role: "admin".into(),
     };
-    let Json(result) = migrate(State(state.clone()), Extension(owner), Json(request(false)))
-        .await
-        .unwrap();
+    let Json(result) = migrate(
+        State(state.clone()),
+        Extension(owner),
+        crate::api::media::test_session_headers(&pool, owner_id).await,
+        Json(request(false)),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         result.migrated,
         1,
@@ -423,6 +414,7 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
             username: "admin".into(),
             role: "admin".into(),
         }),
+        crate::api::media::test_session_headers(&pool, admin).await,
         Json(MigrateRequest {
             source: "local".into(),
             destination: "destination".into(),
@@ -506,7 +498,7 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             let result = bulk_move(
                 State(state.clone()),
                 Extension(user),
-                HeaderMap::new(),
+                crate::api::media::test_session_headers(&pool, admin).await,
                 Json(BulkMoveRequest {
                     filenames: vec!["private.png".into()],
                     target_space: "destination".into(),

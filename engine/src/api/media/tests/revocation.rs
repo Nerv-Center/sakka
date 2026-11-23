@@ -110,17 +110,8 @@ async fn held_media_mutation_denied(case: Case, hook: &'static str) {
         .unwrap();
     resume.send(()).unwrap();
     let response = held.await.unwrap();
-    if matches!(case, Case::BulkDelete) {
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["deleted"], json!([]));
-        assert_eq!(body["failed"][0]["filename"], "ctf_media.svg");
-    } else {
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    }
+    // A revoked credential aborts a bulk delete as it refuses one item.
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let source = sakka_db::media::find(&state.pool, "ctf_media.svg")
         .await
         .unwrap()

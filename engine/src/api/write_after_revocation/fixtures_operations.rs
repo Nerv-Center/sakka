@@ -653,13 +653,9 @@ refuses! {
     encoding_default_set_refuses_after_revocation => encoding_default_set,
     #[ignore = "LANDED: baitai_jobs and media_versions rows are created after every revocation kind"]
     encoding_submit_refuses_after_revocation => encoding_submit,
-    #[ignore = "OTHER: 200 with a per-item credential revoked error and no change"]
     media_bulk_delete_refuses_after_revocation => media_bulk_delete,
-    #[ignore = "LANDED: media moves to the other space after revocation; account delete at k=0 and 1 answers 200 with per-item errors"]
     media_bulk_move_refuses_after_revocation => media_bulk_move,
-    #[ignore = "LANDED: media moves to the other space after revocation at k=1 and later"]
     media_move_refuses_after_revocation => media_move,
-    #[ignore = "LANDED: media moves to the other backend after every revocation kind"]
     media_migrate_refuses_after_revocation => media_migrate,
     honeypot_unblock_refuses_after_revocation => honeypot_unblock,
     firewall_allowlist_add_refuses_after_revocation => firewall_allowlist_add,

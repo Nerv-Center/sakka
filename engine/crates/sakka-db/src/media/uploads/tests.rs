@@ -683,3 +683,52 @@ async fn claims_wait_their_turn_when_many_writers_contend_for_the_lock() {
         task.await.unwrap().unwrap();
     }
 }
+
+#[tokio::test]
+async fn migration_metadata_needs_a_current_administrator() {
+    let pool = crate::test_support::pool().await;
+    let user = owner(&pool, "migrating-user").await;
+    let user_hash = session_hash(&pool, user, "migrating-user-session").await;
+    let admin = crate::users::create(&pool, "migrating-admin", "*", crate::users::Role::Admin)
+        .await
+        .unwrap();
+    let admin_hash = session_hash(&pool, admin, "migrating-admin-session").await;
+    let names = ["original.pdf".to_owned()];
+    let check = |user_id: i64, presenting_hash: String| {
+        let pool = pool.clone();
+        let names = names.clone();
+        async move {
+            let mut tx = crate::begin_write(&pool).await.unwrap();
+            authorize_mutation(
+                &mut tx,
+                crate::grant_authority::GrantActor::Personal {
+                    user_id,
+                    presenting_hash: &presenting_hash,
+                },
+                MutationPurpose::Migrate,
+                &names,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(check(user, user_hash).await, MutationAuthority::ScopeDenied);
+    assert_eq!(
+        check(admin, admin_hash.clone()).await,
+        MutationAuthority::Allowed
+    );
+    // Demoted with the session kept, as a role read mid-request sees it.
+    sqlx::query(crate::sq("UPDATE users SET role='user' WHERE id=$1"))
+        .bind(admin)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        check(admin, admin_hash).await,
+        MutationAuthority::ScopeDenied
+    );
+    assert_eq!(
+        check(admin, "revoked".into()).await,
+        MutationAuthority::CredentialRevoked
+    );
+}

@@ -20,10 +20,26 @@ const IGNORED_COLUMNS: &[(&str, &str)] = &[("api_tokens", "last_used_at")];
 /// Tables left out of every dump, on the same rule. None so far.
 const IGNORED_TABLES: &[&str] = &[];
 
+/// Tables whose removed rows are not a change, on the same rule. Rows added
+/// to them still count.
+///
+/// - `media_uploads`: a media request claims its file names before it
+///   reaches its last check point, and releases the claims when it is
+///   refused. The release is the refused request undoing its own claim.
+const RELEASED_ON_REFUSAL: &[&str] = &["media_uploads"];
+
 /// Files under the project directory left out of every dump, by path prefix
 /// relative to the project directory, with `/` separators, on the same rule.
 /// None so far.
 const IGNORED_FILES: &[&str] = &[];
+
+/// File names left out of every dump wherever they are, on the same rule.
+///
+/// - `.manifest.json`: the local media backend's best-effort checksum
+///   manifest. A media copy undone after a refusal deletes the copied file
+///   and rewrites the manifest without it. The copied file itself, its
+///   variants and the `media` row are still compared.
+const IGNORED_FILE_NAMES: &[&str] = &[".manifest.json"];
 
 /// Longest wait for a background site build before a snapshot.
 const BUILD_IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -97,6 +113,9 @@ impl Snapshot {
                 let new = now.get(table).map(Vec::as_slice).unwrap_or_default();
                 if old != new {
                     let (added, removed) = row_delta(old, new);
+                    if added == 0 && RELEASED_ON_REFUSAL.contains(&table.as_str()) {
+                        continue;
+                    }
                     changes
                         .tables
                         .push(format!("{pool}.{table}: +{added} -{removed}"));
@@ -242,6 +261,9 @@ fn dump_files(project: &Path) -> BTreeMap<String, String> {
         if IGNORED_FILES
             .iter()
             .any(|prefix| relative.starts_with(prefix))
+            || IGNORED_FILE_NAMES
+                .iter()
+                .any(|name| relative.rsplit('/').next() == Some(*name))
         {
             continue;
         }
@@ -266,4 +288,23 @@ fn row_delta_counts_rows_on_each_side() {
     ];
     assert_eq!(row_delta(&old, &new), (2, 1));
     assert_eq!(row_delta(&old, &old), (0, 0));
+}
+
+#[test]
+fn released_claims_are_not_a_change_but_new_claims_are() {
+    let snapshot = |rows: &[&str]| Snapshot {
+        tables: BTreeMap::from([(
+            "main".to_owned(),
+            BTreeMap::from([(
+                "media_uploads".to_owned(),
+                rows.iter().map(|row| (*row).to_owned()).collect(),
+            )]),
+        )]),
+        files: BTreeMap::new(),
+    };
+    assert!(snapshot(&["a", "b"]).diff(&snapshot(&[])).is_empty());
+    assert_eq!(
+        snapshot(&["a"]).diff(&snapshot(&["a", "b"])).tables,
+        ["main.media_uploads: +1 -0"]
+    );
 }
