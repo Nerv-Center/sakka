@@ -379,6 +379,19 @@ pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
     }
 }
 
+/// [`writer`] for a pool held at a schema version before migration 0124,
+/// whose sessions table has no second factor column.
+pub async fn writer_before_second_factors(pool: &crate::Pool, user_id: i64) -> TestWriter {
+    let token = uuid::Uuid::new_v4().to_string();
+    credentials::create_session_before_second_factors(pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    TestWriter {
+        user_id,
+        presenting_hash: sakka_auth::sha256_hex(&token),
+    }
+}
+
 /// Record an indexed file without changing its text before a fixture edits it.
 pub async fn post_from_file(
     pool: &crate::Pool,

@@ -16,6 +16,29 @@ pub async fn create_session(pool: &Pool, token: &str, user_id: i64, ttl_secs: i6
     create_session_with_factor(pool, token, user_id, ttl_secs, Some(SecondFactor::Totp)).await
 }
 
+/// A session row in the shape it had before second factors were recorded
+/// (migration 0124), for a pool held at an older schema version. After the
+/// upgrade it records no second factor.
+pub async fn create_session_before_second_factors(
+    pool: &Pool,
+    token: &str,
+    user_id: i64,
+    ttl_secs: i64,
+) -> Result<()> {
+    let now = sakka_content::dates::now_seconds();
+    sqlx::query(crate::sq(
+        "INSERT INTO sessions (token, created_at, expires_at, user_id)
+         VALUES ($1, $2, $3, $4)",
+    ))
+    .bind(sha256_hex(token))
+    .bind(now)
+    .bind(now + ttl_secs)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// [`create_session`] with the recorded second factor given, `None` for a
 /// session that proved none.
 pub async fn create_session_with_factor(
