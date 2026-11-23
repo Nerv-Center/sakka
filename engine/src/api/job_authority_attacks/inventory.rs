@@ -255,7 +255,7 @@ impl Desk {
             Authority::Uploader => {
                 self.h
                     .remove_grant(&self.keeper.1, VAULT, self.uploader.0)
-                    .await
+                    .await;
             }
             Authority::SubmitKey => {
                 sqlx::query("UPDATE baitai_api_keys SET revoked = TRUE WHERE key_hash = $1")
@@ -300,7 +300,7 @@ impl End {
             Self::TokenDeleted => h.delete_token(&d.worker_owner.1, token).await,
             Self::OwnerPasswordChanged => h.change_password(&d.worker_owner.1).await,
             Self::WorkerOwnerLosesGrant => {
-                h.remove_grant(&d.keeper.1, VAULT, d.worker_owner.0).await
+                h.remove_grant(&d.keeper.1, VAULT, d.worker_owner.0).await;
             }
             Self::LeaseReclaimed => {
                 let (_, second) = d.worker("second").await;
