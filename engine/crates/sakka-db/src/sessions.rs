@@ -26,7 +26,11 @@ pub struct ActiveSession {
 }
 
 /// Return identity and expiry together so caches cannot extend session lifetime.
-pub async fn find_active_for_user(pool: &Pool, token: &str) -> Result<Option<ActiveSession>> {
+/// Requests authenticate sessions through [`crate::admission::access`].
+pub(crate) async fn find_active_for_user(
+    pool: &Pool,
+    token: &str,
+) -> Result<Option<ActiveSession>> {
     let hash = sha256_hex(token);
     let now = sakka_content::dates::now_seconds();
 

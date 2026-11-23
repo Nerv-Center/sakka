@@ -76,6 +76,7 @@ async fn category_list_shows_only_public_posts() {
         State(state),
         Path(("blog".into(), "general".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
     )
     .await
     .unwrap();
@@ -96,6 +97,7 @@ async fn reading_a_post_without_a_grant_needs_public_or_unlisted() {
                 State(state),
                 Path(("blog".into(), "general".into(), slug.into())),
                 HeaderMap::new(),
+                crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
                 Query(PostAccessQuery::default()),
             )
             .await
@@ -118,6 +120,7 @@ async fn reading_contributors_needs_the_same_access_as_the_post() {
                 State(state),
                 Path(("blog".into(), "general".into(), slug.into())),
                 HeaderMap::new(),
+                crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
                 Query(PostAccessQuery::default()),
             )
             .await
@@ -231,6 +234,7 @@ async fn single_post_api_reports_an_empty_visibility_as_private() {
         State(state),
         Path(("blog".into(), "general".into(), "empty".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery::default()),
     )
     .await

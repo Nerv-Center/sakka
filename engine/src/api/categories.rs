@@ -139,12 +139,13 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<Vec<CategoryInfo>>, ApiError> {
     validate_slug(&space)?;
 
     // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
     // This also verifies the space exists (returns 404 for missing spaces too).
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
@@ -451,6 +452,7 @@ mod tests {
             State(state),
             Path("held-list-cats".into()),
             HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         );
         let categories = crate::test_fifo::assert_reads_off_runtime(&post, HELD_POST, request)
             .await

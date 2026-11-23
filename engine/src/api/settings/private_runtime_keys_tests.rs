@@ -51,18 +51,26 @@ async fn anon_and_non_admin_do_not_see_private_keys() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = seeded_state(tmp.path()).await;
 
-    let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
-        .await
-        .unwrap();
+    let anon = get_settings(
+        axum::extract::State(state.clone()),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert!(
         !anon.0.runtime_settings.contains_key("registration_open"),
         "anon must not see registration policy"
     );
 
     let headers = bearer_for(&state, "plain-user", sakka_db::users::Role::User).await;
-    let user = get_settings(axum::extract::State(state), headers)
-        .await
-        .unwrap();
+    let user = get_settings(
+        axum::extract::State(state),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert!(
         !user.0.runtime_settings.contains_key("registration_open"),
         "non-admin must not see registration policy"
@@ -75,9 +83,13 @@ async fn admin_sees_private_keys_but_never_secrets() {
     let state = seeded_state(tmp.path()).await;
 
     let headers = bearer_for(&state, "the-admin", sakka_db::users::Role::Admin).await;
-    let resp = get_settings(axum::extract::State(state), headers)
-        .await
-        .unwrap();
+    let resp = get_settings(
+        axum::extract::State(state),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         resp.0
@@ -130,18 +142,26 @@ base_url = "http://localhost"
     .await
     .unwrap();
 
-    let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
-        .await
-        .unwrap();
+    let anon = get_settings(
+        axum::extract::State(state.clone()),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert!(
         !anon.0.runtime_settings.contains_key("security.mac_config"),
         "anon must not see the MAC access-control policy"
     );
 
     let headers = bearer_for(&state, "plain-user-mac", sakka_db::users::Role::User).await;
-    let user = get_settings(axum::extract::State(state), headers)
-        .await
-        .unwrap();
+    let user = get_settings(
+        axum::extract::State(state),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert!(
         !user.0.runtime_settings.contains_key("security.mac_config"),
         "non-admin must not see the MAC access-control policy"
@@ -221,9 +241,13 @@ base_url = "http://localhost"
         "geoip.allowed_countries",
     ];
 
-    let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
-        .await
-        .unwrap();
+    let anon = get_settings(
+        axum::extract::State(state.clone()),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     for key in ADDED_KEYS {
         assert!(
             !anon.0.runtime_settings.contains_key(*key),
@@ -232,9 +256,13 @@ base_url = "http://localhost"
     }
 
     let headers = bearer_for(&state, "plain-user-reputation", sakka_db::users::Role::User).await;
-    let user = get_settings(axum::extract::State(state.clone()), headers)
-        .await
-        .unwrap();
+    let user = get_settings(
+        axum::extract::State(state.clone()),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     for key in ADDED_KEYS {
         assert!(
             !user.0.runtime_settings.contains_key(*key),
@@ -244,9 +272,13 @@ base_url = "http://localhost"
 
     let admin_headers =
         bearer_for(&state, "the-admin-reputation", sakka_db::users::Role::Admin).await;
-    let admin = get_settings(axum::extract::State(state), admin_headers)
-        .await
-        .unwrap();
+    let admin = get_settings(
+        axum::extract::State(state),
+        admin_headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         admin
             .0
@@ -363,9 +395,13 @@ base_url = "http://localhost"
     .await
     .unwrap();
 
-    let resp = get_settings(axum::extract::State(state), HeaderMap::new())
-        .await
-        .unwrap();
+    let resp = get_settings(
+        axum::extract::State(state),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         resp.0
             .runtime_settings
@@ -435,9 +471,13 @@ base_url = "http://localhost"
     .unwrap();
 
     // Anonymous caller with dev_mode on and a token configured: nothing.
-    let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
-        .await
-        .unwrap();
+    let anon = get_settings(
+        axum::extract::State(state.clone()),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert!(
         anon.0.runtime_settings.is_empty(),
         "dev_mode leaked runtime settings to an anonymous caller despite a configured API token"
@@ -445,9 +485,13 @@ base_url = "http://localhost"
 
     // An authenticated admin (id != 0) still reads the private keys back.
     let headers = bearer_for(&state, "fc-admin", sakka_db::users::Role::Admin).await;
-    let admin = get_settings(axum::extract::State(state.clone()), headers)
-        .await
-        .unwrap();
+    let admin = get_settings(
+        axum::extract::State(state.clone()),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         admin
             .0

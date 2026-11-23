@@ -168,7 +168,6 @@ async fn lan_admin_credentials_refused_from_wan_after_wan_deny() {
 /// localhost admin session without MFA, presented from the WAN, must not
 /// count as that user there either.
 #[tokio::test]
-#[ignore = "a localhost admin session lists a private space from the WAN without MFA"]
 async fn localhost_admin_session_lists_no_private_space_from_wan_without_mfa() {
     let h = Harness::new().await;
     crate::api::rbac_http_test::seed_space(h.pool(), &h.state.project_dir, "hidden", "private")

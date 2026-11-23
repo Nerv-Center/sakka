@@ -188,6 +188,32 @@ fn firewall_unavailable_response() -> axum::response::Response {
 
 /// The origin of a direct connection from `ip`, for tests that call
 /// admitting handlers without the network boundary.
+/// The origin the network boundary recorded for a request. A request that
+/// did not pass the boundary has no client address and counts as WAN.
+pub(crate) fn request_origin(extensions: &axum::http::Extensions) -> sakka_db::admission::Origin {
+    extensions
+        .get::<sakka_db::admission::Origin>()
+        .copied()
+        .unwrap_or_else(|| {
+            let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+            sakka_db::admission::Origin::network(unspecified, unspecified)
+        })
+}
+
+/// [`request_origin`] as a handler argument. It never rejects.
+pub(crate) struct RequestOrigin(pub(crate) sakka_db::admission::Origin);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for RequestOrigin {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(request_origin(&parts.extensions)))
+    }
+}
+
 /// A direct localhost connection, as a test request extension. The instance
 /// token acts as an administrator without a second factor, which the network
 /// policy accepts only from localhost by default.

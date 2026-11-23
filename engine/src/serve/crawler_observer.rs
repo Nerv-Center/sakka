@@ -86,6 +86,7 @@ fn document_key(path: &str, surface: Surface) -> Option<String> {
 pub(crate) async fn prepare(
     state: &AppState,
     headers: HeaderMap,
+    origin: sakka_db::admission::Origin,
     path: String,
     method: Method,
     ip: String,
@@ -104,7 +105,7 @@ pub(crate) async fn prepare(
         .unwrap_or("")
         .to_owned();
     let identity = state.crawler_identity.verify(&ua, ip, Instant::now());
-    let account = crate::api::posts::try_extract_auth(state, &headers)
+    let account = crate::api::posts::try_extract_auth(state, origin, &headers)
         .await
         .map(|user| user.id)
         .filter(|id| *id > 0);
@@ -379,6 +380,7 @@ mod tests {
         let candidate = prepare(
             &state,
             HeaderMap::new(),
+            crate::api::request_origin(&axum::http::Extensions::new()),
             "/blogs/example/general/hello".into(),
             Method::GET,
             "192.0.2.1".into(),

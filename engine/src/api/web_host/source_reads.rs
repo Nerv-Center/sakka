@@ -38,8 +38,9 @@ impl SakkaWebHost {
         )
         .ok_or_else(denied)?;
         let token = credential.expose_secret();
-        // The network policy was applied to this credential when the request
-        // was authenticated; this confirms only that it is still current.
+        // `admission::access` decided the network zone for this same request
+        // when it was authenticated; this confirms only that the credential
+        // is still current.
         let pool = &self.state.pool;
         let mut principal = sakka_db::admission::current(pool, Presented::Session(token))
             .await

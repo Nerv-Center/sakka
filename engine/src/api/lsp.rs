@@ -46,17 +46,9 @@ const MAX_LSP_MSG_BYTES: usize = 4 * 1024 * 1024;
 pub async fn lsp_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
-    origin: Option<axum::Extension<sakka_db::admission::Origin>>,
+    crate::api::RequestOrigin(origin): crate::api::RequestOrigin,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    // The network boundary records where the request comes from. Without it
-    // the request counts as WAN.
-    let origin = origin
-        .map(|axum::Extension(origin)| origin)
-        .unwrap_or_else(|| {
-            let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
-            sakka_db::admission::Origin::network(unspecified, unspecified)
-        });
     // WebSocket connections cannot carry the Authorization header, so the
     // token is passed as `?token=`. We accept only credentials that have
     // already been gated for LSP access:

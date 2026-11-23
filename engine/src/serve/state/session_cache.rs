@@ -32,26 +32,6 @@ impl SessionCache {
             .await
             .1
     }
-    pub async fn get_verified_with_generation(
-        &self,
-        pool: &sakka_db::Pool,
-        token: &str,
-        hash: &str,
-    ) -> (Option<AuthUser>, SessionGeneration) {
-        self.inner
-            .get_verified_with_generation(
-                hash,
-                sakka_content::dates::now_seconds,
-                |user| async move {
-                    sakka_db::sessions::find_active_for_user(pool, token)
-                        .await
-                        .ok()
-                        .flatten()
-                        .is_some_and(|session| session.user_id == user.id)
-                },
-            )
-            .await
-    }
     #[cfg(test)]
     pub(super) async fn get_with_generation_at(
         &self,

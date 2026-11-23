@@ -206,6 +206,7 @@ async fn list_returns_empty_for_nonexistent_category() {
         State(state),
         Path(("notes".into(), "_templates".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
     )
     .await;
 

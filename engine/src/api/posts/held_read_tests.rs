@@ -19,10 +19,18 @@ async fn held_post(space: &str) -> (tempfile::TempDir, Arc<AppState>, std::path:
 async fn listing_reads_post_sources_off_the_runtime_thread() {
     let (_tmp, state, source) = held_post("held-list").await;
     let path = Path(("held-list".to_string(), "general".to_string()));
-    let posts =
-        assert_reads_off_runtime(&source, SOURCE, list(State(state), path, HeaderMap::new()))
-            .await
-            .unwrap();
+    let posts = assert_reads_off_runtime(
+        &source,
+        SOURCE,
+        list(
+            State(state),
+            path,
+            HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+        ),
+    )
+    .await
+    .unwrap();
     assert_eq!(posts[0].title, "Held");
 }
 
@@ -38,6 +46,7 @@ async fn single_post_reads_its_source_off_the_runtime_thread() {
         State(state),
         path,
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery::default()),
     );
     let post = assert_reads_off_runtime(&source, SOURCE, request)

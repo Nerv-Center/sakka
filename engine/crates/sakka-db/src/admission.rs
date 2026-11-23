@@ -64,7 +64,11 @@
 //! let _ = sakka_db::api_tokens::create_if_credential_active;
 //! ```
 //!
-//! A request reads a personal token only through [`access`]:
+//! A request authenticates a session or personal token only through [`access`]:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::sessions::find_active_for_user;
+//! ```
 //!
 //! ```compile_fail
 //! let _ = sakka_db::api_tokens::find_by_hash;

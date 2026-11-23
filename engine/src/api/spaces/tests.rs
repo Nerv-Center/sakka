@@ -43,10 +43,14 @@ async fn directory_batches_category_counts_without_disclosing_hidden_spaces() {
         }
     }
     let result = serde_json::to_value(
-        list(State(state.clone()), HeaderMap::new())
-            .await
-            .unwrap()
-            .0,
+        list(
+            State(state.clone()),
+            HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+        )
+        .await
+        .unwrap()
+        .0,
     )
     .unwrap();
     let rows = result.as_array().unwrap();
@@ -65,10 +69,15 @@ async fn directory_batches_category_counts_without_disclosing_hidden_spaces() {
             .all(|r| r["slug"] != "circle-300" && r["slug"] != "circle-301")
     );
     let detail = serde_json::to_value(
-        get_one(State(state), Path("circle-002".into()), HeaderMap::new())
-            .await
-            .unwrap()
-            .0,
+        get_one(
+            State(state),
+            Path("circle-002".into()),
+            HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+        )
+        .await
+        .unwrap()
+        .0,
     )
     .unwrap();
     assert_eq!(detail["category_count"], 2);
