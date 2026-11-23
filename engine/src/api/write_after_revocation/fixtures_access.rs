@@ -511,7 +511,6 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
 
 refuses! {
     investigation_create_refuses_after_revocation => investigation_create,
-    #[ignore = "LANDED: the investigation ends after password change, logout, token delete and role change; account delete at k=1 answers 503"]
     investigation_end_refuses_after_revocation => investigation_end,
     invitation_create_refuses_after_revocation => invitation_create,
     invitation_create_admin_in_space_refuses_after_revocation => invitation_create_admin_in_space,

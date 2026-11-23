@@ -39,11 +39,10 @@ impl FromRequestParts<Arc<AppState>> for WriteAuthority {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
-        let user = parts
-            .extensions
-            .get::<AuthUser>()
-            .cloned()
-            .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Authentication required".into()))?;
+        let user =
+            parts.extensions.get::<AuthUser>().cloned().ok_or_else(|| {
+                ApiError(StatusCode::UNAUTHORIZED, "Authentication required".into())
+            })?;
         let presenting_hash = if user.id == 0 {
             None
         } else {
@@ -79,6 +78,23 @@ impl FromRequestParts<Arc<AppState>> for WriteAuthority {
 }
 
 impl WriteAuthority {
+    /// The authority a request at `level` would carry, for handler tests
+    /// that call a handler without the router.
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        user: AuthUser,
+        presenting_hash: Option<String>,
+        level: AuthLevel,
+        space: Option<String>,
+    ) -> Self {
+        Self {
+            user,
+            presenting_hash,
+            level,
+            space,
+        }
+    }
+
     pub(crate) fn user(&self) -> &AuthUser {
         &self.user
     }
@@ -101,8 +117,11 @@ impl WriteAuthority {
     pub(crate) async fn begin(&self, state: &AppState) -> Result<Authorized, ApiError> {
         let scope = self.scope()?;
         #[cfg(test)]
-        crate::api::write_after_revocation::check_point("write_authority::begin", &self.user.username)
-            .await;
+        crate::api::write_after_revocation::check_point(
+            "write_authority::begin",
+            &self.user.username,
+        )
+        .await;
         match sakka_db::authorized::begin(&state.pool, self.actor(), scope).await? {
             Begin::Granted(write) => {
                 // PostgreSQL only: on SQLite the paused request would hold the

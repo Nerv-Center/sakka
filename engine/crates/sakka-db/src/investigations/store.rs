@@ -205,6 +205,22 @@ pub async fn end(
     Ok(grant)
 }
 
+/// End a grant under the administrator's authorized write, which records the
+/// ending administrator and commits the end with their current authority.
+pub async fn end_authorized(
+    write: &mut crate::authorized::Authorized,
+    id: &str,
+    name: Option<&str>,
+    reason: &str,
+    now: i64,
+) -> Result<Option<InvestigationGrant>> {
+    let actor = write.user_id();
+    if let Some(grant) = get_in(write.tx(), id).await? {
+        end_in(write.tx(), &grant, actor, name, reason, now).await?;
+    }
+    get_in(write.tx(), id).await
+}
+
 /// End a grant in the caller's content transaction without duplicate events.
 pub async fn end_in(
     conn: &mut Connection,

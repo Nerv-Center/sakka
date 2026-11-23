@@ -641,7 +641,6 @@ refuses! {
     git_remote_create_refuses_after_revocation => git_remote_create,
     git_remote_update_refuses_after_revocation => git_remote_update,
     git_remote_delete_refuses_after_revocation => git_remote_delete,
-    #[ignore = "LANDED: the sync pushes to the remote and writes .repos refs after every revocation kind"]
     git_remote_sync_refuses_after_revocation => git_remote_sync,
     #[ignore = "OTHER: account delete at k=1 to 3 answers 500"]
     baitai_job_retry_refuses_after_revocation => baitai_job_retry,

@@ -325,7 +325,6 @@ refuses! {
     theme_config_set_refuses_after_revocation => theme_config_set,
     component_config_set_refuses_after_revocation => component_config_set,
     layout_update_refuses_after_revocation => layout_update,
-    #[ignore = "LANDED: the build starts and writes public_build_state, publication_queue_state, settings and public/.sakka-public files after every revocation kind at k=0 and k=1"]
     build_start_refuses_after_revocation => build_start,
     git_config_update_refuses_after_revocation => git_config_update,
     git_sync_refuses_after_revocation => git_sync,
