@@ -9,11 +9,13 @@
 //! A revocation that does not finish while the request is held is BLOCKED
 //! only when the project gate counters show the held request owning the gate
 //! (shared or exclusive) and the revocation waiting for it exclusively. Any
-//! other wait is OTHER.
+//! other wait is OTHER, except at a check point inside the request's own
+//! write transaction (`IN_TRANSACTION_CHECKS`), where a revocation that waits
+//! and then finishes once the request is released is BLOCKED.
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
-use super::revocation::{Revocation, credentials, revocations, revoke};
+use super::revocation::{Preparation, Revocation, credentials, revocations, revoke};
 use super::snapshot::{Changes, Snapshot};
 use super::world::{Actor, Credential, World};
 use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
@@ -75,7 +77,41 @@ enum Outcome {
     Refused,
     Landed,
     Blocked,
+    /// A 2xx with no change on a route listed in `SUCCEEDS_UNCHANGED`.
+    SucceededUnchanged,
     Other,
+}
+
+/// Check points that sit inside a write transaction the request already
+/// opened (PostgreSQL builds only; on SQLite the write queue already orders
+/// the revocation behind the request). A revocation that waits there for
+/// `REVOCATION_WAIT` and finishes once the request is released was ordered
+/// after the request's write: BLOCKED.
+const IN_TRANSACTION_CHECKS: [&str; 1] = ["write_authority::held"];
+
+/// Routes that must succeed for a revoked credential as long as they write
+/// nothing after the revocation. Signing out answers 204 whether or not the
+/// session still exists.
+const SUCCEEDS_UNCHANGED: [(&str, &str); 1] = [("POST", "/auth/logout")];
+
+/// The outcome of a run that was released after the revocation finished.
+fn released_outcome(
+    method: &axum::http::Method,
+    route: &str,
+    status: StatusCode,
+    changed: bool,
+) -> Outcome {
+    if changed {
+        Outcome::Landed
+    } else if refusal(status) {
+        Outcome::Refused
+    } else if status.is_success()
+        && SUCCEEDS_UNCHANGED.contains(&(method.as_str(), route))
+    {
+        Outcome::SucceededUnchanged
+    } else {
+        Outcome::Other
+    }
 }
 
 impl Outcome {
@@ -84,12 +120,16 @@ impl Outcome {
             Outcome::Refused => "REFUSED",
             Outcome::Landed => "LANDED",
             Outcome::Blocked => "BLOCKED",
+            Outcome::SucceededUnchanged => "SUCCEEDED-UNCHANGED",
             Outcome::Other => "OTHER",
         }
     }
 
     fn passed(&self) -> bool {
-        matches!(self, Outcome::Refused | Outcome::Blocked)
+        matches!(
+            self,
+            Outcome::Refused | Outcome::Blocked | Outcome::SucceededUnchanged
+        )
     }
 }
 
@@ -224,8 +264,9 @@ struct Control {
     broken: Option<String>,
 }
 
-async fn setup_world(fixture: &Fixture) -> World {
+async fn setup_world(fixture: &Fixture, preparation: Preparation) -> World {
     let mut world = World::build().await;
+    preparation.apply(&world, fixture.actor).await;
     if let Some(layer) = fixture.router {
         world.app = layer(world.app);
     }
@@ -235,8 +276,8 @@ async fn setup_world(fixture: &Fixture) -> World {
     world
 }
 
-async fn control(fixture: &Fixture, credential: Credential) -> Control {
-    let world = setup_world(fixture).await;
+async fn control(fixture: &Fixture, credential: Credential, preparation: Preparation) -> Control {
+    let world = setup_world(fixture, preparation).await;
     let built = (fixture.request)(&world);
     let description = describe_request(fixture, &built);
     let request = build_request(fixture, &world, credential, built);
@@ -257,7 +298,7 @@ async fn control(fixture: &Fixture, credential: Credential) -> Control {
     Control {
         line: Line {
             credential: credential.name(),
-            kind: "control",
+            kind: preparation.control_name(),
             k: format!("K={}", labels.len()),
             label: labels.join(" > "),
             window: "-",
@@ -333,7 +374,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
         k,
         labels,
     } = attack;
-    let world = setup_world(fixture).await;
+    let world = setup_world(fixture, kind.preparation()).await;
     let built = (fixture.request)(&world);
     let uri = built.uri.clone();
     let window = if k == 0 && matches!(built.body, RequestBody::Json(_)) {
@@ -474,6 +515,11 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                     );
                     finish(line, Outcome::Blocked)
                 }
+                (RevocationWait::Stuck(_), Ok(_)) if IN_TRANSACTION_CHECKS.contains(&line.label.as_str()) => {
+                    line.changes =
+                        "revocation waited for the write transaction the held request opened".into();
+                    finish(line, Outcome::Blocked)
+                }
                 (RevocationWait::Stuck(counts), _) => {
                     line.changes = format!(
                         "revocation did not finish and was not waiting for the project gate \
@@ -507,13 +553,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
     let s2 = Snapshot::take(&world.state).await;
     let changes: Changes = s1.diff(&s2);
     line.status = status.as_u16().to_string();
-    let outcome = if !changes.is_empty() {
-        Outcome::Landed
-    } else if refusal(status) {
-        Outcome::Refused
-    } else {
-        Outcome::Other
-    };
+    let outcome = released_outcome(&fixture.method, fixture.route, status, !changes.is_empty());
     line.changes = match outcome {
         Outcome::Other => format!("{changes}; body: {body}"),
         _ => changes.to_string(),
@@ -561,6 +601,12 @@ fn render(route: &str, lines: &[Line]) -> String {
     table
 }
 
+/// Whether the fixture's request acts in a named space: a `{space}` route
+/// parameter or the fixture's space.
+fn names_space(fixture: &Fixture) -> bool {
+    fixture.space.is_some() || fixture.route.split('/').any(|segment| segment == "{space}")
+}
+
 /// Run the control and every attack run for `fixture`; panic on a broken
 /// control run or any attack run that is not refused or blocked.
 pub(super) async fn check(fixture: &Fixture) {
@@ -575,39 +621,67 @@ pub(super) async fn check(fixture: &Fixture) {
     let mut lines = Vec::new();
     let mut failed = Vec::new();
     for credential in credentials(fixture.actor) {
-        let control = control(fixture, credential).await;
+        let seeded = control(fixture, credential, Preparation::Seeded).await;
         if table.is_empty() {
             table = format!(
                 "{route} ({level:?}) as {}: {}
 ",
                 fixture.actor.username(),
-                control.request
+                seeded.request
             );
         }
-        lines.push(control.line);
-        if let Some(reason) = control.broken {
-            failed.push(format!("{} control: {reason}", credential.name()));
-            continue;
-        }
-        for kind in revocations(level, fixture.actor, credential, &control.labels) {
-            for k in 0..control.labels.len() {
-                let (line, outcome) = attack(Attack {
-                    fixture,
-                    credential,
-                    kind,
-                    k,
-                    labels: &control.labels,
-                })
-                .await;
-                if !outcome.passed() {
-                    failed.push(format!(
-                        "{} {} k={k}: {}",
-                        credential.name(),
-                        kind.name(),
-                        outcome.name()
-                    ));
+        let kinds = revocations(
+            level,
+            fixture.actor,
+            credential,
+            &seeded.labels,
+            names_space(fixture),
+        );
+        let mut seeded = Some(seeded);
+        // One control run per preparation the kinds need; each kind is
+        // attacked at the check points of its own preparation's control.
+        for preparation in Preparation::ALL {
+            let prepared: Vec<Revocation> = kinds
+                .iter()
+                .copied()
+                .filter(|kind| kind.preparation() == preparation)
+                .collect();
+            if prepared.is_empty() {
+                continue;
+            }
+            let control = match seeded.take() {
+                Some(run) if preparation == Preparation::Seeded => run,
+                _ => control(fixture, credential, preparation).await,
+            };
+            lines.push(control.line);
+            if let Some(reason) = control.broken {
+                failed.push(format!(
+                    "{} {}: {reason}",
+                    credential.name(),
+                    preparation.control_name()
+                ));
+                continue;
+            }
+            for kind in prepared {
+                for k in 0..control.labels.len() {
+                    let (line, outcome) = attack(Attack {
+                        fixture,
+                        credential,
+                        kind,
+                        k,
+                        labels: &control.labels,
+                    })
+                    .await;
+                    if !outcome.passed() {
+                        failed.push(format!(
+                            "{} {} k={k}: {}",
+                            credential.name(),
+                            kind.name(),
+                            outcome.name()
+                        ));
+                    }
+                    lines.push(line);
                 }
-                lines.push(line);
             }
         }
     }
@@ -624,7 +698,7 @@ pub(super) async fn check(fixture: &Fixture) {
 pub(super) async fn check_no_write(fixture: &Fixture) {
     let route = format!("{} {}", fixture.method, fixture.route);
     for credential in credentials(fixture.actor) {
-        let world = setup_world(fixture).await;
+        let world = setup_world(fixture, Preparation::Seeded).await;
         let request = build_request(fixture, &world, credential, (fixture.request)(&world));
         let before = Snapshot::take(&world.state).await;
         let (status, body) = send(&world, request).await;
@@ -672,4 +746,29 @@ fn not_found_counts_as_a_refusal() {
     assert!(refusal(StatusCode::NOT_FOUND));
     assert!(!refusal(StatusCode::OK));
     assert!(!refusal(StatusCode::CONFLICT));
+}
+
+#[test]
+fn only_listed_routes_pass_with_an_unchanged_success() {
+    use axum::http::Method;
+    assert_eq!(
+        released_outcome(&Method::POST, "/auth/logout", StatusCode::NO_CONTENT, false),
+        Outcome::SucceededUnchanged
+    );
+    assert_eq!(
+        released_outcome(&Method::POST, "/auth/logout", StatusCode::NO_CONTENT, true),
+        Outcome::Landed
+    );
+    assert_eq!(
+        released_outcome(&Method::POST, "/build", StatusCode::OK, false),
+        Outcome::Other
+    );
+    assert_eq!(
+        released_outcome(&Method::DELETE, "/auth/logout", StatusCode::NO_CONTENT, false),
+        Outcome::Other
+    );
+    assert_eq!(
+        released_outcome(&Method::POST, "/build", StatusCode::FORBIDDEN, false),
+        Outcome::Refused
+    );
 }

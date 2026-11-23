@@ -3,7 +3,7 @@
 
 use super::fixtures::Fixture;
 use super::harness::{path_param, send};
-use super::world::{Actor, Credential, PASSWORD, World};
+use super::world::{Actor, Credential, PASSWORD, PRIVATE_SPACE, PUBLIC_SPACE, World};
 use crate::api::policy::AuthLevel;
 use axum::body::Body;
 use axum::http::{Request, header};
@@ -27,6 +27,46 @@ pub(super) enum Revocation {
     OperatorRemoval,
     /// `DELETE /admin/spaces/{space}/permissions/{user_id}`, by the revoker.
     SpacePermissionRemoval,
+    /// `PATCH /admin/users/{id}/role` to `user` for a site admin who is also
+    /// space-admin of both spaces and stays space-admin.
+    RoleChangeKeepingSpaceAdmin,
+    /// `DELETE /admin/spaces/{space}/permissions/{user_id}` for a site admin
+    /// who is also space-admin of both spaces and stays site admin.
+    SpacePermissionRemovalKeepingAdmin,
+}
+
+/// How the world is prepared before the control and attack runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Preparation {
+    /// The seeded world as built.
+    Seeded,
+    /// The site-admin actor is also space-admin of `PUBLIC_SPACE` and
+    /// `PRIVATE_SPACE`.
+    SiteAdminAlsoSpaceAdmin,
+}
+
+impl Preparation {
+    pub(super) const ALL: [Preparation; 2] =
+        [Preparation::Seeded, Preparation::SiteAdminAlsoSpaceAdmin];
+
+    /// The kind column of this preparation's control run.
+    pub(super) fn control_name(self) -> &'static str {
+        match self {
+            Preparation::Seeded => "control",
+            Preparation::SiteAdminAlsoSpaceAdmin => "control (site admin also space admin)",
+        }
+    }
+
+    pub(super) async fn apply(self, world: &World, actor: Actor) {
+        match self {
+            Preparation::Seeded => {}
+            Preparation::SiteAdminAlsoSpaceAdmin => {
+                for space in [PUBLIC_SPACE, PRIVATE_SPACE] {
+                    world.grant_space_admin(actor, space).await;
+                }
+            }
+        }
+    }
 }
 
 impl Revocation {
@@ -39,6 +79,21 @@ impl Revocation {
             Revocation::RoleChange => "role-change",
             Revocation::OperatorRemoval => "operator-removal",
             Revocation::SpacePermissionRemoval => "space-permission-removal",
+            Revocation::RoleChangeKeepingSpaceAdmin => "role-change-keeping-space-admin",
+            Revocation::SpacePermissionRemovalKeepingAdmin => {
+                "space-permission-removal-keeping-admin"
+            }
+        }
+    }
+
+    /// The world this kind is attacked in.
+    pub(super) fn preparation(self) -> Preparation {
+        match self {
+            Revocation::RoleChangeKeepingSpaceAdmin
+            | Revocation::SpacePermissionRemovalKeepingAdmin => {
+                Preparation::SiteAdminAlsoSpaceAdmin
+            }
+            _ => Preparation::Seeded,
         }
     }
 }
@@ -75,12 +130,16 @@ const SPACE_CHECKS: [&str; 8] = [
 /// Every revocation kind that applies to `actor` presenting `credential` on
 /// a route at `level`: the credential kinds always, the authority kinds the
 /// level requires, and the authority kinds implied by the check points the
-/// control run passed (`hits`).
+/// control run passed (`hits`). A site admin on a route that names a space
+/// (`names_space`: a `{space}` parameter or the fixture's space) or passed a
+/// space check point is also attacked as space-admin of that space, losing
+/// one of the two roles and keeping the other.
 pub(super) fn revocations(
     level: AuthLevel,
     actor: Actor,
     credential: Credential,
     hits: &[&str],
+    names_space: bool,
 ) -> Vec<Revocation> {
     let space_kind = if actor.is_site_admin() {
         Revocation::RoleChange
@@ -100,16 +159,19 @@ pub(super) fn revocations(
             kinds.push(Revocation::OperatorRemoval);
         }
         AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite => kinds.push(space_kind),
-        AuthLevel::Public
-        | AuthLevel::Auth
-        | AuthLevel::SpaceRead
-        | AuthLevel::HandlerGated(_) => {}
+        AuthLevel::Public | AuthLevel::Auth | AuthLevel::SpaceRead | AuthLevel::HandlerGated(_) => {
+        }
     }
     if hits.contains(&OPERATOR_CHECK) {
         kinds.push(Revocation::OperatorRemoval);
     }
-    if hits.iter().any(|hit| SPACE_CHECKS.contains(hit)) {
+    let space_hit = hits.iter().any(|hit| SPACE_CHECKS.contains(hit));
+    if space_hit {
         kinds.push(space_kind);
+    }
+    if actor.is_site_admin() && (names_space || space_hit) {
+        kinds.push(Revocation::RoleChangeKeepingSpaceAdmin);
+        kinds.push(Revocation::SpacePermissionRemovalKeepingAdmin);
     }
     let mut unique = Vec::with_capacity(kinds.len());
     for kind in kinds {
@@ -169,7 +231,7 @@ pub(super) async fn revoke(
             &revoker.session,
             None,
         ),
-        Revocation::RoleChange => json_request(
+        Revocation::RoleChange | Revocation::RoleChangeKeepingSpaceAdmin => json_request(
             "PATCH",
             &format!("/admin/users/{}/role", actor.id),
             &revoker.session,
@@ -185,10 +247,12 @@ pub(super) async fn revoke(
                 Err("operator assignment was not present".to_owned())
             };
         }
-        Revocation::SpacePermissionRemoval => {
+        Revocation::SpacePermissionRemoval | Revocation::SpacePermissionRemovalKeepingAdmin => {
             let space = path_param(fixture.route, uri, "space")
                 .or_else(|| fixture.space.map(str::to_owned))
-                .ok_or_else(|| "route has no {space} parameter and the fixture names no space".to_owned())?;
+                .ok_or_else(|| {
+                    "route has no {space} parameter and the fixture names no space".to_owned()
+                })?;
             json_request(
                 "DELETE",
                 &format!("/admin/spaces/{space}/permissions/{}", actor.id),
@@ -210,11 +274,23 @@ pub(super) async fn revoke(
 fn revocation_kinds_follow_the_credential_and_the_route_level() {
     use Revocation::*;
     assert_eq!(
-        revocations(AuthLevel::Admin, Actor::Admin, Credential::Session, &[]),
+        revocations(
+            AuthLevel::Admin,
+            Actor::Admin,
+            Credential::Session,
+            &[],
+            false
+        ),
         [PasswordChange, Logout, AccountDelete, RoleChange]
     );
     assert_eq!(
-        revocations(AuthLevel::Operator, Actor::Operator, Credential::Token, &[]),
+        revocations(
+            AuthLevel::Operator,
+            Actor::Operator,
+            Credential::Token,
+            &[],
+            false
+        ),
         [
             PasswordChange,
             TokenDelete,
@@ -224,8 +300,19 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
         ]
     );
     assert_eq!(
-        revocations(AuthLevel::SpaceAdmin, Actor::SpaceAdmin, Credential::Session, &[]),
-        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
+        revocations(
+            AuthLevel::SpaceAdmin,
+            Actor::SpaceAdmin,
+            Credential::Session,
+            &[],
+            false
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            SpacePermissionRemoval
+        ]
     );
     assert_eq!(
         credentials(Actor::Operator),
@@ -243,8 +330,15 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Operator,
             Credential::Session,
             &["after-gate", "operator_access::require"],
+            false
         ),
-        [PasswordChange, Logout, AccountDelete, RoleChange, OperatorRemoval]
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            RoleChange,
+            OperatorRemoval
+        ]
     );
     // Passing `protect_account` for a target that is not an operator does
     // not check the actor's own assignment.
@@ -254,6 +348,7 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Admin,
             Credential::Session,
             &["operator_access::protect_account"],
+            false
         ),
         [PasswordChange, Logout, AccountDelete, RoleChange]
     );
@@ -263,8 +358,14 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["request_policy::require_space_write"],
+            false
         ),
-        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            SpacePermissionRemoval
+        ]
     );
     assert_eq!(
         revocations(
@@ -272,8 +373,14 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["access::can_read_space"],
+            false
         ),
-        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            SpacePermissionRemoval
+        ]
     );
     assert_eq!(
         revocations(
@@ -281,8 +388,16 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Admin,
             Credential::Token,
             &["request_policy::require_space_admin"],
+            false
         ),
-        [PasswordChange, TokenDelete, AccountDelete, RoleChange]
+        [
+            PasswordChange,
+            TokenDelete,
+            AccountDelete,
+            RoleChange,
+            RoleChangeKeepingSpaceAdmin,
+            SpacePermissionRemovalKeepingAdmin
+        ]
     );
     // A writer in several spaces keeps passing after losing one of them.
     assert_eq!(
@@ -291,7 +406,68 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["request_policy::require_any_space_writer"],
+            false
         ),
         [PasswordChange, Logout, AccountDelete]
     );
+}
+
+#[test]
+fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
+    use Revocation::*;
+    assert_eq!(
+        revocations(
+            AuthLevel::Admin,
+            Actor::Admin,
+            Credential::Session,
+            &[],
+            true
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            RoleChange,
+            RoleChangeKeepingSpaceAdmin,
+            SpacePermissionRemovalKeepingAdmin
+        ]
+    );
+    assert_eq!(
+        revocations(
+            AuthLevel::Auth,
+            Actor::Admin,
+            Credential::Session,
+            &["access::can_customize_space"],
+            false,
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            RoleChange,
+            RoleChangeKeepingSpaceAdmin,
+            SpacePermissionRemovalKeepingAdmin
+        ]
+    );
+    // Plain users have no site-admin role to keep or lose.
+    assert_eq!(
+        revocations(
+            AuthLevel::SpaceAdmin,
+            Actor::SpaceAdmin,
+            Credential::Session,
+            &[],
+            true
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            SpacePermissionRemoval
+        ]
+    );
+    assert_eq!(
+        RoleChangeKeepingSpaceAdmin.preparation(),
+        Preparation::SiteAdminAlsoSpaceAdmin
+    );
+    assert_eq!(RoleChange.preparation(), Preparation::Seeded);
 }

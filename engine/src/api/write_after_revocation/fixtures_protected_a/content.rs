@@ -10,7 +10,7 @@ use crate::api::write_after_revocation::fixtures::{
     Fixture, SetupFuture, body, empty, fixture, raw, refuses,
 };
 use crate::api::write_after_revocation::world::{
-    Actor, CATEGORY, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_SPACE, World,
+    Actor, CATEGORY, OTHER_BACKEND, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_SPACE, World,
 };
 use axum::http::Method;
 use serde_json::json;
@@ -31,6 +31,56 @@ fn space_update() -> Fixture {
         body(
             format!("/spaces/{PUBLIC_SPACE}"),
             json!({"description": "Changed description"}),
+        )
+    })
+}
+
+/// A git remote the public space can mirror to. Its URL points nowhere, so
+/// the first mirror fails without reaching the network.
+const REMOTE: &str = "waw-space-remote";
+
+fn setup_git_remote(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        sakka_db::git_remotes::insert(
+            &world.state.pool,
+            &sakka_db::git_remotes::GitRemoteRow {
+                codename: REMOTE.into(),
+                remote_url: "file:///nonexistent/waw-space-remote".into(),
+                auth_method: "none".into(),
+                username: String::new(),
+                token: String::new(),
+                created_at: 1,
+                updated_at: 1,
+            },
+        )
+        .await
+        .expect("git remote");
+    })
+}
+
+/// Point the public space at a git remote, an instance-administrator change.
+fn space_update_git_remote() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/spaces/{space}",
+        Actor::Admin,
+        Some(setup_git_remote),
+        |_| {
+            body(
+                format!("/spaces/{PUBLIC_SPACE}"),
+                json!({"git_remote": REMOTE}),
+            )
+        },
+    )
+}
+
+/// Move the public space's media to another backend, an
+/// instance-administrator change.
+fn space_update_backend() -> Fixture {
+    fixture(Method::PUT, "/spaces/{space}", Actor::Admin, None, |_| {
+        body(
+            format!("/spaces/{PUBLIC_SPACE}"),
+            json!({"backend_name": OTHER_BACKEND}),
         )
     })
 }
@@ -224,6 +274,8 @@ pub(super) fn all() -> Vec<Fixture> {
     vec![
         space_create(),
         space_update(),
+        space_update_git_remote(),
+        space_update_backend(),
         category_create(),
         category_update(),
         category_delete(),
@@ -240,6 +292,8 @@ pub(super) fn all() -> Vec<Fixture> {
 refuses! {
     space_create_refuses_after_revocation => space_create,
     space_update_refuses_after_revocation => space_update,
+    space_update_git_remote_refuses_after_revocation => space_update_git_remote,
+    space_update_backend_refuses_after_revocation => space_update_backend,
     category_create_refuses_after_revocation => category_create,
     category_update_refuses_after_revocation => category_update,
     category_delete_refuses_after_revocation => category_delete,

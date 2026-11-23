@@ -219,6 +219,11 @@ impl World {
             .expect("seeded account")
     }
 
+    /// Make `actor` space-admin of `space`.
+    pub(super) async fn grant_space_admin(&self, actor: Actor, space: &str) {
+        grant_space_role(&self.state.pool, self.account(actor).id, space, "space-admin").await;
+    }
+
     /// Record a value for the fixture's request to read.
     pub(super) fn set(&self, name: &'static str, value: impl Into<String>) {
         self.values

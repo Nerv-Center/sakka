@@ -11,7 +11,10 @@
 //!
 //! Check points are `#[cfg(test)]` hooks called after the start-of-request
 //! gate and at the end of the engine helpers that read the database to decide
-//! authority. None sits inside a held write transaction or write queue.
+//! authority. None sits inside a held write transaction or write queue,
+//! except `write_authority::held` on PostgreSQL builds, which pauses right
+//! after the authorized write transaction is granted so the harness can show
+//! that a revocation waits for it.
 
 mod check_points;
 mod coverage;

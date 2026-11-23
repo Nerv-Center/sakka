@@ -1,8 +1,10 @@
 //! Fixtures for the space-owner editors: supporting pages, navigation and
-//! the portal, each in the private space, as its space administrator.
+//! the portal, each in the private space, as its space administrator. The
+//! script fixtures attach a script in the public space as a site admin with
+//! custom JavaScript allowed, which only instance administrators may do.
 
 use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses};
-use super::world::{Actor, DEFAULT_THEME, PRIVATE_SPACE, World};
+use super::world::{Actor, DEFAULT_THEME, PRIVATE_SPACE, PUBLIC_SPACE, World};
 use axum::http::Method;
 use serde_json::{Value, json};
 
@@ -108,6 +110,42 @@ fn setup_saved_portal(world: &World) -> SetupFuture<'_> {
                 Some(json!({"draft": portal_draft("Saved portal"), "expected_revision": 0})),
             )
             .await;
+    })
+}
+
+/// The script a script fixture attaches.
+const SCRIPT: &str = "waw-script";
+
+/// Allow custom JavaScript in `sakka.toml` and install the default theme.
+fn allow_custom_js(world: &World) {
+    world.install_default_theme(DEFAULT_THEME);
+    let mut config =
+        sakka_content::config::SiteConfig::load(&world.state.project_dir).expect("site config");
+    config.security.allow_custom_js = true;
+    config.save(&world.state.project_dir).expect("site config");
+}
+
+fn setup_custom_js(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        allow_custom_js(world);
+    })
+}
+
+/// A public-space page created by the revoker, with custom JavaScript
+/// allowed; its key and state are recorded.
+fn setup_public_page(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        allow_custom_js(world);
+        let page = world
+            .setup_as(
+                Actor::Revoker,
+                "POST",
+                &format!("/spaces/{PUBLIC_SPACE}/pages"),
+                Some(page_create_body()),
+            )
+            .await;
+        world.set("page_key", page["key"].as_str().expect("page key"));
+        world.set("page_state", page.to_string());
     })
 }
 
@@ -242,6 +280,48 @@ fn portal_save() -> Fixture {
     )
 }
 
+fn space_page_save_with_script() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/spaces/{space}/pages/{key}/editor",
+        Actor::Admin,
+        Some(setup_public_page),
+        |world| {
+            let mut draft = page_state(world)["draft"].clone();
+            draft["document"]["script"] = json!(SCRIPT);
+            draft["document"]["script_enabled"] = json!(true);
+            body(
+                format!(
+                    "/spaces/{PUBLIC_SPACE}/pages/{}/editor",
+                    world.get("page_key")
+                ),
+                json!({
+                    "draft": draft,
+                    "expected_revision": page_state(world)["revision"],
+                }),
+            )
+        },
+    )
+}
+
+fn portal_save_with_script() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/spaces/{space}/portal/editor",
+        Actor::Admin,
+        Some(setup_custom_js),
+        |_| {
+            let mut draft = portal_draft("Scripted portal");
+            draft["document"]["script"] = json!(SCRIPT);
+            draft["document"]["script_enabled"] = json!(true);
+            body(
+                format!("/spaces/{PUBLIC_SPACE}/portal/editor"),
+                json!({"draft": draft, "expected_revision": 0}),
+            )
+        },
+    )
+}
+
 fn portal_preview() -> Fixture {
     fixture(
         Method::POST,
@@ -276,6 +356,7 @@ pub(super) fn all() -> Vec<Fixture> {
     vec![
         space_page_create(),
         space_page_save(),
+        space_page_save_with_script(),
         space_page_preview(),
         space_page_publish(),
         space_page_delete(),
@@ -283,6 +364,7 @@ pub(super) fn all() -> Vec<Fixture> {
         navigation_preview(),
         navigation_publish(),
         portal_save(),
+        portal_save_with_script(),
         portal_preview(),
         portal_publish(),
     ]
@@ -295,6 +377,7 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
 refuses! {
     space_page_create_refuses_after_revocation => space_page_create,
     space_page_save_refuses_after_revocation => space_page_save,
+    space_page_save_with_script_refuses_after_revocation => space_page_save_with_script,
     space_page_preview_refuses_after_revocation => space_page_preview,
     space_page_publish_refuses_after_revocation => space_page_publish,
     space_page_delete_refuses_after_revocation => space_page_delete,
@@ -302,6 +385,7 @@ refuses! {
     navigation_preview_refuses_after_revocation => navigation_preview,
     navigation_publish_refuses_after_revocation => navigation_publish,
     portal_save_refuses_after_revocation => portal_save,
+    portal_save_with_script_refuses_after_revocation => portal_save_with_script,
     portal_preview_refuses_after_revocation => portal_preview,
     portal_publish_refuses_after_revocation => portal_publish,
 }

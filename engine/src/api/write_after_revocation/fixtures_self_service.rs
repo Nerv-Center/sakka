@@ -89,7 +89,7 @@ fn password_change() -> Fixture {
 }
 
 fn logout() -> Fixture {
-    fixture(Method::POST, "/auth/logout", Actor::Admin, None, |_| empty("/auth/logout"))
+    fixture(Method::POST, "/auth/logout", Actor::Writer, None, |_| empty("/auth/logout"))
 }
 
 fn token_delete() -> Fixture {

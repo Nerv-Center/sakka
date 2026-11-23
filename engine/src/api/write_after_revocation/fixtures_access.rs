@@ -15,6 +15,10 @@ fn public_post_path() -> String {
     format!("{PUBLIC_SPACE}/{CATEGORY}/{PUBLIC_POST}")
 }
 
+fn private_post_path() -> String {
+    format!("{PRIVATE_SPACE}/{CATEGORY}/{PRIVATE_POST}")
+}
+
 
 fn setup_investigation(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
@@ -96,6 +100,35 @@ fn setup_post_access(world: &World) -> SetupFuture<'_> {
     })
 }
 
+/// The target's access to the private post, granted by the revoker, who is
+/// space-admin of the private space.
+fn setup_private_post_access(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        world
+            .setup_as(
+                Actor::Revoker,
+                "POST",
+                &format!("/admin/posts/{}/access", private_post_path()),
+                Some(json!({"user_id": world.account(Actor::Target).id})),
+            )
+            .await;
+    })
+}
+
+/// A share link for the private post, created by the revoker.
+fn setup_private_share_link(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move {
+        world
+            .setup_as(
+                Actor::Revoker,
+                "POST",
+                &format!("/admin/posts/{}/share", private_post_path()),
+                Some(json!({})),
+            )
+            .await;
+    })
+}
+
 fn setup_share_link(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         world
@@ -157,6 +190,23 @@ fn invitation_create() -> Fixture {
         None,
         |_| body("/admin/invitations", json!({})),
     )
+}
+
+/// An administrator invitation scoped to the public space.
+fn invitation_create_admin_in_space() -> Fixture {
+    fixture(
+        Method::POST,
+        "/admin/invitations",
+        Actor::Admin,
+        None,
+        |_| {
+            body(
+                "/admin/invitations",
+                json!({"role": "admin", "scope_type": "space", "scope_value": PUBLIC_SPACE}),
+            )
+        },
+    )
+    .in_space(PUBLIC_SPACE)
 }
 
 fn invitation_purge_expired() -> Fixture {
@@ -363,6 +413,57 @@ fn post_share_create() -> Fixture {
     )
 }
 
+fn private_post_access_grant() -> Fixture {
+    fixture(
+        Method::POST,
+        "/admin/posts/{space}/{category}/{slug}/access",
+        Actor::Admin,
+        None,
+        |world| {
+            body(
+                format!("/admin/posts/{}/access", private_post_path()),
+                json!({"user_id": world.account(Actor::Target).id}),
+            )
+        },
+    )
+}
+
+fn private_post_access_revoke() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/admin/posts/{space}/{category}/{slug}/access/{user_id}",
+        Actor::Admin,
+        Some(setup_private_post_access),
+        |world| {
+            empty(format!(
+                "/admin/posts/{}/access/{}",
+                private_post_path(),
+                world.account(Actor::Target).id
+            ))
+        },
+    )
+}
+
+fn private_post_share_create() -> Fixture {
+    fixture(
+        Method::POST,
+        "/admin/posts/{space}/{category}/{slug}/share",
+        Actor::Admin,
+        None,
+        |_| body(format!("/admin/posts/{}/share", private_post_path()), json!({})),
+    )
+}
+
+fn private_post_share_revoke() -> Fixture {
+    fixture(
+        Method::POST,
+        "/admin/posts/{space}/{category}/{slug}/share/revoke",
+        Actor::Admin,
+        Some(setup_private_share_link),
+        |_| empty(format!("/admin/posts/{}/share/revoke", private_post_path())),
+    )
+}
+
 fn post_share_revoke() -> Fixture {
     fixture(
         Method::POST,
@@ -378,6 +479,7 @@ pub(super) fn all() -> Vec<Fixture> {
         investigation_create(),
         investigation_end(),
         invitation_create(),
+        invitation_create_admin_in_space(),
         invitation_purge_expired(),
         invitation_update(),
         invitation_delete(),
@@ -394,6 +496,10 @@ pub(super) fn all() -> Vec<Fixture> {
         post_access_revoke(),
         post_share_create(),
         post_share_revoke(),
+        private_post_access_grant(),
+        private_post_access_revoke(),
+        private_post_share_create(),
+        private_post_share_revoke(),
     ]
 }
 
@@ -408,6 +514,7 @@ refuses! {
     #[ignore = "LANDED: the investigation ends after password change, logout, token delete and role change; account delete at k=1 answers 503"]
     investigation_end_refuses_after_revocation => investigation_end,
     invitation_create_refuses_after_revocation => invitation_create,
+    invitation_create_admin_in_space_refuses_after_revocation => invitation_create_admin_in_space,
     invitation_purge_expired_refuses_after_revocation => invitation_purge_expired,
     invitation_update_refuses_after_revocation => invitation_update,
     invitation_delete_refuses_after_revocation => invitation_delete,
@@ -424,6 +531,10 @@ refuses! {
     post_access_revoke_refuses_after_revocation => post_access_revoke,
     post_share_create_refuses_after_revocation => post_share_create,
     post_share_revoke_refuses_after_revocation => post_share_revoke,
+    private_post_access_grant_refuses_after_revocation => private_post_access_grant,
+    private_post_access_revoke_refuses_after_revocation => private_post_access_revoke,
+    private_post_share_create_refuses_after_revocation => private_post_share_create,
+    private_post_share_revoke_refuses_after_revocation => private_post_share_revoke,
 }
 
 writes_nothing! {

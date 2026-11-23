@@ -17,6 +17,10 @@ fn trash_path() -> String {
     format!("/trash/{PUBLIC_SPACE}/{CATEGORY}/{TRASHED}")
 }
 
+fn private_trash_path() -> String {
+    format!("/trash/{PRIVATE_SPACE}/{CATEGORY}/{TRASHED}")
+}
+
 fn setup_draft(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         crate::api::rbac_http_test::seed_post_with_file(
@@ -49,21 +53,29 @@ fn setup_share(world: &World) -> SetupFuture<'_> {
 
 /// A post in the legacy `.trash` folder of the public space.
 fn setup_trashed_post(world: &World) -> SetupFuture<'_> {
-    Box::pin(async move {
-        let directory = world
-            .state
-            .project_dir
-            .join(".trash")
-            .join(PUBLIC_SPACE)
-            .join(CATEGORY);
-        std::fs::create_dir_all(&directory).expect("trash directory");
-        std::fs::write(
-            directory.join(format!("{TRASHED}.typ")),
-            "---\ntitle = \"Trashed\"\ndate = \"2026-01-01\"\n\
-             deleted_at = \"2026-01-02T00:00:00Z\"\n---\n= Trashed\n",
-        )
-        .expect("trashed post");
-    })
+    Box::pin(async move { trash_post(world, PUBLIC_SPACE) })
+}
+
+/// A post in the legacy `.trash` folder of the private space.
+fn setup_trashed_private_post(world: &World) -> SetupFuture<'_> {
+    Box::pin(async move { trash_post(world, PRIVATE_SPACE) })
+}
+
+/// A post in the legacy `.trash` folder of `space`.
+fn trash_post(world: &World, space: &str) {
+    let directory = world
+        .state
+        .project_dir
+        .join(".trash")
+        .join(space)
+        .join(CATEGORY);
+    std::fs::create_dir_all(&directory).expect("trash directory");
+    std::fs::write(
+        directory.join(format!("{TRASHED}.typ")),
+        "---\ntitle = \"Trashed\"\ndate = \"2026-01-01\"\n\
+         deleted_at = \"2026-01-02T00:00:00Z\"\n---\n= Trashed\n",
+    )
+    .expect("trashed post");
 }
 
 fn post_share_add() -> Fixture {
@@ -106,12 +118,34 @@ fn trash_destroy() -> Fixture {
     )
 }
 
+fn private_trash_restore() -> Fixture {
+    fixture(
+        Method::POST,
+        "/trash/{space}/{category}/{slug}",
+        Actor::Admin,
+        Some(setup_trashed_private_post),
+        |_| empty(private_trash_path()),
+    )
+}
+
+fn private_trash_destroy() -> Fixture {
+    fixture(
+        Method::DELETE,
+        "/trash/{space}/{category}/{slug}",
+        Actor::Admin,
+        Some(setup_trashed_private_post),
+        |_| empty(private_trash_path()),
+    )
+}
+
 pub(super) fn all() -> Vec<Fixture> {
     vec![
         post_share_add(),
         post_share_remove(),
         trash_restore(),
         trash_destroy(),
+        private_trash_restore(),
+        private_trash_destroy(),
     ]
 }
 
@@ -126,4 +160,6 @@ refuses! {
     post_share_remove_refuses_after_revocation => post_share_remove,
     trash_restore_refuses_after_revocation => trash_restore,
     trash_destroy_refuses_after_revocation => trash_destroy,
+    private_trash_restore_refuses_after_revocation => private_trash_restore,
+    private_trash_destroy_refuses_after_revocation => private_trash_destroy,
 }
