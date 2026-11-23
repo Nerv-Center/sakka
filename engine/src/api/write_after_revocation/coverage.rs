@@ -206,6 +206,30 @@ pub(super) fn exemptions() -> Vec<Exemption> {
         ),
         exempt(
             Method::POST,
+            "/admin/sidebars/{slug}/preview",
+            NoLastingWrite,
+            "renders a draft sidebar from published inputs",
+        ),
+        exempt(
+            Method::POST,
+            "/spaces/{space}/pages/{key}/preview",
+            NoLastingWrite,
+            "renders a draft space page from published inputs",
+        ),
+        exempt(
+            Method::POST,
+            "/spaces/{space}/navigation/preview",
+            NoLastingWrite,
+            "renders draft space navigation from published inputs",
+        ),
+        exempt(
+            Method::POST,
+            "/spaces/{space}/portal/preview",
+            NoLastingWrite,
+            "renders a draft space portal from published inputs",
+        ),
+        exempt(
+            Method::POST,
             "/home-sections/preview",
             NoLastingWrite,
             "renders draft home sections from published inputs",

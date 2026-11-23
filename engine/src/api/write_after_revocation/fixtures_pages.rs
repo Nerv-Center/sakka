@@ -248,7 +248,6 @@ pub(super) fn all() -> Vec<Fixture> {
         sidebar_create(),
         sidebar_save(),
         sidebar_publish(),
-        sidebar_preview(),
         page_create(),
         page_save(),
         page_publish(),
@@ -258,14 +257,13 @@ pub(super) fn all() -> Vec<Fixture> {
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![page_preview()]
+    vec![page_preview(), sidebar_preview()]
 }
 
 refuses! {
     sidebar_create_refuses_after_revocation => sidebar_create,
     sidebar_save_refuses_after_revocation => sidebar_save,
     sidebar_publish_refuses_after_revocation => sidebar_publish,
-    sidebar_preview_refuses_after_revocation => sidebar_preview,
     page_create_refuses_after_revocation => page_create,
     page_save_refuses_after_revocation => page_save,
     page_publish_refuses_after_revocation => page_publish,
@@ -275,4 +273,5 @@ refuses! {
 
 writes_nothing! {
     page_preview_makes_no_lasting_write => page_preview,
+    sidebar_preview_makes_no_lasting_write => sidebar_preview,
 }

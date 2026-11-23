@@ -3,7 +3,7 @@
 //! script fixtures attach a script in the public space as a site admin with
 //! custom JavaScript allowed, which only instance administrators may do.
 
-use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses};
+use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses, writes_nothing};
 use super::world::{Actor, DEFAULT_THEME, PRIVATE_SPACE, PUBLIC_SPACE, World};
 use axum::http::Method;
 use serde_json::{Value, json};
@@ -357,35 +357,35 @@ pub(super) fn all() -> Vec<Fixture> {
         space_page_create(),
         space_page_save(),
         space_page_save_with_script(),
-        space_page_preview(),
         space_page_publish(),
         space_page_delete(),
         navigation_save(),
-        navigation_preview(),
         navigation_publish(),
         portal_save(),
         portal_save_with_script(),
-        portal_preview(),
         portal_publish(),
     ]
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    Vec::new()
+    vec![space_page_preview(), navigation_preview(), portal_preview()]
 }
 
 refuses! {
     space_page_create_refuses_after_revocation => space_page_create,
     space_page_save_refuses_after_revocation => space_page_save,
     space_page_save_with_script_refuses_after_revocation => space_page_save_with_script,
-    space_page_preview_refuses_after_revocation => space_page_preview,
     space_page_publish_refuses_after_revocation => space_page_publish,
     space_page_delete_refuses_after_revocation => space_page_delete,
     navigation_save_refuses_after_revocation => navigation_save,
-    navigation_preview_refuses_after_revocation => navigation_preview,
     navigation_publish_refuses_after_revocation => navigation_publish,
     portal_save_refuses_after_revocation => portal_save,
     portal_save_with_script_refuses_after_revocation => portal_save_with_script,
-    portal_preview_refuses_after_revocation => portal_preview,
     portal_publish_refuses_after_revocation => portal_publish,
+}
+
+writes_nothing! {
+    space_page_preview_makes_no_lasting_write => space_page_preview,
+    navigation_preview_makes_no_lasting_write => navigation_preview,
+    portal_preview_makes_no_lasting_write => portal_preview,
 }
