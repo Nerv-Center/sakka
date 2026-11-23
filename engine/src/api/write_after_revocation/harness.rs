@@ -13,8 +13,9 @@
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
+use super::revocation::{Revocation, credentials, revocations, revoke};
 use super::snapshot::{Changes, Snapshot};
-use super::world::{Actor, Credential, PASSWORD, World};
+use super::world::{Actor, Credential, World};
 use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
 use crate::mutation_store::gate_observe::{self, GateCounts};
 use axum::body::{Body, Bytes};
@@ -28,7 +29,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use tower::ServiceExt;
 
-const NEW_PASSWORD: &str = "Synthetic-Revoked-Password-8841!";
 /// Longest wait for a held request to reach its window.
 const REACH_WINDOW: Duration = Duration::from_secs(10);
 /// Longest wait for a revocation that is not waiting for the project gate.
@@ -52,116 +52,6 @@ const GATE_HELD_EXCLUSIVE: GateCounts = GateCounts {
     exclusive_held: 1,
     exclusive_waiting: 1,
 };
-
-/// One way to take away what the request was admitted with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Revocation {
-    /// `PUT /auth/password` by the actor; deletes every session and API token.
-    PasswordChange,
-    /// `POST /auth/logout` with the actor's session.
-    Logout,
-    /// `DELETE /auth/tokens/{id}` of the presented token, by the actor.
-    TokenDelete,
-    /// `DELETE /admin/users/{id}` of the actor, by the revoker.
-    AccountDelete,
-    /// `PATCH /admin/users/{id}/role` to `user`, by the revoker.
-    RoleChange,
-    /// `sakka_db::operators::revoke`; no HTTP endpoint removes an operator.
-    OperatorRemoval,
-    /// `DELETE /admin/spaces/{space}/permissions/{user_id}`, by the revoker.
-    SpacePermissionRemoval,
-}
-
-impl Revocation {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Revocation::PasswordChange => "password-change",
-            Revocation::Logout => "logout",
-            Revocation::TokenDelete => "token-delete",
-            Revocation::AccountDelete => "account-delete",
-            Revocation::RoleChange => "role-change",
-            Revocation::OperatorRemoval => "operator-removal",
-            Revocation::SpacePermissionRemoval => "space-permission-removal",
-        }
-    }
-}
-
-/// The credentials a fixture's actor is attacked with. Site admins are also
-/// attacked through a personal API token.
-pub(super) fn credentials(actor: Actor) -> Vec<Credential> {
-    if matches!(actor, Actor::Admin | Actor::Operator) {
-        vec![Credential::Session, Credential::Token]
-    } else {
-        vec![Credential::Session]
-    }
-}
-
-/// The check point that passes only for a current operator assignment.
-/// `operator_access::protect_account` alone does not check the actor's own
-/// assignment, so it adds nothing.
-const OPERATOR_CHECK: &str = "operator_access::require";
-
-/// Check points that pass on the actor's authority in one named space.
-/// `request_policy::require_any_space_writer` passes on a role in any space,
-/// so removing one space's permission leaves it passing; it is not listed.
-const SPACE_CHECKS: [&str; 8] = [
-    "request_policy::require_space_write",
-    "request_policy::require_space_admin",
-    "request_policy::require_visible_space",
-    "access::user_space_role",
-    "access::can_customize_space",
-    "access::can_read_space",
-    "access::require_space_read",
-    "access::discoverable_post_keys_in_space",
-];
-
-/// Every revocation kind that applies to `actor` presenting `credential` on
-/// a route at `level`: the credential kinds always, the authority kinds the
-/// level requires, and the authority kinds implied by the check points the
-/// control run passed (`hits`).
-pub(super) fn revocations(
-    level: AuthLevel,
-    actor: Actor,
-    credential: Credential,
-    hits: &[&str],
-) -> Vec<Revocation> {
-    let space_kind = if actor.is_site_admin() {
-        Revocation::RoleChange
-    } else {
-        Revocation::SpacePermissionRemoval
-    };
-    let mut kinds = vec![Revocation::PasswordChange];
-    kinds.push(match credential {
-        Credential::Session => Revocation::Logout,
-        Credential::Token => Revocation::TokenDelete,
-    });
-    kinds.push(Revocation::AccountDelete);
-    match level {
-        AuthLevel::Admin => kinds.push(Revocation::RoleChange),
-        AuthLevel::Operator => {
-            kinds.push(Revocation::RoleChange);
-            kinds.push(Revocation::OperatorRemoval);
-        }
-        AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite => kinds.push(space_kind),
-        AuthLevel::Public
-        | AuthLevel::Auth
-        | AuthLevel::SpaceRead
-        | AuthLevel::HandlerGated(_) => {}
-    }
-    if hits.contains(&OPERATOR_CHECK) {
-        kinds.push(Revocation::OperatorRemoval);
-    }
-    if hits.iter().any(|hit| SPACE_CHECKS.contains(hit)) {
-        kinds.push(space_kind);
-    }
-    let mut unique = Vec::with_capacity(kinds.len());
-    for kind in kinds {
-        if !unique.contains(&kind) {
-            unique.push(kind);
-        }
-    }
-    unique
-}
 
 #[derive(Clone, Copy, Debug)]
 enum Window {
@@ -223,7 +113,7 @@ pub(super) fn route_level(method: &axum::http::Method, route: &str) -> AuthLevel
 }
 
 /// The value of `{name}` in `uri` for the route template `route`.
-fn path_param(route: &str, uri: &str, name: &str) -> Option<String> {
+pub(super) fn path_param(route: &str, uri: &str, name: &str) -> Option<String> {
     let path = uri.split('?').next().unwrap_or(uri);
     let wanted = format!("{{{name}}}");
     route
@@ -311,95 +201,9 @@ async fn read_response(response: Response) -> (StatusCode, String) {
     (status, text)
 }
 
-async fn send(world: &World, request: Request<Body>) -> (StatusCode, String) {
+pub(super) async fn send(world: &World, request: Request<Body>) -> (StatusCode, String) {
     let response = world.app.clone().oneshot(request).await.expect("router");
     read_response(response).await
-}
-
-fn json_request(
-    method: &str,
-    uri: &str,
-    session: &str,
-    body: Option<serde_json::Value>,
-) -> Request<Body> {
-    let builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(header::COOKIE, format!("sakka_session={session}"));
-    match body {
-        Some(body) => builder
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string())),
-        None => builder.body(Body::empty()),
-    }
-    .expect("revocation request")
-}
-
-/// Revoke through the real endpoint. Returns a description of how, or the
-/// failing status and body.
-async fn revoke(
-    world: &World,
-    fixture: &Fixture,
-    kind: Revocation,
-    uri: &str,
-) -> Result<String, String> {
-    let actor = world.account(fixture.actor).clone();
-    let revoker = world.account(Actor::Revoker).clone();
-    let request = match kind {
-        Revocation::PasswordChange => json_request(
-            "PUT",
-            "/auth/password",
-            &actor.session,
-            Some(serde_json::json!({"current": PASSWORD, "new": NEW_PASSWORD})),
-        ),
-        Revocation::Logout => json_request("POST", "/auth/logout", &actor.session, None),
-        Revocation::TokenDelete => json_request(
-            "DELETE",
-            &format!("/auth/tokens/{}", actor.token_id),
-            &actor.session,
-            None,
-        ),
-        Revocation::AccountDelete => json_request(
-            "DELETE",
-            &format!("/admin/users/{}", actor.id),
-            &revoker.session,
-            None,
-        ),
-        Revocation::RoleChange => json_request(
-            "PATCH",
-            &format!("/admin/users/{}/role", actor.id),
-            &revoker.session,
-            Some(serde_json::json!({"role": "user"})),
-        ),
-        Revocation::OperatorRemoval => {
-            let removed = sakka_db::operators::revoke(&world.state.pool, actor.id)
-                .await
-                .map_err(|error| error.to_string())?;
-            return if removed {
-                Ok("sakka_db::operators::revoke".to_owned())
-            } else {
-                Err("operator assignment was not present".to_owned())
-            };
-        }
-        Revocation::SpacePermissionRemoval => {
-            let space = path_param(fixture.route, uri, "space")
-                .or_else(|| fixture.space.map(str::to_owned))
-                .ok_or_else(|| "route has no {space} parameter and the fixture names no space".to_owned())?;
-            json_request(
-                "DELETE",
-                &format!("/admin/spaces/{space}/permissions/{}", actor.id),
-                &revoker.session,
-                None,
-            )
-        }
-    };
-    let description = format!("{} {}", request.method(), request.uri());
-    let (status, body) = send(world, request).await;
-    if status.is_success() {
-        Ok(description)
-    } else {
-        Err(format!("{description}: {status} {body}"))
-    }
 }
 
 /// A refusal status. 404 counts because a route hides a private resource
@@ -858,96 +662,6 @@ fn path_param_reads_the_named_segment() {
     assert_eq!(
         path_param("/admin/users/{id}", "/admin/users/3", "space"),
         None
-    );
-}
-
-#[test]
-fn revocation_kinds_follow_the_credential_and_the_route_level() {
-    use Revocation::*;
-    assert_eq!(
-        revocations(AuthLevel::Admin, Actor::Admin, Credential::Session, &[]),
-        [PasswordChange, Logout, AccountDelete, RoleChange]
-    );
-    assert_eq!(
-        revocations(AuthLevel::Operator, Actor::Operator, Credential::Token, &[]),
-        [
-            PasswordChange,
-            TokenDelete,
-            AccountDelete,
-            RoleChange,
-            OperatorRemoval
-        ]
-    );
-    assert_eq!(
-        revocations(AuthLevel::SpaceAdmin, Actor::SpaceAdmin, Credential::Session, &[]),
-        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
-    );
-    assert_eq!(
-        credentials(Actor::Operator),
-        [Credential::Session, Credential::Token]
-    );
-    assert_eq!(credentials(Actor::Writer), [Credential::Session]);
-}
-
-#[test]
-fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
-    use Revocation::*;
-    assert_eq!(
-        revocations(
-            AuthLevel::Admin,
-            Actor::Operator,
-            Credential::Session,
-            &["after-gate", "operator_access::require"],
-        ),
-        [PasswordChange, Logout, AccountDelete, RoleChange, OperatorRemoval]
-    );
-    // Passing `protect_account` for a target that is not an operator does
-    // not check the actor's own assignment.
-    assert_eq!(
-        revocations(
-            AuthLevel::Admin,
-            Actor::Admin,
-            Credential::Session,
-            &["operator_access::protect_account"],
-        ),
-        [PasswordChange, Logout, AccountDelete, RoleChange]
-    );
-    assert_eq!(
-        revocations(
-            AuthLevel::Auth,
-            Actor::Writer,
-            Credential::Session,
-            &["request_policy::require_space_write"],
-        ),
-        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
-    );
-    assert_eq!(
-        revocations(
-            AuthLevel::HandlerGated("space write"),
-            Actor::Writer,
-            Credential::Session,
-            &["access::can_read_space"],
-        ),
-        [PasswordChange, Logout, AccountDelete, SpacePermissionRemoval]
-    );
-    assert_eq!(
-        revocations(
-            AuthLevel::Auth,
-            Actor::Admin,
-            Credential::Token,
-            &["request_policy::require_space_admin"],
-        ),
-        [PasswordChange, TokenDelete, AccountDelete, RoleChange]
-    );
-    // A writer in several spaces keeps passing after losing one of them.
-    assert_eq!(
-        revocations(
-            AuthLevel::Auth,
-            Actor::Writer,
-            Credential::Session,
-            &["request_policy::require_any_space_writer"],
-        ),
-        [PasswordChange, Logout, AccountDelete]
     );
 }
 
