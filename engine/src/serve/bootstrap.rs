@@ -84,7 +84,10 @@ fn public_output_service(pool: db::Pool, output: PathBuf) -> axum::routing::Meth
 pub(super) fn reader_routes(state: Arc<AppState>) -> Router {
     let public = public_output_service(state.pool.clone(), state.output_dir.clone());
     Router::new()
-        .route("/media/{*path}", axum::routing::get(serve_media).with_state(state))
+        .route(
+            "/media/{*path}",
+            axum::routing::get(serve_media).with_state(state),
+        )
         .fallback_service(public)
 }
 
