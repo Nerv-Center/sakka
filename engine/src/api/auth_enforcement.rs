@@ -818,6 +818,20 @@ fn serve_rs_top_level_region() -> &'static str {
     &source[start..end]
 }
 
+/// The body of `reader_routes` (media and the published site), which the
+/// top-level `app` router merges.
+fn serve_rs_reader_region() -> &'static str {
+    let source = include_str!("../serve/bootstrap.rs");
+    let start = source
+        .find("fn reader_routes(")
+        .expect("serve/bootstrap.rs must build `reader_routes`: update serve_rs_reader_region()");
+    let end = start
+        + source[start..]
+            .find("\n}\n")
+            .expect("reader_routes must end");
+    &source[start..end]
+}
+
 /// serve/bootstrap.rs's TOP-LEVEL `app` router must serve EXACTLY the routes classified
 /// in `TOP_LEVEL_APP_ROUTES` (plus the honeypot constant, asserted here).
 ///
@@ -840,6 +854,7 @@ fn serve_rs_top_level_region() -> &'static str {
 fn top_level_app_router_is_exactly_allowlisted() {
     let source = include_str!("../serve/bootstrap.rs");
     let region = serve_rs_top_level_region();
+    let reader = serve_rs_reader_region();
 
     // 0. Documentation honesty: an allowlist entry without a reason is an
     //    undocumented hole — the exact thing this gate exists to prevent.
@@ -854,7 +869,8 @@ fn top_level_app_router_is_exactly_allowlisted() {
     );
 
     // 1. Literal-path routes served == allowlist, exactly.
-    let served = extract_route_methods(region, "let crawler_routes");
+    let mut served = extract_route_methods(region, "let crawler_routes");
+    served.extend(extract_route_methods(reader, "fn reader_routes("));
     let allowlist: BTreeSet<(String, String)> = TOP_LEVEL_APP_ROUTES
         .iter()
         .map(|r| (r.method.to_string(), r.path.to_string()))
@@ -894,22 +910,28 @@ fn top_level_app_router_is_exactly_allowlisted() {
     //    exist outside the scanned region.
     assert_eq!(
         source.matches(".route(").count(),
-        region_route_calls,
+        region_route_calls + reader.matches(".route(").count(),
         ".route() call found in serve.rs OUTSIDE the scanned top-level region — \
          it escapes this gate; register it inside the crawler_routes/app builders \
          (before the .layer() chain) and classify it in TOP_LEVEL_APP_ROUTES"
     );
     assert_eq!(
         source.matches("Router::new()").count(),
-        2,
-        "serve/bootstrap.rs must build exactly two routers (crawler_routes + app); a new \
-         router is an ungoverned routing surface until classified by this gate"
+        3,
+        "serve/bootstrap.rs must build exactly three routers (crawler_routes, \
+         reader_routes and app); a new router is an ungoverned routing surface until \
+         classified by this gate"
     );
     assert_eq!(
         source.matches(".merge(").count(),
-        1,
-        "exactly one .merge() (crawler_routes, which this gate scans); merging \
-         another sub-router into `app` would smuggle in unclassified routes"
+        2,
+        "exactly two .merge() calls (crawler_routes and reader_routes, which this \
+         gate scans); merging another sub-router into `app` would smuggle in \
+         unclassified routes"
+    );
+    assert!(
+        region.contains(".merge(reader_routes("),
+        "the second .merge() must mount reader_routes, the router this gate scans"
     );
     assert_eq!(
         source.matches(".nest(").count(),
@@ -926,6 +948,10 @@ fn top_level_app_router_is_exactly_allowlisted() {
         1,
         "exactly one .fallback_service() (the published static reader site — \
          ServeDir over the build output; public by definition)"
+    );
+    assert!(
+        reader.contains(".fallback_service("),
+        "the published site must be the fallback of reader_routes"
     );
     assert_eq!(
         source.matches(".route_service(").count() + source.matches(".nest_service(").count(),
