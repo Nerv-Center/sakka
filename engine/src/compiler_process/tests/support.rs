@@ -133,24 +133,26 @@ pub(crate) fn kill_broker() -> serde_json::Value {
     output
 }
 
-/// Where the test build puts the compiler_probe example. Unlike [`probe_path`],
-/// this does not require it to be built yet.
+/// Names the built compiler_probe example. scripts/_tests.py builds the example
+/// and takes its path from Cargo's build messages: Cargo chooses where examples
+/// go, and since Cargo 1.100 test executables are no longer next to them.
+const PROBE_VARIABLE: &str = "SAKKA_TEST_COMPILER_PROBE";
+
+/// The compiler_probe example named by [`PROBE_VARIABLE`], or an empty path
+/// when it is unset. Unlike [`probe_path`], this does not require the example
+/// to exist yet.
 pub(crate) fn probe_location() -> PathBuf {
-    let binary = std::env::current_exe().unwrap();
-    let directory = binary.parent().unwrap();
-    let name = format!("compiler_probe{}", std::env::consts::EXE_SUFFIX);
-    if directory.file_name().unwrap() == "examples" {
-        directory.join(name)
-    } else {
-        directory.parent().unwrap().join("examples").join(name)
-    }
+    std::env::var_os(PROBE_VARIABLE)
+        .map(PathBuf::from)
+        .unwrap_or_default()
 }
 
 pub(crate) fn probe_path() -> PathBuf {
     let path = probe_location();
     assert!(
         path.is_file(),
-        "Build compiler_probe before running isolation tests"
+        "{PROBE_VARIABLE} must name the built compiler_probe example; \
+         `python scripts/_tests.py engine` sets it"
     );
     path
 }

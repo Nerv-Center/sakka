@@ -5,6 +5,7 @@ import hashlib
 import gzip
 import io
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -43,7 +44,10 @@ class TinymistInstallTests(unittest.TestCase):
                 self.assertIn("tinymist-sakka", text)
         # The runtime uses AlmaLinux 10; an unqualified Rust tag can switch to
         # a Debian release whose glibc is newer than the runtime image.
-        self.assertNotIn("image: rust:1.94\n", (root / ".woodpecker.yml").read_text())
+        tags = re.findall(r"image: rust:(\S+)", (root / ".woodpecker.yml").read_text())
+        self.assertTrue(tags)
+        for tag in tags:
+            self.assertTrue(tag.endswith("-bookworm"), tag)
 
     def test_source_extraction_does_not_overwrite_existing_files(self):
         with tempfile.TemporaryDirectory() as raw:

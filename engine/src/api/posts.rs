@@ -831,7 +831,7 @@ pub async fn list_lightweight(
     .await?;
 
     // Sort by updated_at DESC (most-recently-edited first).
-    posts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    posts.sort_by_key(|post| std::cmp::Reverse(post.updated_at));
     posts.truncate(limit);
 
     Ok(Json(posts))

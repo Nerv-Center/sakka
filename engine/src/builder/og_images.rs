@@ -252,15 +252,11 @@ pub(super) fn generate_og_images(
             icon_png: icon_ref,
             cover_bytes: cover_bytes.as_ref().map(|b| b.as_slice()),
         };
-        match og::generate_og_image(&params) {
-            Ok(png) => {
-                std::fs::create_dir_all(&out_dir)?;
-                std::fs::write(&out_file, png)?;
-                cache.og_hashes.insert(cache_key, og_hash);
-                spaces_generated += 1;
-            }
-            Err(e) => return Err(e),
-        }
+        let png = og::generate_og_image(&params)?;
+        std::fs::create_dir_all(&out_dir)?;
+        std::fs::write(&out_file, png)?;
+        cache.og_hashes.insert(cache_key, og_hash);
+        spaces_generated += 1;
     }
 
     // Site-level default card (always regenerated — cheap, no cover image)
