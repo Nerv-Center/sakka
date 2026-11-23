@@ -384,7 +384,7 @@ async fn database_deletions_cannot_remove_every_administrator() {
     assert_eq!(
         [first.unwrap(), second.unwrap()]
             .iter()
-            .filter(|v| **v)
+            .filter(|v| matches!(v, PreservingDelete::Deleted(_)))
             .count(),
         1
     );

@@ -1,6 +1,6 @@
 //! Scheduled publication follows explicit saves and ignores automatic typing.
 //! Dispatch admits captured revisions without filesystem writes.
-use crate::grant_authority::{GrantActor, WriteActor};
+use crate::grant_authority::{GrantActor, GrantError, WriteActor};
 use crate::post_documents::{DocumentError, PostLocation, PostSchedule, PostScheduleState};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::dates;
@@ -328,6 +328,34 @@ pub async fn dispatch_due_posts(pool: &Pool, now: jiff::Timestamp) -> Result<usi
     tx.commit().await?;
     Ok(admitted)
 }
+/// Whether the legacy scheduler may publish the file post at `space`,
+/// `category`, `slug`, inside the caller's transaction. A post with no stored
+/// author comes from a file on disk and publishes; otherwise its author must
+/// still hold a write role in the blog space, as the managed path requires.
+pub async fn legacy_publication_allowed(
+    tx: &mut Tx<'_>,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> anyhow::Result<bool> {
+    let author: Option<Option<i64>> = sqlx::query_scalar(sq(
+        "SELECT author_id FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(author) = author.flatten() else {
+        return Ok(true);
+    };
+    let actor = WriteActor::stored_requester(author);
+    match crate::grant_authority::space_grant(tx, actor.user_id(), space).await {
+        Ok(grant) => Ok(grant.may_write_post(actor.user_id(), Some(actor.user_id()))),
+        Err(GrantError::Hidden | GrantError::Denied | GrantError::CredentialRevoked) => Ok(false),
+        Err(GrantError::Storage(error)) => Err(error),
+    }
+}
 /// Metadata-only route inventory for the legacy scheduler's pre-read exclusion.
 pub async fn managed_locations<'e>(
     executor: impl sqlx::Executor<'e, Database = Db>,
@@ -344,5 +372,7 @@ pub async fn managed_locations<'e>(
 }
 #[cfg(test)]
 mod explicit_save_tests;
+#[cfg(test)]
+mod legacy_tests;
 #[cfg(test)]
 mod tests;

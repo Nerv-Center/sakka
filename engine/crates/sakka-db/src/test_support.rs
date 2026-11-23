@@ -7,6 +7,7 @@
     reason = "test fixtures; a failed setup should fail the test"
 )]
 
+pub mod baitai_jobs;
 mod credentials;
 pub use credentials::{
     api_token_by_hash, create_api_token, create_api_token_with_factor, create_session,

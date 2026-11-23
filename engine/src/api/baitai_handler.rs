@@ -14,8 +14,7 @@ use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 
 use baitai_types::{
-    BlenderParams, FailRequest, Job, JobKind, JobOutput, NextJobResponse, ProgressRequest,
-    VideoParams,
+    BlenderParams, FailRequest, Job, JobKind, NextJobResponse, ProgressRequest, VideoParams,
 };
 
 use crate::serve::AppState;
@@ -137,17 +136,20 @@ async fn next_job(
         .map(str::to_string)
         .collect();
 
-    let row = sakka_db::baitai_jobs::claim_next(&state.pool, tid, LEASE_SECS, &kinds).await?;
-    let Some(r) = row else {
+    let claim = sakka_db::baitai_jobs::claim_next(&state.pool, tid, LEASE_SECS, &kinds).await?;
+    let Some(claim) = claim else {
         return Ok(Json(NextJobResponse { job: None }));
     };
+    let r = claim.job().clone();
     // The job just transitioned pending → processing — notify the admin queue.
     crate::api::baitai_admin_handler::emit(&state, r.id, "processing", r.progress);
     // Unrecognised kind → mark the job terminal so it is never re-dispatched, and
     // tell the worker there is nothing to do. A corrupted DB row must not be
     // silently treated as Avif and written to the wrong variant path.
     let Some(kind) = JobKind::parse(&r.kind) else {
-        sakka_db::baitai_jobs::mark_failed(&state.pool, r.id, "unrecognised job kind", 0).await?;
+        claim
+            .fail(terminal_failure("unrecognised job kind"))
+            .await?;
         return Ok(Json(NextJobResponse { job: None }));
     };
     // For video jobs, deserialize the params snapshot stored at enqueue time.
@@ -186,29 +188,33 @@ async fn next_job(
     } else {
         None
     };
-    // Only submit-time source-bound refs are valid. Unbound queued work must
-    // be resubmitted rather than acquiring authority over a reused filename.
-    if let Err(error) = async {
-        let source = job_capability(&state, &r, None)?;
-        super::media_cap_handler::verify_source(&state, &source).await?;
-        for (format, _) in
-            super::baitai_submit::derive_outputs(kind, &r.media_filename, r.params_json.as_deref())
-        {
-            let _ = job_capability(&state, &r, Some(&format))?;
+    // Caps are minted for this claim only. A job queued without a source
+    // revision must be resubmitted rather than acquire authority over a reused
+    // filename.
+    let refs = async {
+        let source = super::media_cap_handler::job_source(&r)?;
+        let (download_url, outputs) = super::baitai_submit::mint_job_refs(
+            state.share_secret.as_bytes(),
+            "",
+            &source,
+            kind,
+            r.params_json.as_deref(),
+            super::baitai_submit::SUBMIT_CAP_TTL_SECS,
+        );
+        if outputs.is_empty() {
+            return Err(ApiError::forbidden("job has no valid outputs"));
         }
-        Ok::<(), ApiError>(())
+        let read = super::media_cap_handler::job_capability(&r, None)?;
+        super::media_cap_handler::verify_source(&state, &read).await?;
+        Ok::<_, ApiError>((download_url, outputs))
     }
-    .await
-    {
-        sakka_db::baitai_jobs::mark_failed(&state.pool, r.id, &error.1, 0).await?;
-        return Ok(Json(NextJobResponse { job: None }));
-    }
-    let (download_url, outputs) = match (&r.download_url, &r.outputs_json) {
-        (Some(dl), Some(oj)) => {
-            let outputs: Vec<JobOutput> = serde_json::from_str(oj).unwrap_or_default();
-            (dl.clone(), outputs)
+    .await;
+    let (download_url, outputs) = match refs {
+        Ok(refs) => refs,
+        Err(error) => {
+            claim.fail(terminal_failure(&error.1)).await?;
+            return Ok(Json(NextJobResponse { job: None }));
         }
-        _ => return Err(ApiError::forbidden("job has no bound media capabilities")),
     };
 
     let job = Job {
@@ -225,7 +231,17 @@ async fn next_job(
     Ok(Json(NextJobResponse { job: Some(job) }))
 }
 
-/// Load a claimed job and assert it belongs to this worker and is processing.
+/// A failure that ends the job at once, for a job that can never run.
+fn terminal_failure(summary: &str) -> sakka_db::baitai_jobs::Failure<'_> {
+    sakka_db::baitai_jobs::Failure {
+        summary,
+        stage: "encode",
+        exit_code: None,
+        log: "",
+        max_attempts: 0,
+    }
+}
+
 /// Reject a media filename that could escape its directory when used to build a
 /// backend path (`..`, absolute, backslash, null, or an empty/`.` component).
 /// Allows a normal space-scope prefix like `space/file.ext`. baitai self-defends
@@ -254,24 +270,28 @@ fn reject_unsafe_media_filename(name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Prove that `tid` holds a live claim on job `id` under `claim_token`.
 async fn claimed_job(
     state: &AppState,
     id: i64,
     tid: i64,
     claim_token: &str,
-) -> Result<sakka_db::baitai_jobs::JobRow, ApiError> {
-    let job = sakka_db::baitai_jobs::get(&state.pool, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("job not found"))?;
-    if job.status != "processing"
-        || job.claimed_by != Some(tid)
-        || job.claim_token.as_deref() != Some(claim_token)
-    {
+) -> Result<sakka_db::baitai_jobs::LiveClaim, ApiError> {
+    use sakka_db::baitai_jobs::{LiveClaim, Presented};
+    let presented = Presented::Worker {
+        job: id,
+        token: tid,
+        claim: claim_token,
+    };
+    let Some(claim) = LiveClaim::prove(&state.pool, presented).await? else {
+        if sakka_db::baitai_jobs::get(&state.pool, id).await?.is_none() {
+            return Err(ApiError::not_found("job not found"));
+        }
         return Err(ApiError::forbidden("job is not claimed by this token"));
-    }
+    };
     // Self-defense: never derive a backend path from an unsafe media_filename.
-    reject_unsafe_media_filename(&job.media_filename)?;
-    Ok(job)
+    reject_unsafe_media_filename(&claim.media_filename)?;
+    Ok(claim)
 }
 
 fn request_claim_token(headers: &HeaderMap) -> Result<&str, ApiError> {
@@ -282,64 +302,6 @@ fn request_claim_token(headers: &HeaderMap) -> Result<&str, ApiError> {
         .ok_or_else(|| ApiError::forbidden("claim token is required"))
 }
 
-fn job_capability(
-    state: &AppState,
-    job: &sakka_db::baitai_jobs::JobRow,
-    output: Option<&str>,
-) -> Result<sakka_auth::media_cap::MediaCapPayload, ApiError> {
-    use sakka_auth::media_cap::{CapOp, validate_media_cap};
-    let (url, expected_path, expected_op) = if let Some(format) = output {
-        let kind = JobKind::parse(&job.kind)
-            .ok_or_else(|| ApiError::bad_request("unrecognised job kind"))?;
-        let path = super::baitai_submit::derive_outputs(
-            kind,
-            &job.media_filename,
-            job.params_json.as_deref(),
-        )
-        .into_iter()
-        .find(|(slot, _)| slot == format)
-        .map(|(_, path)| path)
-        .ok_or_else(|| ApiError::bad_request("format is not an output of this job"))?;
-        let outputs: Vec<JobOutput> =
-            serde_json::from_str(job.outputs_json.as_deref().unwrap_or(""))
-                .map_err(|_| ApiError::forbidden("job has no bound output capabilities"))?;
-        let url = outputs
-            .into_iter()
-            .find(|item| item.format == format)
-            .map(|item| item.url)
-            .ok_or_else(|| ApiError::forbidden("job has no bound output capability"))?;
-        (url, path, CapOp::Write)
-    } else {
-        (
-            job.download_url
-                .clone()
-                .ok_or_else(|| ApiError::forbidden("job has no bound source capability"))?,
-            job.media_filename.clone(),
-            CapOp::Read,
-        )
-    };
-    let token = url
-        .rsplit_once("/media-cap/")
-        .map(|(_, token)| token)
-        .ok_or_else(|| ApiError::forbidden("job has an invalid media capability"))?;
-    let capability = validate_media_cap(
-        state.share_secret.as_bytes(),
-        token,
-        sakka_content::dates::now_seconds().max(0) as u64,
-    )
-    .map_err(|_| ApiError::forbidden("job media capability is invalid or expired"))?;
-    if capability.backend != job.backend
-        || capability.source_filename != job.media_filename
-        || capability.media_path != expected_path
-        || capability.op != expected_op
-    {
-        return Err(ApiError::forbidden(
-            "job media capability does not match its source",
-        ));
-    }
-    Ok(capability)
-}
-
 /// `GET /v1/baitai/jobs/{id}/source` — stream the original bytes.
 async fn get_source(
     State(state): State<Arc<AppState>>,
@@ -347,9 +309,10 @@ async fn get_source(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Response, ApiError> {
-    let job = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
-    let capability = job_capability(&state, &job, None)?;
-    let bytes = super::media_cap_handler::read_bound(&state, &capability).await?;
+    let claim = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
+    let capability = super::media_cap_handler::job_capability(claim.job(), None)?;
+    let bound = super::media_cap_handler::Bound::Claim(claim);
+    let bytes = super::media_cap_handler::read_bound(&state, &bound, &capability).await?;
     Ok((StatusCode::OK, bytes).into_response())
 }
 
@@ -362,10 +325,11 @@ async fn put_variant(
     Path((id, format)): Path<(i64, String)>,
     request: Request<axum::body::Body>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let job = claimed_job(&state, id, tid, request_claim_token(request.headers())?).await?;
-    let capability = job_capability(&state, &job, Some(&format))?;
+    let claim = claimed_job(&state, id, tid, request_claim_token(request.headers())?).await?;
+    let capability = super::media_cap_handler::job_capability(claim.job(), Some(&format))?;
     let stored = capability.media_path.clone();
-    super::media_cap_handler::store_output(state, capability, request).await?;
+    let bound = super::media_cap_handler::Bound::Claim(claim);
+    super::media_cap_handler::store_output(state, bound, capability, request).await?;
     Ok(Json(serde_json::json!({ "stored": stored })))
 }
 
@@ -377,10 +341,9 @@ async fn progress(
     Path(id): Path<i64>,
     Json(body): Json<ProgressRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let token = request_claim_token(&headers)?;
-    claimed_job(&state, id, tid, token).await?;
+    let claim = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
     let pct = i64::from(body.percent.min(100));
-    if !sakka_db::baitai_jobs::set_progress_claimed(&state.pool, id, tid, token, pct).await? {
+    if !claim.renew(pct).await? {
         return Err(ApiError::forbidden("claim is no longer current"));
     }
     crate::api::baitai_admin_handler::emit(&state, id, "processing", pct);
@@ -394,9 +357,8 @@ async fn complete(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    let token = request_claim_token(&headers)?;
-    claimed_job(&state, id, tid, token).await?;
-    if !sakka_db::baitai_jobs::mark_done_claimed(&state.pool, id, tid, token).await? {
+    let claim = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
+    if !claim.complete().await? {
         return Err(ApiError::forbidden("claim is no longer current"));
     }
     crate::api::baitai_admin_handler::emit(&state, id, "done", 100);
@@ -411,26 +373,20 @@ async fn fail(
     Path(id): Path<i64>,
     Json(body): Json<FailRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let token = request_claim_token(&headers)?;
-    claimed_job(&state, id, tid, token).await?;
+    let claim = claimed_job(&state, id, tid, request_claim_token(&headers)?).await?;
     // Truncate the worker-supplied error string so a misbehaving worker cannot
     // write unbounded text to the DB.
     let msg: String = body.error.chars().take(MAX_ERROR_MSG_CHARS).collect();
     let stage = body.stage.as_deref().unwrap_or("encode");
     let log = body.log.as_deref().unwrap_or("");
-    if !sakka_db::baitai_jobs::mark_failed_detailed_claimed(
-        &state.pool,
-        id,
-        tid,
-        token,
-        &msg,
+    let failure = sakka_db::baitai_jobs::Failure {
+        summary: &msg,
         stage,
-        body.exit_code,
+        exit_code: body.exit_code,
         log,
-        MAX_ATTEMPTS,
-    )
-    .await?
-    {
+        max_attempts: MAX_ATTEMPTS,
+    };
+    if !claim.fail(failure).await? {
         return Err(ApiError::forbidden("claim is no longer current"));
     }
     // The resulting status may be `failed` or (auto-retry) `pending`; either way

@@ -3,10 +3,13 @@ use anyhow::Result;
 
 mod authorized_delete;
 mod authorized_role;
+mod delete_row;
 mod profile;
 mod registration;
 pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};
 pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
+pub(crate) use delete_row::delete_user_row;
+pub use delete_row::{PreservingDelete, RevokedSubmitKey, delete, delete_preserving_admin};
 pub use profile::update_profile_with_credential;
 pub(crate) use registration::{admission_policy_shared_in, registration_policy_row_in};
 
@@ -110,23 +113,6 @@ pub async fn count_admins(pool: &Pool) -> Result<i64> {
     Ok(count)
 }
 
-/// Delete an account while preserving at least one administrator. Returns
-/// false when the target is the last administrator.
-pub async fn delete_preserving_admin(pool: &Pool, id: i64) -> Result<bool> {
-    let mut tx = pool.begin().await?;
-    lock_admin_changes(&mut tx, sakka_content::dates::now_seconds()).await?;
-    if is_last_admin(&mut tx, id).await? {
-        tx.rollback().await?;
-        return Ok(false);
-    }
-    sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(true)
-}
-
 /// The bootstrap singleton is present on every migrated populated site.
 /// Upsert also supports test databases that inserted users directly. The
 /// write lock serializes role changes and deletions across SQLite and PG.
@@ -155,14 +141,6 @@ async fn is_last_admin(tx: &mut sqlx::Transaction<'_, crate::Db>, id: i64) -> Re
             .fetch_one(&mut **tx)
             .await?;
     Ok(count <= 1)
-}
-
-pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
-    sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
 }
 
 /// Replace a password by username and revoke sessions and API tokens atomically.
