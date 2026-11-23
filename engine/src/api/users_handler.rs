@@ -211,7 +211,11 @@ pub async fn delete(
         })
         .await?;
     match outcome {
-        sakka_db::users::AuthorizedDelete::Deleted => {}
+        sakka_db::users::AuthorizedDelete::Deleted(revoked) => {
+            for key in &revoked {
+                tracing::info!("{}", revoked_key_line(id, key));
+            }
+        }
         sakka_db::users::AuthorizedDelete::LastAdmin => {
             return Err(ApiError::bad_request("Cannot delete the last admin"));
         }
@@ -243,6 +247,27 @@ pub async fn delete(
     .await;
 
     Ok(Json(DeletedId { deleted: id }))
+}
+
+/// The log line for a submit key revoked because account `user` was deleted.
+fn revoked_key_line(user: i64, key: &sakka_db::users::RevokedSubmitKey) -> String {
+    format!(
+        "revoked submit key {} ({}): its owner, user {user}, was deleted",
+        key.id, key.label
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn revoked_key_line_names_the_key_and_the_deleted_user() {
+    let key = sakka_db::users::RevokedSubmitKey {
+        id: 3,
+        label: "ci-encoder".into(),
+    };
+    assert_eq!(
+        revoked_key_line(7, &key),
+        "revoked submit key 3 (ci-encoder): its owner, user 7, was deleted"
+    );
 }
 
 #[cfg(test)]
@@ -611,7 +636,7 @@ mod tests {
             .unwrap();
         let response = crate::api::auth::register(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("8.8.8.8".into()))),
+            crate::api::origin_from("8.8.8.8"),
             Json(crate::api::auth::RegisterRequest {
                 username: "wan-user".into(),
                 password: "registration-password123".into(),
@@ -655,6 +680,7 @@ mod tests {
                 email: None,
                 role: "admin",
                 invited_by: None,
+                issuer: sakka_db::invitations::Issuer::GlobalToken,
                 ttl_secs: 3600,
                 identity_type: None,
                 identity_value: None,
@@ -667,20 +693,24 @@ mod tests {
         )
         .await
         .unwrap();
-        let result = sakka_db::invitations::claim_and_create_user(
+        let result = sakka_db::admission::admit(
             &state.pool,
-            &hash,
-            "user",
-            "blocked-admin",
-            "*",
-            false,
-            Some("8.8.8.8"),
-            sakka_auth::NetworkZone::Wan,
+            state.firewall_gate(),
+            crate::api::origin_from("8.8.8.8").0,
+            sakka_db::admission::Grant::Account(sakka_db::admission::NewAccount::Invitation {
+                token_hash: &hash,
+                expected_role: "user",
+                username: "blocked-admin",
+                password_hash: "*",
+            }),
         )
         .await
         .unwrap();
         assert!(
-            matches!(result, sakka_db::invitations::InvitationAdmission::Invalid),
+            matches!(
+                result.account(),
+                Err(sakka_db::admission::Refusal::InvitationInvalid)
+            ),
             "a changed invitation role requires a fresh policy check"
         );
         assert_eq!(
@@ -715,6 +745,7 @@ mod tests {
                 email: None,
                 role: "admin",
                 invited_by: None,
+                issuer: sakka_db::invitations::Issuer::GlobalToken,
                 ttl_secs: 3600,
                 identity_type: None,
                 identity_value: None,
@@ -730,7 +761,7 @@ mod tests {
 
         let result = crate::api::auth::register(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("8.8.8.8".into()))),
+            crate::api::origin_from("8.8.8.8"),
             Json(crate::api::auth::RegisterRequest {
                 username: "invited-admin".into(),
                 password: "registration-password123".into(),

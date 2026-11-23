@@ -168,6 +168,7 @@ async fn configured_global_token_can_restore_and_destroy_trashed_posts() {
             .method(method)
             .uri("/trash/trash-auth/general/synthetic")
             .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+            .extension(crate::api::local_peer())
             .body(Body::empty())
             .unwrap();
         let response = crate::api::router(state).oneshot(request).await.unwrap();

@@ -16,51 +16,20 @@ pub async fn get_output(
     use sakka_media::OutputAccess;
     use tower::ServiceExt;
     use tower_http::services::ServeFile;
-    let (filename, backend_name, kind, status, params, created_at) = {
-        #[cfg(feature = "serve")]
-        if let (Some(url), Some(key)) = (
-            state.baitai_hub_url.as_deref(),
-            state.baitai_admin_key.as_deref(),
-        ) {
-            let job = crate::api::baitai_client::get_job(url, key, id)
-                .await?
-                .ok_or_else(|| ApiError::not_found("No such encoding job"))?;
-            (
-                job.media_filename,
-                job.backend,
-                job.kind,
-                job.status,
-                job.params.map(|p| p.to_string()),
-                job.created_at,
-            )
-        } else {
-            let job = sakka_db::baitai_jobs::get(&state.pool, id)
-                .await?
-                .ok_or_else(|| ApiError::not_found("No such encoding job"))?;
-            (
-                job.media_filename,
-                job.backend,
-                job.kind,
-                job.status,
-                job.params_json,
-                job.created_at,
-            )
-        }
-        #[cfg(not(feature = "serve"))]
-        {
-            let job = sakka_db::baitai_jobs::get(&state.pool, id)
-                .await?
-                .ok_or_else(|| ApiError::not_found("No such encoding job"))?;
-            (
-                job.media_filename,
-                job.backend,
-                job.kind,
-                job.status,
-                job.params_json,
-                job.created_at,
-            )
-        }
-    };
+    let job = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No such encoding job"))?;
+    // A hub job's record is done once the hub reports it done.
+    #[cfg(feature = "serve")]
+    let job = crate::api::hub_jobs::synced(&state, job).await?;
+    let (filename, backend_name, kind, status, params, created_at) = (
+        job.media_filename,
+        job.backend,
+        job.kind,
+        job.status,
+        job.params_json,
+        job.created_at,
+    );
     if status != "done" {
         return Err(ApiError::not_found("This encoding has not completed"));
     }

@@ -86,14 +86,17 @@ async fn exercise_retry(revocation: Revocation) {
     )
     .await
     .unwrap();
+    let record =
+        crate::api::hub_jobs::seed_hub_record(&pool, "example/probe.png", 80, None, 87).await;
     let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
     state.api_token_hash = Some(crate::api::auth::hash_password("synthetic-global").unwrap());
     state.baitai_hub_url = Some(hub_url);
     state.baitai_admin_key = Some("synthetic-hub-key".into());
+    state.baitai_submit_key = Some("synthetic-submit-key".into());
     state.public_base_url = "https://sakka.example".into();
     let app = crate::api::router(Arc::new(state));
     let request = crate::api::rbac_http_test::post_request(
-        "/admin/baitai/jobs/87/retry",
+        &format!("/admin/baitai/jobs/{record}/retry"),
         Some(&session),
         serde_json::json!({}),
     );
@@ -201,7 +204,7 @@ async fn local_retry_rejects_revoked_presenting_session() {
     )
     .await
     .unwrap();
-    let id = sakka_db::baitai_jobs::enqueue(
+    let id = sakka_db::test_support::baitai_jobs::enqueue(
         &pool,
         "example/probe.png",
         Some("example"),

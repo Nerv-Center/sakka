@@ -218,36 +218,6 @@ impl AdminWrite {
         crate::encoding_presets::set_default_if_present_in(&mut self.tx, kind, preset_id).await
     }
 
-    /// Queue an encoding job while current administrator authority is held.
-    pub async fn enqueue_encoding_job(
-        &mut self,
-        media_filename: &str,
-        space: Option<&str>,
-        backend: &str,
-        kind: &str,
-        quality: i64,
-        params_json: Option<&str>,
-        created_by: Option<i64>,
-        created_by_key: Option<i64>,
-        download_url: Option<&str>,
-        outputs_json: Option<&str>,
-    ) -> Result<i64> {
-        crate::baitai_jobs::enqueue_with_refs_in(
-            &mut self.tx,
-            media_filename,
-            space,
-            backend,
-            kind,
-            quality,
-            params_json,
-            created_by,
-            created_by_key,
-            download_url,
-            outputs_json,
-        )
-        .await
-    }
-
     /// Durably admit cancellation by revoking its media capabilities while
     /// current administrator authority is held.
     pub async fn revoke_media_capabilities(
@@ -256,17 +226,6 @@ impl AdminWrite {
         expires_at: i64,
     ) -> Result<()> {
         crate::media_cap_revocations::insert_many_in(&mut self.tx, hashes, expires_at).await
-    }
-
-    /// Retry a failed local encoding job while current administrator authority
-    /// is held through the queue update.
-    pub async fn retry_encoding_job(
-        &mut self,
-        id: i64,
-        download_url: &str,
-        outputs_json: &str,
-    ) -> Result<bool> {
-        crate::baitai_jobs::retry_with_refs_in(&mut **self.tx, id, download_url, outputs_json).await
     }
 
     /// Read a theme configuration inside the authorized write transaction.
@@ -302,12 +261,22 @@ impl AdminWrite {
         Ok(())
     }
 
+    /// Hold the admission policy lock exclusively until this writer commits.
+    /// Every session, account and token admission takes it shared before
+    /// reading the network policy or the firewall, so a policy or rule
+    /// change that commits through this writer applies to every admission
+    /// that has not yet taken the lock.
+    pub(crate) async fn lock_admission_policy(&mut self) -> Result<()> {
+        let _ = crate::users::registration_policy_row_in(&mut self.tx).await?;
+        Ok(())
+    }
+
     /// Upsert one setting inside the authorized transaction.
     pub async fn set(&mut self, key: &str, value: &str) -> Result<()> {
         if key == crate::settings::MAC_CONFIG {
-            // Open signups lock this row before reading MAC policy. Lock it
+            // Admissions lock this row before reading MAC policy. Lock it
             // before changing MAC so a committed deny cannot be overtaken.
-            let _ = crate::users::registration_open_in(&mut self.tx).await?;
+            self.lock_admission_policy().await?;
         }
         let now = sakka_content::dates::now_seconds();
         sqlx::query(sq(

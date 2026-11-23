@@ -74,7 +74,7 @@ async fn https_session_cookie_cannot_be_shadowed_by_sibling_domain_cookie() {
     println!("victim request after sibling cookie injection: {received:?}");
     assert_eq!(received, (StatusCode::OK, Some("victim-admin".into())));
     assert_eq!(identity(&app, planted).await.0, StatusCode::UNAUTHORIZED);
-    let set_cookie = super::auth::session_cookie("victim-session", true);
+    let set_cookie = super::auth::session_cookie_text("victim-session", true);
     assert!(set_cookie.starts_with("__Host-sakka_session=victim-session;"));
     assert!(set_cookie.contains("; Secure"));
     assert!(set_cookie.contains("; Path=/;"));

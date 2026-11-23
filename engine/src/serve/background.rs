@@ -161,7 +161,7 @@ pub(super) fn start(
                 exchange_codes
                     .lock()
                     .await
-                    .retain(|_, (_, _, ts, _)| *ts > cutoff_60s);
+                    .retain(|_, pending| pending.created_at > cutoff_60s);
                 mfa_pending
                     .lock()
                     .await

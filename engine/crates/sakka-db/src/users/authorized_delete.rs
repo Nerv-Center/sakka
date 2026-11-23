@@ -1,6 +1,6 @@
 //! Account deletion keeps current actor authority and target protection locked.
 
-use super::{is_last_admin, lock_admin_changes};
+use super::{RevokedSubmitKey, delete_user_row, is_last_admin, lock_admin_changes};
 use crate::{
     Pool,
     grant_authority::{GrantActor, GrantStatus},
@@ -8,9 +8,10 @@ use crate::{
 };
 use anyhow::Result;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthorizedDelete {
-    Deleted,
+    /// The account is gone, with these submit keys revoked.
+    Deleted(Vec<RevokedSubmitKey>),
     LastAdmin,
     TargetMissing,
     CredentialRevoked,
@@ -48,12 +49,9 @@ pub async fn delete_preserving_admin_authorized(
     if is_last_admin(&mut tx, id).await? {
         return Ok(AuthorizedDelete::LastAdmin);
     }
-    sqlx::query(sq("DELETE FROM users WHERE id = $1"))
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
+    let revoked = delete_user_row(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(AuthorizedDelete::Deleted)
+    Ok(AuthorizedDelete::Deleted(revoked))
 }
 
 #[cfg(test)]
@@ -100,7 +98,7 @@ mod tests {
             delete_preserving_admin_authorized(&pool, target_id, actor)
                 .await
                 .unwrap(),
-            AuthorizedDelete::Deleted
+            AuthorizedDelete::Deleted(Vec::new())
         );
         assert!(
             super::super::find_by_id(&pool, target_id)

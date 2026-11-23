@@ -154,12 +154,6 @@ async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
     }
 }
 
-/// Cap on a single user's in-flight (pending + processing) encode jobs. Beyond
-/// this, new encode jobs for that user's uploads are skipped (the upload still
-/// succeeds; the original always serves). Bounds queue growth / worker
-/// starvation from one account flooding uploads.
-const MAX_PENDING_JOBS_PER_USER: i64 = 50;
-
 /// Decide which heavy variants to enqueue for an image upload, given the
 /// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
 /// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).

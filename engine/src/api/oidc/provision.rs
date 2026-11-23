@@ -2,15 +2,11 @@
 
 use super::{AppState, derive_username};
 use crate::api::auth_core::{IdentityResolver, OidcIdentityResolver};
-use sakka_auth::NetworkZone;
-use sakka_db::users::RegistrationAdmission;
 
 pub(super) enum AccountResolution {
     Existing(i64),
     Created(i64),
-    Closed,
-    ZoneDenied,
-    MfaRequired,
+    Refused(sakka_db::admission::Refusal),
     PreflightRefused,
 }
 
@@ -20,7 +16,7 @@ pub(super) async fn find_or_create_user(
     sub: &str,
     userinfo: &serde_json::Value,
     may_create_account: bool,
-    zone: NetworkZone,
+    origin: sakka_db::admission::Origin,
 ) -> anyhow::Result<AccountResolution> {
     let resolver = OidcIdentityResolver::new(state.pool.clone());
 
@@ -70,19 +66,22 @@ pub(super) async fn find_or_create_user(
             // Account creation and identity linking share the registration
             // policy lock. A completed close cannot be followed by a new
             // local account from a callback already in flight.
-            let admission = sakka_db::oidc::create_if_registration_open(
+            let admission = sakka_db::admission::admit(
                 &state.pool,
-                &candidate,
-                provider,
-                sub,
-                zone,
+                state.firewall_gate(),
+                origin,
+                sakka_db::admission::Grant::Account(
+                    sakka_db::admission::NewAccount::OidcProvision {
+                        username: &candidate,
+                        provider,
+                        subject: sub,
+                    },
+                ),
             )
             .await?;
-            let uid = match admission {
-                RegistrationAdmission::Created(id) => id,
-                RegistrationAdmission::Closed => return Ok(AccountResolution::Closed),
-                RegistrationAdmission::ZoneDenied => return Ok(AccountResolution::ZoneDenied),
-                RegistrationAdmission::MfaRequired => return Ok(AccountResolution::MfaRequired),
+            let uid = match admission.account() {
+                Ok(account) => account.user_id(),
+                Err(refusal) => return Ok(AccountResolution::Refused(refusal)),
             };
             tracing::info!("OIDC: created new user '{candidate}' for {provider}:{sub}");
             return Ok(AccountResolution::Created(uid));

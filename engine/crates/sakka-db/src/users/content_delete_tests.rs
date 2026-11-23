@@ -85,7 +85,10 @@ async fn delete_preserving_admin_keeps_authored_posts() {
         .await
         .unwrap();
     let id = writer_with_post(&pool, "preserving-delete").await;
-    assert!(super::delete_preserving_admin(&pool, id).await.unwrap());
+    assert_eq!(
+        super::delete_preserving_admin(&pool, id).await.unwrap(),
+        super::PreservingDelete::Deleted(Vec::new())
+    );
     assert_kept_without_author(&pool, id, "preserving-delete").await;
 }
 
@@ -109,7 +112,7 @@ async fn authorized_delete_keeps_authored_posts() {
         super::delete_preserving_admin_authorized(&pool, id, actor)
             .await
             .unwrap(),
-        super::AuthorizedDelete::Deleted
+        super::AuthorizedDelete::Deleted(Vec::new())
     );
     assert_kept_without_author(&pool, id, "authorized-delete").await;
 }

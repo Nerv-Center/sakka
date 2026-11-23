@@ -188,7 +188,7 @@ impl World {
         crate::mutation_store::recovery::recover(&state.project_dir, &state.pool)
             .await
             .expect("settle the mutation store");
-        let app = crate::api::router(state.clone());
+        let app = crate::api::local_router(state.clone());
         let mut accounts = Vec::new();
         for (actor, id, session) in seeded {
             let (token, token_id) = create_token(&app, &session).await;

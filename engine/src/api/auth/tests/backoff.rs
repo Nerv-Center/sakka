@@ -12,9 +12,9 @@ async fn oversized_login_username_is_rejected_before_backoff_storage() {
     let mut state = crate::serve::test_app_state(tmp.path(), pool).await;
     state.api_token_hash = Some(crate::api::auth::hash_password("synthetic-api-token").unwrap());
     let backoff = state.login_backoff.clone();
-    let app = crate::api::router(std::sync::Arc::new(state)).layer(axum::Extension(
-        crate::api::ClientIp(Some("203.0.113.77".into())),
-    ));
+    let app = crate::api::router_from(std::sync::Arc::new(state), "203.0.113.77").layer(
+        axum::Extension(crate::api::ClientIp(Some("203.0.113.77".into()))),
+    );
     let username = format!("ctf_login_growth_{}", "x".repeat(1024 * 1024));
     let body = serde_json::json!({
         "username": username,
@@ -44,9 +44,9 @@ async fn wrong_password_attempts_cannot_delay_the_victims_correct_login() {
     let mut state = crate::serve::test_app_state(tmp.path(), pool).await;
     state.api_token_hash = Some(crate::api::auth::hash_password("synthetic-api-token").unwrap());
     let backoff = state.login_backoff.clone();
-    let app = crate::api::router(std::sync::Arc::new(state)).layer(axum::Extension(
-        crate::api::ClientIp(Some("127.0.0.1".into())),
-    ));
+    let app = crate::api::router_from(std::sync::Arc::new(state), "127.0.0.1").layer(
+        axum::Extension(crate::api::ClientIp(Some("127.0.0.1".into()))),
+    );
 
     for _ in 0..2 {
         let request = Request::builder()

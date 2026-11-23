@@ -9,7 +9,7 @@ async fn login_for(
 ) -> Result<axum::response::Response, ApiError> {
     login(
         State(state.clone()),
-        Extension(ClientIp(Some("203.0.113.12".into()))),
+        crate::api::origin_from("203.0.113.12"),
         Json(LoginRequest {
             username: username.into(),
             password: password.into(),

@@ -1,4 +1,6 @@
-//! Legacy scheduled source publication excludes managed identities before reads.
+//! Legacy scheduled source publication excludes managed identities before reads,
+//! and publishes a post only while its stored author may still write it. A
+//! refused post keeps its `publish_at`.
 
 use crate::api::ApiError;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ pub(super) async fn publish_due(
             // Address ownership must not change between exclusion and application.
             let mut tx = sakka_db::content_references::begin_write(&pool).await?;
             let locations = sakka_db::post_schedules::managed_locations(&mut *tx).await?;
+            let content = project.join("content");
             let mut cursor = tokio::task::spawn_blocking(move || {
                 let managed = super::ManagedPostPaths::new(&project, &locations);
                 Cursor {
@@ -37,6 +40,18 @@ pub(super) async fn publish_due(
                 .await?;
                 cursor = remaining;
                 let Some((path, raw)) = next else { break };
+                if let Some((space, category, slug)) = post_location(&content, &path)
+                    && !sakka_db::post_schedules::legacy_publication_allowed(
+                        &mut tx, space, category, slug,
+                    )
+                    .await?
+                {
+                    tracing::warn!(
+                        path = %path.display(),
+                        "scheduled publication refused: the post's author cannot write it"
+                    );
+                    continue;
+                }
                 if changed == 0 {
                     let receipt =
                         sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?;
@@ -55,6 +70,19 @@ pub(super) async fn publish_due(
     )
     .await
     .map_err(|error| anyhow::anyhow!("Scheduled source publication failed ({})", error.status()))
+}
+
+/// The `(space, category, slug)` a post file at `content/<space>/<category>/<slug>.typ`
+/// is indexed under; `None` for a file at any other depth, which no post row names.
+fn post_location<'a>(content: &Path, path: &'a Path) -> Option<(&'a str, &'a str, &'a str)> {
+    let relative = path.strip_prefix(content).ok()?;
+    let mut parts = relative.iter().map(|part| part.to_str());
+    let (Some(Some(space)), Some(Some(category)), Some(Some(_)), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    Some((space, category, relative.file_stem()?.to_str()?))
 }
 
 struct Cursor {

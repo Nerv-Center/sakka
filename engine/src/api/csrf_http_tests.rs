@@ -154,6 +154,7 @@ async fn bearer_client_without_cookie_keeps_cross_origin_access() {
         .uri("/admin/honeypot/192.0.2.1")
         .header("authorization", "Bearer test-global-token")
         .header("origin", "http://localhost:48612")
+        .extension(crate::api::local_peer())
         .body(Body::empty())
         .unwrap();
     assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::OK,);

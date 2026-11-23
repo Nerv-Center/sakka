@@ -4,10 +4,18 @@ use super::*;
 async fn unbound_legacy_job_requires_resubmission() {
     let tmp = TempDir::new().unwrap();
     let (state, raw) = state_with_baitai_token(tmp.path()).await;
-    let id =
-        sakka_db::baitai_jobs::enqueue(&state.pool, "photo.png", None, "local", "avif", 80, None)
-            .await
-            .unwrap();
+    public_media(&state, "photo.png", "local").await;
+    let id = sakka_db::test_support::baitai_jobs::enqueue(
+        &state.pool,
+        "photo.png",
+        None,
+        "local",
+        "avif",
+        80,
+        None,
+    )
+    .await
+    .unwrap();
     let response = crate::api::router(state.clone())
         .oneshot(
             Request::builder()
@@ -95,7 +103,7 @@ async fn demoted_worker_key_owner_cannot_read_a_claimed_private_source() {
     let tmp = TempDir::new().unwrap();
     let (state, raw) = state_with_baitai_token(tmp.path()).await;
     let owner =
-        sakka_db::api_tokens::find_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
+        sakka_db::test_support::api_token_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
             .await
             .unwrap()
             .unwrap()
@@ -110,6 +118,11 @@ async fn demoted_worker_key_owner_cannot_read_a_claimed_private_source() {
     .await
     .unwrap();
     let filename = "private-proof/flag.png";
+    // The worker's owner reaches the private file through a write role.
+    public_space(&state, filename).await;
+    sakka_db::permissions::set(&state.pool, owner, "private-proof", "author")
+        .await
+        .unwrap();
     let bytes = b"synthetic private source";
     state
         .backend("local")

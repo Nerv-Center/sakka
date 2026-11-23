@@ -118,10 +118,12 @@ impl CrawlerCache {
 }
 
 /// Pending first-factor proof bound to the credential verified at issuance.
-/// A password reset invalidates this proof even after redemption has started.
+/// A password reset invalidates this proof even after redemption has started,
+/// and the TOTP step rechecks that `first` still exists.
 pub struct MfaChallenge {
     pub user_id: i64,
     pub credential_hash: Zeroizing<String>,
+    pub first: sakka_db::admission::FirstFactor,
     pub created_at: std::time::Instant,
 }
 
@@ -234,16 +236,12 @@ pub struct AppState {
     pub oidc_states: Arc<
         tokio::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>,
     >,
-    /// Short-lived exchange codes after OIDC callback.
-    /// Key = 64-char code; value = (raw_session_token, user_id, creation
-    /// Instant, browser_bind from the originating flow).
-    /// Single-use: removed on first successful exchange by the bound browser.
-    /// Evicted after 60 s.
-    pub oidc_exchange_codes: Arc<
-        tokio::sync::Mutex<
-            std::collections::HashMap<String, (Zeroizing<String>, i64, std::time::Instant, String)>,
-        >,
-    >,
+    /// Short-lived exchange codes after OIDC callback, keyed by the 64-char
+    /// code. Each holds the identity the provider vouched for; the exchange
+    /// admits the session. Single-use: removed on first successful exchange
+    /// by the bound browser. Evicted after 60 s.
+    pub oidc_exchange_codes:
+        Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::oidc::OidcExchange>>>,
     /// In-flight MFA verification states after a successful password login for TOTP-enrolled users.
     /// Key = random token; value = credential-bound first-factor proof. TTL: 5 minutes.
     /// The frontend redeems this token alongside a TOTP code to obtain a full session.
@@ -331,6 +329,12 @@ impl AppState {
     /// failed read keeps the current cache (`CrawlerCache::refresh`).
     pub async fn reload_crawler_cache(&self) {
         CrawlerCache::refresh(&self.crawler_cache, &self.pool).await;
+    }
+
+    /// The firewall rules this server decides with, for the network boundary
+    /// and for credential admission.
+    pub fn firewall_gate(&self) -> sakka_db::firewall::Gate<'_> {
+        sakka_db::firewall::Gate::new(&self.firewall_pool, &self.firewall_cache)
     }
 
     /// Get a backend by name, falling back to the default.

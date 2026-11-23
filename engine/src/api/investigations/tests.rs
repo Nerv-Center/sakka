@@ -373,6 +373,7 @@ async fn failed_request_audit_creates_no_grant_and_global_tokens_are_not_people(
         .method("POST")
         .uri("/admin/investigations/prepare")
         .header("authorization", "Bearer rbac-test-token")
+        .extension(crate::api::local_peer())
         .header("content-type", "application/json")
         .body(Body::from(
             serde_json::json!({"url":"/blogs/vault/general/secret/"}).to_string(),

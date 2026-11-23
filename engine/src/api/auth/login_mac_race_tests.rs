@@ -23,7 +23,7 @@ async fn held_password_login_cannot_insert_session_after_wan_deny() {
         .unwrap();
     let router = Router::new()
         .route("/api/auth/login", post(login))
-        .layer(Extension(ClientIp(Some("203.0.113.55".into()))))
+        .layer(crate::api::origin_from("203.0.113.55"))
         .with_state(state.clone());
     let (started, resume) = credential_race_tests::install("login-session", "raced-password-login");
     let held = tokio::spawn(async move {

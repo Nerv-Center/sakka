@@ -35,6 +35,7 @@ pub async fn list_for_post(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
     Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<ContributorsResponse>, ApiError> {
     validate_slug(&space)?;
@@ -42,7 +43,7 @@ pub async fn list_for_post(
     validate_slug(&slug)?;
 
     // Optional auth — anonymous callers can read public posts' contributors.
-    let auth_user = try_extract_auth(&state, &headers).await;
+    let auth_user = try_extract_auth(&state, origin.0, &headers).await;
 
     // Space visibility gate (404 for private+unprivileged, mirrors get_one).
     require_space_read(&state, auth_user.as_ref(), &space).await?;
@@ -180,6 +181,7 @@ mod tests {
             State(state),
             path,
             HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery::default()),
         );
         let response = crate::test_fifo::assert_reads_off_runtime(
@@ -235,6 +237,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery::default()),
         )
         .await
@@ -288,6 +291,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery::default()),
         )
         .await
@@ -339,6 +343,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery::default()),
         )
         .await
@@ -396,6 +401,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "draft-p".into())),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery::default()),
         )
         .await
@@ -467,6 +473,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "priv".into())),
             axum::http::HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery { token: Some(token) }),
         )
         .await
@@ -520,6 +527,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "priv2".into())),
             axum::http::HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             Query(PostAccessQuery::default()),
         )
         .await

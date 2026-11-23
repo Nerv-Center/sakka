@@ -68,9 +68,13 @@ pub(crate) async fn api_middleware(
     let ua = user_agent(&req).to_owned();
     let (flags, blocked) = decision(&state, &ip, &ua).await;
     if blocked
-        && crate::api::posts::try_extract_auth(&state, req.headers())
-            .await
-            .is_none()
+        && crate::api::posts::try_extract_auth(
+            &state,
+            crate::api::request_origin(req.extensions()),
+            req.headers(),
+        )
+        .await
+        .is_none()
     {
         return private_response(
             (
@@ -83,6 +87,7 @@ pub(crate) async fn api_middleware(
     let observation = super::crawler_observer::prepare(
         &state,
         req.headers().clone(),
+        crate::api::request_origin(req.extensions()),
         req.uri().path().to_owned(),
         req.method().clone(),
         ip,
@@ -172,6 +177,7 @@ pub(crate) async fn reader_middleware(
     let observation = super::crawler_observer::prepare(
         &state,
         req.headers().clone(),
+        crate::api::request_origin(req.extensions()),
         req.uri().path().to_owned(),
         req.method().clone(),
         ip,

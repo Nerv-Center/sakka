@@ -10,7 +10,6 @@ use crate::api::access;
 use crate::api::auth::AuthUser;
 use crate::api::responses::DeletedId;
 use crate::serve::AppState;
-use sakka_auth::sha256_hex;
 
 use super::ApiError;
 
@@ -74,6 +73,7 @@ pub async fn list(
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     headers: HeaderMap,
     Json(payload): Json<CreateTokenRequest>,
 ) -> Result<Json<CreateTokenResponse>, ApiError> {
@@ -98,9 +98,6 @@ pub async fn create(
         return Err(ApiError::forbidden("only admins can mint non-user tokens"));
     }
 
-    let raw_token = uuid::Uuid::new_v4().to_string();
-    let token_hash = sha256_hex(&raw_token);
-
     let now = sakka_content::dates::now_seconds();
     let expires_at = payload
         .expires_in_days
@@ -113,29 +110,42 @@ pub async fn create(
                 "Credential revoked".into(),
             )
         })?;
-    let id = sakka_db::api_tokens::create_if_credential_active(
+    let admission = sakka_db::admission::admit(
         &state.pool,
-        auth_user.id,
-        &presenting_hash,
-        &name,
-        &token_hash,
-        scope,
-        expires_at,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Token {
+            user_id: auth_user.id,
+            presenting_hash: &presenting_hash,
+            name: &name,
+            scope,
+            expires_at,
+        },
     )
-    .await?
-    .ok_or_else(|| {
-        ApiError(
-            axum::http::StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )
-    })?;
+    .await?;
+    let token = match admission.token() {
+        Ok(token) => token,
+        Err(sakka_db::admission::Refusal::CredentialsChanged) => {
+            return Err(ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        Err(sakka_db::admission::Refusal::MfaRequired) => {
+            return Err(ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "MFA is required for this network zone; sign in again with TOTP.".into(),
+            ));
+        }
+        Err(refusal) => return Err(super::auth::sign_in_refusal(refusal)),
+    };
 
     Ok(Json(CreateTokenResponse {
-        token: raw_token,
-        id,
+        token: token.token().to_owned(),
+        id: token.id(),
         name,
         scope: scope.to_string(),
-        created_at: now,
+        created_at: token.created_at(),
         expires_at,
     }))
 }
@@ -174,6 +184,7 @@ mod tests {
     use super::*;
     use crate::api::auth::AuthUser;
     use axum::http::StatusCode;
+    use sakka_auth::sha256_hex;
     use tempfile::TempDir;
 
     async fn create(
@@ -190,7 +201,14 @@ mod tests {
             axum::http::header::AUTHORIZATION,
             format!("Bearer {credential}").parse().unwrap(),
         );
-        super::create(State(state), Extension(auth_user), headers, Json(payload)).await
+        super::create(
+            State(state),
+            Extension(auth_user),
+            crate::api::origin_from("127.0.0.1"),
+            headers,
+            Json(payload),
+        )
+        .await
     }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {

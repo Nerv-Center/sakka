@@ -165,22 +165,27 @@ async fn exchange_rejects_a_code_redeemed_from_a_different_browser() {
     )
     .await
     .unwrap();
+    sakka_db::oidc::link(&state.pool, uid, "test", "fb-bind-subject")
+        .await
+        .unwrap();
 
     // A completion code minted for a browser holding bind value "BIND".
     let code = "E".repeat(64);
     state.oidc_exchange_codes.lock().await.insert(
         code.clone(),
-        (
-            Zeroizing::new("session-token-for-bound-browser".to_string()),
-            uid,
-            Instant::now(),
-            "BIND".to_string(),
-        ),
+        OidcExchange {
+            user_id: uid,
+            provider: "test".into(),
+            subject: "fb-bind-subject".into(),
+            created_at: Instant::now(),
+            browser_bind: "BIND".to_string(),
+        },
     );
 
     // Attacker browser: no bind cookie (or a forged one) -> refused.
     let err = exchange(
         axum::extract::State(state.clone()),
+        crate::api::origin_from("127.0.0.1"),
         axum::http::HeaderMap::new(),
         Json(ExchangeRequest { code: code.clone() }),
     )
@@ -195,6 +200,7 @@ async fn exchange_rejects_a_code_redeemed_from_a_different_browser() {
     );
     let err = exchange(
         axum::extract::State(state.clone()),
+        crate::api::origin_from("127.0.0.1"),
         forged,
         Json(ExchangeRequest { code: code.clone() }),
     )
@@ -218,6 +224,7 @@ async fn exchange_rejects_a_code_redeemed_from_a_different_browser() {
     );
     let resp = exchange(
         axum::extract::State(state.clone()),
+        crate::api::origin_from("127.0.0.1"),
         bound,
         Json(ExchangeRequest { code: code.clone() }),
     )
@@ -319,6 +326,7 @@ fn oidc_router_for_ip(state: ApiState, ip: &str) -> Router {
         .route("/api/auth/oidc/callback", get(callback))
         .route("/api/auth/oidc/exchange", post(exchange))
         .layer(Extension(ClientIp(Some(ip.into()))))
+        .layer(crate::api::origin_from(ip))
         .with_state(state)
 }
 
@@ -441,14 +449,14 @@ async fn one_oidc_account_cannot_exhaust_exchange_codes_for_another() {
     assert!(
         pending
             .values()
-            .filter(|(_, user_id, _, _)| *user_id != victim_id)
+            .filter(|pending| pending.user_id != victim_id)
             .count()
             <= 8
     );
     assert_eq!(
         pending
             .values()
-            .filter(|(_, user_id, _, _)| *user_id == victim_id)
+            .filter(|pending| pending.user_id == victim_id)
             .count(),
         1
     );
@@ -693,6 +701,9 @@ async fn parallel_starts_preserve_each_flows_exchange_binding() {
     )
     .await
     .unwrap();
+    sakka_db::oidc::link(&state.pool, uid, "test", "parallel-subject")
+        .await
+        .unwrap();
     let mut cookies = BrowserCookies::default();
     let first = start_request(&router, &cookies, 0).await;
     let first_state = authorization_state(&first);
@@ -715,7 +726,13 @@ async fn parallel_starts_preserve_each_flows_exchange_binding() {
             .clone();
         state.oidc_exchange_codes.lock().await.insert(
             code.into(),
-            (Zeroizing::new(code.into()), uid, Instant::now(), binding),
+            OidcExchange {
+                user_id: uid,
+                provider: "test".into(),
+                subject: "parallel-subject".into(),
+                created_at: Instant::now(),
+                browser_bind: binding,
+            },
         );
         let response =
             exchange_request(&router, code, &cookies.header(2, "/api/auth/oidc/exchange")).await;
@@ -819,7 +836,7 @@ async fn late_callback_keeps_binding_for_the_whole_exchange_window() {
         .await
         .get_mut(&code)
         .unwrap()
-        .2 = Instant::now() - Duration::from_secs(59);
+        .created_at = Instant::now() - Duration::from_secs(59);
     let exchanged = exchange_request(
         &router,
         &code,

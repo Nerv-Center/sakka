@@ -120,7 +120,9 @@ async fn in_flight_token_creation_cannot_mint_after_password_change() {
         api_token_hash: Some(crate::api::auth::hash_password("test-global-token").unwrap()),
         ..crate::serve::test_app_state(tmp.path(), pool.clone()).await
     });
-    let app = crate::api::router(state);
+    // Token admission reads the request origin, which only the outer
+    // network layer inserts.
+    let app = crate::api::apply_global_limits(crate::api::router(state.clone()), state);
 
     // The body extractor polls only after the auth middleware has accepted
     // the old token. Hold the JSON body open until revocation commits.

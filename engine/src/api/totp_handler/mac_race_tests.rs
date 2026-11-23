@@ -26,16 +26,20 @@ async fn held_totp_verify_cannot_claim_code_or_session_after_wan_deny() {
     sakka_db::settings::set(&pool, sakka_db::settings::REGISTRATION_OPEN, "true")
         .await
         .unwrap();
-    let mfa_token =
-        crate::api::auth::issue_mfa_challenge(&state, user_id, "synthetic-password-hash".into())
-            .await;
+    let mfa_token = crate::api::auth::issue_mfa_challenge(
+        &state,
+        user_id,
+        "synthetic-password-hash".into(),
+        sakka_db::admission::FirstFactor::Password,
+    )
+    .await;
     let code = totp_from_base32(&encoded)
         .unwrap()
         .generate_current()
         .unwrap();
     let router = Router::new()
         .route("/api/auth/totp/verify", post(verify))
-        .layer(Extension(ClientIp(Some("203.0.113.56".into()))))
+        .layer(crate::api::origin_from("203.0.113.56"))
         .with_state(state);
     let (started, resume) =
         crate::api::auth::credential_race_tests::install("totp-session", "raced-totp-login");

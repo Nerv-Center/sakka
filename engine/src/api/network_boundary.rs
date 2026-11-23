@@ -77,6 +77,9 @@ pub(super) async fn check(
     } else {
         Some(ip.to_string())
     }));
+    // Credential admission repeats the firewall decision inside its own
+    // transaction and needs the same exemption this boundary grants.
+    extensions.insert(sakka_db::admission::Origin::network(peer, ip));
     // Genuinely-local admin traffic bypasses firewall + reputation. See
     // `is_local_bypass` for why both the peer and the resolved IP must be loopback.
     if is_local_bypass(peer, ip) {
@@ -84,43 +87,24 @@ pub(super) async fn check(
     }
 
     // A completed rule write on another server must affect this request.
-    // The singleton revision query is the cross-process boundary; the parsed
-    // lists stay cached while that revision is unchanged.
-    let ip_str = ip.to_string();
-    let shared_revision = match sakka_db::firewall::revision(&state.firewall_pool).await {
-        Ok(revision) => revision,
+    // The gate reads the shared revision and keeps the parsed lists cached
+    // while it is unchanged.
+    match state.firewall_gate().verdict(ip).await {
+        Ok(sakka_db::firewall::Verdict::Allowed) => return Ok(extensions),
+        Ok(sakka_db::firewall::Verdict::Blocked) => {
+            return Err(AccessFailure::new(
+                (
+                    StatusCode::FORBIDDEN,
+                    serde_json::json!({ "error": "blocked by firewall" }).to_string(),
+                )
+                    .into_response(),
+            ));
+        }
+        Ok(sakka_db::firewall::Verdict::Unlisted) => {}
         Err(error) => {
-            tracing::error!(%error, "Cannot verify firewall rule revision");
+            tracing::error!(error = %format!("{error:#}"), "Cannot check the firewall rules");
             return Err(AccessFailure::new(firewall_unavailable_response()));
         }
-    };
-    if state.firewall_cache.read().await.revision() < shared_revision {
-        let mut fw = state.firewall_cache.write().await;
-        if fw.revision() < shared_revision {
-            match sakka_db::firewall::FirewallSnapshot::load(&state.firewall_pool).await {
-                Ok(fresh) => *fw = fresh,
-                Err(error) => {
-                    tracing::error!(%error, "Cannot reload firewall rules");
-                    return Err(AccessFailure::new(firewall_unavailable_response()));
-                }
-            }
-        }
-    }
-    let (allowed, blocked) = {
-        let fw = state.firewall_cache.read().await;
-        (fw.is_allowed(&ip_str), fw.is_blocked(&ip_str))
-    };
-    if allowed {
-        return Ok(extensions);
-    }
-    if blocked {
-        return Err(AccessFailure::new(
-            (
-                StatusCode::FORBIDDEN,
-                serde_json::json!({ "error": "blocked by firewall" }).to_string(),
-            )
-                .into_response(),
-        ));
     }
 
     // IP reputation check (if configured). Clone the checker out from behind
@@ -200,6 +184,74 @@ fn firewall_unavailable_response() -> axum::response::Response {
         serde_json::json!({ "error": "firewall unavailable" }).to_string(),
     )
         .into_response()
+}
+
+/// The origin of a direct connection from `ip`, for tests that call
+/// admitting handlers without the network boundary.
+/// The origin the network boundary recorded for a request. A request that
+/// did not pass the boundary has no client address and counts as WAN.
+pub(crate) fn request_origin(extensions: &axum::http::Extensions) -> sakka_db::admission::Origin {
+    extensions
+        .get::<sakka_db::admission::Origin>()
+        .copied()
+        .unwrap_or_else(|| {
+            let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+            sakka_db::admission::Origin::network(unspecified, unspecified)
+        })
+}
+
+/// [`request_origin`] as a handler argument. It never rejects.
+pub(crate) struct RequestOrigin(pub(crate) sakka_db::admission::Origin);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for RequestOrigin {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(request_origin(&parts.extensions)))
+    }
+}
+
+/// A direct localhost connection, as a test request extension. The instance
+/// token acts as an administrator without a second factor, which the network
+/// policy accepts only from localhost by default.
+#[cfg(test)]
+pub(crate) fn local_peer() -> axum::extract::ConnectInfo<std::net::SocketAddr> {
+    axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 41000)))
+}
+
+#[cfg(test)]
+pub(crate) fn origin_from(ip: &str) -> axum::Extension<sakka_db::admission::Origin> {
+    let ip: std::net::IpAddr = ip.parse().expect("test address parses");
+    axum::Extension(sakka_db::admission::Origin::network(ip, ip))
+}
+
+/// The API router for tests, recording a connection from `ip` on every
+/// request the way the network boundary does in production. Credential
+/// routes refuse to run without a recorded origin, so a test that builds the
+/// router this way always reaches the handler's own checks.
+#[cfg(test)]
+pub(crate) fn router_from(state: ApiState, ip: &str) -> axum::Router {
+    crate::api::router(state).layer(origin_from(ip))
+}
+
+/// [`router_from`] for a localhost connection, where the network policy
+/// allows every credential.
+#[cfg(test)]
+pub(crate) fn local_router(state: ApiState) -> axum::Router {
+    router_from(state, "127.0.0.1")
+}
+
+/// The origin of a request without a known client address.
+#[cfg(test)]
+pub(crate) fn origin_unknown() -> axum::Extension<sakka_db::admission::Origin> {
+    let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+    axum::Extension(sakka_db::admission::Origin::network(
+        unspecified,
+        unspecified,
+    ))
 }
 
 #[cfg(test)]
