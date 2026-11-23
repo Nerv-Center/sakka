@@ -421,7 +421,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
             Duration::from_secs(1800),
             100,
         )),
-        package_cache: Arc::new(PackageCache::new()),
+        package_cache: Arc::new(PackageCache::offline()),
         session_cache: Arc::new(SessionCache::new()),
         pool,
         lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),

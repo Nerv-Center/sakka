@@ -65,7 +65,12 @@ variables:
 
 # Disposable database for test-engine-postgres. Each test fixture migrates
 # its own schema and most leave it behind, so the container must not outlive
-# the run.
+# the run. The server does not flush to disk: with PostgreSQL's defaults each
+# of the 122 migrations in each test waits for a flush, and the data is gone
+# when the run ends anyway. Dynamic shared memory goes to files in the data
+# directory instead of /dev/shm: a container's /dev/shm holds 64 MB, and with
+# hundreds of tests migrating at once PostgreSQL ran out of it ("could not
+# resize shared memory segment ... No space left on device").
 services:
   postgres:
     image: postgres:16
@@ -73,6 +78,8 @@ services:
       POSTGRES_USER: sakka
       POSTGRES_PASSWORD: sakka
       POSTGRES_DB: sakka_test
+    entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
+                 -c, dynamic_shared_memory_type=mmap]
 
 steps:
   # ── Editor WASM assets (push + tag) ────────────────────────────────────
@@ -84,7 +91,7 @@ steps:
   # because the installer rewrites the tool's record file in place.
 
   build-editor-syntax:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: [push, tag]
     environment: *cargo_network
@@ -99,7 +106,7 @@ steps:
     depends_on: []
 
   build-post-file:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: [push, tag]
     environment:
@@ -140,7 +147,7 @@ steps:
   # drops away there.
 
   check-format:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when: *rust_changes
     environment: *cargo_network
     commands:
@@ -150,7 +157,7 @@ steps:
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   audit-deps:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when: *rust_changes
     environment: *cargo_network
     commands:
@@ -160,14 +167,16 @@ steps:
       - python3 scripts/_prebuilt.py install cargo-deny target/tools/bin/cargo-deny
       - python3 scripts/_prebuilt.py install cargo-audit target/tools/bin/cargo-audit
       - python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet
-      - sh scripts/cargo-vet/audit.sh
-      - cargo deny check
-      - cargo audit
+      # One fetch of the advisory database, retried, for all three audits.
+      - ADVISORY_DB=$(sh scripts/fetch-advisory-db.sh)
+      - sh scripts/cargo-vet/audit.sh --db "$ADVISORY_DB" --no-fetch
+      - cargo deny --offline check
+      - cargo audit --db "$ADVISORY_DB" --no-fetch
       - cargo vet --locked
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
   test-engine:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when: *rust_changes
     environment: *cargo_network
     commands:
@@ -195,7 +204,7 @@ steps:
   # own target directory: in a shared one each step waits for the other's
   # build lock, and both write target/debug/examples/compiler_probe.
   test-engine-postgres:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when: *rust_changes
     environment: &postgres_tests
       <<: *cargo_network
@@ -214,7 +223,7 @@ steps:
   # steps. A failed first part skips its second part.
 
   test-engine-bins:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when: *rust_changes
     environment: *cargo_network
     commands:
@@ -223,7 +232,7 @@ steps:
     depends_on: [test-engine]
 
   test-engine-postgres-bins:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when: *rust_changes
     environment: *postgres_tests
     commands:
@@ -283,7 +292,7 @@ steps:
   # directory under target/tools/.
 
   build-amd64:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: tag
     environment:
@@ -302,7 +311,7 @@ steps:
   # gives without compiling them. Building and testing the SBOM tool takes
   # about 6 min, so it runs beside the binary builds instead of before one.
   build-sbom:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: tag
     environment: *cargo_network
@@ -316,7 +325,7 @@ steps:
     depends_on: [build-web]
 
   build-tinymist:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: tag
     environment: &tinymist_environment
@@ -334,22 +343,19 @@ steps:
     depends_on: [build-web]
 
   build-arm64:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: tag
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/arm64
+      # Set here, not in .cargo/config.toml: the steps share the workspace,
+      # and every engine build reads the SQLite flags in that file.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     commands:
       - dpkg --add-architecture arm64
       - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu pkg-config libssl-dev libssl-dev:arm64
       - rustup target add aarch64-unknown-linux-gnu
-      - |
-        mkdir -p .cargo
-        cat > .cargo/config.toml << 'TOML'
-        [target.aarch64-unknown-linux-gnu]
-        linker = "aarch64-linux-gnu-gcc"
-        TOML
       - export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-linux-gnu
       - export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
       - cargo build --release --locked -p sakka --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
@@ -475,7 +481,7 @@ steps:
 
   # Complete an existing version's image without changing its tag or binaries.
   prepare-existing-release:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: manual
         branch: main
@@ -485,7 +491,7 @@ steps:
     depends_on: []
 
   build-existing-tinymist:
-    image: rust:1.94-bookworm
+    image: rust:1.100.0-bookworm
     when:
       - event: manual
         branch: main

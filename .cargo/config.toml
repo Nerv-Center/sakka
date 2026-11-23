@@ -1,0 +1,10 @@
+# libsqlite3-sys passes LIBSQLITE3_FLAGS to the compiler when it builds the
+# bundled SQLite.
+#
+# SQLITE_DEFAULT_MEMSTATUS=0: by default SQLite counts every allocation under
+# one process-wide lock, so connections on different threads wait for each
+# other on each allocation. Nothing in Sakka reads those counts. SQLite lists
+# this option among the ones it recommends for speed:
+# https://sqlite.org/compile.html#default_memstatus
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

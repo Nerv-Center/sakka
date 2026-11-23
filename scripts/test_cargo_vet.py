@@ -32,7 +32,8 @@ class CargoVetPolicyTests(unittest.TestCase):
 @unittest.skipUnless(os.name == "posix", "cargo-vet CI installer requires a POSIX shell")
 class CargoVetInstallTests(unittest.TestCase):
     def run_installer(self, failure: str = "", revision: str = PIN,
-                      script: str = "install.sh") -> tuple[int, list[str], list[Path]]:
+                      script: str = "install.sh", args: tuple[str, ...] = (),
+                      argv: list[list[str]] | None = None) -> tuple[int, list[str], list[Path]]:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             config = root / "config"
@@ -56,6 +57,8 @@ elif "rev-parse" in args:
 import json, os, pathlib, sys, tomllib
 with pathlib.Path(os.environ["TEST_CALLS"]).open("a") as log:
     log.write(sys.argv[1] + "\\n")
+with pathlib.Path(os.environ["TEST_CALLS"] + ".argv").open("a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "audit":
     # cargo-audit discovers this file in its working directory, before any
     # user config. The build tool must never inherit application exceptions.
@@ -72,8 +75,11 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
             env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ["PATH"],
                        TMPDIR=str(work), TEST_CALLS=str(calls), TEST_FAILURE=failure,
                        TEST_REVISION=revision, TEST_IGNORE=json.dumps(ignored_ids(TOOL_POLICY)))
-            result = subprocess.run(["sh", str(config / script)], env=env,
+            result = subprocess.run(["sh", str(config / script), *args], env=env,
                                     capture_output=True, text=True, timeout=30)
+            argv_log = Path(str(calls) + ".argv")
+            if argv is not None and argv_log.exists():
+                argv.extend(json.loads(line) for line in argv_log.read_text().splitlines())
             return (result.returncode, calls.read_text().splitlines() if calls.exists() else [],
                     list(work.iterdir()))
 
@@ -102,6 +108,15 @@ if sys.argv[1] == os.environ["TEST_FAILURE"]:
                 self.assertEqual(code, expected)
                 self.assertEqual(calls, ["audit"])
                 self.assertEqual(leftovers, [])
+
+    def test_audit_passes_extra_arguments_to_cargo_audit(self) -> None:
+        argv = []
+        code, calls, leftovers = self.run_installer(
+            script="audit.sh", args=("--db", "/advisory-db", "--no-fetch"), argv=argv)
+        self.assertEqual(code, 0)
+        self.assertEqual(argv, [["audit", "--file", "Cargo.lock", "--deny", "warnings",
+                                 "--db", "/advisory-db", "--no-fetch"]])
+        self.assertEqual(leftovers, [])
 
     def test_success_installs_only_after_verification_and_cleans_source(self) -> None:
         code, calls, leftovers = self.run_installer()

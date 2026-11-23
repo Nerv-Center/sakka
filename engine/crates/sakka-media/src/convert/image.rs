@@ -228,13 +228,13 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
     if let Err(e) = std::fs::remove_file(&input) {
-        eprintln!("temp cleanup failed for {}: {e}", &input.display());
+        eprintln!("temp cleanup failed for {}: {e}", input.display());
     }
     let _ = std::fs::remove_file(&stderr_path);
 
     let Some(out) = run.context("failed to spawn avifenc")? else {
         if let Err(e) = std::fs::remove_file(&output) {
-            eprintln!("temp cleanup failed for {}: {e}", &output.display());
+            eprintln!("temp cleanup failed for {}: {e}", output.display());
         }
         anyhow::bail!(
             "avifenc timed out after {}s and was killed",
@@ -243,14 +243,14 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     };
     if !out.status.success() {
         if let Err(e) = std::fs::remove_file(&output) {
-            eprintln!("temp cleanup failed for {}: {e}", &output.display());
+            eprintln!("temp cleanup failed for {}: {e}", output.display());
         }
         anyhow::bail!("avifenc exited with status {}", out.status);
     }
 
     let avif_bytes = super::read_output_capped(&output)?;
     if let Err(e) = std::fs::remove_file(&output) {
-        eprintln!("temp cleanup failed for {}: {e}", &output.display());
+        eprintln!("temp cleanup failed for {}: {e}", output.display());
     }
 
     if avif_bytes.len() < source.len() {
@@ -309,7 +309,7 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
     let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
     if let Err(e) = std::fs::remove_file(&input) {
-        eprintln!("temp cleanup failed for {}: {e}", &input.display());
+        eprintln!("temp cleanup failed for {}: {e}", input.display());
     }
     let _ = std::fs::remove_file(&stderr_path);
 
@@ -321,14 +321,14 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
     };
     if !out.status.success() {
         if let Err(e) = std::fs::remove_file(&output) {
-            eprintln!("temp cleanup failed for {}: {e}", &output.display());
+            eprintln!("temp cleanup failed for {}: {e}", output.display());
         }
         return Ok(None);
     }
 
     let jxl_bytes = super::read_output_capped(&output)?;
     if let Err(e) = std::fs::remove_file(&output) {
-        eprintln!("temp cleanup failed for {}: {e}", &output.display());
+        eprintln!("temp cleanup failed for {}: {e}", output.display());
     }
 
     if jxl_bytes.len() < source.len() {
@@ -643,7 +643,7 @@ mod tests {
 
         // This is the current pattern — silently drops the Result
         if let Err(e) = std::fs::remove_file(&nonexistent) {
-            eprintln!("temp cleanup failed for {}: {e}", &nonexistent.display());
+            eprintln!("temp cleanup failed for {}: {e}", nonexistent.display());
         }
 
         // No panic, no error, no log — the failure is invisible.

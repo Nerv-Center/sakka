@@ -55,6 +55,33 @@ fn a_configured_media_origin_accepts_only_its_capabilities() {
 }
 
 #[test]
+fn a_nested_blob_job_url_is_rejected_without_overflowing_the_stack() {
+    // Before url 2.5.9, Url::origin() parsed and recursed once per nested
+    // `blob:` prefix (RUSTSEC-2026-0592). A stack overflow aborts the whole
+    // worker process, so the check runs on a thread with a small fixed stack:
+    // on the old version, 1,500 levels already overflow 256 KiB in debug and
+    // release builds.
+    let client = Client::new(
+        "https://hub.example".into(),
+        Some("https://media.example/api".into()),
+        "worker-key".into(),
+        &[],
+    )
+    .unwrap();
+    let reference = format!(
+        "{}https://media.example/api/media-cap/Abc123",
+        "blob:".repeat(10_000)
+    );
+    let rejected = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || client.media_cap_url(&reference).is_err())
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(rejected);
+}
+
+#[test]
 fn direct_worker_resolves_relative_caps_on_its_api_base() {
     let client = Client::new(
         "https://sakka.example/api".into(),
