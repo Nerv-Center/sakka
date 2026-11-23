@@ -202,6 +202,7 @@ async fn permissions_space_admin_manages_own_space_via_http() {
 async fn permissions_non_space_admin_blocked_via_http() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "team2", "public").await;
     let (uid, token) = create_test_user(&state.pool, "nobody", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "team2", "author").await; // author, not space-admin
     let (target_id, _) =
