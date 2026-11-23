@@ -24,7 +24,9 @@ use network_boundary::{AUTH_BURST, RealClientIp, WRITE_BURST, effective_burst};
 use network_boundary::{DEV_MODE_BURST, is_local_bypass};
 pub(crate) use network_boundary::{RequestOrigin, request_origin};
 #[cfg(test)]
-pub(crate) use network_boundary::{local_peer, origin_from, origin_unknown};
+pub(crate) use network_boundary::{
+    local_peer, local_router, origin_from, origin_unknown, router_from,
+};
 use request_auth::unauthorized_response;
 pub(super) use request_auth::{bearer_token, presented_credential_hash};
 pub(crate) use request_policy::require_admin;

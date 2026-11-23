@@ -228,6 +228,22 @@ pub(crate) fn origin_from(ip: &str) -> axum::Extension<sakka_db::admission::Orig
     axum::Extension(sakka_db::admission::Origin::network(ip, ip))
 }
 
+/// The API router for tests, recording a connection from `ip` on every
+/// request the way the network boundary does in production. Credential
+/// routes refuse to run without a recorded origin, so a test that builds the
+/// router this way always reaches the handler's own checks.
+#[cfg(test)]
+pub(crate) fn router_from(state: ApiState, ip: &str) -> axum::Router {
+    crate::api::router(state).layer(origin_from(ip))
+}
+
+/// [`router_from`] for a localhost connection, where the network policy
+/// allows every credential.
+#[cfg(test)]
+pub(crate) fn local_router(state: ApiState) -> axum::Router {
+    router_from(state, "127.0.0.1")
+}
+
 /// The origin of a request without a known client address.
 #[cfg(test)]
 pub(crate) fn origin_unknown() -> axum::Extension<sakka_db::admission::Origin> {
