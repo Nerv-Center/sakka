@@ -3,6 +3,11 @@
 Cocogitto 7's bump writer starts at the last stable tag, so every prerelease
 prepends all earlier prereleases again. An explicit range avoids that overlap;
 Cocogitto still owns commit parsing, version selection and annotated tags.
+
+When a tag's CI fails, the tag is deleted and the same version is made again
+from the fixed tree. A section for VERSION without a tag VERSION is therefore
+replaced by a section covering everything since the release before it. A
+section whose tag exists is published and is never rewritten.
 """
 from __future__ import annotations
 
@@ -23,6 +28,36 @@ RELEASE = re.compile(r"^## (\S+) - \d{4}-\d{2}-\d{2}$", re.MULTILINE)
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 
 
+def released(version: str) -> bool:
+    """Whether the tag VERSION exists in the repository."""
+    return subprocess.run(["git", "rev-parse", "--quiet", "--verify", f"refs/tags/{version}"],
+                          capture_output=True).returncode == 0
+
+
+def drop_version_commits(notes: str, version: str, commits: str) -> str:
+    """Remove the entries for earlier `chore(version): VERSION` commits in COMMITS.
+
+    The range of a version made again contains the version commit of the
+    failed attempt, which says nothing about the release. The default template
+    ends each entry with ` - (<first 7 characters of the hash>) - <author>`.
+    """
+    log = subprocess.run(["git", "log", "--format=%H %s", commits],
+                         check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    hashes = [commit for commit, _, subject in (line.partition(" ") for line in log.splitlines())
+              if subject == f"chore(version): {version}"]
+    lines = notes.split("\n")
+    for commit in hashes:
+        entries = [index for index, line in enumerate(lines) if f" - ({commit[:7]}) - " in line]
+        if len(entries) != 1:
+            raise ValueError(f"Expected Cocogitto to list the version commit {commit[:7]} once")
+        index = entries[0]
+        del lines[index]
+        # The heading goes too when that was its only entry.
+        if index > 0 and lines[index - 1].startswith("#### ") and (index == len(lines) or not lines[index].startswith("- ")):
+            del lines[index - 1]
+    return "\n".join(lines)
+
+
 def generate(version: str, path: Path = Path("CHANGELOG.md")) -> None:
     if not VERSION.fullmatch(version):
         raise ValueError(f"Invalid release version: {version}")
@@ -30,11 +65,17 @@ def generate(version: str, path: Path = Path("CHANGELOG.md")) -> None:
     releases = [match.group(1) for match in RELEASE.finditer(content)]
     if len(releases) != len(set(releases)):
         raise ValueError("Existing changelog contains duplicate releases; resolve them before bumping")
-    if version in releases:
-        raise ValueError(f"Changelog already contains {version}")
+    if version in releases and released(version):
+        raise ValueError(f"Changelog already contains {version}, and its tag exists")
     header, separator, history = content.partition("- - -\n")
     if not separator:
         raise ValueError("Changelog is missing its header separator")
+    again = version in releases
+    if again:
+        if releases[0] != version or not history.startswith(f"## {version} - "):
+            raise ValueError(f"Changelog contains {version} below a newer release; only the newest can be made again")
+        _, _, history = history.partition("- - -\n")
+        releases = releases[1:]
 
     previous = releases[0] if releases else ""
     if previous:
@@ -48,6 +89,8 @@ def generate(version: str, path: Path = Path("CHANGELOG.md")) -> None:
     if not result.startswith("## ") or len(re.findall(r"^## ", result, re.MULTILINE)) != 1:
         raise ValueError("Expected one Cocogitto release section for the explicit range")
     _, _, notes = result.partition("\n")
+    if again:
+        notes = drop_version_commits(notes, version, f"{previous}..HEAD" if previous else "HEAD")
     date = datetime.now(timezone.utc).date().isoformat()
     section = f"## {version} - {date}\n{notes.rstrip()}\n\n- - -\n"
     path.write_text(header + separator + section + history, encoding="utf-8", newline="\n")
