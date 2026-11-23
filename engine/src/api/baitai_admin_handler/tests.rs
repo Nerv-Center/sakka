@@ -138,23 +138,8 @@ async fn retry_failed_job_returns_true_and_resets_status() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
-    // Create an owner-user + baitai token (claimed_by FK requirement).
-    let hash = crate::api::auth::hash_password("pw").expect("hash");
-    let uid = sakka_db::users::create(
-        &state.pool,
-        "encoder-owner",
-        &hash,
-        sakka_db::users::Role::User,
-    )
-    .await
-    .unwrap();
-    let tok_hash = crate::api::auth::sha256_hex("baitai-raw-tok");
-    let tid = sakka_db::api_tokens::create(&state.pool, uid, "enc", &tok_hash, "baitai", None)
-        .await
-        .unwrap();
-
     // Enqueue and drive to terminal-failed (max_attempts=1).
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/photo.png",
         None,
@@ -165,10 +150,10 @@ async fn retry_failed_job_returns_true_and_resets_status() {
     )
     .await
     .unwrap();
-    sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+    sakka_db::test_support::baitai_jobs::start(&state.pool, jid)
         .await
         .unwrap();
-    sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "encoder crash", 1)
+    sakka_db::test_support::baitai_jobs::mark_failed(&state.pool, jid, "encoder crash", 1)
         .await
         .unwrap();
     sakka_db::media::upsert(
@@ -231,27 +216,6 @@ async fn retry_failed_manual_job_rejects_replaced_source() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
-    let hash = crate::api::auth::hash_password("pw").expect("hash");
-    let uid = sakka_db::users::create(
-        &state.pool,
-        "replacement-owner",
-        &hash,
-        sakka_db::users::Role::User,
-    )
-    .await
-    .unwrap();
-    let tok_hash = crate::api::auth::sha256_hex("replacement-baitai-token");
-    let tid = sakka_db::api_tokens::create(
-        &state.pool,
-        uid,
-        "replacement-encoder",
-        &tok_hash,
-        "baitai",
-        None,
-    )
-    .await
-    .unwrap();
-
     let original_sha = "a".repeat(64);
     let params = serde_json::json!({
         "_encoding": {
@@ -262,7 +226,7 @@ async fn retry_failed_manual_job_rejects_replaced_source() {
         }
     })
     .to_string();
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/replaced.png",
         None,
@@ -273,10 +237,10 @@ async fn retry_failed_manual_job_rejects_replaced_source() {
     )
     .await
     .unwrap();
-    sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+    sakka_db::test_support::baitai_jobs::start(&state.pool, jid)
         .await
         .unwrap();
-    sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "expired caps", 1)
+    sakka_db::test_support::baitai_jobs::mark_failed(&state.pool, jid, "expired caps", 1)
         .await
         .unwrap();
 
@@ -324,26 +288,7 @@ async fn retry_failed_legacy_job_rejects_newer_source_row() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
-    let hash = crate::api::auth::hash_password("pw").expect("hash");
-    let uid = sakka_db::users::create(
-        &state.pool,
-        "legacy-replacement-owner",
-        &hash,
-        sakka_db::users::Role::User,
-    )
-    .await
-    .unwrap();
-    let tid = sakka_db::api_tokens::create(
-        &state.pool,
-        uid,
-        "legacy-replacement-encoder",
-        &crate::api::auth::sha256_hex("legacy-replacement-token"),
-        "baitai",
-        None,
-    )
-    .await
-    .unwrap();
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/legacy-replaced.png",
         None,
@@ -354,10 +299,10 @@ async fn retry_failed_legacy_job_rejects_newer_source_row() {
     )
     .await
     .unwrap();
-    sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+    sakka_db::test_support::baitai_jobs::start(&state.pool, jid)
         .await
         .unwrap();
-    sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "expired caps", 1)
+    sakka_db::test_support::baitai_jobs::mark_failed(&state.pool, jid, "expired caps", 1)
         .await
         .unwrap();
     let job = sakka_db::baitai_jobs::get(&state.pool, jid)
@@ -426,7 +371,7 @@ async fn retry_non_failed_or_missing_job_returns_404() {
     );
 
     // Pending job (not failed).
-    let pending_id = sakka_db::baitai_jobs::enqueue(
+    let pending_id = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/other.png",
         None,
@@ -489,7 +434,7 @@ async fn cancel_pending_job_returns_true_and_canceled_status() {
     let state = make_state(tmp.path()).await;
     crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "test", "public").await;
 
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/clip.mp4",
         None,
@@ -535,22 +480,7 @@ async fn cancel_done_job_returns_404() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
 
-    // Create an API token owner (claimed_by FK).
-    let hash = crate::api::auth::hash_password("pw").expect("hash");
-    let uid = sakka_db::users::create(
-        &state.pool,
-        "enc-cancel-done",
-        &hash,
-        sakka_db::users::Role::User,
-    )
-    .await
-    .unwrap();
-    let tok_hash = crate::api::auth::sha256_hex("baitai-raw-tok-cancel-done");
-    let tid = sakka_db::api_tokens::create(&state.pool, uid, "enc-c", &tok_hash, "baitai", None)
-        .await
-        .unwrap();
-
-    let jid = sakka_db::baitai_jobs::enqueue(
+    let jid = sakka_db::test_support::baitai_jobs::enqueue(
         &state.pool,
         "test/done.png",
         None,
@@ -563,10 +493,10 @@ async fn cancel_done_job_returns_404() {
     .unwrap();
 
     // Drive to done.
-    sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+    sakka_db::test_support::baitai_jobs::start(&state.pool, jid)
         .await
         .unwrap();
-    sakka_db::baitai_jobs::mark_done(&state.pool, jid)
+    sakka_db::test_support::baitai_jobs::mark_done(&state.pool, jid)
         .await
         .unwrap();
 

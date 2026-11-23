@@ -1,9 +1,10 @@
 //! HMAC-signed stateless media capability tokens (presigned-URL style).
 //!
 //! A capability authorizes exactly ONE operation (read or write) on ONE
-//! `backend`/`media_path`, for one canonical source revision until `expires_at`.
-//! HMAC-SHA256 authenticates the payload; callers must also check the durable
-//! source revision before accessing storage. Old unbound tokens are rejected.
+//! `backend`/`media_path`, for one canonical source revision until `expires_at`,
+//! on behalf of one job claim. HMAC-SHA256 authenticates the payload; callers
+//! must also check that the claim is still live and the durable source
+//! revision is current before accessing storage. Earlier versions are rejected.
 //!
 //! Mirrors [`super::share_token`] (same wire shape + crypto), specialised for
 //! the baitai byte plane: a worker, holding no Sakka login, fetches a job's
@@ -12,11 +13,14 @@
 //! ## Wire format
 //!
 //! ```text
-//! payload = JSON [2, source_filename, source_version, media_path, backend, op, expires_at]
+//! payload = JSON [3, job_id, claim_digest|null, source_filename, source_version,
+//!                 media_path, backend, op, expires_at]
 //! wire    = payload_bytes ++ 0x7C ++ hmac_sha256_32_bytes
 //! token   = base58(wire)
 //! ```
-//! JSON preserves arbitrary UTF-8 filenames without delimiter ambiguity.
+//! `claim_digest` is the lowercase hex SHA-256 of the claim token the cap was
+//! minted for, or `null` for a job claimed outside this server. JSON preserves
+//! arbitrary UTF-8 filenames without delimiter ambiguity.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -49,9 +53,17 @@ impl CapOp {
     }
 }
 
+/// The payload version this module mints and accepts.
+const WIRE_VERSION: u8 = 3;
+
 /// Decoded, verified contents of a media capability.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaCapPayload {
+    /// The job whose claim this cap acts for.
+    pub job_id: i64,
+    /// SHA-256 of the claim token the cap was minted for; `None` for a job
+    /// claimed outside this server.
+    pub claim_digest: Option<[u8; 32]>,
     /// Canonical original whose lifetime authorized this operation.
     pub source_filename: String,
     /// Durable source revision, checked against the database by the byte plane.
@@ -95,25 +107,34 @@ impl std::fmt::Display for MediaCapError {
 
 impl std::error::Error for MediaCapError {}
 
-/// Create a signed capability for `op` on `backend`/`media_path`, expiring at
-/// `expires_at`. The returned string is URL-safe (base58 has no `+`/`/`/`=`).
-pub fn create_media_cap(
-    secret: &[u8],
-    backend: &str,
-    media_path: &str,
-    op: CapOp,
-    expires_at: u64,
-    source_filename: &str,
-    source_version: &str,
-) -> String {
+fn to_hex(digest: &[u8; 32]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<[u8; 32]> {
+    if text.len() != 64 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    let mut digest = [0_u8; 32];
+    for (index, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(digest)
+}
+
+/// Create a signed capability for `cap`. The returned string is URL-safe
+/// (base58 has no `+`/`/`/`=`).
+pub fn create_media_cap(secret: &[u8], cap: &MediaCapPayload) -> String {
     let payload_bytes = serde_json::to_vec(&(
-        2u8,
-        source_filename,
-        source_version,
-        media_path,
-        backend,
-        op.as_str(),
-        expires_at,
+        WIRE_VERSION,
+        cap.job_id,
+        cap.claim_digest.as_ref().map(to_hex),
+        &cap.source_filename,
+        &cap.source_version,
+        &cap.media_path,
+        &cap.backend,
+        cap.op.as_str(),
+        cap.expires_at,
     ))
     .expect("media capability fields serialize");
 
@@ -157,10 +178,34 @@ pub fn validate_media_cap(
     mac.verify_slice(signature_bytes)
         .map_err(|_| MediaCapError::BadSignature)?;
 
-    let (wire_version, source_filename, source_version, media_path, backend, operation, expires_at):
-        (u8, String, String, String, String, String, u64) =
-        serde_json::from_slice(payload_bytes).map_err(|_| MediaCapError::MalformedPayload)?;
-    if wire_version != 2
+    type Wire = (
+        u8,
+        i64,
+        Option<String>,
+        String,
+        String,
+        String,
+        String,
+        String,
+        u64,
+    );
+    let (
+        wire_version,
+        job_id,
+        claim_digest,
+        source_filename,
+        source_version,
+        media_path,
+        backend,
+        operation,
+        expires_at,
+    ): Wire = serde_json::from_slice(payload_bytes).map_err(|_| MediaCapError::MalformedPayload)?;
+    let claim_digest = match claim_digest {
+        Some(text) => Some(from_hex(&text).ok_or(MediaCapError::MalformedPayload)?),
+        None => None,
+    };
+    if wire_version != WIRE_VERSION
+        || job_id < 0
         || source_filename.is_empty()
         || source_version.is_empty()
         || media_path.is_empty()
@@ -175,6 +220,8 @@ pub fn validate_media_cap(
     }
 
     Ok(MediaCapPayload {
+        job_id,
+        claim_digest,
         source_filename,
         source_version,
         backend,
@@ -188,21 +235,69 @@ pub fn validate_media_cap(
 mod tests {
     use super::*;
 
+    fn payload(backend: &str, path: &str, op: CapOp, expiry: u64) -> MediaCapPayload {
+        MediaCapPayload {
+            job_id: 7,
+            claim_digest: Some([0xab; 32]),
+            source_filename: path.into(),
+            source_version: "source-revision".into(),
+            backend: backend.into(),
+            media_path: path.into(),
+            op,
+            expires_at: expiry,
+        }
+    }
+
     fn bound_cap(secret: &[u8], backend: &str, path: &str, op: CapOp, expiry: u64) -> String {
-        create_media_cap(secret, backend, path, op, expiry, path, "source-revision")
+        create_media_cap(secret, &payload(backend, path, op, expiry))
+    }
+
+    fn signed(payload: &[u8]) -> String {
+        let mut mac = HmacSha256::new_from_slice(SECRET).unwrap();
+        mac.update(payload);
+        let mut wire = payload.to_vec();
+        wire.push(b'|');
+        wire.extend_from_slice(&mac.finalize().into_bytes());
+        bs58::encode(wire).into_string()
+    }
+
+    #[test]
+    fn version_two_capability_is_rejected() {
+        let token = signed(br#"[2,"a.png","rev","a.png","local","r",9999]"#);
+        assert_eq!(
+            validate_media_cap(SECRET, &token, 1000),
+            Err(MediaCapError::MalformedPayload)
+        );
+    }
+
+    #[test]
+    fn claim_binding_round_trips() {
+        let bound = payload("local", "a.png", CapOp::Read, 9999);
+        let token = create_media_cap(SECRET, &bound);
+        assert_eq!(validate_media_cap(SECRET, &token, 1000), Ok(bound.clone()));
+
+        let unclaimed = MediaCapPayload {
+            claim_digest: None,
+            ..bound
+        };
+        let token = create_media_cap(SECRET, &unclaimed);
+        assert_eq!(validate_media_cap(SECRET, &token, 1000), Ok(unclaimed));
+    }
+
+    #[test]
+    fn malformed_claim_digest_is_rejected() {
+        let token = signed(br#"[3,7,"ABCD","a.png","rev","a.png","local","r",9999]"#);
+        assert_eq!(
+            validate_media_cap(SECRET, &token, 1000),
+            Err(MediaCapError::MalformedPayload)
+        );
     }
 
     const SECRET: &[u8] = b"test-server-secret-32bytes!!1234";
 
     #[test]
     fn unbound_legacy_capability_is_rejected() {
-        let payload = b"photo.png|local|r|9999";
-        let mut mac = HmacSha256::new_from_slice(SECRET).unwrap();
-        mac.update(payload);
-        let mut wire = payload.to_vec();
-        wire.push(b'|');
-        wire.extend_from_slice(&mac.finalize().into_bytes());
-        let token = bs58::encode(wire).into_string();
+        let token = signed(b"photo.png|local|r|9999");
         assert_eq!(
             validate_media_cap(SECRET, &token, 1000),
             Err(MediaCapError::MalformedPayload)

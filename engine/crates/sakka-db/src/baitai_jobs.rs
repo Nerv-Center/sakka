@@ -1,14 +1,87 @@
 //! Heavy media-encoding job queue. The main process enqueues; the
 //! standalone `baitai` worker claims and processes. Claiming is atomic
 //! (no double-claim) and lease-based (a worker that dies mid-job lets the job
-//! be reclaimed after `lease_secs`). `set_progress` renews the lease so a slow
-//! job isn't stolen while genuinely in flight.
+//! be reclaimed after `lease_secs`). Renewing progress keeps the lease so a
+//! slow job isn't stolen while genuinely in flight.
+//!
+//! Jobs enter the queue only through [`admit`], and act only through a
+//! [`LiveClaim`], both of which check the authority fence (`fence.rs`). The
+//! unchecked queue writes are private to this crate:
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::enqueue;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::enqueue_attributed;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::enqueue_with_refs;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::enqueue_with_refs_in;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::set_progress;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::mark_done;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::mark_failed;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = sakka_db::baitai_jobs::mark_failed_detailed;
+//! ```
 
 use anyhow::Result;
 
 use super::Pool;
 
+mod admit;
+mod fence;
+mod hub;
+mod live_claim;
 mod video_variants;
+
+pub use live_claim::{Failure, LiveClaim, Presented, claim_digest};
+
+pub use admit::{
+    Admission, Admit, JobRoute, Revocation, SUBMIT_KEY_IN_FLIGHT_LIMIT, UPLOADER_IN_FLIGHT_LIMIT,
+    admit,
+};
+pub use hub::{HubEnd, end_hub_record, find_by_hub_job_id, prove_hub_record, set_hub_job_id};
+
+/// The authority a job was queued under, read back from its row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobAuthority {
+    /// A site administrator's manual encode, render or retry.
+    Admin(i64),
+    /// The follow-up encode of a user's upload.
+    Uploader(i64),
+    /// A control-plane submit key.
+    SubmitKey(i64),
+    /// Work with no requesting account, such as an upload through the global
+    /// API token.
+    System,
+}
+
+impl JobAuthority {
+    /// `(created_by, created_by_key)` as stored.
+    pub(crate) fn creator_columns(self) -> (Option<i64>, Option<i64>) {
+        match self {
+            Self::Admin(user) | Self::Uploader(user) => (Some(user), None),
+            Self::SubmitKey(key) => (None, Some(key)),
+            Self::System => (None, None),
+        }
+    }
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct JobRow {
@@ -33,11 +106,39 @@ pub struct JobRow {
     pub created_by: Option<i64>,
     /// Submit key that owns this job, if it came through the control plane.
     pub created_by_key: Option<i64>,
-    /// Submit-time source read-cap URL; `None` for legacy rows minted at claim.
+    /// Source read-cap URL stored by earlier releases. Capabilities are now
+    /// minted per claim and never stored; cancel still revokes these.
     pub download_url: Option<String>,
-    /// Submit-time outputs as a JSON array of `{format,url}` write caps; `None`
-    /// for legacy rows minted at claim.
+    /// Output write caps (a JSON array of `{format,url}`) stored by earlier
+    /// releases; see `download_url`.
     pub outputs_json: Option<String>,
+    /// Source revision the job was queued for; `None` for legacy rows.
+    pub source_version: Option<String>,
+    /// Stored authority kind: `admin`, `uploader`, `submit_key` or `system`.
+    pub authority: String,
+    /// Id of the remote hub job this row mirrors.
+    pub hub_job_id: Option<String>,
+    /// The job was admitted for a remote hub. Local workers never claim it.
+    pub hub_routed: bool,
+}
+
+impl JobRow {
+    /// The authority this job acts under. `None` for an unknown stored value
+    /// or one that does not match the creator columns: such a job is refused,
+    /// never given a default.
+    pub fn authority(&self) -> Option<JobAuthority> {
+        match (
+            self.authority.as_str(),
+            self.created_by,
+            self.created_by_key,
+        ) {
+            ("admin", Some(user), None) => Some(JobAuthority::Admin(user)),
+            ("uploader", Some(user), None) => Some(JobAuthority::Uploader(user)),
+            ("submit_key", None, Some(key)) => Some(JobAuthority::SubmitKey(key)),
+            ("system", None, None) => Some(JobAuthority::System),
+            _ => None,
+        }
+    }
 }
 
 /// One per-attempt failure record stored in `error_log` as a JSON array.
@@ -118,8 +219,9 @@ pub async fn video_variant_manifest(
     video_variants::manifest(pool).await
 }
 
-/// Enqueue a pending job with no user attribution. Returns the new job id.
-pub async fn enqueue(
+/// Insert a pending job with no attribution, bypassing [`admit`]. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn enqueue(
     pool: &Pool,
     media_filename: &str,
     space: Option<&str>,
@@ -141,9 +243,9 @@ pub async fn enqueue(
     .await
 }
 
-/// Enqueue a pending job attributed to `created_by` (the requesting user), so
-/// per-user quotas can bound queue/worker flooding. Returns the new job id.
-pub async fn enqueue_attributed(
+/// Insert a pending job attributed to `created_by`, bypassing [`admit`]. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn enqueue_attributed(
     pool: &Pool,
     media_filename: &str,
     space: Option<&str>,
@@ -169,15 +271,14 @@ pub async fn enqueue_attributed(
     .await
 }
 
-/// Enqueue a job carrying pre-minted capability refs (submit-time minting):
-/// `download_url` is the source read-cap URL and `outputs_json` is a JSON array
-/// of `{format,url}` write caps. `next_job` relays these instead of minting at
-/// claim. Both `None` reproduces the legacy claim-time path.
+/// Insert a pending job, optionally carrying capability refs as earlier
+/// releases stored them (`download_url`, `outputs_json`), bypassing [`admit`].
 ///
 /// `created_by` is a Sakka USER id (basis for the per-user upload quota);
 /// `created_by_key` is a baitai SUBMIT-KEY id (basis for the per-key control-plane
 /// ceiling). They index separate id spaces and must not be conflated.
-pub async fn enqueue_with_refs(
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn enqueue_with_refs(
     pool: &Pool,
     media_filename: &str,
     space: Option<&str>,
@@ -209,7 +310,9 @@ pub async fn enqueue_with_refs(
     Ok(id)
 }
 
-/// Insert a job under a caller-held write transaction.
+/// Insert a job under a caller-held write transaction, bypassing [`admit`].
+/// The authority is inferred from the creator columns. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) async fn enqueue_with_refs_in(
     tx: &mut sqlx::Transaction<'_, crate::Db>,
     media_filename: &str,
@@ -226,8 +329,9 @@ pub(crate) async fn enqueue_with_refs_in(
     let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json, source_version)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11, (SELECT version FROM media_versions WHERE filename=$1))
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json, source_version, authority)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11, (SELECT version FROM media_versions WHERE filename=$1),
+                 CASE WHEN $9 IS NOT NULL THEN 'submit_key' WHEN $8 IS NULL THEN 'system' ELSE 'uploader' END)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -274,21 +378,22 @@ pub async fn count_pending_for_creator_key(pool: &Pool, key_id: i64) -> Result<i
     Ok(n)
 }
 
-/// Count a key's pending jobs under the key-locked acceptance transaction.
-pub(crate) async fn count_pending_for_creator_key_in(
-    tx: &mut sqlx::Transaction<'_, crate::Db>,
-    key_id: i64,
-) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(crate::sq(COUNT_PENDING_FOR_CREATOR_KEY))
-        .bind(key_id)
-        .fetch_one(&mut **tx)
-        .await?;
-    Ok(n)
-}
+/// How many queued jobs whose creator lost its authority one claim fails.
+const CREATOR_REVOKED_BATCH: i64 = 50;
+/// The error a job gets when it fails at claim because its creator lost the
+/// authority it was queued under.
+pub const CREATOR_REVOKED: &str = "creator no longer authorized";
 
-/// Atomically claim the oldest claimable job for `token_id`. A job is
-/// claimable if it is `pending`, or `processing` but its lease expired
-/// (`claimed_at < now - lease_secs`). Returns `None` if nothing is claimable.
+/// Atomically claim the oldest job `token_id` may work on. A job is claimable
+/// if it is `pending`, or `processing` but its lease expired
+/// (`claimed_at < now - lease_secs`), and it is not a hub mirror row. The
+/// worker credential must be a current `baitai` token of a site admin who can
+/// read the job's source, and the job's creator must still hold its authority.
+///
+/// In the same transaction, up to [`CREATOR_REVOKED_BATCH`] of the oldest
+/// claimable jobs whose creator no longer holds its authority are marked
+/// failed with [`CREATOR_REVOKED`], so they do not wait in the queue forever.
+/// A job the worker's owner cannot read stays queued for another worker.
 ///
 /// `kinds` filters to only jobs whose `kind` column is in the given list.
 /// An empty `kinds` slice claims any kind (back-compat).
@@ -297,161 +402,138 @@ pub async fn claim_next(
     token_id: i64,
     lease_secs: i64,
     kinds: &[String],
-) -> Result<Option<JobRow>> {
+) -> Result<Option<LiveClaim>> {
     let now = sakka_content::dates::now_seconds();
     let cutoff = now - lease_secs;
+    let claimable = "(j.status = 'pending'
+        OR (j.status = 'processing' AND j.claimed_at IS NOT NULL AND j.claimed_at < $1))
+        AND j.hub_routed = FALSE";
+    #[cfg(feature = "postgres")]
+    let skip_locked = "FOR UPDATE SKIP LOCKED";
+    #[cfg(feature = "sqlite")]
+    let skip_locked = "";
 
-    // Build an optional `AND kind IN ($5, $6, …)` clause when kinds is non-empty.
-    // Placeholders continue from $5 so the four fixed binds are
-    // unaffected regardless of how many kinds are supplied.
+    let mut tx = crate::begin_write(pool).await?;
+    sqlx::query(crate::sq(&format!(
+        "UPDATE baitai_jobs
+            SET status = 'failed', last_error = $2,
+                claimed_by = NULL, claimed_at = NULL, claim_token = NULL
+          WHERE id IN (
+              SELECT j.id FROM baitai_jobs j
+               WHERE {claimable} AND NOT {creator}
+               ORDER BY j.created_at, j.id
+               LIMIT $3 {skip_locked})",
+        creator = fence::creator(),
+    )))
+    .bind(cutoff)
+    .bind(CREATOR_REVOKED)
+    .bind(CREATOR_REVOKED_BATCH)
+    .execute(&mut **tx)
+    .await?;
+
+    // Placeholders for `kind IN (...)` continue after the five fixed binds.
     let kind_clause = if kinds.is_empty() {
         String::new()
     } else {
-        let ph: Vec<String> = (0..kinds.len()).map(|i| format!("${}", i + 5)).collect();
-        format!(" AND kind IN ({})", ph.join(", "))
+        let ph: Vec<String> = (0..kinds.len()).map(|i| format!("${}", i + 6)).collect();
+        format!(" AND j.kind IN ({})", ph.join(", "))
     };
-
-    // Atomicity is reasoning-backed (single UPDATE...RETURNING; SQLite serializes
-    // writers, Postgres uses FOR UPDATE SKIP LOCKED), not covered by a concurrency
-    // test — the test pools are single-connection by convention.
-    // SQLite serializes writers (WAL + busy_timeout), so the subquery-claim is
-    // race-free. Postgres needs FOR UPDATE SKIP LOCKED so two workers polling
-    // concurrently never select the same row.
-    #[cfg(feature = "sqlite")]
+    // SQLite serializes writers, so the subquery claim is race-free. PostgreSQL
+    // needs FOR UPDATE SKIP LOCKED so two polling workers never select one row.
     let sql = format!(
         "UPDATE baitai_jobs
-            SET status='processing', claimed_by=$1, claimed_at=$2, claim_token=$3
+            SET status = 'processing', claimed_by = $2, claimed_at = $3, claim_token = $4
           WHERE id = (
-              SELECT id FROM baitai_jobs
-               WHERE (status='pending'
-                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $4)){}
-               ORDER BY created_at, id
-               LIMIT 1)
+              SELECT j.id FROM baitai_jobs j
+               WHERE {claimable}{kind_clause}
+                 AND {worker} AND {creator}
+               ORDER BY j.created_at, j.id
+               LIMIT 1 {skip_locked})
           RETURNING *",
-        kind_clause,
+        worker = fence::worker("$2", "$5"),
+        creator = fence::creator(),
     );
-    #[cfg(feature = "postgres")]
-    let sql = format!(
-        "UPDATE baitai_jobs
-            SET status='processing', claimed_by=$1, claimed_at=$2, claim_token=$3
-          WHERE id = (
-              SELECT id FROM baitai_jobs
-               WHERE (status='pending'
-                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $4)){}
-               ORDER BY created_at, id
-               FOR UPDATE SKIP LOCKED
-               LIMIT 1)
-          RETURNING *",
-        kind_clause,
-    );
-
     use rand::RngExt;
-    let token: String = rand::rng()
+    let claim: String = rand::rng()
         .sample_iter(rand::distr::Alphanumeric)
         .take(32)
         .map(char::from)
         .collect();
-    let mut query = sqlx::query_as::<_, JobRow>(sqlx::AssertSqlSafe(sql))
+    let mut query = sqlx::query_as::<_, JobRow>(crate::sq(&sql))
+        .bind(cutoff)
         .bind(token_id)
         .bind(now)
-        .bind(token)
-        .bind(cutoff);
+        .bind(&claim)
+        .bind(now);
     for k in kinds {
         query = query.bind(k);
     }
-    let row = query.fetch_optional(pool).await?;
-    Ok(row)
-}
-
-/// Update progress and renew the lease (so a slow but live job isn't reclaimed).
-/// No-op if the job is not currently `processing`.
-pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
-    let now = sakka_content::dates::now_seconds();
-    sqlx::query(crate::sq(
-        "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
-          WHERE id=$3 AND status='processing'",
-    ))
-    .bind(percent)
-    .bind(now)
-    .bind(id)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-/// Renew only the current lease held by an active admin-owned baitai token.
-pub async fn set_progress_claimed(
-    pool: &Pool,
-    id: i64,
-    worker: i64,
-    claim_token: &str,
-    percent: i64,
-) -> Result<bool> {
-    let now = sakka_content::dates::now_seconds();
-    let result = sqlx::query(crate::sq(
-        "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
-          WHERE id=$3 AND status='processing' AND claimed_by=$4 AND claim_token=$5
-            AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
-                         WHERE t.id=$6 AND t.scope='baitai' AND u.role='admin'
-                           AND (t.expires_at IS NULL OR t.expires_at > $7))",
-    ))
-    .bind(percent)
-    .bind(now)
-    .bind(id)
-    .bind(worker)
-    .bind(claim_token)
-    .bind(worker)
-    .bind(now)
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected() == 1)
-}
-
-/// Mark a job done.
-pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
-    let now = sakka_content::dates::now_seconds();
-    let mut tx = crate::begin_write(pool).await?;
-    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(
-        "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
-          WHERE id=$2 AND status='processing' RETURNING created_by, created_by_key, kind",
-    ))
-    .bind(now)
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if creator.as_ref().is_some_and(|(_, _, kind)| kind == "video") {
-        video_variants::record_completed_in(&mut tx, id).await?;
-    }
+    let row = query.fetch_optional(&mut **tx).await?;
     tx.commit().await?;
-    if let Some((user, key, _)) = creator {
-        prune_terminal_for_creator(pool, user, key).await?;
-    }
+    Ok(row.map(|job| LiveClaim::claimed(pool, job, token_id, claim)))
+}
+
+/// Update progress and renew the lease without a claim. Fixtures only.
+#[cfg(test)]
+pub(crate) async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
+    renew(pool, id, percent, None).await?;
     Ok(())
 }
 
-/// Complete only the current claim held by an active worker token.
-pub async fn mark_done_claimed(
-    pool: &Pool,
-    id: i64,
-    worker: i64,
-    claim_token: &str,
-) -> Result<bool> {
+/// Update progress and renew the lease of a processing job. With a claimant,
+/// only while the claim is live.
+async fn renew(pool: &Pool, id: i64, percent: i64, claimant: Option<(i64, &str)>) -> Result<bool> {
     let now = sakka_content::dates::now_seconds();
+    let guard = claimant
+        .map(|_| format!(" AND {}", fence::live_row("$3", "$4", "$5", "$6")))
+        .unwrap_or_default();
     let mut tx = crate::begin_write(pool).await?;
-    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(
+    if let Some((token, _)) = claimant {
+        fence::hold_worker(&mut tx, token).await?;
+    }
+    let mut query = sqlx::query(crate::sq(&format!(
+        "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
+          WHERE id=$6 AND status='processing'{guard}"
+    )))
+    .bind(percent)
+    .bind(now);
+    match claimant {
+        Some((token, claim)) => query = query.bind(token).bind(claim).bind(now).bind(id),
+        None => query = query.bind(0_i64).bind("").bind(now).bind(id),
+    }
+    let changed = query.execute(&mut **tx).await?.rows_affected() == 1;
+    tx.commit().await?;
+    Ok(changed)
+}
+
+/// Mark a processing job done without a claim. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
+    finish(pool, id, None).await?;
+    Ok(())
+}
+
+/// Move a processing job to `done`. With a claimant, only while the claim is
+/// live.
+async fn finish(pool: &Pool, id: i64, claimant: Option<(i64, &str)>) -> Result<bool> {
+    let now = sakka_content::dates::now_seconds();
+    let guard = claimant
+        .map(|_| format!(" AND {}", fence::live_row("$3", "$4", "$1", "$2")))
+        .unwrap_or_default();
+    let mut tx = crate::begin_write(pool).await?;
+    if let Some((token, _)) = claimant {
+        fence::hold_worker(&mut tx, token).await?;
+    }
+    let (token, claim) = claimant.unwrap_or((0, ""));
+    let creator = sqlx::query_as::<_, (Option<i64>, Option<i64>, String)>(crate::sq(&format!(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
-          WHERE id=$2 AND status='processing' AND claimed_by=$3 AND claim_token=$4
-            AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
-                         WHERE t.id=$5 AND t.scope='baitai' AND u.role='admin'
-                           AND (t.expires_at IS NULL OR t.expires_at > $6))
-          RETURNING created_by, created_by_key, kind",
-    ))
+          WHERE id=$2 AND status='processing'{guard}
+          RETURNING created_by, created_by_key, kind"
+    )))
     .bind(now)
     .bind(id)
-    .bind(worker)
-    .bind(claim_token)
-    .bind(worker)
-    .bind(now)
+    .bind(token)
+    .bind(claim)
     .fetch_optional(&mut **tx)
     .await?;
     if creator.as_ref().is_some_and(|(_, _, kind)| kind == "video") {
@@ -464,13 +546,9 @@ pub async fn mark_done_claimed(
     Ok(creator.is_some())
 }
 
-/// Record a failure with full diagnostics. Increments `attempts`; requeues to
-/// `pending` (clearing the claim) until `max_attempts` is reached, after which
-/// the job is terminal `failed`. Also appends one `AttemptFailure` to the job's
-/// `error_log` JSON array (kept to the last `ERROR_LOG_MAX_ENTRIES`; each `log`
-/// capped to `ERROR_LOG_MAX_LOG_BYTES` bytes, keeping the tail). No-op if the
-/// job is not `processing`.
-pub async fn mark_failed_detailed(
+/// Record a failure without a claim. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn mark_failed_detailed(
     pool: &Pool,
     id: i64,
     summary: &str,
@@ -479,77 +557,54 @@ pub async fn mark_failed_detailed(
     log_tail: &str,
     max_attempts: i64,
 ) -> Result<()> {
-    mark_failed_detailed_inner(
-        pool,
-        id,
+    let failure = Failure {
         summary,
         stage,
         exit_code,
-        log_tail,
+        log: log_tail,
         max_attempts,
-        None,
-    )
-    .await?;
+    };
+    record_failure(pool, id, &failure, None).await?;
     Ok(())
 }
 
-/// Record failure only for the current claim held by an active worker token.
-pub async fn mark_failed_detailed_claimed(
+/// Record a failure with full diagnostics. Increments `attempts`; requeues to
+/// `pending` (clearing the claim) until `max_attempts` is reached, after which
+/// the job is terminal `failed`. Also appends one `AttemptFailure` to the job's
+/// `error_log` JSON array (kept to the last `ERROR_LOG_MAX_ENTRIES`; each `log`
+/// capped to `ERROR_LOG_MAX_LOG_BYTES` bytes, keeping the tail). No-op unless
+/// the job is `processing` and, with a claimant, its claim is live.
+async fn record_failure(
     pool: &Pool,
     id: i64,
-    worker: i64,
-    claim_token: &str,
-    summary: &str,
-    stage: &str,
-    exit_code: Option<i64>,
-    log_tail: &str,
-    max_attempts: i64,
-) -> Result<bool> {
-    mark_failed_detailed_inner(
-        pool,
-        id,
-        summary,
-        stage,
-        exit_code,
-        log_tail,
-        max_attempts,
-        Some((worker, claim_token)),
-    )
-    .await
-}
-
-async fn mark_failed_detailed_inner(
-    pool: &Pool,
-    id: i64,
-    summary: &str,
-    stage: &str,
-    exit_code: Option<i64>,
-    log_tail: &str,
-    max_attempts: i64,
+    failure: &Failure<'_>,
     claimant: Option<(i64, &str)>,
 ) -> Result<bool> {
-    // 1. Load the job; no-op unless it is currently 'processing' (mirrors mark_failed's guard).
-    let Some(row) = get(pool, id).await? else {
+    let mut tx = crate::begin_write(pool).await?;
+    if let Some((token, _)) = claimant {
+        fence::hold_worker(&mut tx, token).await?;
+    }
+    let row = sqlx::query_as::<_, JobRow>(crate::sq("SELECT * FROM baitai_jobs WHERE id=$1"))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(row) = row.filter(|row| row.status == "processing") else {
         return Ok(false);
     };
-    if row.status != "processing"
-        || claimant.is_some_and(|(worker, token)| {
-            row.claimed_by != Some(worker) || row.claim_token.as_deref() != Some(token)
-        })
-    {
-        return Ok(false);
-    }
     let attempt = row.attempts + 1;
-    let summary: String = summary.chars().take(MAX_FAILURE_SUMMARY_CHARS).collect();
+    let summary: String = failure
+        .summary
+        .chars()
+        .take(MAX_FAILURE_SUMMARY_CHARS)
+        .collect();
 
-    // 2. Append to the existing array (parse or start empty), cap log + entries.
+    // Append to the existing array (parse or start empty), cap log + entries.
     let mut entries: Vec<AttemptFailure> = row
         .error_log
         .as_deref()
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_default();
-
-    let mut log = log_tail.to_string();
+    let mut log = failure.log.to_string();
     if log.len() > ERROR_LOG_MAX_LOG_BYTES {
         // Keep the TAIL (the error is usually at the end), on a char boundary.
         let start = log.len() - ERROR_LOG_MAX_LOG_BYTES;
@@ -558,24 +613,28 @@ async fn mark_failed_detailed_inner(
             .unwrap_or(log.len());
         log = log[start..].to_string();
     }
-
     entries.push(AttemptFailure {
         attempt,
         at: sakka_content::dates::now_seconds(),
-        stage: stage.chars().take(MAX_FAILURE_STAGE_CHARS).collect(),
-        exit_code,
+        stage: failure
+            .stage
+            .chars()
+            .take(MAX_FAILURE_STAGE_CHARS)
+            .collect(),
+        exit_code: failure.exit_code,
         summary: summary.clone(),
         log,
     });
-
     if entries.len() > ERROR_LOG_MAX_ENTRIES {
         entries.drain(0..entries.len() - ERROR_LOG_MAX_ENTRIES);
     }
-
     let error_log_json = serde_json::to_string(&entries)?;
 
-    // 3. Same transition as mark_failed, plus error_log; guarded on processing.
-    let sql = if claimant.is_some() {
+    let guard = claimant
+        .map(|_| format!(" AND {}", fence::live_row("$5", "$6", "$7", "$4")))
+        .unwrap_or_default();
+    let (token, claim) = claimant.unwrap_or((0, ""));
+    let changed = sqlx::query(crate::sq(&format!(
         "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
@@ -584,45 +643,52 @@ async fn mark_failed_detailed_inner(
                 claimed_by = NULL,
                 claimed_at = NULL,
                 claim_token = NULL
-          WHERE id = $4 AND status='processing' AND claimed_by=$5 AND claim_token=$6
-            AND EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id=t.user_id
-                         WHERE t.id=$7 AND t.scope='baitai' AND u.role='admin'
-                           AND (t.expires_at IS NULL OR t.expires_at > $8))"
-    } else {
-        "UPDATE baitai_jobs
-            SET attempts = attempts + 1,
-                last_error = $1,
-                error_log = $2,
-                status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
-                claimed_by = NULL,
-                claimed_at = NULL,
-                claim_token = NULL
-          WHERE id = $4 AND status='processing'"
-    };
-    let mut query = sqlx::query(crate::sq(sql))
-        .bind(&summary)
-        .bind(&error_log_json)
-        .bind(max_attempts)
-        .bind(id);
-    if let Some((worker, token)) = claimant {
-        query = query
-            .bind(worker)
-            .bind(token)
-            .bind(worker)
-            .bind(sakka_content::dates::now_seconds());
-    }
-    let changed = query.execute(pool).await?.rows_affected() == 1;
-    if changed && attempt >= max_attempts {
+          WHERE id = $4 AND status='processing'{guard}"
+    )))
+    .bind(&summary)
+    .bind(&error_log_json)
+    .bind(failure.max_attempts)
+    .bind(id)
+    .bind(token)
+    .bind(claim)
+    .bind(sakka_content::dates::now_seconds())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    tx.commit().await?;
+    if changed && attempt >= failure.max_attempts {
         prune_terminal_for_creator(pool, row.created_by, row.created_by_key).await?;
     }
     Ok(changed)
 }
 
-/// Record a failure. Increments `attempts`; requeues to `pending` (clearing the
-/// claim) until `max_attempts` is reached, after which the job is terminal
-/// `failed`. Delegates to `mark_failed_detailed` with stage="encode".
-pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
+/// Record a failure without a claim. Fixtures only.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn mark_failed(
+    pool: &Pool,
+    id: i64,
+    error: &str,
+    max_attempts: i64,
+) -> Result<()> {
     mark_failed_detailed(pool, id, error, "encode", None, "", max_attempts).await
+}
+
+/// Whether `user_id` can read `media_filename` under the fence's `REACH`, the
+/// SQL copy of the media read rule. Exposed so the engine can test that it
+/// agrees with that rule.
+pub async fn reaches(pool: &Pool, user_id: i64, media_filename: &str) -> Result<bool> {
+    let space = sakka_content::media_scope::scoped_prefix(media_filename);
+    let reachable = sqlx::query_scalar::<_, bool>(crate::sq(&format!(
+        "SELECT {} FROM (SELECT CAST($2 AS TEXT) AS media_filename, CAST($3 AS TEXT) AS space) j",
+        fence::reach("$1")
+    )))
+    .bind(user_id)
+    .bind(media_filename)
+    .bind(space)
+    .fetch_one(pool)
+    .await?;
+    Ok(reachable)
 }
 
 /// Fetch one job by id.
@@ -680,57 +746,6 @@ pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
         prune_terminal_for_creator(pool, user, key).await?;
     }
     Ok(creator.is_some())
-}
-
-/// Reset a terminally-`failed` job back to `pending` so the worker re-processes
-/// it, clearing claim, errors and capability refs. Dispatch requires fresh
-/// source-bound refs; use `retry_with_refs` to make that transition atomic.
-pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(crate::sq(
-        "UPDATE baitai_jobs
-            SET status='pending', attempts=0, progress=0,
-                claimed_by=NULL, claimed_at=NULL, claim_token=NULL, last_error=NULL, error_log=NULL,
-                download_url=NULL, outputs_json=NULL
-          WHERE id=$1 AND status='failed'",
-    ))
-    .bind(id)
-    .execute(pool)
-    .await?;
-    Ok(res.rows_affected() > 0)
-}
-
-/// Requeue a failed job with refreshed capability refs in the same write.
-/// The caller validates and binds the current source before minting these refs.
-pub async fn retry_with_refs(
-    pool: &Pool,
-    id: i64,
-    download_url: &str,
-    outputs_json: &str,
-) -> Result<bool> {
-    retry_with_refs_in(pool, id, download_url, outputs_json).await
-}
-
-/// Retry a failed job within the caller's current-authority transaction.
-pub async fn retry_with_refs_in<'e, E>(
-    executor: E,
-    id: i64,
-    download_url: &str,
-    outputs_json: &str,
-) -> Result<bool>
-where
-    E: sqlx::Executor<'e, Database = crate::Db>,
-{
-    let result = sqlx::query(crate::sq(
-        "UPDATE baitai_jobs SET status='pending', attempts=0, progress=0,
-         claimed_by=NULL, claimed_at=NULL, claim_token=NULL, last_error=NULL, error_log=NULL,
-         download_url=$1, outputs_json=$2 WHERE id=$3 AND status='failed'",
-    ))
-    .bind(download_url)
-    .bind(outputs_json)
-    .bind(id)
-    .execute(executor)
-    .await?;
-    Ok(result.rows_affected() == 1)
 }
 
 #[cfg(test)]

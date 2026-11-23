@@ -7,82 +7,6 @@ use anyhow::Result;
 
 use super::Pool;
 
-/// Result of locking a submit key for job acceptance.
-pub enum BeginSubmitWrite {
-    Granted(SubmitWrite),
-    Revoked,
-}
-
-/// Submit-key authority held through local insertion or remote acceptance.
-pub struct SubmitWrite {
-    tx: crate::WriteTransaction,
-    key_id: i64,
-}
-
-/// Recheck the exact key under a write transaction. A concurrent revocation
-/// either commits first and denies this writer, or waits for its commit.
-pub async fn begin_submit_write(
-    pool: &Pool,
-    key_id: i64,
-    key_hash: &str,
-) -> Result<BeginSubmitWrite> {
-    let mut tx = crate::begin_write(pool).await?;
-    let current: Option<i64> = sqlx::query_scalar(crate::sq(
-        "UPDATE baitai_api_keys SET id=id \
-         WHERE id=$1 AND key_hash=$2 AND role='submit' AND revoked=FALSE \
-         RETURNING id",
-    ))
-    .bind(key_id)
-    .bind(key_hash)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if current.is_none() {
-        return Ok(BeginSubmitWrite::Revoked);
-    }
-    Ok(BeginSubmitWrite::Granted(SubmitWrite { tx, key_id }))
-}
-
-impl SubmitWrite {
-    /// Read this key's pending and processing job count under its row lock.
-    pub async fn count_pending(&mut self) -> Result<i64> {
-        crate::baitai_jobs::count_pending_for_creator_key_in(&mut self.tx, self.key_id).await
-    }
-
-    /// Insert a job in the same transaction that holds the key's row lock.
-    pub async fn enqueue_job(
-        &mut self,
-        media_filename: &str,
-        space: Option<&str>,
-        backend: &str,
-        kind: &str,
-        quality: i64,
-        params_json: Option<&str>,
-        download_url: Option<&str>,
-        outputs_json: Option<&str>,
-    ) -> Result<i64> {
-        crate::baitai_jobs::enqueue_with_refs_in(
-            &mut self.tx,
-            media_filename,
-            space,
-            backend,
-            kind,
-            quality,
-            params_json,
-            None,
-            Some(self.key_id),
-            download_url,
-            outputs_json,
-        )
-        .await
-    }
-
-    /// Publish the accepted job and release the key row lock.
-    pub async fn commit(self) -> Result<()> {
-        self.tx.commit().await?;
-        Ok(())
-    }
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BaitaiApiKey {
     pub id: i64,
@@ -92,10 +16,215 @@ pub struct BaitaiApiKey {
     pub created_at: i64,
     pub last_used_at: Option<i64>,
     pub revoked: bool,
+    /// The Sakka account whose read access bounds this key. A submit key
+    /// without an owner reaches what an anonymous caller can read.
+    pub owner_user_id: Option<i64>,
+    /// Whether the key may submit unscoped (instance) media.
+    pub instance_media: bool,
+    /// The stored [`SpaceScope`].
+    pub space_scope: String,
 }
 
-/// Insert a key. `key_hash` must be `hex(sha256(raw))` — never store raw keys.
-/// Returns the new id.
+/// Which spaces a submit key reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceScope {
+    /// The spaces listed for the key, where its owner can read the media.
+    Listed,
+    /// Every space, where the key's owner can read the media.
+    OwnerReadable,
+}
+
+impl SpaceScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Listed => "listed",
+            Self::OwnerReadable => "owner_readable",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Option<Self> {
+        [Self::Listed, Self::OwnerReadable]
+            .into_iter()
+            .find(|scope| scope.as_str() == stored)
+    }
+}
+
+/// Where a submit key may reach, on top of its owner's read access.
+pub struct SubmitScope<'a> {
+    pub owner_user_id: i64,
+    /// The listed spaces; only a [`SpaceScope::Listed`] key has any.
+    pub spaces: &'a [String],
+    pub space_scope: SpaceScope,
+    pub instance_media: bool,
+}
+
+impl SubmitScope<'_> {
+    /// Refuse a scope that reaches nothing or lists spaces it does not use.
+    fn ensure_grantable(&self) -> Result<()> {
+        match self.space_scope {
+            SpaceScope::OwnerReadable => anyhow::ensure!(
+                self.spaces.is_empty(),
+                "a key reaching every space lists no spaces"
+            ),
+            SpaceScope::Listed => anyhow::ensure!(
+                !self.spaces.is_empty() || self.instance_media,
+                "a submit key needs a space, all spaces or instance media"
+            ),
+        }
+        Ok(())
+    }
+}
+
+/// Create a submit key owned by `scope.owner_user_id` reaching `scope`.
+/// `key_hash` must be `hex(sha256(raw))`. A scope that reaches nothing is
+/// refused.
+pub async fn create_submit(
+    pool: &Pool,
+    key_hash: &str,
+    label: &str,
+    scope: SubmitScope<'_>,
+) -> Result<i64> {
+    scope.ensure_grantable()?;
+    let now = sakka_content::dates::now_seconds();
+    let mut tx = crate::begin_write(pool).await?;
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
+        "INSERT INTO baitai_api_keys
+            (key_hash, role, label, created_at, owner_user_id, space_scope, instance_media)
+         VALUES ($1, 'submit', $2, $3, $4, $5, $6) RETURNING id",
+    ))
+    .bind(key_hash)
+    .bind(label)
+    .bind(now)
+    .bind(scope.owner_user_id)
+    .bind(scope.space_scope.as_str())
+    .bind(scope.instance_media)
+    .fetch_one(&mut **tx)
+    .await?;
+    insert_spaces(&mut tx, id, scope.spaces).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn insert_spaces(tx: &mut crate::WriteTransaction, id: i64, spaces: &[String]) -> Result<()> {
+    for space in spaces {
+        sqlx::query(crate::sq(
+            "INSERT INTO baitai_api_key_spaces (key_id, space) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        ))
+        .bind(id)
+        .bind(space)
+        .execute(&mut ***tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// What [`set_scope`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SetScope {
+    Updated,
+    NotFound,
+    WorkerKey,
+    Revoked,
+}
+
+/// Replace submit key `id`'s owner and whole scope in one write transaction.
+/// Worker keys, revoked keys and unknown ids are left unchanged, and so is
+/// every key when `scope` reaches nothing.
+pub async fn set_scope(pool: &Pool, id: i64, scope: SubmitScope<'_>) -> Result<SetScope> {
+    scope.ensure_grantable()?;
+    let mut tx = crate::begin_write(pool).await?;
+    let key = sqlx::query_as::<_, (String, bool)>(crate::sq(
+        "SELECT role, revoked FROM baitai_api_keys WHERE id = $1",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let outcome = match key {
+        None => return Ok(SetScope::NotFound),
+        Some((role, _)) if role != "submit" => return Ok(SetScope::WorkerKey),
+        Some((_, true)) => return Ok(SetScope::Revoked),
+        Some(_) => SetScope::Updated,
+    };
+    sqlx::query(crate::sq(
+        "UPDATE baitai_api_keys SET owner_user_id = $1, space_scope = $2, instance_media = $3
+         WHERE id = $4",
+    ))
+    .bind(scope.owner_user_id)
+    .bind(scope.space_scope.as_str())
+    .bind(scope.instance_media)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(crate::sq(
+        "DELETE FROM baitai_api_key_spaces WHERE key_id = $1",
+    ))
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    insert_spaces(&mut tx, id, scope.spaces).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// A key as `sakka baitai-key list` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyListing {
+    pub id: i64,
+    pub role: String,
+    pub label: String,
+    pub revoked: bool,
+    /// The owner's username; `None` when the key has no owner.
+    pub owner: Option<String>,
+    pub space_scope: SpaceScope,
+    /// Listed spaces in name order.
+    pub spaces: Vec<String>,
+    pub instance_media: bool,
+}
+
+/// Every key, revoked ones included, in id order.
+pub async fn list(pool: &Pool) -> Result<Vec<KeyListing>> {
+    let rows =
+        sqlx::query_as::<_, (i64, String, String, bool, Option<String>, String, bool)>(crate::sq(
+            "SELECT k.id, k.role, k.label, k.revoked, u.username, k.space_scope, k.instance_media
+               FROM baitai_api_keys k LEFT JOIN users u ON u.id = k.owner_user_id
+              ORDER BY k.id",
+        ))
+        .fetch_all(pool)
+        .await?;
+    let spaces = sqlx::query_as::<_, (i64, String)>(crate::sq(
+        "SELECT key_id, space FROM baitai_api_key_spaces ORDER BY key_id, space",
+    ))
+    .fetch_all(pool)
+    .await?;
+    let mut by_key: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+    for (key, space) in spaces {
+        by_key.entry(key).or_default().push(space);
+    }
+    rows.into_iter()
+        .map(
+            |(id, role, label, revoked, owner, space_scope, instance_media)| {
+                let space_scope = SpaceScope::parse(&space_scope).ok_or_else(|| {
+                    anyhow::anyhow!("key {id} has unknown space scope '{space_scope}'")
+                })?;
+                Ok(KeyListing {
+                    spaces: by_key.remove(&id).unwrap_or_default(),
+                    id,
+                    role,
+                    label,
+                    revoked,
+                    owner,
+                    space_scope,
+                    instance_media,
+                })
+            },
+        )
+        .collect()
+}
+
+/// Insert a key with no owner or scope. `key_hash` must be `hex(sha256(raw))`;
+/// raw keys are never stored. A submit key created this way is refused until
+/// [`set_scope`] gives it an owner and scope. Returns the new id.
 pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Result<i64> {
     let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
@@ -182,58 +311,53 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn submit_writer_requires_the_current_submit_key() {
+    async fn submit_key_needs_a_scope_and_records_it() {
         let pool = test_database().await;
-        let submit_id = create(&pool, "submit-hash", "submit", "submitter")
+        let owner = crate::users::create(&pool, "key-owner", "hash", crate::users::Role::User)
             .await
             .unwrap();
-        let worker_id = create(&pool, "worker-hash", "worker", "worker")
-            .await
-            .unwrap();
-        assert!(matches!(
-            begin_submit_write(&pool, submit_id, "wrong-hash")
-                .await
-                .unwrap(),
-            BeginSubmitWrite::Revoked
-        ));
-        assert!(matches!(
-            begin_submit_write(&pool, worker_id, "worker-hash")
-                .await
-                .unwrap(),
-            BeginSubmitWrite::Revoked
-        ));
-
-        let BeginSubmitWrite::Granted(mut writer) =
-            begin_submit_write(&pool, submit_id, "submit-hash")
-                .await
-                .unwrap()
-        else {
-            panic!("current submit key was rejected");
-        };
-        let job_id = writer
-            .enqueue_job("synthetic.png", None, "local", "avif", 80, None, None, None)
-            .await
-            .unwrap();
-        writer.commit().await.unwrap();
+        let none: [String; 0] = [];
         assert!(
-            crate::baitai_jobs::get(&pool, job_id)
-                .await
-                .unwrap()
-                .is_some()
+            create_submit(
+                &pool,
+                "unscoped",
+                "k",
+                SubmitScope {
+                    owner_user_id: owner,
+                    spaces: &none,
+                    space_scope: SpaceScope::Listed,
+                    instance_media: false,
+                },
+            )
+            .await
+            .is_err()
         );
-
-        sqlx::query(crate::sq(
-            "UPDATE baitai_api_keys SET revoked=TRUE WHERE id=$1",
-        ))
-        .bind(submit_id)
-        .execute(&pool)
+        let spaces = ["news".to_string()];
+        let id = create_submit(
+            &pool,
+            "scoped",
+            "k",
+            SubmitScope {
+                owner_user_id: owner,
+                spaces: &spaces,
+                space_scope: SpaceScope::Listed,
+                instance_media: false,
+            },
+        )
         .await
         .unwrap();
-        assert!(matches!(
-            begin_submit_write(&pool, submit_id, "submit-hash")
-                .await
-                .unwrap(),
-            BeginSubmitWrite::Revoked
-        ));
+        let key = find_by_hash(&pool, "scoped").await.unwrap().unwrap();
+        assert_eq!(
+            (key.id, key.owner_user_id, key.instance_media),
+            (id, Some(owner), false)
+        );
+        let listed: Vec<String> = sqlx::query_scalar(crate::sq(
+            "SELECT space FROM baitai_api_key_spaces WHERE key_id = $1",
+        ))
+        .bind(id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(listed, ["news"]);
     }
 }

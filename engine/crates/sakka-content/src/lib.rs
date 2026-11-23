@@ -3,6 +3,7 @@ pub mod config;
 pub mod content;
 pub mod css_addon;
 pub mod css_slots;
+pub mod media_scope;
 pub mod navigation;
 pub mod page_document;
 pub mod publication_date;

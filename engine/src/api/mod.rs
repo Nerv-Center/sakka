@@ -64,6 +64,8 @@ pub mod git_handler;
 pub mod git_remotes_handler;
 pub mod home_sections;
 pub mod honeypot_handler;
+#[cfg(feature = "serve")]
+pub(crate) mod hub_jobs;
 pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;
@@ -245,6 +247,8 @@ mod cookie_tossing_tests;
 mod csrf_http_tests;
 #[cfg(test)]
 mod editor_read_auth_tests;
+#[cfg(test)]
+mod job_authority_attacks;
 #[cfg(test)]
 mod password_revocation_tests;
 #[cfg(test)]

@@ -214,17 +214,12 @@ pub async fn upload(
         )
         .await;
 
-        // Attribute enqueued jobs to the uploader (id 0 = no real user → NULL,
-        // never quota-limited) and check the per-user in-flight cap once for this
-        // upload. When over quota we skip enqueueing encode jobs below; the
-        // upload already succeeded and the original always serves.
-        let creator = Some(auth_user.id).filter(|&id| id != 0);
-        let over_quota = match creator {
-            Some(uid) => sakka_db::baitai_jobs::count_pending_for_user(&state.pool, uid)
-                .await
-                .map(|n| n >= MAX_PENDING_JOBS_PER_USER)
-                .unwrap_or(false),
-            None => false,
+        // Follow-up encodes act under the uploader's authority, rechecked when
+        // they are queued and whenever they act. The global token has no
+        // account, so its uploads queue as system work.
+        let authority = match auth_user.id {
+            0 => sakka_db::baitai_jobs::JobAuthority::System,
+            id => sakka_db::baitai_jobs::JobAuthority::Uploader(id),
         };
 
         let mut followup = followup::Options::default();
@@ -242,40 +237,20 @@ pub async fn upload(
                 });
             }
 
-            let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
-            let image_jobs = jobs_to_enqueue(&full_config);
-            if over_quota {
-                if !image_jobs.is_empty() {
-                    eprintln!(
-                        "baitai: skipping {} image encode job(s) for '{scoped_name}': \
-                         user {} at pending-job quota ({MAX_PENDING_JOBS_PER_USER})",
-                        image_jobs.len(),
-                        auth_user.id
-                    );
-                }
-            } else {
-                for (kind, quality) in image_jobs {
-                    let Some(jk) = baitai_types::JobKind::parse(kind) else {
-                        continue;
-                    };
-                    match crate::api::baitai_submit::submit(
-                        &state,
-                        &media_row,
-                        space.as_deref(),
-                        jk,
-                        quality,
-                        None,
-                        creator,
-                        None, // created_by_key: uploads are user-attributed, not key-attributed
-                    )
-                    .await
-                    {
-                        Ok(job_id) => {
-                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
-                        }
-                        Err(e) => eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}"),
-                    }
-                }
+            for (kind, quality) in jobs_to_enqueue(&full_config) {
+                let Some(jk) = baitai_types::JobKind::parse(kind) else {
+                    continue;
+                };
+                queue_followup(
+                    &state,
+                    &media_row,
+                    authority,
+                    presenting_hash.as_deref(),
+                    jk,
+                    quality,
+                    None,
+                )
+                .await;
             }
         }
 
@@ -291,33 +266,17 @@ pub async fn upload(
             // the worker has a stable spec even if settings change mid-flight.
             let v = load_video_params(&state.pool).await;
             if v.normalize || v.optimize || v.av1 {
-                if over_quota {
-                    eprintln!(
-                        "baitai: skipping video encode job for '{scoped_name}': \
-                         user {} at pending-job quota ({MAX_PENDING_JOBS_PER_USER})",
-                        auth_user.id
-                    );
-                } else {
-                    let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
-                    let params = serde_json::to_string(&v).ok();
-                    match crate::api::baitai_submit::submit(
-                        &state,
-                        &media_row,
-                        space.as_deref(),
-                        baitai_types::JobKind::Video,
-                        0,
-                        params.as_deref(),
-                        creator,
-                        None, // created_by_key: uploads are user-attributed, not key-attributed
-                    )
-                    .await
-                    {
-                        Ok(job_id) => {
-                            crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
-                        }
-                        Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
-                    }
-                }
+                let params = serde_json::to_string(&v).ok();
+                queue_followup(
+                    &state,
+                    &media_row,
+                    authority,
+                    presenting_hash.as_deref(),
+                    baitai_types::JobKind::Video,
+                    0,
+                    params.as_deref(),
+                )
+                .await;
             }
         }
 
@@ -334,4 +293,42 @@ pub async fn upload(
     }
 
     Ok(Json(uploaded))
+}
+
+/// Queue one follow-up encode of an upload. The upload already succeeded and
+/// the original always serves, so a refused encode is logged, not returned.
+async fn queue_followup(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
+    authority: sakka_db::baitai_jobs::JobAuthority,
+    presented: Option<&str>,
+    kind: baitai_types::JobKind,
+    quality: i64,
+    params_json: Option<&str>,
+) {
+    use sakka_db::baitai_jobs::Admit;
+    let request = crate::api::baitai_submit::JobRequest {
+        authority,
+        presented,
+        kind,
+        quality,
+        params_json,
+        retry_of: None,
+    };
+    let name = &media_row.filename;
+    match crate::api::baitai_submit::submit(state, media_row, request).await {
+        Ok(Admit::Admitted(job_id)) => {
+            crate::api::baitai_admin_handler::emit(state, job_id, "pending", 0);
+        }
+        Ok(Admit::OverQuota) => eprintln!(
+            "baitai: skipping {} encode job for '{name}': uploader at pending-job quota ({})",
+            kind.as_str(),
+            sakka_db::baitai_jobs::UPLOADER_IN_FLIGHT_LIMIT
+        ),
+        Ok(refused) => eprintln!(
+            "baitai: {} encode job for '{name}' refused: {refused:?}",
+            kind.as_str()
+        ),
+        Err(e) => eprintln!("enqueue {} job for '{name}' failed: {e}", kind.as_str()),
+    }
 }

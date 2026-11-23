@@ -7,6 +7,8 @@
     reason = "test fixtures; a failed setup should fail the test"
 )]
 
+pub mod baitai_jobs;
+
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
     {
