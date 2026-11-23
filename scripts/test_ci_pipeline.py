@@ -109,9 +109,21 @@ class ReleaseOrderTests(unittest.TestCase):
         audit = self.steps['audit-deps']['commands']
         # The tool's own lockfile audit also runs when cargo-vet was downloaded.
         self.assertLess(audit.index('python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet'),
-                        audit.index('sh scripts/cargo-vet/audit.sh'))
+                        audit.index('sh scripts/cargo-vet/audit.sh --db "$ADVISORY_DB" --no-fetch'))
         self.assertIn('python3 scripts/_prebuilt.py publish dist/tinymist-sakka.json target/tools/bin/*.json',
                       self.steps['publish-prebuilt']['commands'])
+
+    def test_audits_share_one_retried_advisory_fetch(self):
+        audit = self.steps['audit-deps']['commands']
+        fetch = 'ADVISORY_DB=$(sh scripts/fetch-advisory-db.sh)'
+        checks = ['sh scripts/cargo-vet/audit.sh --db "$ADVISORY_DB" --no-fetch', 'cargo deny --offline check',
+                  'cargo audit --db "$ADVISORY_DB" --no-fetch']
+        self.assertEqual(1, audit.count(fetch))
+        self.assertLess(audit.index('python3 scripts/_prebuilt.py install cargo-deny target/tools/bin/cargo-deny'), audit.index(fetch))
+        for check in checks:
+            self.assertLess(audit.index(fetch), audit.index(check))
+        self.assertEqual([], [command for command in audit if command.startswith(('cargo deny', 'cargo audit', 'sh scripts/cargo-vet/audit.sh'))
+                              and command not in checks])
 
     def test_push_starts_its_checks_together(self):
         self.assertEqual([{'build-editor-syntax', 'build-post-file'}, {'check-format', 'audit-deps', 'test-engine', 'test-engine-postgres', 'test-web'},

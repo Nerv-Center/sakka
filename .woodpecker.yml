@@ -163,9 +163,11 @@ steps:
       - python3 scripts/_prebuilt.py install cargo-deny target/tools/bin/cargo-deny
       - python3 scripts/_prebuilt.py install cargo-audit target/tools/bin/cargo-audit
       - python3 scripts/_prebuilt.py install cargo-vet target/tools/bin/cargo-vet
-      - sh scripts/cargo-vet/audit.sh
-      - cargo deny check
-      - cargo audit
+      # One fetch of the advisory database, retried, for all three audits.
+      - ADVISORY_DB=$(sh scripts/fetch-advisory-db.sh)
+      - sh scripts/cargo-vet/audit.sh --db "$ADVISORY_DB" --no-fetch
+      - cargo deny --offline check
+      - cargo audit --db "$ADVISORY_DB" --no-fetch
       - cargo vet --locked
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
