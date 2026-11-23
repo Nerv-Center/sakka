@@ -623,7 +623,6 @@ pub(super) fn all() -> Vec<Fixture> {
         firewall_blocklist_add(),
         firewall_blocklist_remove(),
         firewall_move_to_allow(),
-        canary_verify(),
         remix_create(),
         remix_update(),
         remix_delete(),
@@ -633,6 +632,7 @@ pub(super) fn all() -> Vec<Fixture> {
 pub(super) fn no_write_all() -> Vec<Fixture> {
     vec![
         media_download_zip(),
+        canary_verify(),
     ]
 }
 
@@ -667,8 +667,6 @@ refuses! {
     firewall_blocklist_add_refuses_after_revocation => firewall_blocklist_add,
     firewall_blocklist_remove_refuses_after_revocation => firewall_blocklist_remove,
     firewall_move_to_allow_refuses_after_revocation => firewall_move_to_allow,
-    #[ignore = "LANDED: the canary secret setting is created after every revocation kind at k=0"]
-    canary_verify_refuses_after_revocation => canary_verify,
     remix_create_refuses_after_revocation => remix_create,
     remix_update_refuses_after_revocation => remix_update,
     remix_delete_refuses_after_revocation => remix_delete,
@@ -676,4 +674,5 @@ refuses! {
 
 writes_nothing! {
     media_download_zip_makes_no_lasting_write => media_download_zip,
+    canary_verify_makes_no_lasting_write => canary_verify,
 }

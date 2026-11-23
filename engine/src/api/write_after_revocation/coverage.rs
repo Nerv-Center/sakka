@@ -152,6 +152,30 @@ pub(super) fn exemptions() -> Vec<Exemption> {
             NoLastingWrite,
             "holds the HTML in the short-lived in-memory preview store",
         ),
+        exempt(
+            Method::POST,
+            "/admin/crawlers/canary/verify",
+            NoLastingWrite,
+            "checks a canary against the stored secret without creating one",
+        ),
+        exempt(
+            Method::POST,
+            "/admin/pages/{slug}/preview",
+            NoLastingWrite,
+            "renders a draft page from published inputs",
+        ),
+        exempt(
+            Method::POST,
+            "/home-sections/preview",
+            NoLastingWrite,
+            "renders draft home sections from published inputs",
+        ),
+        exempt(
+            Method::POST,
+            "/home-sections/render",
+            NoLastingWrite,
+            "renders home sections from published inputs",
+        ),
     ]
 }
 

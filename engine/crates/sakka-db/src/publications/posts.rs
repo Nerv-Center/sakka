@@ -471,7 +471,7 @@ pub async fn list_published_inputs(
     override_input: Option<&PublishedPostInput>,
 ) -> Result<PublishedInputOverlay, DocumentError> {
     let mut tx = begin_write(pool).await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
+    crate::sidebars::hold_queue(&mut tx).await?;
     let mut overlay = PublishedInputOverlay::default();
     let locations:Vec<(String,String,String)>=sqlx::query_as("SELECT space,category,slug FROM post_document_heads UNION SELECT r.space,r.category,r.slug FROM post_document_heads h JOIN post_document_revisions r ON r.post_id=h.post_id AND r.revision=h.legacy_baseline_revision UNION SELECT space,category,slug FROM post_route_reservations").fetch_all(&mut **tx).await?;
     for (space, category, slug) in locations {

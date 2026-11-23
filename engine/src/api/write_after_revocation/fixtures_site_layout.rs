@@ -106,27 +106,23 @@ pub(super) fn all() -> Vec<Fixture> {
         addon_placement_put(),
         addon_placement_delete(),
         home_sections_put(),
-        home_sections_preview(),
-        home_sections_render(),
         portal_config_put(),
     ]
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![addon_preview()]
+    vec![addon_preview(), home_sections_preview(), home_sections_render()]
 }
 
 refuses! {
     addon_placement_put_refuses_after_revocation => addon_placement_put,
     addon_placement_delete_refuses_after_revocation => addon_placement_delete,
     home_sections_put_refuses_after_revocation => home_sections_put,
-    #[ignore = "LANDED: publication_queue_state is written after operator removal at k=3, with a session and with a token"]
-    home_sections_preview_refuses_after_revocation => home_sections_preview,
-    #[ignore = "LANDED: publication_queue_state is written after operator removal at k=3, with a session and with a token"]
-    home_sections_render_refuses_after_revocation => home_sections_render,
     portal_config_put_refuses_after_revocation => portal_config_put,
 }
 
 writes_nothing! {
     addon_preview_makes_no_lasting_write => addon_preview,
+    home_sections_preview_makes_no_lasting_write => home_sections_preview,
+    home_sections_render_makes_no_lasting_write => home_sections_render,
 }

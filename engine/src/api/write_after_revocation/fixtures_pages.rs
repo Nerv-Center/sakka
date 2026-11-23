@@ -1,6 +1,6 @@
 //! Fixtures for the operator page editors: sidebars and pages.
 
-use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses};
+use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses, writes_nothing};
 use super::world::{Actor, DEFAULT_THEME, PUBLIC_SPACE, World};
 use axum::http::Method;
 use serde_json::{Value, json};
@@ -258,14 +258,13 @@ pub(super) fn all() -> Vec<Fixture> {
         page_create(),
         page_save(),
         page_publish(),
-        page_preview(),
         page_update(),
         page_delete(),
     ]
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    Vec::new()
+    vec![page_preview()]
 }
 
 refuses! {
@@ -276,9 +275,10 @@ refuses! {
     page_create_refuses_after_revocation => page_create,
     page_save_refuses_after_revocation => page_save,
     page_publish_refuses_after_revocation => page_publish,
-    #[ignore = "LANDED: publication_queue_state is written after operator removal at k=3"]
-    page_preview_refuses_after_revocation => page_preview,
     page_update_refuses_after_revocation => page_update,
     page_delete_refuses_after_revocation => page_delete,
 }
 
+writes_nothing! {
+    page_preview_makes_no_lasting_write => page_preview,
+}
