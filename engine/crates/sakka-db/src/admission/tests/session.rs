@@ -372,9 +372,8 @@ async fn failed_session_insert_rolls_back_totp_claim() {
     );
     #[cfg(feature = "postgres")]
     let (fail, restore) = (
-        "CREATE RULE refuse_sessions AS ON INSERT TO sessions DO INSTEAD
-         SELECT CAST('synthetic insert failure' AS INTEGER)",
-        "DROP RULE refuse_sessions ON sessions",
+        "ALTER TABLE sessions ADD CONSTRAINT refuse_sessions CHECK (false) NOT VALID",
+        "ALTER TABLE sessions DROP CONSTRAINT refuse_sessions",
     );
     sqlx::query(fail).execute(&pool).await.unwrap();
     assert!(
