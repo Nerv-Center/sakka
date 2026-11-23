@@ -246,7 +246,8 @@ class ReleaseOrderTests(unittest.TestCase):
         command = self.config['services']['postgres']['entrypoint']
         self.assertEqual(['docker-entrypoint.sh', 'postgres'], command[:2])
         settings = dict(setting.split('=', 1) for flag, setting in zip(command[2::2], command[3::2]) if flag == '-c')
-        self.assertEqual({'fsync': 'off', 'synchronous_commit': 'off', 'full_page_writes': 'off'}, settings)
+        self.assertEqual({'fsync': 'off', 'synchronous_commit': 'off', 'full_page_writes': 'off',
+                          'dynamic_shared_memory_type': 'mmap'}, settings)
         self.assertEqual(len(command), 2 + 2 * len(settings))
 
 
