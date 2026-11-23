@@ -22,12 +22,10 @@ fixtures! {
         |s| format!("/spaces/{s}/{CATEGORY}/posts"),
         |space| Some(item(Kind::Published, space)),
     );
-    #[ignore = "LEAKED: /spaces/{space}/{category}/posts/{slug} every attacker draft, scheduled and private post existence"]
     post_get: "/spaces/{space}/{category}/posts/{slug}" => |_| per_post(
         |s, slug| format!("/spaces/{s}/{CATEGORY}/posts/{slug}"),
         true,
     );
-    #[ignore = "LEAKED: /spaces/{space}/{category}/posts/{slug}/contributors every attacker private post existence"]
     post_contributors: "/spaces/{space}/{category}/posts/{slug}/contributors" => |_| per_post(
         |s, slug| format!("/spaces/{s}/{CATEGORY}/posts/{slug}/contributors"),
         false,

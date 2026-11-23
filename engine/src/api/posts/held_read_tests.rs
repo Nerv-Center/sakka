@@ -34,7 +34,7 @@ async fn single_post_reads_its_source_off_the_runtime_thread() {
         "general".to_string(),
         "held".to_string(),
     ));
-    let request = get_one(
+    let request = read_one(
         State(state),
         path,
         HeaderMap::new(),

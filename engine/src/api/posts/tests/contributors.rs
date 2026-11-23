@@ -251,7 +251,7 @@ async fn post_info_includes_last_editor_after_edit() {
     // The post is a draft by default; inject a session so `get_one`
     // recognises the caller as the author.
     let headers = bearer_headers_for(&state, &auth_user, "le1-session-token").await;
-    let res = get_one(
+    let res = read_one(
         State(state.clone()),
         Path(("docs".into(), "general".into(), "le-post".into())),
         headers,
@@ -311,7 +311,7 @@ async fn post_info_last_editor_is_null_when_only_editor_opted_out() {
     .expect("create should succeed");
 
     let headers = bearer_headers_for(&state, &auth_user, "le2-session-token").await;
-    let res = get_one(
+    let res = read_one(
         State(state.clone()),
         Path(("docs".into(), "general".into(), "le2-post".into())),
         headers,
@@ -383,7 +383,7 @@ async fn post_info_last_editor_picks_git_only_when_top_is_opted_out() {
     };
     let _ = auth_user; // silence unused warning — get_one reads the public post anonymously.
     let headers = axum::http::HeaderMap::new();
-    let res = get_one(
+    let res = read_one(
         State(state.clone()),
         Path(("docs".into(), "general".into(), "le3".into())),
         headers,

@@ -7,7 +7,8 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::access::{
-    PostMeta, can_read_post, discoverable_post_keys_in_space, require_space_read,
+    PostFacts, VisiblePost, access_to, discoverable_post_keys_in_space, post_hidden,
+    require_space_read,
 };
 use crate::api::auth::{self, AuthUser};
 use crate::api::pagination::clamp_page;
@@ -293,123 +294,75 @@ async fn populate_last_editor(
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    post: VisiblePost,
+) -> Result<Json<PostFull>, ApiError> {
+    let mut info = post_info(slug.clone(), post.frontmatter());
+    info.modified = match post.source() {
+        PostSource::Published => None,
+        PostSource::File(path) => read_post_mtime(path),
+    };
+    populate_last_editor(&state, &space, &category, &slug, &mut info).await;
+    Ok(Json(PostFull {
+        info,
+        body: post.into_body(),
+    }))
+}
+
+/// [`get_one`] with its post resolved the way the extractor resolves it.
+#[cfg(test)]
+pub(crate) async fn read_one(
+    State(state): State<Arc<AppState>>,
+    Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
     Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<PostFull>, ApiError> {
-    validate_slug(&space)?;
-    validate_slug(&category)?;
-    validate_slug(&slug)?;
+    let user = try_extract_auth(&state, &headers).await;
+    let post = VisiblePost::resolve(
+        &state,
+        user.as_ref(),
+        &space,
+        &category,
+        &slug,
+        query.token.as_deref(),
+    )
+    .await?;
+    get_one(State(state), Path((space, category, slug)), post).await
+}
 
-    // Optional auth — present for logged-in callers, None for anonymous.
-    let auth_user = try_extract_auth(&state, &headers).await;
+/// Where the reader takes a post's source from.
+pub(crate) enum PostSource {
+    /// The frozen copy a managed publication made public.
+    Published,
+    /// The source file under `content/`.
+    File(std::path::PathBuf),
+}
 
-    // Space visibility gate first (404 for private+unprivileged, per model).
-    require_space_read(&state, auth_user.as_ref(), &space).await?;
-
-    let path = state
-        .project_dir
-        .join("content")
-        .join(&space)
-        .join(&category)
-        .join(format!("{}.typ", slug));
-
-    let frozen = managed::overlay(&state, &space, &category, Some(&slug)).await?;
-    let raw = match managed::public_source(&frozen, &space, &category, &slug) {
-        Some(Some(raw)) => raw,
-        Some(None) => return Err(ApiError::not_found("Post not found")),
-        None => tokio::fs::read_to_string(&path).await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ApiError::not_found("Post not found")
-            } else {
-                e.into()
-            }
-        })?,
-    };
-    let (fm, body) = parse_frontmatter(&raw)?;
-
-    // Post-level access gate — two independent rules:
-    //
-    // 1. Draft posts (`fm.draft = true`):
-    //    Author-only by default (or post_shares recipient). Admin role does NOT bypass.
-    //    The old admin/editor bypass in `check_private_access` violated the locked model
-    //    ("even system admins cannot see other users' drafts") and has been removed.
-    //
-    // 2. Published posts that are not public or unlisted (`draft = false`):
-    //    Checked via the existing post_access bitfield OR a share token.
-    //    This is the pre-existing published-post gating system (separate from draft sharing).
-
-    // --- Gate 1: Draft check (author-only, no role bypass) ---
-    if fm.draft || sakka_content::content::graph::is_future_publish_at(&fm) {
-        let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug)
-            .await
-            .ok()
-            .flatten();
-
-        if !fm.draft && auth_user.as_ref().map(|u| u.id) != author_id {
-            return Err(ApiError::not_found(format!(
-                "Post not found: {}/{}/{}",
-                space, category, slug
-            )));
-        }
-
-        let meta = PostMeta {
-            space_slug: &space,
-            category_slug: &category,
-            slug: &slug,
-            author_id,
-            visibility: fm.visibility,
-            draft: true,
-        };
-
-        if !can_read_post(&state, auth_user.as_ref(), &meta).await? {
-            return Err(ApiError::not_found(format!(
-                "Post not found: {}/{}/{}",
-                space, category, slug
-            )));
-        }
-    }
-    // --- Gate 2: Published private post (bitfield + share token) ---
-    else if !fm.visibility.is_readable_without_grant() {
-        // Try share token first.
-        let share_handled = if let Some(token) = query.token.as_deref() {
-            let post_path = format!("{}/{}/{}", space, category, slug);
-            check_share_token(&state, token, &post_path, &space, &category, &slug).await
-        } else {
-            None
-        };
-
-        match share_handled {
-            Some(Ok(())) => {}             // valid token — allow
-            Some(Err(e)) => return Err(e), // invalid token — reject
-            None => {
-                // No share token: check bitfield (the published-private sharing mechanism).
-                // Admin/editor role bypass is intentionally NOT present here — per the model,
-                // even admins must have an explicit access grant.
-                let mut allowed = false;
-                if let Some(ref u) = auth_user
-                    && let Some(bit_idx) =
-                        sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
-                            .await?
-                {
-                    allowed = sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                }
-                if !allowed {
-                    return Err(ApiError::forbidden(
-                        "This post requires access — sign in or use a share link",
-                    ));
-                }
+/// The source the reader serves for `space/category/slug`, or `None` when
+/// there is none: no file, or a managed post whose publication withdrew it.
+pub(crate) async fn read_public_source(
+    state: &AppState,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<(String, PostSource)>, ApiError> {
+    let frozen = managed::overlay(state, space, category, Some(slug)).await?;
+    match managed::public_source(&frozen, space, category, slug) {
+        Some(Some(raw)) => Ok(Some((raw, PostSource::Published))),
+        Some(None) => Ok(None),
+        None => {
+            let path = state
+                .project_dir
+                .join("content")
+                .join(space)
+                .join(category)
+                .join(format!("{slug}.typ"));
+            match tokio::fs::read_to_string(&path).await {
+                Ok(raw) => Ok(Some((raw, PostSource::File(path)))),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error.into()),
             }
         }
     }
-
-    let mut info = post_info(slug.clone(), &fm);
-    info.modified = if managed::public_source(&frozen, &space, &category, &slug).is_some() {
-        None
-    } else {
-        read_post_mtime(&path)
-    };
-    populate_last_editor(&state, &space, &category, &slug, &mut info).await;
-    Ok(Json(PostFull { info, body }))
 }
 
 /// Attempt to extract an `AuthUser` from the request headers without
@@ -467,61 +420,6 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
     }
 
     None
-}
-
-/// Validate a share token for anonymous access to a private/visibility=private post.
-///
-/// Returns `Some(Ok(()))` when the token is valid and matches the post.
-/// Returns `Some(Err(_))` when the token is present but invalid/revoked.
-/// Returns `None` when no token was supplied (caller should fall back to auth checks).
-///
-/// Note: The old `check_private_access` function contained an admin/editor/moderator
-/// bypass that violated the locked RBAC model ("even system admins cannot see other
-/// users' drafts"). That bypass has been removed. Draft and private-post access is
-/// now enforced exclusively via `can_read_post` (author-id check + post_shares).
-pub(super) async fn check_share_token(
-    state: &AppState,
-    share_token: &str,
-    post_path: &str,
-    space: &str,
-    category: &str,
-    slug: &str,
-) -> Option<Result<(), ApiError>> {
-    let now = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-        Ok(elapsed) => elapsed.as_secs(),
-        Err(error) => {
-            return Some(Err(ApiError::internal_logged(
-                "System clock is set before 1970",
-                error,
-            )));
-        }
-    };
-
-    let secret = state.share_secret.as_bytes();
-
-    match sakka_auth::share_token::validate_share_token(secret, share_token, now) {
-        Ok(payload) => {
-            if payload.post_path != post_path {
-                return Some(Err(ApiError::forbidden(
-                    "Share token is for a different post",
-                )));
-            }
-            // Verify nonce matches (revocation check)
-            let current_nonce =
-                match sakka_db::post_access::get_share_nonce(&state.pool, space, category, slug)
-                    .await
-                    .map_err(ApiError::from)
-                {
-                    Ok(n) => n.unwrap_or_default(),
-                    Err(e) => return Some(Err(e)),
-                };
-            if payload.nonce != current_nonce {
-                return Some(Err(ApiError::forbidden("Share link has been revoked")));
-            }
-            Some(Ok(()))
-        }
-        Err(_) => Some(Err(ApiError::forbidden("Invalid or expired share token"))),
-    }
 }
 
 /// Response item for the backlinks endpoint.
@@ -602,11 +500,7 @@ pub async fn list_backlinks(
     // Resolve the post within the space.
     let content_id = graph
         .find_by_slug_in_space(space_id, &post_slug)
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "Post '{post_slug}' not found in space '{space_slug}'"
-            ))
-        })?;
+        .ok_or_else(post_hidden)?;
 
     let (_, target_category) = graph.parent_category(content_id);
     let target = graph.content(content_id);
@@ -617,17 +511,21 @@ pub async fn list_backlinks(
         &post_slug,
     )
     .await?;
-    let target_meta = PostMeta {
-        space_slug: &space_slug,
-        category_slug: &target_category.slug,
+    let target_facts = PostFacts {
+        space: &space_slug,
+        category: &target_category.slug,
         slug: &post_slug,
         author_id,
         visibility: target.frontmatter.visibility,
-        draft: target.frontmatter.draft
-            || sakka_content::content::graph::is_future_publish_at(&target.frontmatter),
+        draft: target.frontmatter.draft,
+        scheduled: !target.frontmatter.draft
+            && sakka_content::content::graph::is_future_publish_at(&target.frontmatter),
     };
-    if !can_read_post(&state, Some(&auth_user), &target_meta).await? {
-        return Err(ApiError::not_found("Post not found"));
+    if access_to(&state, Some(&auth_user), &target_facts, None)
+        .await?
+        .is_none()
+    {
+        return Err(post_hidden());
     }
 
     // Collect backlinks.

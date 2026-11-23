@@ -14,15 +14,14 @@
 
 use axum::{
     Json,
-    extract::{Path, Query, State},
-    http::HeaderMap,
+    extract::{Path, State},
 };
 use serde::Serialize;
 use std::sync::Arc;
 
-use super::{ApiError, validate_slug};
-use crate::api::access::{PostMeta, can_read_post, require_space_read};
-use crate::api::posts::{Contributor, PostAccessQuery, try_extract_auth};
+use super::ApiError;
+use crate::api::access::VisiblePost;
+use crate::api::posts::Contributor;
 use crate::serve::AppState;
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -34,93 +33,9 @@ pub struct ContributorsResponse {
 pub async fn list_for_post(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
-    headers: HeaderMap,
-    Query(query): Query<PostAccessQuery>,
+    // The same read rule as the post itself, share links included.
+    _post: VisiblePost,
 ) -> Result<Json<ContributorsResponse>, ApiError> {
-    validate_slug(&space)?;
-    validate_slug(&category)?;
-    validate_slug(&slug)?;
-
-    // Optional auth — anonymous callers can read public posts' contributors.
-    let auth_user = try_extract_auth(&state, &headers).await;
-
-    // Space visibility gate (404 for private+unprivileged, mirrors get_one).
-    require_space_read(&state, auth_user.as_ref(), &space).await?;
-
-    let path = state
-        .project_dir
-        .join("content")
-        .join(&space)
-        .join(&category)
-        .join(format!("{}.typ", slug));
-
-    let raw =
-        tokio::task::spawn_blocking(move || path.exists().then(|| std::fs::read_to_string(&path)))
-            .await?
-            .ok_or_else(|| {
-                ApiError::not_found(format!("Post not found: {}/{}/{}", space, category, slug))
-            })??;
-    let (fm, _body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
-
-    // Post-level RBAC: same draft + private-post bitfield gate as `get_one`.
-    if fm.draft || sakka_content::content::graph::is_future_publish_at(&fm) {
-        // Draft: author-only (no admin bypass — matches model).
-        let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug)
-            .await
-            .ok()
-            .flatten();
-        if !fm.draft && auth_user.as_ref().map(|u| u.id) != author_id {
-            return Err(ApiError::not_found(format!(
-                "Post not found: {}/{}/{}",
-                space, category, slug
-            )));
-        }
-        let meta = PostMeta {
-            space_slug: &space,
-            category_slug: &category,
-            slug: &slug,
-            author_id,
-            visibility: fm.visibility,
-            draft: true,
-        };
-        if !can_read_post(&state, auth_user.as_ref(), &meta).await? {
-            return Err(ApiError::not_found(format!(
-                "Post not found: {}/{}/{}",
-                space, category, slug
-            )));
-        }
-    } else if !fm.visibility.is_readable_without_grant() {
-        // Try share token first (matches get_one's flow).
-        let share_handled = if let Some(token) = query.token.as_deref() {
-            let post_path = format!("{}/{}/{}", space, category, slug);
-            super::posts::check_share_token(&state, token, &post_path, &space, &category, &slug)
-                .await
-        } else {
-            None
-        };
-
-        match share_handled {
-            Some(Ok(())) => {} // valid token — allow
-            Some(Err(e)) => return Err(e),
-            None => {
-                // No share token: check the published-post bitfield.
-                let mut allowed = false;
-                if let Some(ref u) = auth_user
-                    && let Some(bit_idx) =
-                        sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
-                            .await?
-                {
-                    allowed = sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await?;
-                }
-                if !allowed {
-                    return Err(ApiError::forbidden(
-                        "This post requires access — sign in or use a share link",
-                    ));
-                }
-            }
-        }
-    }
-
     // Fetch all contributor rows.
     let rows = sakka_db::post_contributors::list_for_post(&state.pool, &space, &category, &slug)
         .await
@@ -155,9 +70,31 @@ pub async fn list_for_post(
     }))
 }
 
+/// The handler with its post resolved the way the extractor resolves it.
+#[cfg(test)]
+pub(crate) async fn list_with(
+    state: Arc<AppState>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+    headers: axum::http::HeaderMap,
+    query: crate::api::posts::PostAccessQuery,
+) -> Result<Json<ContributorsResponse>, ApiError> {
+    let user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let post = VisiblePost::resolve(
+        &state,
+        user.as_ref(),
+        &space,
+        &category,
+        &slug,
+        query.token.as_deref(),
+    )
+    .await?;
+    list_for_post(State(state), Path((space, category, slug)), post).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::posts::PostAccessQuery;
     use crate::api::posts::tests::{
         create_post_in_db, create_post_on_disk, create_public_space_in_db, make_state,
     };
@@ -176,11 +113,11 @@ mod tests {
             "general".to_string(),
             "held".to_string(),
         ));
-        let request = list_for_post(
-            State(state),
+        let request = list_with(
+            state,
             path,
-            HeaderMap::new(),
-            Query(PostAccessQuery::default()),
+            axum::http::HeaderMap::new(),
+            PostAccessQuery::default(),
         );
         let response = crate::test_fifo::assert_reads_off_runtime(
             &tmp.path()
@@ -231,11 +168,11 @@ mod tests {
 
         // anon viewer (no headers) is fine for a public post in a public space
         let headers = axum::http::HeaderMap::new();
-        let res = list_for_post(
-            State(state.clone()),
+        let res = list_with(
+            state.clone(),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
-            Query(PostAccessQuery::default()),
+            PostAccessQuery::default(),
         )
         .await
         .expect("public-post contributors should succeed for anonymous viewer");
@@ -284,11 +221,11 @@ mod tests {
         .unwrap();
 
         let headers = axum::http::HeaderMap::new();
-        let res = list_for_post(
-            State(state.clone()),
+        let res = list_with(
+            state.clone(),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
-            Query(PostAccessQuery::default()),
+            PostAccessQuery::default(),
         )
         .await
         .expect("call should succeed");
@@ -335,11 +272,11 @@ mod tests {
         .unwrap();
 
         let headers = axum::http::HeaderMap::new();
-        let res = list_for_post(
-            State(state.clone()),
+        let res = list_with(
+            state.clone(),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
-            Query(PostAccessQuery::default()),
+            PostAccessQuery::default(),
         )
         .await
         .expect("call should succeed");
@@ -392,11 +329,11 @@ mod tests {
 
         // Anonymous viewer (no headers) should get 404 on a draft.
         let headers = axum::http::HeaderMap::new();
-        let err = list_for_post(
-            State(state.clone()),
+        let err = list_with(
+            state.clone(),
             Path(("docs".into(), "general".into(), "draft-p".into())),
             headers,
-            Query(PostAccessQuery::default()),
+            PostAccessQuery::default(),
         )
         .await
         .unwrap_err();
@@ -463,11 +400,11 @@ mod tests {
         );
 
         // Share-link recipient is anonymous (no auth headers).
-        let res = list_for_post(
-            State(state.clone()),
+        let res = list_with(
+            state.clone(),
             Path(("docs".into(), "general".into(), "priv".into())),
             axum::http::HeaderMap::new(),
-            Query(PostAccessQuery { token: Some(token) }),
+            PostAccessQuery { token: Some(token) },
         )
         .await
         .expect("share-token recipient should see contributors");
@@ -477,7 +414,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn private_post_403s_without_token_or_grant() {
+    async fn private_post_404s_without_token_or_grant() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         create_public_space_in_db(&state.pool, "docs").await;
@@ -515,15 +452,16 @@ mod tests {
         .await
         .unwrap();
 
-        // Anonymous viewer, no token, no bitfield grant → 403.
-        let err = list_for_post(
-            State(state.clone()),
+        // Anonymous viewer, no token, no bitfield grant: answered like a
+        // post that does not exist.
+        let err = list_with(
+            state.clone(),
             Path(("docs".into(), "general".into(), "priv2".into())),
             axum::http::HeaderMap::new(),
-            Query(PostAccessQuery::default()),
+            PostAccessQuery::default(),
         )
         .await
         .unwrap_err();
-        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
     }
 }

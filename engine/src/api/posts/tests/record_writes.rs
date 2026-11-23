@@ -388,7 +388,12 @@ async fn quick_edit_without_write_access_is_refused() {
     grant_space_role(&state.pool, reader, "news", "reader").await;
     let before = document(&state, owner, &first.post_id).await;
     let before_live = live(&state, &first.post_id).await;
-    for slug in ["entry", "draft"] {
+    // The published record is readable, so the write is refused; another
+    // author's draft answers like a missing post.
+    for (slug, status) in [
+        ("entry", StatusCode::FORBIDDEN),
+        ("draft", StatusCode::NOT_FOUND),
+    ] {
         let response = crate::api::router(state.clone())
             .oneshot(request(
                 "PUT",
@@ -399,7 +404,7 @@ async fn quick_edit_without_write_access_is_refused() {
             ))
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.status(), status, "{slug}");
     }
     assert_eq!(document(&state, owner, &first.post_id).await, before);
     assert_eq!(document(&state, owner, &draft.post_id).await, draft);

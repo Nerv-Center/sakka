@@ -44,7 +44,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
             .replace("= Test", "PRIVATE BYTES"),
     )
     .unwrap();
-    let Json(full) = get_one(
+    let Json(full) = read_one(
         State(state.clone()),
         Path(("news".into(), "general".into(), "original".into())),
         HeaderMap::new(),
@@ -64,7 +64,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
     assert_eq!(posts.len(), 1);
     assert_eq!(posts[0].title, "Test Post");
     std::fs::remove_file(&path).unwrap();
-    let Json(full) = get_one(
+    let Json(full) = read_one(
         State(state.clone()),
         Path(("news".into(), "general".into(), "original".into())),
         HeaderMap::new(),

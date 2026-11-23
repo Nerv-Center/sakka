@@ -113,7 +113,6 @@ fixtures! {
         |s| format!("/spaces/{s}/media"),
         |space| Some(item(Kind::PrivateMedia, space)),
     );
-    #[ignore = "LEAKED: /admin/posts/{space}/{category}/{slug}/access SiteAdmin, Operator, TokenAdmin private post existence"]
     post_access: "/admin/posts/{space}/{category}/{slug}/access" => |_| per_post(
         |s, slug| format!("/admin/posts/{s}/{CATEGORY}/{slug}/access"),
         false,

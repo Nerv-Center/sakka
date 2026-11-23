@@ -108,7 +108,6 @@ fixtures! {
     trash: "/trash" => |_| vec![
         Case::shows("/trash", Actor::Owner, item(Kind::Trashed, Space::Private)),
     ];
-    #[ignore = "LEAKED: /git/history/{space}/{category}/{slug} signed-in attackers draft, scheduled and private post existence"]
     git_history: "/git/history/{space}/{category}/{slug}" => |_| per_post(
         |s, slug| format!("/git/history/{s}/{CATEGORY}/{slug}"),
         true,

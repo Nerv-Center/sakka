@@ -15,7 +15,7 @@
 
 use super::markers::{Actor, Kind, Marker, Space, may_see};
 use super::walk::{runtime, with_world};
-use super::world::{ABSENT, ABSENT_ID, CATEGORY, World};
+use super::world::{ABSENT, ABSENT_ID, CATEGORY, World, post_slug};
 use crate::api::policy::{self, ROUTE_POLICIES, RoutePolicy, ScopeParam};
 use axum::http::Method;
 use serde_json::json;
@@ -62,7 +62,8 @@ fn uri(route: &RoutePolicy, pick: impl Fn(&str) -> Option<String>) -> String {
 }
 
 /// The hidden items `route` can name, each with its request URI: a private
-/// space and a managed draft in the public space.
+/// space; a draft, a scheduled and a private post in the public space; and
+/// a managed draft in the public space.
 fn cases(world: &World, route: &RoutePolicy) -> Vec<(String, Hidden)> {
     let names: Vec<_> = policy::path_params(route.path).collect();
     let names_class = |class: ScopeParam| {
@@ -82,6 +83,20 @@ fn cases(world: &World, route: &RoutePolicy) -> Vec<(String, Hidden)> {
                 real: space,
             },
         ));
+    }
+    // A post address is the space plus `category` and `slug`.
+    if names_class(ScopeParam::Space) > 0 && names_class(ScopeParam::PostPart) == 2 {
+        for kind in [Kind::Draft, Kind::Scheduled, Kind::PrivatePost] {
+            let slug = post_slug(kind, Space::Public);
+            cases.push((
+                uri(route, |name| (name == "slug").then(|| slug.clone())),
+                Hidden {
+                    item: Marker::Item(kind, Space::Public),
+                    fake: ABSENT.to_owned(),
+                    real: slug,
+                },
+            ));
+        }
     }
     if names_class(ScopeParam::Document) > 0 {
         let id = world.managed_posts[&(Kind::ManagedDraft, Space::Public)].clone();

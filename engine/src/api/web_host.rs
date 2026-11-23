@@ -252,7 +252,7 @@ impl SakkaWebHost {
             use policy::AuthLevel;
             // A route naming a space resolves it first, at every level, so a
             // space the caller cannot see answers like a missing one before
-            // any role decides.
+            // any role decides. A route naming a post resolves the post too.
             let named = |class: policy::ScopeParam| {
                 target.params.as_ref().and_then(|params| {
                     params
@@ -261,12 +261,26 @@ impl SakkaWebHost {
                         .map(|(_, value)| value.as_str())
                 })
             };
+            let param = |name: &str| {
+                target
+                    .params
+                    .as_ref()
+                    .and_then(|params| params.get(name))
+                    .map(String::as_str)
+            };
             let scope = match named(policy::ScopeParam::Space) {
                 Some(space) => {
                     Some(access::SpaceScope::resolve(&self.state.pool, Some(user), space).await?)
                 }
                 None => None,
             };
+            if let (Some(space), Some(category), Some(slug)) = (
+                named(policy::ScopeParam::Space),
+                param("category"),
+                param("slug"),
+            ) {
+                access::require_post_in_view(&self.state, user, space, category, slug).await?;
+            }
             match level {
                 AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => Ok(()),
                 level @ (AuthLevel::Admin | AuthLevel::Operator) => {
