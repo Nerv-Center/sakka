@@ -74,6 +74,23 @@ pub(crate) async fn lock_queue(
         .bind(now).bind(now).fetch_one(&mut **tx).await
 }
 
+/// Hold the publication queue for a read that must see one consistent queue
+/// state, without writing it. A capture that `lock_queue` orders waits for
+/// this transaction. SQLite callers use `begin_write`, whose immediate
+/// transaction already owns the database write lock; PostgreSQL needs an
+/// explicit row lock.
+pub(crate) async fn hold_queue(
+    tx: &mut sqlx::Transaction<'_, Db>,
+) -> std::result::Result<i64, sqlx::Error> {
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT last_created_at FROM publication_queue_state WHERE id=1 FOR SHARE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT last_created_at FROM publication_queue_state WHERE id=1";
+    sqlx::query_scalar(crate::sq(sql))
+        .fetch_one(&mut **tx)
+        .await
+}
+
 pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SidebarEditorState>> {
     let row: Option<(String, i64, Option<i64>)> = sqlx::query_as(crate::sq(
         "SELECT draft_json,revision,published_revision FROM sidebars WHERE slug=$1",

@@ -96,10 +96,13 @@ pub async fn canary_verify(
     };
 
     let verified = match (&payload.page_path, found) {
-        (Some(path), true) => {
-            let secret = sakka_db::settings::canary_secret(&state.pool).await;
-            Some(crawlers::verify_canary(&payload.text, &secret, path))
-        }
+        // No secret yet means no page carries a canary: not verified.
+        (Some(path), true) => Some(
+            match sakka_db::settings::canary_secret_if_present(&state.pool).await? {
+                Some(secret) => crawlers::verify_canary(&payload.text, &secret, path),
+                None => false,
+            },
+        ),
         _ => None,
     };
 

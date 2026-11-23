@@ -2,96 +2,63 @@
 
 use super::Pool;
 
-/// Result of admitting a post access grant under current administrator authority.
-pub enum AccessGrantAdmission {
-    Current(u32),
-    Missing,
-    CredentialRevoked,
-    AuthorityRevoked,
-}
-
-/// Assign the post bit and grant a reader access in one current-authority
-/// transaction. Password and role changes serialize with the actor user lock.
+/// Assign the post bit and grant a reader access, under the
+/// administrator's authorized write. `None` when the post does not exist.
 pub async fn grant_access_authorized(
-    pool: &Pool,
-    actor: crate::grant_authority::GrantActor<'_>,
+    write: &mut crate::authorized::Authorized,
     space: &str,
     category: &str,
     slug: &str,
     user_id: i64,
-) -> anyhow::Result<AccessGrantAdmission> {
-    use crate::grant_authority::GrantStatus;
-
-    let mut tx = crate::content_references::begin_write(pool).await?;
-    match crate::grant_authority::current(&mut tx, actor, None).await? {
-        GrantStatus::CredentialRevoked => return Ok(AccessGrantAdmission::CredentialRevoked),
-        GrantStatus::AuthorityRevoked => return Ok(AccessGrantAdmission::AuthorityRevoked),
-        GrantStatus::Current => {}
-    }
-    let Some(bit_index) = ensure_bit_index_in(&mut tx, space, category, slug).await? else {
-        return Ok(AccessGrantAdmission::Missing);
+) -> anyhow::Result<Option<u32>> {
+    let tx = write.tx();
+    let Some(bit_index) = ensure_bit_index_in(tx, space, category, slug).await? else {
+        return Ok(None);
     };
-    crate::grant_authority::lock_user(&mut tx, user_id).await?;
+    crate::grant_authority::lock_user(tx, user_id).await?;
     let mask: Option<Vec<u8>> =
         sqlx::query_scalar(crate::sq("SELECT post_access FROM users WHERE id = $1"))
             .bind(user_id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut ***tx)
             .await?
             .flatten();
     let new_mask = sakka_auth::bitfield::set_bit(mask.as_deref().unwrap_or_default(), bit_index);
     sqlx::query(crate::sq("UPDATE users SET post_access = $1 WHERE id = $2"))
         .bind(&new_mask)
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(&mut ***tx)
         .await?;
-    tx.commit().await?;
-    Ok(AccessGrantAdmission::Current(bit_index))
+    Ok(Some(bit_index))
 }
 
-/// Result of revoking a reader's private-post access under current authority.
-pub enum AccessRevokeAdmission {
-    Current,
-    Missing,
-    CredentialRevoked,
-    AuthorityRevoked,
-}
-
-/// Clear a reader's access bit while holding the administrator's credential
-/// and role through the write. Lock the reader before reading its mask so a
-/// concurrent grant cannot be overwritten by a stale mask.
+/// Clear a reader's access bit under the administrator's authorized write.
+/// Lock the reader before reading its mask so a concurrent grant cannot be
+/// overwritten by a stale mask. `false` when the post has no access bit.
 pub async fn revoke_access_authorized(
-    pool: &Pool,
-    actor: crate::grant_authority::GrantActor<'_>,
+    write: &mut crate::authorized::Authorized,
     space: &str,
     category: &str,
     slug: &str,
     reader_id: i64,
-) -> anyhow::Result<AccessRevokeAdmission> {
-    use crate::grant_authority::GrantStatus;
-
-    let mut tx = crate::content_references::begin_write(pool).await?;
-    match crate::grant_authority::current(&mut tx, actor, None).await? {
-        GrantStatus::CredentialRevoked => return Ok(AccessRevokeAdmission::CredentialRevoked),
-        GrantStatus::AuthorityRevoked => return Ok(AccessRevokeAdmission::AuthorityRevoked),
-        GrantStatus::Current => {}
-    }
+) -> anyhow::Result<bool> {
+    let tx = write.tx();
     let bit_index: Option<i64> = sqlx::query_scalar(crate::sq(
         "SELECT bit_index FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
     ))
     .bind(space)
     .bind(category)
     .bind(slug)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut ***tx)
     .await?
     .flatten();
     let Some(bit_index) = bit_index else {
-        return Ok(AccessRevokeAdmission::Missing);
+        return Ok(false);
     };
-    crate::grant_authority::lock_user(&mut tx, reader_id).await?;
+    crate::grant_authority::lock_user(tx, reader_id).await?;
     let mask: Option<Vec<u8>> =
         sqlx::query_scalar(crate::sq("SELECT post_access FROM users WHERE id=$1"))
             .bind(reader_id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut ***tx)
             .await?
             .flatten();
     let new_mask =
@@ -104,40 +71,19 @@ pub async fn revoke_access_authorized(
     sqlx::query(crate::sq("UPDATE users SET post_access=$1 WHERE id=$2"))
         .bind(blob)
         .bind(reader_id)
-        .execute(&mut *tx)
+        .execute(&mut ***tx)
         .await?;
-    tx.commit().await?;
-    Ok(AccessRevokeAdmission::Current)
+    Ok(true)
 }
 
-/// Result of admitting a private-post link under current administrator authority.
-pub enum ShareNonceAdmission {
-    Current(String),
-    CredentialRevoked,
-    AuthorityRevoked,
-}
-
-/// Ensure a share nonce in the same transaction that checks the presenting
-/// credential and current administrator role. The transaction serializes with
-/// password and role changes through the user's row lock.
+/// Ensure a share nonce under the administrator's authorized write.
 pub async fn ensure_share_nonce_authorized(
-    pool: &Pool,
-    actor: crate::grant_authority::GrantActor<'_>,
+    write: &mut crate::authorized::Authorized,
     space: &str,
     category: &str,
     slug: &str,
-) -> anyhow::Result<ShareNonceAdmission> {
-    use crate::grant_authority::GrantStatus;
-
-    let mut tx = crate::content_references::begin_write(pool).await?;
-    match crate::grant_authority::current(&mut tx, actor, None).await? {
-        GrantStatus::CredentialRevoked => return Ok(ShareNonceAdmission::CredentialRevoked),
-        GrantStatus::AuthorityRevoked => return Ok(ShareNonceAdmission::AuthorityRevoked),
-        GrantStatus::Current => {}
-    }
-    let nonce = ensure_share_nonce_in(&mut tx, space, category, slug).await?;
-    tx.commit().await?;
-    Ok(ShareNonceAdmission::Current(nonce))
+) -> anyhow::Result<String> {
+    Ok(ensure_share_nonce_in(write.tx(), space, category, slug).await?)
 }
 
 /// Assign a `bit_index` to a post if it doesn't already have one.
@@ -300,23 +246,15 @@ pub async fn rotate_share_nonce(
     Ok(nonce)
 }
 
-/// Rotate a private-post link nonce while holding the current administrator
-/// credential and role through the update. A missing post retains the route's
-/// existing successful no-op behavior.
+/// Rotate a private-post link nonce under the administrator's authorized
+/// write. A missing post retains the route's existing successful no-op
+/// behavior.
 pub async fn rotate_share_nonce_authorized(
-    pool: &Pool,
-    actor: crate::grant_authority::GrantActor<'_>,
+    write: &mut crate::authorized::Authorized,
     space: &str,
     category: &str,
     slug: &str,
-) -> anyhow::Result<crate::grant_authority::GrantStatus> {
-    use crate::grant_authority::GrantStatus;
-
-    let mut tx = crate::content_references::begin_write(pool).await?;
-    match crate::grant_authority::current(&mut tx, actor, None).await? {
-        GrantStatus::Current => {}
-        denied => return Ok(denied),
-    }
+) -> anyhow::Result<()> {
     let nonce = sakka_auth::generate_token();
     sqlx::query(crate::sq(
         "UPDATE posts SET share_nonce=$1 WHERE space=$2 AND category=$3 AND slug=$4",
@@ -325,10 +263,9 @@ pub async fn rotate_share_nonce_authorized(
     .bind(space)
     .bind(category)
     .bind(slug)
-    .execute(&mut *tx)
+    .execute(&mut ***write.tx())
     .await?;
-    tx.commit().await?;
-    Ok(GrantStatus::Current)
+    Ok(())
 }
 
 /// Get the user's post_access bitmask.

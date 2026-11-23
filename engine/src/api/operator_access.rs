@@ -18,6 +18,9 @@ pub struct OperatorCapabilities {
 /// Enforce current operator assignment and current admin role.
 pub(crate) async fn require(pool: &sakka_db::Pool, user: &AuthUser) -> Result<(), ApiError> {
     if user.role == "admin" && sakka_db::operators::has(pool, user.id).await? {
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point("operator_access::require", &user.username)
+            .await;
         Ok(())
     } else {
         Err(ApiError::forbidden("Operator permission required"))
@@ -33,6 +36,12 @@ pub(crate) async fn protect_account(
     if sakka_db::operators::assigned(pool, target_id).await? {
         require(pool, user).await?;
     }
+    #[cfg(test)]
+    crate::api::write_after_revocation::check_point(
+        "operator_access::protect_account",
+        &user.username,
+    )
+    .await;
     Ok(())
 }
 

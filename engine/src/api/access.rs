@@ -87,6 +87,14 @@ pub fn is_system_admin(auth_user: &AuthUser) -> bool {
     auth_user.role == "admin"
 }
 
+/// Record that `user` passed the authority decision named by `label`.
+#[cfg(test)]
+async fn passed(label: &'static str, user: Option<&AuthUser>) {
+    if let Some(user) = user {
+        crate::api::write_after_revocation::check_point(label, &user.username).await;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Per-space helpers
 // ---------------------------------------------------------------------------
@@ -102,7 +110,12 @@ pub async fn user_space_role(
         .await
         .map_err(|e| ApiError::internal_fault(format!("space_permissions lookup failed: {e}")))?;
 
-    Ok(perm.and_then(|p| SpaceRole::from_str(&p.role)))
+    let role = perm.and_then(|p| SpaceRole::from_str(&p.role));
+    #[cfg(test)]
+    if role.is_some() {
+        passed("access::user_space_role", Some(auth_user)).await;
+    }
+    Ok(role)
 }
 
 /// Whether the caller may change a space's presentation settings.
@@ -115,14 +128,20 @@ pub async fn can_customize_space(
     space_slug: &str,
     role: Option<SpaceRole>,
 ) -> bool {
-    (is_system_admin(auth_user)
+    let allowed = (is_system_admin(auth_user)
         && sakka_db::spaces::get(&state.pool, space_slug)
             .await
             .ok()
             .flatten()
             .is_some_and(|space| space.visibility.is_readable_without_role()))
         || (role == Some(SpaceRole::SpaceAdmin)
-            && sakka_db::settings::space_admin_customization_allowed(&state.pool, space_slug).await)
+            && sakka_db::settings::space_admin_customization_allowed(&state.pool, space_slug)
+                .await);
+    #[cfg(test)]
+    if allowed {
+        passed("access::can_customize_space", Some(auth_user)).await;
+    }
+    allowed
 }
 
 /// Returns `true` when the caller can READ a space, without erroring on denial.
@@ -151,6 +170,8 @@ pub async fn can_read_space(
     };
 
     if space.visibility.is_readable_without_role() {
+        #[cfg(test)]
+        passed("access::can_read_space", auth_user).await;
         return Ok(true);
     }
     // Private space, which includes a stored value that is not one of the
@@ -163,6 +184,10 @@ pub async fn can_read_space(
         .map_err(|e| ApiError::internal_fault(format!("permissions lookup failed: {e}")))?
         .and_then(|p| SpaceRole::from_str(&p.role))
         .is_some();
+    #[cfg(test)]
+    if has_role {
+        passed("access::can_read_space", Some(user)).await;
+    }
     Ok(has_role)
 }
 
@@ -177,6 +202,8 @@ pub async fn require_space_read(
     space_slug: &str,
 ) -> Result<(), ApiError> {
     if can_read_space(state, auth_user, space_slug).await? {
+        #[cfg(test)]
+        passed("access::require_space_read", auth_user).await;
         Ok(())
     } else {
         // 404 — do not reveal the space exists.
@@ -210,7 +237,7 @@ pub(crate) async fn can_view_private_media(
     let Some(user) = auth_user else {
         return false;
     };
-    if !space.visibility.is_readable_without_role() {
+    let allowed = if !space.visibility.is_readable_without_role() {
         sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, space_slug)
             .await
             .unwrap_or(false)
@@ -218,7 +245,12 @@ pub(crate) async fn can_view_private_media(
         sakka_db::permissions::has_write_role_in_space(&state.pool, user.id, space_slug)
             .await
             .unwrap_or(false)
+    };
+    #[cfg(test)]
+    if allowed {
+        passed("access::can_view_private_media", Some(user)).await;
     }
+    allowed
 }
 
 /// Apply the same space and private-row gates as `/media` before issuing a
@@ -234,6 +266,8 @@ pub(crate) async fn require_media_source_read(
     if row.is_private && !can_view_private_media(state, Some(auth_user), &row.filename, row).await {
         return Err(ApiError::not_found("Media file not found"));
     }
+    #[cfg(test)]
+    passed("access::require_media_source_read", Some(auth_user)).await;
     Ok(())
 }
 
@@ -245,12 +279,13 @@ pub(crate) async fn require_media_filename_read(
     row: Option<&sakka_db::media::MediaRow>,
 ) -> Result<(), ApiError> {
     if let Some(row) = row {
-        require_media_source_read(state, auth_user, row).await
+        require_media_source_read(state, auth_user, row).await?;
     } else if let Some(space) = sakka_media::scoped_prefix(filename) {
-        require_space_read(state, Some(auth_user), space).await
-    } else {
-        Ok(())
+        require_space_read(state, Some(auth_user), space).await?;
     }
+    #[cfg(test)]
+    passed("access::require_media_filename_read", Some(auth_user)).await;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +328,8 @@ pub async fn can_read_post(
 
     if !is_restricted {
         // Public/unlisted non-draft: readable by anyone who has space access.
+        #[cfg(test)]
+        passed("access::can_read_post", auth_user).await;
         return Ok(true);
     }
 
@@ -305,6 +342,8 @@ pub async fn can_read_post(
     if let Some(author_id) = post.author_id
         && author_id == user.id
     {
+        #[cfg(test)]
+        passed("access::can_read_post", Some(user)).await;
         return Ok(true);
     }
 
@@ -324,6 +363,10 @@ pub async fn can_read_post(
     .await
     .map_err(|e| ApiError::internal_fault(format!("post_shares lookup failed: {e}")))?;
 
+    #[cfg(test)]
+    if shared {
+        passed("access::can_read_post", Some(user)).await;
+    }
     Ok(shared)
 }
 
@@ -357,6 +400,8 @@ pub async fn require_post_read(
     let Some(meta) = metas.get(&key) else {
         // No current post row — its history is an admin-only recovery surface.
         return if auth_user.role == "admin" {
+            #[cfg(test)]
+            passed("access::require_post_read", Some(auth_user)).await;
             Ok(())
         } else {
             Err(ApiError::not_found("Post not found"))
@@ -379,6 +424,8 @@ pub async fn require_post_read(
         draft: meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()),
     };
     if can_read_post(state, Some(auth_user), &post).await? {
+        #[cfg(test)]
+        passed("access::require_post_read", Some(auth_user)).await;
         Ok(())
     } else if meta.draft || super::posts::is_future_publish_at(meta.publish_at.as_deref()) {
         // Draft: 404 — don't reveal the draft exists (mirror get_one Gate 1).
@@ -437,6 +484,8 @@ pub async fn discoverable_post_keys_in_space(
     }
 
     if restricted.is_empty() {
+        #[cfg(test)]
+        passed("access::discoverable_post_keys_in_space", auth_user).await;
         return Ok(readable);
     }
 
@@ -467,6 +516,8 @@ pub async fn discoverable_post_keys_in_space(
         }
     }
 
+    #[cfg(test)]
+    passed("access::discoverable_post_keys_in_space", Some(user)).await;
     Ok(readable)
 }
 

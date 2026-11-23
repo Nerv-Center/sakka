@@ -73,6 +73,7 @@ pub(crate) use mutations::rename_category_in;
 pub use mutations::{
     delete, move_category_posts, relocate, rename_category, restore, trash, upsert,
 };
+pub use mutations::{forget_trashed_authorized, restore_authorized, update_file_mtime_authorized};
 pub use mutations::{
     forget_trashed_in, relocate_in, remove_in, restore_in, update_file_mtime_in, upsert_in,
 };

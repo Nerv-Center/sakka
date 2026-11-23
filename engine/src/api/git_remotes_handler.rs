@@ -7,6 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_git::AuthMethod;
 
@@ -315,14 +316,22 @@ pub async fn delete(
     }))
 }
 
+/// Push a codename's repository. The operator's authority is rechecked and
+/// the sync audited in one write that commits before the push starts, so no
+/// push begins after the operator is revoked.
 pub async fn sync(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path(codename): Path<String>,
 ) -> Result<Json<GitRemoteSyncResponse>, ApiError> {
-    let row = sakka_db::git_remotes::get(&state.pool, &codename)
+    let mut write = authority.begin(&state).await?;
+    let row = sakka_db::git_remotes::get_in(&mut write, &codename)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Name '{}' not found", codename)))?;
+    write
+        .audit("git_remote.sync", Some("git_remote"), Some(&codename), None)
+        .await?;
+    write.commit().await?;
 
     let auth = match row.auth_method.as_str() {
         "token" => AuthMethod::Token {
@@ -339,22 +348,6 @@ pub async fn sync(
         .await
         .map_err(|e| ApiError::bad_request(format!("Push task failed: {}", e)))?
         .map_err(|e| ApiError::bad_request(format!("Push failed: {}", e)))?;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let cn = codename.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "git_remote.sync",
-            Some("git_remote"),
-            Some(&cn),
-            None,
-            None,
-        )
-        .await;
-    });
 
     Ok(Json(GitRemoteSyncResponse {
         success: true,

@@ -10,6 +10,7 @@ pub use model::{
     InvestigationList, InvestigationPostContent, InvestigationRecord, PreparedInvestigation,
 };
 
+use crate::api::write_authority::WriteAuthority;
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::extract::{Path, Query, State};
@@ -37,6 +38,12 @@ async fn current_admin(state: &AppState, user: &AuthUser) -> Result<(), ApiError
             .await?
             .is_some_and(|row| row.role == "admin")
     {
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point(
+            "investigations::current_admin",
+            &user.username,
+        )
+        .await;
         Ok(())
     } else {
         Err(ApiError::forbidden("Administrator permission required"))
@@ -214,14 +221,15 @@ pub async fn get(
 
 pub async fn end(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    current_admin(&state, &user).await?;
-    store::end(
-        &state.pool,
+    let user = authority.user();
+    current_admin(&state, user).await?;
+    let mut write = authority.begin(&state).await?;
+    store::end_authorized(
+        &mut write,
         &id,
-        Some(user.id),
         Some(&user.username),
         "revoked",
         sakka_content::dates::now_seconds(),
@@ -229,6 +237,7 @@ pub async fn end(
     .await
     .map_err(audit_error)?
     .ok_or_else(|| ApiError::not_found("Access record not found"))?;
+    write.commit().await.map_err(audit_error)?;
     Ok((
         StatusCode::NO_CONTENT,
         [(header::CACHE_CONTROL, "no-store")],

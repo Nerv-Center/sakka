@@ -84,9 +84,13 @@ async fn revoked_administrator_cannot_restore_trashed_post() {
     let original = std::fs::read(&trash).unwrap();
     let result = restore(
         axum::extract::State(state.clone()),
-        Extension(user),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            user,
+            &session_headers(&session),
+            crate::api::policy::AuthLevel::Admin,
+            Some("trash-auth"),
+        ),
         Path(("trash-auth".into(), "general".into(), "synthetic".into())),
-        session_headers(&session),
     )
     .await;
     let status = result.err().map_or(StatusCode::OK, |error| error.0);
@@ -106,9 +110,13 @@ async fn revoked_administrator_cannot_destroy_trashed_post() {
     let original = std::fs::read(&trash).unwrap();
     let result = destroy(
         axum::extract::State(state.clone()),
-        Extension(user),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            user,
+            &session_headers(&session),
+            crate::api::policy::AuthLevel::Admin,
+            Some("trash-auth"),
+        ),
         Path(("trash-auth".into(), "general".into(), "synthetic".into())),
-        session_headers(&session),
     )
     .await;
     let status = result.err().map_or(StatusCode::OK, |error| error.0);
@@ -136,9 +144,13 @@ async fn demoted_administrator_cannot_restore_trashed_post() {
     let original = std::fs::read(&trash).unwrap();
     let result = restore(
         axum::extract::State(state.clone()),
-        Extension(user),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            user,
+            &session_headers(&session),
+            crate::api::policy::AuthLevel::Admin,
+            Some("trash-auth"),
+        ),
         Path(("trash-auth".into(), "general".into(), "synthetic".into())),
-        session_headers(&session),
     )
     .await;
     assert_eq!(
@@ -173,9 +185,13 @@ async fn authorized_trash_errors_preserve_missing_and_occupied_sources() {
     let (tmp, state, user, session) = trashed_post().await;
     let missing = restore(
         axum::extract::State(state.clone()),
-        Extension(user.clone()),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            user.clone(),
+            &session_headers(&session),
+            crate::api::policy::AuthLevel::Admin,
+            Some("trash-auth"),
+        ),
         Path(("trash-auth".into(), "general".into(), "missing".into())),
-        session_headers(&session),
     )
     .await;
     assert_eq!(missing.err().unwrap().0, StatusCode::NOT_FOUND);
@@ -186,9 +202,13 @@ async fn authorized_trash_errors_preserve_missing_and_occupied_sources() {
     std::fs::write(&source, b"occupied destination").unwrap();
     let occupied = restore(
         axum::extract::State(state.clone()),
-        Extension(user.clone()),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            user.clone(),
+            &session_headers(&session),
+            crate::api::policy::AuthLevel::Admin,
+            Some("trash-auth"),
+        ),
         Path(("trash-auth".into(), "general".into(), "synthetic".into())),
-        session_headers(&session),
     )
     .await;
     assert_eq!(occupied.err().unwrap().0, StatusCode::CONFLICT);
@@ -197,9 +217,13 @@ async fn authorized_trash_errors_preserve_missing_and_occupied_sources() {
 
     let missing = destroy(
         axum::extract::State(state),
-        Extension(user),
+        crate::api::write_authority::WriteAuthority::for_test_headers(
+            user,
+            &session_headers(&session),
+            crate::api::policy::AuthLevel::Admin,
+            Some("trash-auth"),
+        ),
         Path(("trash-auth".into(), "general".into(), "missing".into())),
-        session_headers(&session),
     )
     .await;
     assert_eq!(missing.err().unwrap().0, StatusCode::NOT_FOUND);
@@ -265,17 +289,25 @@ async fn held_trash_operation_serializes_password_change(operation: TrashOperati
         match operation {
             TrashOperation::Restore => restore(
                 axum::extract::State(operation_state),
-                Extension(user),
+                crate::api::write_authority::WriteAuthority::for_test_headers(
+                    user,
+                    &headers,
+                    crate::api::policy::AuthLevel::Admin,
+                    Some("trash-auth"),
+                ),
                 path,
-                headers,
             )
             .await
             .map(|_| ()),
             TrashOperation::Destroy => destroy(
                 axum::extract::State(operation_state),
-                Extension(user),
+                crate::api::write_authority::WriteAuthority::for_test_headers(
+                    user,
+                    &headers,
+                    crate::api::policy::AuthLevel::Admin,
+                    Some("trash-auth"),
+                ),
                 path,
-                headers,
             )
             .await
             .map(|_| ()),

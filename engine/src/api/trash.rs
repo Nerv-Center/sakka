@@ -3,10 +3,11 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
 
@@ -158,51 +159,17 @@ fn legacy_trash(
     Ok(legacy)
 }
 
-/// Hold current instance administrator authority through a Trash mutation.
-async fn begin_admin_trash_write<'a>(
-    state: &'a AppState,
-    auth_user: &AuthUser,
-    headers: &HeaderMap,
-) -> Result<sakka_db::Transaction<'a>, ApiError> {
-    use sakka_db::content_authority::BeginAdminContentWrite;
-    use sakka_db::grant_authority::GrantActor;
-
-    let presenting_hash = super::presented_credential_hash(headers, state.is_https);
-    let actor = if auth_user.id == 0 {
-        GrantActor::GlobalToken
-    } else {
-        let hash = presenting_hash
-            .as_deref()
-            .ok_or_else(|| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-        GrantActor::Personal {
-            user_id: auth_user.id,
-            presenting_hash: hash,
-        }
-    };
-    match sakka_db::content_authority::begin_admin(&state.pool, actor).await? {
-        BeginAdminContentWrite::Granted(tx) => Ok(tx),
-        BeginAdminContentWrite::CredentialRevoked => Err(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )),
-        BeginAdminContentWrite::AuthorityRevoked => {
-            Err(ApiError::forbidden("Administrator permission required"))
-        }
-    }
-}
-
 /// Restore a trashed post back to content/.
 pub async fn restore(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path((space, category, slug)): Path<(String, String, String)>,
-    headers: HeaderMap,
 ) -> Result<Json<TrashedPost>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
-        let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
+        let mut write = authority.begin_content(&state).await?;
 
         let trash_path = state
             .project_dir
@@ -247,18 +214,18 @@ pub async fn restore(
         let content = fm
             .serialize_with_body(&body)
             .map_err(|e| anyhow::anyhow!(e))?;
-        sakka_db::posts::restore_in(
-            &mut tx,
+        sakka_db::posts::restore_authorized(
+            &mut write,
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &trash_path, None),
         )
         .await?;
         operation
-            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .enlist(write.record_filesystem_mutation(operation.id()).await?)
             .await?;
         operation.move_path(&trash_path, &target_path).await?;
         operation.write(&target_path, content.as_bytes()).await?;
-        sakka_db::posts::update_file_mtime_in(
-            &mut tx,
+        sakka_db::posts::update_file_mtime_authorized(
+            &mut write,
             &space,
             &category,
             &slug,
@@ -267,7 +234,7 @@ pub async fn restore(
         .await?;
         let trash_root = state.project_dir.join(".trash");
         clean_empty_parents(&operation, &trash_root, &trash_path).await?;
-        operation.finish(tx.commit().await).await?;
+        operation.finish(write.commit().await).await?;
 
         let rel = format!("content/{}/{}/{}.typ", space, category, slug);
         super::commit_for_space(
@@ -308,7 +275,7 @@ pub struct DestroyQuery {
 /// Dispatch an existing Trash row by its durable identity when available.
 pub async fn destroy_route(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path((space, category, slug)): Path<(String, String, String)>,
     Query(query): Query<DestroyQuery>,
     headers: HeaderMap,
@@ -316,13 +283,7 @@ pub async fn destroy_route(
     let (post, revision) = match (query.managed_post_id, query.revision) {
         (Some(post), Some(revision)) => (post, revision),
         (None, None) => {
-            return destroy(
-                State(state),
-                Extension(auth_user),
-                Path((space, category, slug)),
-                headers,
-            )
-            .await;
+            return destroy(State(state), authority, Path((space, category, slug))).await;
         }
         _ => {
             return Err(ApiError::bad_request(
@@ -330,6 +291,7 @@ pub async fn destroy_route(
             ));
         }
     };
+    let auth_user = authority.user();
     let current = sakka_db::users::find_by_id(&state.pool, auth_user.id)
         .await?
         .ok_or_else(|| ApiError::forbidden("Admin access required"))?;
@@ -423,15 +385,14 @@ fn managed_trash_error(error: sakka_db::post_documents::DocumentError) -> ApiErr
 /// Permanently delete a legacy filesystem trash row.
 pub async fn destroy(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path((space, category, slug)): Path<(String, String, String)>,
-    headers: HeaderMap,
 ) -> Result<Json<DeletedName>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&space)?;
         validate_slug(&category)?;
         validate_slug(&slug)?;
-        let mut tx = begin_admin_trash_write(&state, &auth_user, &headers).await?;
+        let mut write = authority.begin_content(&state).await?;
 
         let trash_path = state
             .project_dir
@@ -447,14 +408,14 @@ pub async fn destroy(
             )));
         }
 
-        sakka_db::posts::forget_trashed_in(&mut tx, &space, &category, &slug).await?;
+        sakka_db::posts::forget_trashed_authorized(&mut write, &space, &category, &slug).await?;
         operation
-            .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
+            .enlist(write.record_filesystem_mutation(operation.id()).await?)
             .await?;
         operation.remove(&trash_path).await?;
         let trash_root = state.project_dir.join(".trash");
         clean_empty_parents(&operation, &trash_root, &trash_path).await?;
-        operation.finish(tx.commit().await).await?;
+        operation.finish(write.commit().await).await?;
 
         let rel = format!("content/{}/{}/{}.typ", space, category, slug);
         super::commit_for_space(

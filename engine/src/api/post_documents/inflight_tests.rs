@@ -421,7 +421,7 @@ async fn admitted_managed_purge_cannot_commit_after_password_change() {
     f.revoke_session().await;
     let admitted = Router::new()
         .route(
-            "/{space}/{category}/{slug}",
+            "/trash/{space}/{category}/{slug}",
             delete(crate::api::trash::destroy_route),
         )
         .layer(Extension(AuthUser {
@@ -434,7 +434,7 @@ async fn admitted_managed_purge_cannot_commit_after_password_change() {
             Request::builder()
                 .method("DELETE")
                 .uri(format!(
-                    "/{SPACE}/general/held?managedPostId={}&revision=1",
+                    "/trash/{SPACE}/general/held?managedPostId={}&revision=1",
                     f.post
                 ))
                 .header("cookie", format!("sakka_session={}", f.session))

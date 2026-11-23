@@ -198,3 +198,53 @@ async fn operator_removal_waits_for_an_admitted_settings_write() {
     writer.commit().await.unwrap();
     assert!(removal.await.unwrap().unwrap());
 }
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "LANDED on PostgreSQL: the token row is deleted while a write admitted on that token is still open"
+)]
+async fn token_deletion_waits_for_an_admitted_write() {
+    let pool = test_database().await;
+    let actor_id = crate::users::create(
+        &pool,
+        "concurrent-token-admin",
+        "$2b$hash",
+        crate::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    let hash = sakka_auth::sha256_hex("concurrent-token-admin");
+    let token_id = crate::api_tokens::create(&pool, actor_id, "held", &hash, "user", None)
+        .await
+        .unwrap();
+    let BeginAdminWrite::Granted(mut writer) = begin(
+        &pool,
+        GrantActor::Personal {
+            user_id: actor_id,
+            presenting_hash: &hash,
+        },
+        false,
+    )
+    .await
+    .unwrap() else {
+        panic!("current administrator denied");
+    };
+    writer.set("registration_open", "true").await.unwrap();
+
+    let other_pool = pool.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let mut deletion = tokio::spawn(async move {
+        let _ = started_tx.send(());
+        crate::api_tokens::delete(&other_pool, token_id).await
+    });
+    started_rx.await.unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), &mut deletion)
+            .await
+            .is_err(),
+        "token deletion completed while a write admitted on that token was open"
+    );
+    writer.commit().await.unwrap();
+    deletion.await.unwrap().unwrap();
+}

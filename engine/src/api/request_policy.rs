@@ -40,6 +40,12 @@ pub(crate) async fn require_space_write(
     require_visible_space(pool, user, space_slug).await?;
     let perms = sakka_db::permissions::list_for_user(pool, user.id).await?;
     if sakka_db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point(
+            "request_policy::require_space_write",
+            &user.username,
+        )
+        .await;
         Ok(())
     } else {
         Err(ApiError::forbidden(format!(
@@ -113,6 +119,12 @@ pub(crate) async fn require_any_space_writer(
     user: &auth::AuthUser,
 ) -> Result<(), ApiError> {
     if user.role == "admin" || sakka_db::permissions::has_any_write_role(pool, user.id).await? {
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point(
+            "request_policy::require_any_space_writer",
+            &user.username,
+        )
+        .await;
         Ok(())
     } else {
         Err(ApiError::forbidden(
@@ -135,6 +147,12 @@ pub(crate) async fn require_space_admin(
     if (public && user.role == "admin")
         || sakka_db::permissions::has_space_admin_role(pool, user.id, space_slug).await?
     {
+        #[cfg(test)]
+        crate::api::write_after_revocation::check_point(
+            "request_policy::require_space_admin",
+            &user.username,
+        )
+        .await;
         Ok(())
     } else {
         Err(ApiError::forbidden(format!(
@@ -157,5 +175,11 @@ async fn require_visible_space(
     {
         return Err(ApiError::not_found("Space not found"));
     }
+    #[cfg(test)]
+    crate::api::write_after_revocation::check_point(
+        "request_policy::require_visible_space",
+        &user.username,
+    )
+    .await;
     Ok(())
 }

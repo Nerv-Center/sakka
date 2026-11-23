@@ -1,0 +1,171 @@
+//! Route fixtures: which account sends which concrete request, built from the
+//! seeded world. The fixtures and their tests live in one file per topic;
+//! `all` and `no_write_all` list every one of them for the route walk.
+
+use super::world::{Actor, World};
+use axum::Router;
+use axum::http::Method;
+use serde_json::Value;
+use std::future::Future;
+use std::pin::Pin;
+
+pub(super) type Setup = for<'a> fn(&'a World) -> SetupFuture<'a>;
+pub(super) type SetupFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+/// Wraps the world's router before setup, for example to add a request
+/// extension that replaces a network client.
+pub(super) type RouterLayer = fn(Router) -> Router;
+
+pub(super) enum RequestBody {
+    Empty,
+    Json(serde_json::Value),
+    Raw {
+        content_type: &'static str,
+        bytes: Vec<u8>,
+    },
+}
+
+pub(super) struct FixtureRequest {
+    pub(super) uri: String,
+    pub(super) body: RequestBody,
+}
+
+pub(super) struct Fixture {
+    pub(super) method: Method,
+    /// The route template exactly as it appears in `ROUTE_POLICIES`.
+    pub(super) route: &'static str,
+    pub(super) actor: Actor,
+    pub(super) setup: Option<Setup>,
+    pub(super) request: fn(&World) -> FixtureRequest,
+    pub(super) router: Option<RouterLayer>,
+    /// The space whose permission a space-permission removal takes away,
+    /// for a route whose path names no `{space}`.
+    pub(super) space: Option<&'static str>,
+}
+
+impl Fixture {
+    /// Send the setup and every run through `layer(router)`.
+    pub(super) fn with_router(self, layer: RouterLayer) -> Self {
+        Self {
+            router: Some(layer),
+            ..self
+        }
+    }
+
+    /// Name the space the request acts in when its path names none.
+    pub(super) fn in_space(self, space: &'static str) -> Self {
+        Self {
+            space: Some(space),
+            ..self
+        }
+    }
+}
+
+/// A request without a body.
+pub(super) fn empty(uri: impl Into<String>) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Empty,
+    }
+}
+
+/// A request with a raw body of `content_type`.
+pub(super) fn raw(
+    uri: impl Into<String>,
+    content_type: &'static str,
+    bytes: Vec<u8>,
+) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Raw {
+            content_type,
+            bytes,
+        },
+    }
+}
+
+/// A request with a JSON body.
+pub(super) fn body(uri: impl Into<String>, value: Value) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Json(value),
+    }
+}
+
+pub(super) fn fixture(
+    method: Method,
+    route: &'static str,
+    actor: Actor,
+    setup: Option<Setup>,
+    request: fn(&World) -> FixtureRequest,
+) -> Fixture {
+    Fixture {
+        method,
+        route,
+        actor,
+        setup,
+        request,
+        router: None,
+        space: None,
+    }
+}
+
+/// Every fixture attacked by `harness::check`.
+pub(super) fn all() -> Vec<Fixture> {
+    let mut fixtures = super::fixtures_access::all();
+    fixtures.extend(super::fixtures_operations::all());
+    fixtures.extend(super::fixtures_pages::all());
+    fixtures.extend(super::fixtures_post_trash::all());
+    fixtures.extend(super::fixtures_previews::all());
+    fixtures.extend(super::fixtures_protected_a::all());
+    fixtures.extend(super::fixtures_self_service::all());
+    fixtures.extend(super::fixtures_site::all());
+    fixtures.extend(super::fixtures_site_layout::all());
+    fixtures.extend(super::fixtures_space_pages::all());
+    fixtures.extend(super::fixtures_theme_details::all());
+    fixtures
+}
+
+/// Every fixture whose test proves, with `harness::check_no_write`, that its
+/// route makes no lasting write.
+pub(super) fn no_write_all() -> Vec<Fixture> {
+    let mut fixtures = super::fixtures_access::no_write_all();
+    fixtures.extend(super::fixtures_operations::no_write_all());
+    fixtures.extend(super::fixtures_pages::no_write_all());
+    fixtures.extend(super::fixtures_post_trash::no_write_all());
+    fixtures.extend(super::fixtures_previews::no_write_all());
+    fixtures.extend(super::fixtures_protected_a::no_write_all());
+    fixtures.extend(super::fixtures_self_service::no_write_all());
+    fixtures.extend(super::fixtures_site::no_write_all());
+    fixtures.extend(super::fixtures_site_layout::no_write_all());
+    fixtures.extend(super::fixtures_space_pages::no_write_all());
+    fixtures.extend(super::fixtures_theme_details::no_write_all());
+    fixtures
+}
+
+/// One `harness::check` test per `test => fixture` line; attributes before a
+/// line (such as `#[ignore]`) apply to its test.
+macro_rules! refuses {
+    ($($(#[$meta:meta])* $test:ident => $fixture:ident,)*) => {
+        $(
+            $(#[$meta])*
+            #[tokio::test]
+            async fn $test() {
+                $crate::api::write_after_revocation::harness::check(&$fixture()).await;
+            }
+        )*
+    };
+}
+
+/// One `harness::check_no_write` test per `test => fixture` line.
+macro_rules! writes_nothing {
+    ($($test:ident => $fixture:ident,)*) => {
+        $(
+            #[tokio::test]
+            async fn $test() {
+                $crate::api::write_after_revocation::harness::check_no_write(&$fixture()).await;
+            }
+        )*
+    };
+}
+
+pub(super) use {refuses, writes_nothing};

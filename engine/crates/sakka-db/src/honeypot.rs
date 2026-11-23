@@ -64,11 +64,15 @@ pub async fn count(pool: &Pool) -> Result<i64, sqlx::Error> {
     Ok(c)
 }
 
-/// Remove an IP from the blocklist (admin action).
-pub async fn unblock(pool: &Pool, ip: &str) -> Result<bool, sqlx::Error> {
+/// Remove an IP from the blocklist, under the administrator's authorized
+/// write.
+pub async fn unblock(
+    write: &mut crate::authorized::Authorized,
+    ip: &str,
+) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(crate::sq("DELETE FROM honeypot_hits WHERE ip = $1"))
         .bind(ip)
-        .execute(pool)
+        .execute(&mut ***write.tx())
         .await?;
     Ok(res.rows_affected() > 0)
 }

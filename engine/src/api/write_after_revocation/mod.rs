@@ -1,0 +1,39 @@
+//! Write-after-revocation checks through the real HTTP stack and database.
+//!
+//! For each route fixture, a control run sends the request and records how
+//! many authority check points it passes. Attack runs then hold the request
+//! at each of those points (or hold its JSON body after the first byte),
+//! revoke the actor's credential or authority through the real endpoint, and
+//! release it. A run is REFUSED when the request answers 401 or 403 and no
+//! table row or project file changed after the revocation; LANDED when
+//! anything changed. A fixture fails on any LANDED or OTHER run, or when its
+//! control run is not a 2xx that writes.
+//!
+//! Check points are `#[cfg(test)]` hooks called after the start-of-request
+//! gate and at the end of the engine helpers that read the database to decide
+//! authority. None sits inside a held write transaction or write queue,
+//! except `write_authority::held` on PostgreSQL builds, which pauses right
+//! after the authorized write transaction is granted so the harness can show
+//! that a revocation waits for it.
+
+mod check_points;
+mod coverage;
+mod fixtures;
+mod fixtures_access;
+mod fixtures_operations;
+mod fixtures_pages;
+mod fixtures_post_trash;
+mod fixtures_previews;
+mod fixtures_protected_a;
+mod fixtures_self_service;
+mod fixtures_site;
+mod fixtures_site_layout;
+mod fixtures_space_pages;
+mod fixtures_theme_details;
+mod harness;
+mod opener_check_points;
+mod revocation;
+mod snapshot;
+mod world;
+
+pub(crate) use check_points::check_point;

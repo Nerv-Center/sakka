@@ -68,6 +68,8 @@ pub enum MutationPurpose<'a> {
     Visibility,
     /// Move one file; the destination always needs an explicit space writer.
     Move { destination: &'a str },
+    /// An administrator-only move of one file to another storage backend.
+    Migrate,
 }
 
 /// Result of reserving media filenames under current request authority.
@@ -77,39 +79,6 @@ pub enum AuthorizedMutation {
     CredentialRevoked,
     ScopeDenied,
     ScopeHidden,
-}
-
-/// Current permission to finalize a visibility change in a write transaction.
-pub enum VisibilityAuthority {
-    Allowed,
-    CredentialRevoked,
-    ScopeDenied,
-    ScopeHidden,
-}
-
-/// Recheck both the presenting credential and space policy at the final
-/// metadata write, after the filename claim has been reserved.
-pub async fn authorize_visibility(
-    tx: &mut Transaction<'_, Db>,
-    actor: crate::grant_authority::GrantActor<'_>,
-    filename: &str,
-) -> Result<VisibilityAuthority> {
-    Ok(
-        match current_mutator(
-            tx,
-            actor,
-            MutationPurpose::Visibility,
-            &[filename.to_owned()],
-        )
-        .await?
-        {
-            Ok(_) => VisibilityAuthority::Allowed,
-            Err(ClaimAdmission::CredentialRevoked) => VisibilityAuthority::CredentialRevoked,
-            Err(ClaimAdmission::ScopeDenied) => VisibilityAuthority::ScopeDenied,
-            Err(ClaimAdmission::ScopeHidden) => VisibilityAuthority::ScopeHidden,
-            Err(_) => unreachable!("current policy check cannot reserve a claim"),
-        },
-    )
 }
 
 enum ClaimAdmission {
@@ -242,7 +211,7 @@ async fn current_mutator(
     };
     if matches!(
         purpose,
-        MutationPurpose::BulkDelete | MutationPurpose::Move { .. }
+        MutationPurpose::BulkDelete | MutationPurpose::Move { .. } | MutationPurpose::Migrate
     ) && !is_admin
     {
         return Ok(Err(ClaimAdmission::ScopeDenied));
@@ -907,6 +876,9 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
     .await?;
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
+
+mod mutation_authority;
+pub use mutation_authority::*;
 
 #[cfg(test)]
 mod tests;

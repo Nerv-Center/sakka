@@ -471,6 +471,14 @@ pub async fn canary_secret(pool: &Pool) -> String {
         .unwrap_or_else(|_| build::new_canary_secret())
 }
 
+/// The canary secret if one was generated, without creating it. A read that
+/// only checks a canary must not write the secret.
+pub async fn canary_secret_if_present(pool: &Pool) -> Result<Option<String>> {
+    Ok(get(pool, CANARY_SECRET)
+        .await?
+        .filter(|secret| !secret.is_empty()))
+}
+
 pub async fn custom_snippets(pool: &Pool) -> String {
     get(pool, SITE_CUSTOM_SNIPPETS)
         .await

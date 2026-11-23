@@ -113,6 +113,7 @@ pub mod trash;
 pub mod user_profile_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
+pub(crate) mod write_authority;
 pub(crate) use routes::protected_router;
 #[cfg(test)]
 pub use routes::router;
@@ -254,6 +255,8 @@ mod job_authority_attacks;
 mod password_revocation_tests;
 #[cfg(test)]
 mod rbac_http_test;
+#[cfg(test)]
+mod write_after_revocation;
 
 #[cfg(test)]
 mod local_identity_tests;

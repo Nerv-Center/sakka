@@ -15,7 +15,6 @@ use axum::{
 };
 use kiban::{
     credentials::presented_credential,
-    host::RequestHost,
     policy::{AccessRequirement, RequestTarget},
 };
 use sakka_db::admission::Presented;
@@ -101,7 +100,7 @@ impl SakkaWebHost {
             .source_principal(previous, request.headers())
             .await
             .map_err(|error| error.into_response())?;
-        self.authorize(
+        self.authorize_route(
             &user,
             &AccessRequirement::HostPolicy("sakka-route".into()),
             &target,

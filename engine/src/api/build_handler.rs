@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::write_authority::WriteAuthority;
 pub use crate::builder::BuildOperation as TriggerBuildResponse;
 use crate::compiler_process::{
     CompileError, CompileRequest,
@@ -20,13 +21,18 @@ use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
 
 use super::{ApiError, require_any_space_writer};
 
+/// Start a build while the operator's authority is held, so a build is
+/// never accepted after the operator's credential or assignment is revoked.
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
+    authority: WriteAuthority,
 ) -> Result<(StatusCode, Json<TriggerBuildResponse>), ApiError> {
+    let write = authority.begin(&state).await?;
     let operation = state
         .build_queue
         .start_tracked()
         .ok_or_else(|| ApiError::service_unavailable("Build queue is full. Try again later."))?;
+    write.commit().await?;
     Ok((StatusCode::ACCEPTED, Json(operation)))
 }
 
@@ -186,8 +192,11 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let generation =
             crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
-        let accepted =
-            tokio::time::timeout(Duration::from_millis(250), trigger_build(State(state))).await;
+        let accepted = tokio::time::timeout(
+            Duration::from_millis(250),
+            trigger_build(State(state.clone()), operator(&state).await),
+        )
+        .await;
         // Release the worker even when the assertion fails.
         drop(generation);
         let response = accepted
@@ -203,7 +212,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         // No config: the actual worker must fail, not just the status test double.
-        let (_, Json(operation)) = trigger_build(State(state.clone())).await.unwrap();
+        let (_, Json(operation)) = trigger_build(State(state.clone()), operator(&state).await)
+            .await
+            .unwrap();
         let completed = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let (_, Json(current)) =
@@ -235,6 +246,50 @@ mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
+    /// A current operator presenting a personal token, as `POST /build`
+    /// requires.
+    async fn operator(state: &AppState) -> WriteAuthority {
+        let name = "build-operator";
+        let id = match sakka_db::users::find_by_username(&state.pool, name)
+            .await
+            .unwrap()
+        {
+            Some(user) => user.id,
+            None => {
+                let id = sakka_db::users::create(
+                    &state.pool,
+                    name,
+                    "$2b$hash",
+                    sakka_db::users::Role::Admin,
+                )
+                .await
+                .unwrap();
+                sakka_db::operators::grant(&state.pool, id).await.unwrap();
+                sakka_db::api_tokens::create(
+                    &state.pool,
+                    id,
+                    name,
+                    &crate::api::auth::sha256_hex(name),
+                    "user",
+                    None,
+                )
+                .await
+                .unwrap();
+                id
+            }
+        };
+        WriteAuthority::for_test(
+            AuthUser {
+                id,
+                username: name.into(),
+                role: "admin".into(),
+            },
+            Some(crate::api::auth::sha256_hex(name)),
+            crate::api::policy::AuthLevel::Operator,
+            None,
+        )
+    }
+
     fn write_minimal_project(tmp: &std::path::Path) {
         std::fs::write(
             tmp.join("sakka.toml"),
@@ -245,7 +300,9 @@ mod tests {
     }
 
     async fn finish_build(state: Arc<AppState>) -> crate::builder::BuildReport {
-        let (status, Json(operation)) = trigger_build(State(state.clone())).await.unwrap();
+        let (status, Json(operation)) = trigger_build(State(state.clone()), operator(&state).await)
+            .await
+            .unwrap();
         assert_eq!(status, StatusCode::ACCEPTED);
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {

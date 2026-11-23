@@ -469,6 +469,9 @@ pub async fn bulk_delete(
         .await
         {
             Ok(claim) => claim,
+            // Lost authority stops the batch; files deleted before it stay
+            // deleted, and no later file is touched.
+            Err(error) if operations::is_refusal(&error) => return Err(error),
             Err(error) => {
                 failed.push(BulkDeleteFailure {
                     filename: filename.clone(),
@@ -759,25 +762,17 @@ pub async fn set_visibility(
     // The public flag is the final security boundary, so recheck the
     // credential under its row lock before verifying and releasing the claim.
     let mut tx = sakka_db::begin_write(&state.pool).await?;
-    use sakka_db::media::uploads::VisibilityAuthority;
-    let rejection = match sakka_db::media::uploads::authorize_visibility(
-        &mut tx,
-        sakka_db::grant_authority::GrantActor::Personal {
-            user_id: auth_user.id,
-            presenting_hash: &presenting_hash,
-        },
-        &path,
-    )
-    .await?
-    {
-        VisibilityAuthority::Allowed => None,
-        VisibilityAuthority::CredentialRevoked => Some(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )),
-        VisibilityAuthority::ScopeDenied => Some(ApiError::forbidden("Media permission revoked")),
-        VisibilityAuthority::ScopeHidden => Some(ApiError::not_found("Media file not found")),
-    };
+    let rejection = operations::refusal(
+        sakka_db::media::uploads::authorize_visibility(
+            &mut tx,
+            sakka_db::grant_authority::GrantActor::Personal {
+                user_id: auth_user.id,
+                presenting_hash: &presenting_hash,
+            },
+            &path,
+        )
+        .await?,
+    );
     if let Some(error) = rejection {
         drop(tx);
         claim.finish().await?;

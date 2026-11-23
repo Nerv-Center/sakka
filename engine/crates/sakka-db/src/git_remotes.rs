@@ -97,6 +97,21 @@ pub async fn get(pool: &Pool, codename: &str) -> Result<Option<GitRemoteRow>, sq
     .await
 }
 
+/// Read a remote under the operator's authorized write.
+pub async fn get_in(
+    write: &mut crate::authorized::Authorized,
+    codename: &str,
+) -> Result<Option<GitRemoteRow>, sqlx::Error> {
+    sqlx::query_as::<_, GitRemoteRow>(crate::sq(
+        "SELECT codename, remote_url, auth_method, username, token,
+                created_at, updated_at
+         FROM git_remotes WHERE codename = $1",
+    ))
+    .bind(codename)
+    .fetch_optional(&mut ***write.tx())
+    .await
+}
+
 pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
     let mut tx = crate::begin_write(pool).await?;
     insert_in(&mut tx, row).await?;

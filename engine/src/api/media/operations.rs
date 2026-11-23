@@ -44,13 +44,80 @@ pub(super) async fn copy_variants(
     Ok(())
 }
 
-pub(super) async fn claim(
+/// The credential hash a media mutation rechecks: `None` for the global
+/// token, 401 when a personal request presents none.
+pub(super) fn presenting_hash(
     state: &AppState,
     user: &AuthUser,
-    names: &[String],
-    recovery: bool,
-) -> Result<sakka_db::media::uploads::Claim, ApiError> {
-    claim_inner(state, user, names, recovery, user.role == "admin", None).await
+    headers: &HeaderMap,
+) -> Result<Option<String>, ApiError> {
+    if user.id == 0 {
+        return Ok(None);
+    }
+    super::super::presented_credential_hash(headers, state.is_https)
+        .map(Some)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))
+}
+
+/// The actor for `presenting_hash` as `presenting_hash` returned it.
+pub(super) fn actor<'a>(
+    user: &AuthUser,
+    presenting_hash: Option<&'a str>,
+) -> sakka_db::grant_authority::GrantActor<'a> {
+    match presenting_hash {
+        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
+            user_id: user.id,
+            presenting_hash: hash,
+        },
+        None => sakka_db::grant_authority::GrantActor::GlobalToken,
+    }
+}
+
+/// The answer to a refused final media recheck, or `None` when allowed.
+pub(super) fn refusal(authority: sakka_db::media::uploads::MutationAuthority) -> Option<ApiError> {
+    use sakka_db::media::uploads::MutationAuthority;
+    match authority {
+        MutationAuthority::Allowed => None,
+        MutationAuthority::CredentialRevoked => Some(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Credential revoked".into(),
+        )),
+        MutationAuthority::ScopeDenied => Some(ApiError::forbidden("Media permission revoked")),
+        MutationAuthority::ScopeHidden => Some(ApiError::not_found("Media file not found")),
+    }
+}
+
+/// Whether `error` refuses the caller's authority (401, 403 or 404), as
+/// opposed to a failure of the operation itself.
+pub(super) fn is_refusal(error: &ApiError) -> bool {
+    matches!(
+        error.0,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+    )
+}
+
+/// Put a renamed file back after its metadata write was refused. When the
+/// rename back fails, the claim keeps authority over both names as an
+/// uncertain storage outcome and the request fails.
+pub(super) async fn rename_back(
+    backend: &dyn sakka_media::MediaBackend,
+    claim: sakka_db::media::uploads::Claim,
+    from: &str,
+    to: &str,
+) -> Result<(), ApiError> {
+    match backend.rename(to, from).await {
+        Ok(_) => {
+            claim.finish().await?;
+            Ok(())
+        }
+        Err(error) => {
+            claim.uncertain().await?;
+            Err(ApiError::internal_logged(
+                "Media move was refused and the file could not be moved back",
+                error,
+            ))
+        }
+    }
 }
 
 /// Reserve a filename only while the request's credential and current media
@@ -63,35 +130,8 @@ pub(super) async fn claim_current(
     recovery: bool,
     purpose: sakka_db::media::uploads::MutationPurpose<'_>,
 ) -> Result<sakka_db::media::uploads::Claim, ApiError> {
-    let presenting_hash = if user.id == 0 {
-        None
-    } else {
-        Some(
-            super::super::presented_credential_hash(headers, state.is_https)
-                .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?,
-        )
-    };
-    let actor = match presenting_hash.as_deref() {
-        Some(hash) => sakka_db::grant_authority::GrantActor::Personal {
-            user_id: user.id,
-            presenting_hash: hash,
-        },
-        None => sakka_db::grant_authority::GrantActor::GlobalToken,
-    };
-    claim_inner(state, user, names, recovery, false, Some((actor, purpose))).await
-}
-
-async fn claim_inner(
-    state: &AppState,
-    user: &AuthUser,
-    names: &[String],
-    recovery: bool,
-    authorized: bool,
-    mutation: Option<(
-        sakka_db::grant_authority::GrantActor<'_>,
-        sakka_db::media::uploads::MutationPurpose<'_>,
-    )>,
-) -> Result<sakka_db::media::uploads::Claim, ApiError> {
+    let presenting_hash = presenting_hash(state, user, headers)?;
+    let actor = actor(user, presenting_hash.as_deref());
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("media-claim", &user.username).await;
     let mut source_backend = state.default_backend.clone();
@@ -130,42 +170,30 @@ async fn claim_inner(
             .await
             .map_err(|_| ApiError::bad_request("invalid local media filename"))?;
     }
-    let claim = if let Some((actor, purpose)) = mutation {
-        use sakka_db::media::uploads::AuthorizedMutation;
-        match sakka_db::media::uploads::acquire_mutation_authorized(
-            &state.pool,
-            names,
-            actor,
-            purpose,
-            recovery,
-        )
-        .await?
-        {
-            AuthorizedMutation::Claimed(claim) => Some(claim),
-            AuthorizedMutation::Conflict => None,
-            AuthorizedMutation::CredentialRevoked => {
-                return Err(ApiError(
-                    StatusCode::UNAUTHORIZED,
-                    "Credential revoked".into(),
-                ));
-            }
-            AuthorizedMutation::ScopeDenied => {
-                return Err(ApiError::forbidden("Media permission revoked"));
-            }
-            AuthorizedMutation::ScopeHidden => {
-                return Err(ApiError::not_found("Media file not found"));
-            }
+    use sakka_db::media::uploads::AuthorizedMutation;
+    let claim = match sakka_db::media::uploads::acquire_mutation_authorized(
+        &state.pool,
+        names,
+        actor,
+        purpose,
+        recovery,
+    )
+    .await?
+    {
+        AuthorizedMutation::Claimed(claim) => Some(claim),
+        AuthorizedMutation::Conflict => None,
+        AuthorizedMutation::CredentialRevoked => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
         }
-    } else {
-        sakka_db::media::uploads::acquire(
-            &state.pool,
-            names,
-            Some(user.id).filter(|id| *id != 0),
-            authorized || user.role == "admin",
-            recovery,
-            false,
-        )
-        .await?
+        AuthorizedMutation::ScopeDenied => {
+            return Err(ApiError::forbidden("Media permission revoked"));
+        }
+        AuthorizedMutation::ScopeHidden => {
+            return Err(ApiError::not_found("Media file not found"));
+        }
     };
     claim.ok_or_else(|| ApiError::conflict("file has an active operation or another owner"))
 }

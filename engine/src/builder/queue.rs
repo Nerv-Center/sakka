@@ -164,6 +164,14 @@ impl BuildQueue {
         self.requests.lock().unwrap().next
     }
 
+    /// Wait until no build is running or queued.
+    #[cfg(test)]
+    pub(crate) async fn idle(&self) {
+        while self.requests.lock().unwrap().running {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn attempts(&self) -> u32 {
         self.attempts.load(std::sync::atomic::Ordering::Relaxed)

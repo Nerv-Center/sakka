@@ -65,6 +65,7 @@ async fn copy_only_migration_delete_does_not_expose_old_local_private_bytes() {
     let axum::Json(result) = migrate(
         axum::extract::State(state.clone()),
         axum::Extension(user.clone()),
+        crate::api::media::test_session_headers(&state.pool, id).await,
         axum::Json(MigrateRequest {
             source: "local".into(),
             destination: "archive".into(),
