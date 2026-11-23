@@ -149,6 +149,20 @@ impl World {
         self.ids[&actor]
     }
 
+    /// The account `actor` acts as, or `None` for an anonymous caller.
+    pub(super) fn auth_user(&self, actor: Actor) -> Option<crate::api::auth::AuthUser> {
+        let id = *self.ids.get(&actor)?;
+        let admin = matches!(
+            actor,
+            Actor::Owner | Actor::SiteAdmin | Actor::Operator | Actor::TokenAdmin
+        );
+        Some(crate::api::auth::AuthUser {
+            id,
+            username: username(actor).to_owned(),
+            role: if admin { "admin" } else { "user" }.to_owned(),
+        })
+    }
+
     pub(super) fn request(
         &self,
         actor: Actor,

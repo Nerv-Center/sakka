@@ -21,6 +21,7 @@ mod coverage;
 mod existence;
 mod fixtures;
 mod markers;
+mod parity;
 mod public_output;
 mod walk;
 mod world;
