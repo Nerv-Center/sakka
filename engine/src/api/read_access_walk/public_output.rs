@@ -5,7 +5,7 @@
 //! of that build must both lose it.
 
 use super::markers::{Actor, Kind, Marker, Space, may_see};
-use super::world::{CATEGORY, World, post_slug};
+use super::world::{CATEGORY, World, media_name, post_slug};
 use axum::http::Method;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -330,4 +330,195 @@ async fn git_restore_to_a_private_version_leaves_public_output() {
         .await;
     })
     .await;
+}
+
+/// The managed live post of `space`, its current draft revision and its live
+/// version, as the owner reads them.
+async fn managed_live(world: &World, space: Space) -> (String, serde_json::Value) {
+    let id = world.managed_posts[&(Kind::ManagedLive, space)].clone();
+    let document = world
+        .call(
+            Actor::Owner,
+            Method::GET,
+            &format!("/post-documents/{id}"),
+            None,
+        )
+        .await;
+    assert!(
+        document.status.is_success(),
+        "managed read: {}",
+        document.text()
+    );
+    (id, document.json())
+}
+
+/// Sends a publication request as the owner and waits until it finished.
+async fn publication(world: &World, id: &str, action: &str, body: serde_json::Value) {
+    let reply = world
+        .call(
+            Actor::Owner,
+            Method::POST,
+            &format!("/post-documents/{id}/{action}"),
+            Some(body),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{action}: {}", reply.text());
+    let operation = reply.json()["id"]
+        .as_str()
+        .expect("operation id")
+        .to_owned();
+    world
+        .wait_until_done(&format!("/post-documents/{id}/publications/{operation}"))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unpublished_managed_post_leaves_public_output() {
+    let mut world = World::build().await;
+    let marker = item(Kind::ManagedLive, Space::Public);
+    withdraws(&mut world, &[marker], &[], async |world| {
+        let (id, _) = managed_live(world, Space::Public).await;
+        publication(
+            world,
+            &id,
+            "unpublish",
+            json!({"requestId": uuid::Uuid::new_v4().to_string(), "expectedLiveVersion": 1}),
+        )
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn managed_post_made_private_leaves_public_output() {
+    let mut world = World::build().await;
+    let space = Space::Public;
+    let marker = item(Kind::ManagedLive, space);
+    withdraws(&mut world, &[marker], &[], async |world| {
+        let (id, state) = managed_live(world, space).await;
+        let mut draft = state["document"].clone();
+        draft["metadata"]["visibility"] = json!("private");
+        let saved = world
+            .call(
+                Actor::Owner,
+                Method::PUT,
+                &format!("/post-documents/{id}"),
+                Some(json!({
+                    "requestId": uuid::Uuid::new_v4().to_string(),
+                    "expectedRevision": state["draftRevision"],
+                    "document": draft,
+                })),
+            )
+            .await;
+        assert!(saved.status.is_success(), "save: {}", saved.text());
+        publication(
+            world,
+            &id,
+            "publish",
+            json!({
+                "expectedRevision": saved.json()["draftRevision"],
+                "requestId": uuid::Uuid::new_v4().to_string(),
+            }),
+        )
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn post_moved_to_a_private_space_leaves_public_output() {
+    let mut world = World::build().await;
+    let marker = item(Kind::Published, Space::Public);
+    withdraws(&mut world, &[marker], &[], async |world| {
+        owner(
+            world,
+            Method::POST,
+            &format!("{}/move", post_uri(Kind::Published, Space::Public)),
+            json!({"target_space": Space::Private.slug(), "target_category": CATEGORY}),
+        )
+        .await;
+    })
+    .await;
+}
+
+/// Deleting a category moves its posts; one moved into a private space must
+/// leave the output.
+#[tokio::test(flavor = "multi_thread")]
+async fn category_delete_moving_a_post_to_a_private_space_leaves_public_output() {
+    let mut world = World::build().await;
+    let space = Space::Public;
+    let marker = item(Kind::Published, space);
+    let category = "walk-removed-category";
+    owner(
+        &world,
+        Method::POST,
+        &format!("/spaces/{}/categories", space.slug()),
+        json!({"name": category}),
+    )
+    .await;
+    owner(
+        &world,
+        Method::POST,
+        &format!("{}/move", post_uri(Kind::Published, space)),
+        json!({"target_space": space.slug(), "target_category": category}),
+    )
+    .await;
+    world.build_site().await;
+    withdraws(&mut world, &[marker], &[], async |world| {
+        owner(
+            world,
+            Method::DELETE,
+            &format!("/spaces/{}/categories/{category}", space.slug()),
+            json!({
+                "selected_posts": [post_slug(Kind::Published, space)],
+                "target_space": Space::Private.slug(),
+                "target_category": CATEGORY,
+            }),
+        )
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_made_private_leaves_the_reader() {
+    let mut world = World::build().await;
+    let space = Space::Public;
+    let marker = item(Kind::PublicMedia, space);
+    let uri = format!("site:/media/{}", media_name(Kind::PublicMedia, space));
+    let before = world.call(Actor::Anonymous, Method::GET, &uri, None).await;
+    assert!(
+        contains(&before.text().to_lowercase(), marker),
+        "control: {uri} answered {} without {}",
+        before.status,
+        marker.text()
+    );
+    owner(
+        &world,
+        Method::PUT,
+        &format!("/media/visibility/{}", media_name(Kind::PublicMedia, space)),
+        json!({"is_private": true}),
+    )
+    .await;
+    let mut failures = Vec::new();
+    for stage in ["before the next build", "after the next build"] {
+        if stage == "after the next build" {
+            world.build_site().await;
+            failures.extend(
+                output_files_with(&world, marker)
+                    .into_iter()
+                    .map(|file| format!("rebuilt output {file} holds {}", marker.text())),
+            );
+        }
+        let reply = world.call(Actor::Anonymous, Method::GET, &uri, None).await;
+        if contains(&reply.text().to_lowercase(), marker) {
+            failures.push(format!(
+                "{stage}: {uri} answered {} with {}",
+                reply.status,
+                marker.text()
+            ));
+        }
+    }
+    failures.extend(forbidden_in_output(&world, &[]));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

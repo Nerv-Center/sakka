@@ -739,7 +739,7 @@ impl World {
     }
 
     /// Polls a status route as the owner until its operation is finished.
-    async fn wait_until_done(&self, uri: &str) -> Value {
+    pub(super) async fn wait_until_done(&self, uri: &str) -> Value {
         for _ in 0..600 {
             let reply = self.call(Actor::Owner, Method::GET, uri, None).await;
             let status = reply.json()["status"]
