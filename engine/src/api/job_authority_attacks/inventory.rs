@@ -678,7 +678,9 @@ async fn every_submit_path_admits_hub_jobs_into_a_record() {
         let id = d.queue(authority).await;
         let record = d.h.job(id).await;
         assert!(record.hub_routed, "{authority:?}: not admitted for the hub");
-        let hub_jobs = baitai_hub::db::jobs::list_recent(&hub.pool, 10).await.unwrap();
+        let hub_jobs = baitai_hub::db::jobs::list_recent(&hub.pool, 10)
+            .await
+            .unwrap();
         assert_eq!(hub_jobs.len(), 1, "{authority:?}: hub jobs {hub_jobs:?}");
         assert_eq!(
             record.hub_job_id,

@@ -172,7 +172,9 @@ async fn prove_hub_capability(state: &AppState, p: &MediaCapPayload) -> Result<B
 
 #[cfg(not(feature = "serve"))]
 async fn prove_hub_capability(_: &AppState, _: &MediaCapPayload) -> Result<Bound, ApiError> {
-    Err(ApiError::forbidden("capability's hub job may no longer act"))
+    Err(ApiError::forbidden(
+        "capability's hub job may no longer act",
+    ))
 }
 
 /// Refuse a cap that names another source, backend or output than its job.
