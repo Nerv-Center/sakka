@@ -35,7 +35,6 @@ fn per_media(path: impl Fn(&str) -> String, shows: bool) -> Vec<Case> {
 }
 
 fixtures! {
-    #[ignore = "LEAKED: /spaces/{space}/investigations Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_investigations: "/spaces/{space}/investigations" => |_| per_space(|s| format!("/spaces/{s}/investigations"), |_| None);
     investigations: "/admin/investigations" => |_| vec![
         Case::shows("/admin/investigations", Actor::Owner, item(Kind::Published, Space::Private)),
@@ -96,7 +95,6 @@ fixtures! {
         ))
         .collect();
     permissions_me: "/spaces/{space}/permissions/me" => |_| per_space(|s| format!("/spaces/{s}/permissions/me"), |_| None);
-    #[ignore = "LEAKED: /admin/spaces/{space}/permissions Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_permissions: "/admin/spaces/{space}/permissions" => |_| per_space(|s| format!("/admin/spaces/{s}/permissions"), |_| None);
     admin_spaces: "/admin/spaces" => |_| vec![
         Case::shows("/admin/spaces", Actor::Owner, item(Kind::Space, Space::Private)),
@@ -107,7 +105,6 @@ fixtures! {
         |s| format!("/spaces/{s}/members"),
         |space| Some(item(Kind::Member, space)),
     );
-    #[ignore = "LEAKED: /spaces/{space}/invitations Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_invitations: "/spaces/{space}/invitations" => |_| per_space(
         |s| format!("/spaces/{s}/invitations"),
         |space| Some(item(Kind::Invitation, space)),
@@ -154,7 +151,6 @@ fixtures! {
             "lists where a remix is used",
         ))
         .collect();
-    #[ignore = "LEAKED: /spaces/{space}/table-sources Outsider, PublicWriter, UnlistedAdmin private space existence"]
     table_sources: "/spaces/{space}/table-sources" => |_| per_space(|s| format!("/spaces/{s}/table-sources"), |_| None);
     #[ignore = "LEAKED: /spaces/{space}/destinations SiteAdmin, Operator, TokenAdmin, UnlistedAdmin draft, scheduled, private and managed draft titles; Outsider, PublicWriter, UnlistedAdmin private space existence"]
     destinations: "/spaces/{space}/destinations" => |_| per_space(

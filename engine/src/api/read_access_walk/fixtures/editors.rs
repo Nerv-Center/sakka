@@ -103,7 +103,6 @@ fixtures! {
     ];
     totp_status: "/auth/totp/status" => |_| answers("/auth/totp/status");
     user_settings: "/settings/user" => |_| answers("/settings/user");
-    #[ignore = "LEAKED: /settings/space/{space} Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_settings: "/settings/space/{space}" => |_| per_space(|s| format!("/settings/space/{s}"), |space| Some(item(Kind::Space, space)));
     media_list: "/media" => |_| vec![
         Case::shows("/media", Actor::Owner, item(Kind::PrivateMedia, Space::Private)),
@@ -118,7 +117,6 @@ fixtures! {
     );
     git_version: "/git/version/{commit_id}/{space}/{category}/{slug}" => |world| git_old(world, "version");
     git_diff: "/git/diff/{commit_id}/{space}/{category}/{slug}" => |world| git_old(world, "diff");
-    #[ignore = "LEAKED: /spaces/{space}/post-documents Outsider, PublicWriter, UnlistedAdmin private space existence"]
     post_documents_list: "/spaces/{space}/post-documents" => |_| per_space(
         |s| format!("/spaces/{s}/post-documents"),
         |space| Some(item(Kind::ManagedDraft, space)),
@@ -173,20 +171,14 @@ fixtures! {
         |s, slug| format!("/spaces/{s}/post-documents/resolve/{CATEGORY}/{slug}/source"),
         true,
     );
-    #[ignore = "LEAKED: /spaces/{space}/post-documents/preview-context Outsider, PublicWriter, UnlistedAdmin private space existence"]
     post_document_preview_context: "/spaces/{space}/post-documents/preview-context" => |_| per_space(
         |s| format!("/spaces/{s}/post-documents/preview-context"),
         |_| None,
     );
-    #[ignore = "LEAKED: /spaces/{space}/pages Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_pages: "/spaces/{space}/pages" => |_| per_space(|s| format!("/spaces/{s}/pages"), |space| Some(item(Kind::Page, space)));
-    #[ignore = "LEAKED: /spaces/{space}/pages/templates Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_page_templates: "/spaces/{space}/pages/templates" => |_| per_space(|s| format!("/spaces/{s}/pages/templates"), |_| None);
-    #[ignore = "LEAKED: /spaces/{space}/pages/{key}/editor Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_page_editor: "/spaces/{space}/pages/{key}/editor" => |world| per_page(world, |s, key| format!("/spaces/{s}/pages/{key}/editor"), true);
-    #[ignore = "LEAKED: /spaces/{space}/pages/{key}/catalog Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_page_catalog: "/spaces/{space}/pages/{key}/catalog" => |world| per_page(world, |s, key| format!("/spaces/{s}/pages/{key}/catalog"), false);
-    #[ignore = "LEAKED: /spaces/{space}/pages/{key}/publications/{id} Outsider, PublicWriter, UnlistedAdmin private space existence"]
     space_page_publication: "/spaces/{space}/pages/{key}/publications/{id}" => |world| Space::ALL
         .into_iter()
         .map(|space| Case::answers(
@@ -201,25 +193,18 @@ fixtures! {
         )
         .absent(item(Kind::Space, space), space.slug()))
         .collect();
-    #[ignore = "LEAKED: /spaces/{space}/navigation/publications/{id} Outsider, PublicWriter, UnlistedAdmin private space existence"]
     navigation_publication: "/spaces/{space}/navigation/publications/{id}" => |world| publications(
         "navigation",
         &world.navigation_publications,
     );
-    #[ignore = "LEAKED: /spaces/{space}/portal/publications/{id} Outsider, PublicWriter, UnlistedAdmin private space existence"]
     portal_publication: "/spaces/{space}/portal/publications/{id}" => |world| publications(
         "portal",
         &world.portal_publications,
     );
-    #[ignore = "LEAKED: /spaces/{space}/navigation/editor Outsider, PublicWriter, UnlistedAdmin private space existence"]
     navigation_editor: "/spaces/{space}/navigation/editor" => |_| per_space(|s| format!("/spaces/{s}/navigation/editor"), |_| None);
-    #[ignore = "LEAKED: /spaces/{space}/navigation/catalog Outsider, PublicWriter, UnlistedAdmin private space existence"]
     navigation_catalog: "/spaces/{space}/navigation/catalog" => |_| per_space(|s| format!("/spaces/{s}/navigation/catalog"), |_| None);
     build_status: "/build/{id}" => |world| answers(&format!("/build/{}", world.build_id));
-    #[ignore = "LEAKED: /spaces/{space}/portal/editor Outsider, PublicWriter, UnlistedAdmin private space existence"]
     portal_editor: "/spaces/{space}/portal/editor" => |_| per_space(|s| format!("/spaces/{s}/portal/editor"), |_| None);
-    #[ignore = "LEAKED: /spaces/{space}/portal/catalog Outsider, PublicWriter, UnlistedAdmin private space existence"]
     portal_catalog: "/spaces/{space}/portal/catalog" => |_| per_space(|s| format!("/spaces/{s}/portal/catalog"), |space| Some(item(Kind::Published, space)));
-    #[ignore = "LEAKED: /spaces/{space}/destinations/{key}/sections Outsider, PublicWriter, UnlistedAdmin private space existence"]
     destination_sections: "/spaces/{space}/destinations/{key}/sections" => |world| per_page(world, |s, key| format!("/spaces/{s}/destinations/{key}/sections"), false);
 }

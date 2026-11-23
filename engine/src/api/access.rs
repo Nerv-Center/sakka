@@ -24,6 +24,10 @@ use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
+mod space_scope;
+
+pub(crate) use space_scope::{Need, SpaceScope};
+
 // ---------------------------------------------------------------------------
 // SpaceRole — per-space role enum with ordering
 // ---------------------------------------------------------------------------
@@ -162,55 +166,27 @@ pub async fn can_read_space(
     auth_user: Option<&AuthUser>,
     space_slug: &str,
 ) -> Result<bool, ApiError> {
-    let Some(space) = sakka_db::spaces::get(&state.pool, space_slug)
-        .await
-        .map_err(|e| ApiError::internal_fault(format!("space lookup failed: {e}")))?
-    else {
-        return Ok(false);
-    };
-
-    if space.visibility.is_readable_without_role() {
-        #[cfg(test)]
-        passed("access::can_read_space", auth_user).await;
-        return Ok(true);
-    }
-    // Private space, which includes a stored value that is not one of the
-    // three: require an explicit per-space role.
-    let Some(user) = auth_user else {
-        return Ok(false);
-    };
-    let has_role = sakka_db::permissions::get(&state.pool, user.id, space_slug)
-        .await
-        .map_err(|e| ApiError::internal_fault(format!("permissions lookup failed: {e}")))?
-        .and_then(|p| SpaceRole::from_str(&p.role))
+    let readable = SpaceScope::lookup(&state.pool, auth_user, space_slug)
+        .await?
         .is_some();
     #[cfg(test)]
-    if has_role {
-        passed("access::can_read_space", Some(user)).await;
+    if readable {
+        passed("access::can_read_space", auth_user).await;
     }
-    Ok(has_role)
+    Ok(readable)
 }
 
-/// Gates read access to a space. Returns `Ok(())` when the caller can read,
-/// or `Err(ApiError::NotFound)` when they cannot.
-///
-/// Thin wrapper over [`can_read_space`]. 404 is deliberately returned (not 403)
-/// to avoid revealing the space exists to callers who have no access.
+/// Gates read access to a space: `Ok(())` when the caller can read it, and
+/// [`space_hidden`] for a missing space and a private one alike.
 pub async fn require_space_read(
     state: &Arc<AppState>,
     auth_user: Option<&AuthUser>,
     space_slug: &str,
 ) -> Result<(), ApiError> {
-    if can_read_space(state, auth_user, space_slug).await? {
-        #[cfg(test)]
-        passed("access::require_space_read", auth_user).await;
-        Ok(())
-    } else {
-        // 404 — do not reveal the space exists.
-        Err(ApiError::not_found(format!(
-            "Space '{space_slug}' not found"
-        )))
-    }
+    SpaceScope::resolve(&state.pool, auth_user, space_slug).await?;
+    #[cfg(test)]
+    passed("access::require_space_read", auth_user).await;
+    Ok(())
 }
 
 /// Check whether a caller can read a private media file. A system admin has no
@@ -227,28 +203,17 @@ pub(crate) async fn can_view_private_media(
             (Some(u), Some(uid)) if u.id == uid,
         );
     };
-    let Some(space) = sakka_db::spaces::get(&state.pool, space_slug)
-        .await
-        .ok()
-        .flatten()
-    else {
+    if auth_user.is_none() {
         return false;
-    };
-    let Some(user) = auth_user else {
-        return false;
-    };
-    let allowed = if !space.visibility.is_readable_without_role() {
-        sakka_db::permissions::has_any_role_in_space(&state.pool, user.id, space_slug)
-            .await
-            .unwrap_or(false)
-    } else {
-        sakka_db::permissions::has_write_role_in_space(&state.pool, user.id, space_slug)
-            .await
-            .unwrap_or(false)
+    }
+    // Any role in a private space, a write role in a readable one.
+    let allowed = match SpaceScope::lookup(&state.pool, auth_user, space_slug).await {
+        Ok(Some(scope)) => scope.may_read_private_media(),
+        Ok(None) | Err(_) => false,
     };
     #[cfg(test)]
     if allowed {
-        passed("access::can_view_private_media", Some(user)).await;
+        passed("access::can_view_private_media", auth_user).await;
     }
     allowed
 }

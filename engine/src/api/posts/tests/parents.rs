@@ -511,6 +511,7 @@ async fn update_validates_parent_change() {
 async fn update_rejects_cycle_when_reparenting() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -654,6 +655,7 @@ async fn update_cascades_slug_rename_to_children() {
 async fn update_self_reference_rejected() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
@@ -714,6 +716,7 @@ async fn update_self_reference_rejected() {
 async fn update_self_reference_via_simultaneous_rename_rejected() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
+    create_public_space_in_db(&state.pool, "docs").await;
 
     let user_id = sakka_db::users::create(
         &state.pool,
