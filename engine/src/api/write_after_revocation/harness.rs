@@ -15,7 +15,9 @@
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
-use super::revocation::{Preparation, Revocation, credentials, revocations, revoke};
+use super::revocation::{
+    Preparation, Revocation, credentials, revocations, revoke, target_space_visibility,
+};
 use super::snapshot::{Changes, Snapshot};
 use super::world::{Actor, Credential, World};
 use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
@@ -24,6 +26,7 @@ use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
+use sakka_content::content::space_visibility::SpaceVisibility;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -256,6 +259,8 @@ fn refusal(status: StatusCode) -> bool {
 
 struct Control {
     labels: Vec<&'static str>,
+    /// Visibility of the space the request names, read before it ran.
+    target_space: Option<SpaceVisibility>,
     /// Method, URI and body of the request.
     request: String,
     line: Line,
@@ -277,6 +282,7 @@ async fn setup_world(fixture: &Fixture, preparation: Preparation) -> World {
 async fn control(fixture: &Fixture, credential: Credential, preparation: Preparation) -> Control {
     let world = setup_world(fixture, preparation).await;
     let built = (fixture.request)(&world);
+    let target_space = target_space_visibility(&world, fixture, &built.uri).await;
     let description = describe_request(fixture, &built);
     let request = build_request(fixture, &world, credential, built);
     let before = Snapshot::take(&world.state).await;
@@ -305,6 +311,7 @@ async fn control(fixture: &Fixture, credential: Credential, preparation: Prepara
             changes: changes.to_string(),
         },
         labels,
+        target_space,
         request: description,
         broken,
     }
@@ -601,12 +608,6 @@ fn render(route: &str, lines: &[Line]) -> String {
     table
 }
 
-/// Whether the fixture's request acts in a named space: a `{space}` route
-/// parameter or the fixture's space.
-fn names_space(fixture: &Fixture) -> bool {
-    fixture.space.is_some() || fixture.route.split('/').any(|segment| segment == "{space}")
-}
-
 /// Run the control and every attack run for `fixture`; panic on a broken
 /// control run or any attack run that is not refused or blocked.
 pub(super) async fn check(fixture: &Fixture) {
@@ -635,7 +636,7 @@ pub(super) async fn check(fixture: &Fixture) {
             fixture.actor,
             credential,
             &seeded.labels,
-            names_space(fixture),
+            seeded.target_space,
         );
         let mut seeded = Some(seeded);
         // One control run per preparation the kinds need; each kind is

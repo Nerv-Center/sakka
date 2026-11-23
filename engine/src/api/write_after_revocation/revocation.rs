@@ -7,6 +7,7 @@ use super::world::{Actor, Credential, PASSWORD, PRIVATE_SPACE, PUBLIC_SPACE, Wor
 use crate::api::policy::AuthLevel;
 use axum::body::Body;
 use axum::http::{Request, header};
+use sakka_content::content::space_visibility::SpaceVisibility;
 
 const NEW_PASSWORD: &str = "Synthetic-Revoked-Password-8841!";
 
@@ -130,16 +131,21 @@ const SPACE_CHECKS: [&str; 8] = [
 /// Every revocation kind that applies to `actor` presenting `credential` on
 /// a route at `level`: the credential kinds always, the authority kinds the
 /// level requires, and the authority kinds implied by the check points the
-/// control run passed (`hits`). A site admin on a route that names a space
-/// (`names_space`: a `{space}` parameter or the fixture's space) or passed a
-/// space check point is also attacked as space-admin of that space, losing
-/// one of the two roles and keeping the other.
+/// control run passed (`hits`).
+///
+/// A site admin is also attacked as space-admin of the space the request
+/// acts in, losing one of the two roles and keeping the other. Losing the
+/// site role applies on a route that names a space (`target_space`: the
+/// visibility of its `{space}` parameter or the fixture's space) or passed a
+/// space check point. Losing the space role applies only when the named
+/// space is private: a site admin keeps authority over public and unlisted
+/// spaces without a space role.
 pub(super) fn revocations(
     level: AuthLevel,
     actor: Actor,
     credential: Credential,
     hits: &[&str],
-    names_space: bool,
+    target_space: Option<SpaceVisibility>,
 ) -> Vec<Revocation> {
     let space_kind = if actor.is_site_admin() {
         Revocation::RoleChange
@@ -169,9 +175,13 @@ pub(super) fn revocations(
     if space_hit {
         kinds.push(space_kind);
     }
-    if actor.is_site_admin() && (names_space || space_hit) {
-        kinds.push(Revocation::RoleChangeKeepingSpaceAdmin);
-        kinds.push(Revocation::SpacePermissionRemovalKeepingAdmin);
+    if actor.is_site_admin() {
+        if target_space.is_some() || space_hit {
+            kinds.push(Revocation::RoleChangeKeepingSpaceAdmin);
+        }
+        if target_space == Some(SpaceVisibility::Private) {
+            kinds.push(Revocation::SpacePermissionRemovalKeepingAdmin);
+        }
     }
     let mut unique = Vec::with_capacity(kinds.len());
     for kind in kinds {
@@ -180,6 +190,26 @@ pub(super) fn revocations(
         }
     }
     unique
+}
+
+/// The space the request acts in: its `{space}` parameter in `uri`, or the
+/// fixture's space.
+fn target_space(fixture: &Fixture, uri: &str) -> Option<String> {
+    path_param(fixture.route, uri, "space").or_else(|| fixture.space.map(str::to_owned))
+}
+
+/// The visibility of the space the request acts in, as stored in `world`.
+/// `None` when the request names no space or the space does not exist.
+pub(super) async fn target_space_visibility(
+    world: &World,
+    fixture: &Fixture,
+    uri: &str,
+) -> Option<SpaceVisibility> {
+    let space = target_space(fixture, uri)?;
+    sakka_db::spaces::get(&world.state.pool, &space)
+        .await
+        .expect("space lookup")
+        .map(|row| row.visibility)
 }
 
 fn json_request(
@@ -248,11 +278,9 @@ pub(super) async fn revoke(
             };
         }
         Revocation::SpacePermissionRemoval | Revocation::SpacePermissionRemovalKeepingAdmin => {
-            let space = path_param(fixture.route, uri, "space")
-                .or_else(|| fixture.space.map(str::to_owned))
-                .ok_or_else(|| {
-                    "route has no {space} parameter and the fixture names no space".to_owned()
-                })?;
+            let space = target_space(fixture, uri).ok_or_else(|| {
+                "route has no {space} parameter and the fixture names no space".to_owned()
+            })?;
             json_request(
                 "DELETE",
                 &format!("/admin/spaces/{space}/permissions/{}", actor.id),
@@ -279,7 +307,7 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::Admin,
             Credential::Session,
             &[],
-            false
+            None
         ),
         [PasswordChange, Logout, AccountDelete, RoleChange]
     );
@@ -289,7 +317,7 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::Operator,
             Credential::Token,
             &[],
-            false
+            None
         ),
         [
             PasswordChange,
@@ -305,13 +333,49 @@ fn revocation_kinds_follow_the_credential_and_the_route_level() {
             Actor::SpaceAdmin,
             Credential::Session,
             &[],
-            false
+            None
         ),
         [
             PasswordChange,
             Logout,
             AccountDelete,
             SpacePermissionRemoval
+        ]
+    );
+    // A site admin who is also space-admin of a private space loses either
+    // role; in a public space the site role alone keeps the authority, so
+    // only losing it is an attack.
+    assert_eq!(
+        revocations(
+            AuthLevel::Admin,
+            Actor::Admin,
+            Credential::Session,
+            &[],
+            Some(SpaceVisibility::Private)
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            RoleChange,
+            RoleChangeKeepingSpaceAdmin,
+            SpacePermissionRemovalKeepingAdmin
+        ]
+    );
+    assert_eq!(
+        revocations(
+            AuthLevel::Admin,
+            Actor::Admin,
+            Credential::Session,
+            &[],
+            Some(SpaceVisibility::Public)
+        ),
+        [
+            PasswordChange,
+            Logout,
+            AccountDelete,
+            RoleChange,
+            RoleChangeKeepingSpaceAdmin
         ]
     );
     assert_eq!(
@@ -330,7 +394,7 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Operator,
             Credential::Session,
             &["after-gate", "operator_access::require"],
-            false
+            None
         ),
         [
             PasswordChange,
@@ -348,7 +412,7 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Admin,
             Credential::Session,
             &["operator_access::protect_account"],
-            false
+            None
         ),
         [PasswordChange, Logout, AccountDelete, RoleChange]
     );
@@ -358,7 +422,7 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["request_policy::require_space_write"],
-            false
+            None
         ),
         [
             PasswordChange,
@@ -373,7 +437,7 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["access::can_read_space"],
-            false
+            None
         ),
         [
             PasswordChange,
@@ -388,15 +452,14 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Admin,
             Credential::Token,
             &["request_policy::require_space_admin"],
-            false
+            None
         ),
         [
             PasswordChange,
             TokenDelete,
             AccountDelete,
             RoleChange,
-            RoleChangeKeepingSpaceAdmin,
-            SpacePermissionRemovalKeepingAdmin
+            RoleChangeKeepingSpaceAdmin
         ]
     );
     // A writer in several spaces keeps passing after losing one of them.
@@ -406,7 +469,7 @@ fn revocation_kinds_follow_the_check_points_the_control_run_hit() {
             Actor::Writer,
             Credential::Session,
             &["request_policy::require_any_space_writer"],
-            false
+            None
         ),
         [PasswordChange, Logout, AccountDelete]
     );
@@ -421,32 +484,31 @@ fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
             Actor::Admin,
             Credential::Session,
             &[],
-            true
+            Some(SpaceVisibility::Public)
         ),
         [
             PasswordChange,
             Logout,
             AccountDelete,
             RoleChange,
-            RoleChangeKeepingSpaceAdmin,
-            SpacePermissionRemovalKeepingAdmin
+            RoleChangeKeepingSpaceAdmin
         ]
     );
+    // A space check point alone names no space whose role could be removed.
     assert_eq!(
         revocations(
             AuthLevel::Auth,
             Actor::Admin,
             Credential::Session,
             &["access::can_customize_space"],
-            false,
+            None,
         ),
         [
             PasswordChange,
             Logout,
             AccountDelete,
             RoleChange,
-            RoleChangeKeepingSpaceAdmin,
-            SpacePermissionRemovalKeepingAdmin
+            RoleChangeKeepingSpaceAdmin
         ]
     );
     // Plain users have no site-admin role to keep or lose.
@@ -456,7 +518,7 @@ fn site_admins_on_space_routes_are_also_attacked_as_space_admins() {
             Actor::SpaceAdmin,
             Credential::Session,
             &[],
-            true
+            Some(SpaceVisibility::Private)
         ),
         [
             PasswordChange,
