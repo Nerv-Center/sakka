@@ -157,8 +157,90 @@ pub(crate) async fn access_to(
     Ok(access)
 }
 
-/// The shared gate's check for a route that names a post: the caller may read
-/// it ([`VisiblePost::resolve`]), or it is a managed record the document store
+/// A post the caller may see, with its source parsed if it parses.
+struct Located {
+    parsed: Result<(Frontmatter, String), ApiError>,
+    author_id: Option<i64>,
+    source: PostSource,
+}
+
+/// Resolve the space, find the post's source and decide access. A source
+/// that no longer parses leaves the decision to the post's index row, so a
+/// broken file neither hides the post from its author nor reveals it to
+/// anyone else.
+async fn locate(
+    state: &Arc<AppState>,
+    user: Option<&AuthUser>,
+    space: &str,
+    category: &str,
+    slug: &str,
+    share_token: Option<&str>,
+) -> Result<Located, ApiError> {
+    validate_slug(space)?;
+    validate_slug(category)?;
+    validate_slug(slug)?;
+    let claim = share_token
+        .map(|token| ShareClaim::verify(state, token, space, category, slug))
+        .transpose()?;
+    SpaceScope::resolve(&state.pool, user, space).await?;
+    let (raw, source) = crate::api::posts::read_public_source(state, space, category, slug)
+        .await?
+        .ok_or_else(post_hidden)?;
+    let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
+        .await
+        .map_err(|e| ApiError::internal_fault(format!("post author lookup failed: {e}")))?;
+    let parsed = parse_frontmatter(&raw).map_err(ApiError::from);
+    let (visibility, draft, scheduled) = match &parsed {
+        Ok((frontmatter, _)) => (
+            frontmatter.visibility,
+            frontmatter.draft,
+            !frontmatter.draft && sakka_content::content::graph::is_future_publish_at(frontmatter),
+        ),
+        Err(_) => {
+            let row = sakka_db::posts::find_post_metadata(&state.pool, space, category, slug)
+                .await
+                .map_err(|e| ApiError::internal_fault(format!("post lookup failed: {e}")))?
+                .ok_or_else(post_hidden)?;
+            let scheduled =
+                !row.draft && crate::api::posts::is_future_publish_at(row.publish_at.as_deref());
+            (row.visibility, row.draft, scheduled)
+        }
+    };
+    let facts = PostFacts {
+        space,
+        category,
+        slug,
+        author_id,
+        visibility,
+        draft,
+        scheduled,
+    };
+    access_to(state, user, &facts, claim.as_ref())
+        .await?
+        .ok_or_else(post_hidden)?;
+    Ok(Located {
+        parsed,
+        author_id,
+        source,
+    })
+}
+
+/// Check that `user` may see the post, whether or not its source parses, and
+/// return its author.
+pub(crate) async fn require_post_visible(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<i64>, ApiError> {
+    Ok(locate(state, Some(user), space, category, slug, None)
+        .await?
+        .author_id)
+}
+
+/// The shared gate's check for a route that names a post: the caller may see
+/// it ([`require_post_visible`]), or it is a managed record the document store
 /// shows the caller, such as the owner's draft that has no published source
 /// yet. Anything else answers like a missing post.
 pub(crate) async fn require_post_in_view(
@@ -168,7 +250,7 @@ pub(crate) async fn require_post_in_view(
     category: &str,
     slug: &str,
 ) -> Result<(), ApiError> {
-    let hidden = match VisiblePost::resolve(state, Some(user), space, category, slug, None).await {
+    let hidden = match require_post_visible(state, user, space, category, slug).await {
         Ok(_) => return Ok(()),
         Err(error) if error.status() == axum::http::StatusCode::NOT_FOUND => error,
         Err(error) => return Err(error),
@@ -194,7 +276,6 @@ pub(crate) async fn require_post_in_view(
 pub(crate) struct VisiblePost {
     frontmatter: Frontmatter,
     body: String,
-    author_id: Option<i64>,
     source: PostSource,
 }
 
@@ -209,47 +290,17 @@ impl VisiblePost {
         slug: &str,
         share_token: Option<&str>,
     ) -> Result<VisiblePost, ApiError> {
-        validate_slug(space)?;
-        validate_slug(category)?;
-        validate_slug(slug)?;
-        let claim = share_token
-            .map(|token| ShareClaim::verify(state, token, space, category, slug))
-            .transpose()?;
-        SpaceScope::resolve(&state.pool, user, space).await?;
-        let (raw, source) = crate::api::posts::read_public_source(state, space, category, slug)
-            .await?
-            .ok_or_else(post_hidden)?;
-        let (frontmatter, body) = parse_frontmatter(&raw)?;
-        let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
-            .await
-            .map_err(|e| ApiError::internal_fault(format!("post author lookup failed: {e}")))?;
-        let facts = PostFacts {
-            space,
-            category,
-            slug,
-            author_id,
-            visibility: frontmatter.visibility,
-            draft: frontmatter.draft,
-            scheduled: !frontmatter.draft
-                && sakka_content::content::graph::is_future_publish_at(&frontmatter),
-        };
-        access_to(state, user, &facts, claim.as_ref())
-            .await?
-            .ok_or_else(post_hidden)?;
+        let located = locate(state, user, space, category, slug, share_token).await?;
+        let (frontmatter, body) = located.parsed?;
         Ok(VisiblePost {
             frontmatter,
             body,
-            author_id,
-            source,
+            source: located.source,
         })
     }
 
     pub(crate) fn frontmatter(&self) -> &Frontmatter {
         &self.frontmatter
-    }
-
-    pub(crate) fn author_id(&self) -> Option<i64> {
-        self.author_id
     }
 
     pub(crate) fn source(&self) -> &PostSource {

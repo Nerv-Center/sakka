@@ -29,7 +29,7 @@ mod visible_post;
 
 pub(crate) use space_scope::{Need, SpaceScope};
 pub(crate) use visible_post::{
-    PostFacts, VisiblePost, access_to, post_hidden, require_post_in_view,
+    PostFacts, VisiblePost, access_to, post_hidden, require_post_in_view, require_post_visible,
 };
 
 // ---------------------------------------------------------------------------
@@ -505,6 +505,52 @@ mod tests {
             VisiblePost::resolve(&state, None, "docs", "general", "hello", None)
                 .await
                 .is_ok()
+        );
+    }
+
+    /// A source that no longer parses leaves the index row to decide: a
+    /// draft answers like a missing post to everyone but its author.
+    #[tokio::test]
+    async fn unparsable_draft_is_hidden_like_a_missing_post() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        let author = author(&state, "alice").await;
+        seed(&state, tmp.path(), "broken", author, "draft = true\n").await;
+        let path = tmp.path().join("content/docs/general/broken.typ");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let (frontmatter, _) =
+            sakka_content::content::frontmatter::parse_frontmatter(&source).unwrap();
+        let row = sakka_db::posts::row_from_fm(
+            "docs",
+            "general",
+            "broken",
+            &frontmatter,
+            &path,
+            Some(author),
+        );
+        sakka_db::posts::upsert(&state.pool, &row).await.unwrap();
+        std::fs::write(&path, "Not a post source").unwrap();
+
+        let missing = read(&state, &user(999, "user"), "absent")
+            .await
+            .err()
+            .unwrap();
+        let hidden = read(&state, &user(999, "user"), "broken")
+            .await
+            .err()
+            .unwrap();
+        assert_eq!((hidden.0, &hidden.1), (missing.0, &missing.1));
+        let other = require_post_visible(&state, &user(999, "user"), "docs", "general", "broken")
+            .await
+            .err()
+            .unwrap();
+        assert_eq!((other.0, other.1), (missing.0, missing.1));
+        assert_eq!(
+            require_post_visible(&state, &user(author, "user"), "docs", "general", "broken")
+                .await
+                .unwrap(),
+            Some(author)
         );
     }
 
