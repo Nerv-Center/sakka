@@ -24,6 +24,10 @@ pub(super) const SITE_ROUTES: &[&str] = &[
 /// GET routes the walk does not request, with the reason.
 pub(super) const EXEMPT: &[(&str, &str)] = &[
     (
+        "/packages",
+        "searches the public Typst package index; the test instance has none configured, and the route returns no seeded data",
+    ),
+    (
         "/auth/oidc/start/{name}",
         "redirects to a configured OpenID provider; the test instance has none, and the route returns no seeded data",
     ),

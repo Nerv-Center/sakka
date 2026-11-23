@@ -85,7 +85,6 @@ fixtures! {
     component_fixture: "/components/{name}/fixture" => |world| answers(&format!("/components/{}/fixture", world.component));
     home_sections: "/home-sections" => |_| answers("/home-sections");
     portal_config: "/portal/config" => |_| answers("/portal/config");
-    packages: "/packages" => |_| answers("/packages");
     media_backends: "/media/backends" => |_| answers("/media/backends");
     media_config: "/media/config" => |_| answers("/media/config");
     git_config: "/git/config" => |_| answers("/git/config");
