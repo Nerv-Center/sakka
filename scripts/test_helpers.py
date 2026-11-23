@@ -13,6 +13,7 @@ tests that catch syntax / wiring breakage.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import shutil
 import subprocess
@@ -92,6 +93,13 @@ class TestProdServe(unittest.TestCase):
         self.assertTrue((REPO_ROOT / "minisign.pub").is_file())
 
 
+PROBE_BUILD = ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe",
+               "--message-format=json-render-diagnostics"]
+PROBE = "/target/debug/examples/compiler_probe"
+PROBE_ARTIFACT = json.dumps({"reason": "compiler-artifact", "executable": PROBE,
+                             "target": {"name": "compiler_probe", "kind": ["example"]}})
+
+
 class TestTestsRunner(unittest.TestCase):
     def test_failed_probe_build_stops_rust_tests(self):
         with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=1)) as run, \
@@ -100,15 +108,20 @@ class TestTestsRunner(unittest.TestCase):
                 _tests.main()
         self.assertEqual(stopped.exception.code, 1)
         self.assertEqual(run.call_count, 1)
-        self.assertEqual(run.call_args.args[0], ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"])
+        self.assertEqual(run.call_args.args[0], PROBE_BUILD)
 
     def test_probe_is_built_before_locked_rust_tests(self):
-        with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
+        def finish(command, **_):
+            return mock.Mock(returncode=0, stdout=PROBE_ARTIFACT if command == PROBE_BUILD else "")
+
+        with mock.patch.object(_tests.subprocess, "run", side_effect=finish) as run, \
              mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]), \
              mock.patch.dict(os.environ, {"RUST_TEST_THREADS": "4"}):
             _tests.main()
+        for call in run.call_args_list[1:]:
+            self.assertEqual(call.kwargs["env"][_tests.PROBE_VARIABLE], PROBE)
         self.assertEqual([call.args[0] for call in run.call_args_list], [
-            ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"],
+            PROBE_BUILD,
             ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=4",
              "--skip", "compiler_process::", "--skip", "api::lsp::",
              "--skip", "api::rbac_http_test::build_preview::",

@@ -9,10 +9,13 @@ scheduling, not a cold CI build or hosted-runner queue time.
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+from _tests import ENGINE_PROBE, PROBE_VARIABLE, build_probe
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,12 +30,14 @@ def main() -> None:
     hyperfine = shutil.which("hyperfine")
     if hyperfine is None:
         parser.error("Hyperfine is required; install it before running this benchmark")
-    for command in (
-        ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"],
-        ["cargo", "test", "--workspace", "--locked", "--no-run"],
-    ):
-        subprocess.run(command, cwd=ROOT, check=True)
+    probe = build_probe(ENGINE_PROBE)
+    if probe is None:
+        sys.exit("Building compiler_probe failed")
+    subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-run"], cwd=ROOT, check=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    # The serial command runs cargo test itself, so it needs the probe path
+    # that _tests.py would otherwise set.
+    env = dict(os.environ, **{PROBE_VARIABLE: probe})
     subprocess.run([
         hyperfine, "--runs", str(args.runs), "--shell", "none",
         "--export-json", str(args.output),
@@ -40,7 +45,7 @@ def main() -> None:
         "cargo test --workspace --locked -- --test-threads=1",
         "--command-name", "partitioned",
         f'"{Path(sys.executable).as_posix()}" scripts/_tests.py engine',
-    ], cwd=ROOT, check=True)
+    ], cwd=ROOT, env=env, check=True)
 
 
 if __name__ == "__main__":
