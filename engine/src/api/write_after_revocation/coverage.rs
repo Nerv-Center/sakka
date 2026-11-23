@@ -188,6 +188,12 @@ pub(super) fn exemptions() -> Vec<Exemption> {
         ),
         exempt(
             Method::POST,
+            "/preview",
+            NoLastingWrite,
+            "compiles an unsaved article body and returns the page",
+        ),
+        exempt(
+            Method::POST,
             "/preview/html",
             NoLastingWrite,
             "holds the HTML in the short-lived in-memory preview store",
@@ -326,7 +332,6 @@ fn walk() -> (Vec<String>, Vec<String>) {
 }
 
 #[test]
-#[ignore = "fixtures for all mutating routes are not written yet"]
 fn every_mutating_route_has_a_fixture_or_exemption() {
     let (missing, stale) = walk();
     println!("Exempt mutating routes:");
