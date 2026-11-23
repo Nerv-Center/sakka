@@ -61,8 +61,7 @@ pub async fn create_document(
         if old_hash != request_hash {
             return Err(DocumentError::Conflict);
         }
-        let mut h = load_head(&mut tx, &post).await?;
-        authorize(&mut tx, actor.user_id(), &h.location(), Some(h.owner_id)).await?;
+        let mut h = readable_head(&mut tx, actor.user_id(), &post, HeadScope::Active).await?;
         let (space,category,slug):(String,String,String)=sqlx::query_as(sq("SELECT space,category,slug FROM post_document_revisions WHERE post_id=$1 AND revision=$2")).bind(&post).bind(rev).fetch_one(&mut **tx).await?;
         h.space = space;
         h.category = category;

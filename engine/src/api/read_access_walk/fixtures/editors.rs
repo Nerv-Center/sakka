@@ -119,11 +119,8 @@ fixtures! {
         |s| format!("/spaces/{s}/post-documents"),
         |space| Some(item(Kind::ManagedDraft, space)),
     );
-    #[ignore = "LEAKED: /post-documents/{postId} every signed-in attacker managed draft existence by post id"]
     post_document: "/post-documents/{postId}" => |world| per_managed(world, |id| format!("/post-documents/{id}"), true);
-    #[ignore = "LEAKED: /post-documents/{postId}/history every signed-in attacker managed draft existence by post id"]
     post_document_history: "/post-documents/{postId}/history" => |world| per_managed(world, |id| format!("/post-documents/{id}/history"), false);
-    #[ignore = "LEAKED: /post-documents/{postId}/versions every signed-in attacker managed draft existence by post id"]
     post_document_versions: "/post-documents/{postId}/versions" => |world| per_managed(world, |id| format!("/post-documents/{id}/versions"), false);
     post_document_published: "/post-documents/{postId}/versions/published/{version}" => |world| Space::ALL
         .into_iter()
@@ -133,7 +130,6 @@ fixtures! {
                 .absent_as(item(Kind::ManagedLive, space), id.clone(), ABSENT_ID)
         })
         .collect();
-    #[ignore = "LEAKED: /post-documents/{postId}/versions/drafts/{slot} every signed-in attacker managed draft existence by post id"]
     post_document_draft_slot: "/post-documents/{postId}/versions/drafts/{slot}" => |world| per_managed(world, |id| format!("/post-documents/{id}/versions/drafts/1"), true);
     post_document_live: "/post-documents/{postId}/live" => |world| Space::ALL
         .into_iter()
@@ -143,11 +139,8 @@ fixtures! {
                 .absent_as(item(Kind::ManagedLive, space), id.clone(), ABSENT_ID)
         })
         .collect();
-    #[ignore = "LEAKED: /post-documents/{postId}/history/{revision} every signed-in attacker managed draft existence by post id"]
     post_document_revision: "/post-documents/{postId}/history/{revision}" => |world| per_managed(world, |id| format!("/post-documents/{id}/history/1"), true);
-    #[ignore = "LEAKED: /post-documents/{postId}/history/{revision}/document every signed-in attacker managed draft existence by post id"]
     post_document_revision_document: "/post-documents/{postId}/history/{revision}/document" => |world| per_managed(world, |id| format!("/post-documents/{id}/history/1/document"), true);
-    #[ignore = "LEAKED: /post-documents/{postId}/export every signed-in attacker managed draft existence by post id"]
     post_document_export: "/post-documents/{postId}/export" => |world| per_managed(world, |id| format!("/post-documents/{id}/export?revision=1"), true);
     post_document_publication: "/post-documents/{postId}/publications/{operationId}" => |world| Space::ALL
         .into_iter()

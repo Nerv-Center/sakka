@@ -2,8 +2,8 @@
 //! Admission and promotion own public visibility; this module performs no file I/O.
 use crate::grant_authority::{GrantActor, WriteActor};
 use crate::post_documents::{
-    DocumentError, HeadScope, PostLocation, allocate_revision_in, insert_revision_at, lock_head,
-    publishing_in,
+    DocumentError, HeadScope, PostLocation, allocate_revision_in, insert_revision_at,
+    lock_visible_head, publishing_in,
 };
 use crate::publications::Operation;
 use crate::publications::posts::{Admission, CaptureForm, admit_in, id};
@@ -53,7 +53,7 @@ pub async fn enqueue_unpublish(
         tx.commit().await?;
         return Ok(operation);
     }
-    let (head, grant) = lock_head(&mut tx, &actor, post, HeadScope::Active).await?;
+    let (head, grant) = lock_visible_head(&mut tx, &actor, post, HeadScope::Active).await?;
     if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }

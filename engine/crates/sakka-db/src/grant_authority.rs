@@ -241,6 +241,10 @@ impl SpaceGrant {
         self.space_type == "blog"
     }
 
+    pub(crate) fn is_site_admin(&self) -> bool {
+        self.site_role == "admin"
+    }
+
     /// Ownership or the site administrator role. A post with no owner needs the role.
     pub(crate) fn owns_or_admin(&self, user_id: i64, owner: Option<i64>) -> bool {
         owner == Some(user_id) || self.site_role == "admin"

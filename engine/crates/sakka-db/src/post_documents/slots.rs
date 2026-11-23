@@ -1,6 +1,6 @@
 //! At most five draft slots per post; automatic saves rewrite only their own
 //! session's working slot. Retention never touches published versions.
-use crate::post_documents::storage::{Tx, authorize, load_retained_head, valid_id};
+use crate::post_documents::storage::{HeadScope, Tx, readable_head, valid_id};
 use crate::post_documents::{DocumentError, DocumentReader, SaveKind, SaveMode};
 use crate::{Pool, sq};
 
@@ -54,14 +54,7 @@ pub async fn list_slots(
 ) -> Result<Vec<DraftSlot>, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        reader.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, reader.user_id, post, HeadScope::Retained).await?;
     let slots = sqlx::query_as(sq("SELECT slot,revision,kept,saved_at,saved_by FROM post_document_draft_slots WHERE post_id=$1 ORDER BY slot"))
         .bind(post).fetch_all(&mut *tx).await?;
     tx.commit().await?;

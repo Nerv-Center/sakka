@@ -19,7 +19,9 @@ async fn noop_restore_fills_a_missing_draft_publish_hash() {
     assert_eq!(restored.draft_revision, "1");
     assert!(operation.is_none());
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let head = storage::load_head(&mut tx, &first.post_id).await.unwrap();
+    let head = storage::maintenance_head(&mut tx, &first.post_id)
+        .await
+        .unwrap();
     assert_eq!(
         head.draft_publish_hash,
         Some(storage::publish_hash(&SourceEnvelope::parse(RAW.into()).unwrap()).unwrap())
@@ -130,7 +132,9 @@ async fn save_records_the_hash_of_the_published_form() {
     let first = create_document(&p, a.grant(), request()).await.unwrap();
     let mut document = first.document;
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let head = storage::load_head(&mut tx, &first.post_id).await.unwrap();
+    let head = storage::maintenance_head(&mut tx, &first.post_id)
+        .await
+        .unwrap();
     let original = SourceEnvelope::parse(RAW.into()).unwrap();
     assert_eq!(
         head.draft_publish_hash,
@@ -155,7 +159,9 @@ async fn save_records_the_hash_of_the_published_form() {
     let expected = storage::publish_hash(&published).unwrap();
     assert_eq!(expected, storage::hash(published.raw().as_bytes()));
     assert_ne!(expected, storage::hash(envelope.raw().as_bytes()));
-    let head = storage::load_head(&mut tx, &first.post_id).await.unwrap();
+    let head = storage::maintenance_head(&mut tx, &first.post_id)
+        .await
+        .unwrap();
     assert_eq!(head.draft_publish_hash.as_deref(), Some(expected.as_str()));
     tx.commit().await.unwrap();
 
@@ -172,7 +178,9 @@ async fn save_records_the_hash_of_the_published_form() {
         .unwrap();
     assert_eq!(noop.draft_revision, "2");
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let head = storage::load_head(&mut tx, &first.post_id).await.unwrap();
+    let head = storage::maintenance_head(&mut tx, &first.post_id)
+        .await
+        .unwrap();
     assert_eq!(head.draft_publish_hash.as_deref(), Some(expected.as_str()));
     tx.commit().await.unwrap();
     cleanup(p).await;
@@ -213,7 +221,7 @@ async fn migration_preserves_published_sources_and_backfills_the_highest_revisio
     crate::test_support::finish_migrations(&p).await;
     assert_eq!(crate::build_revision::read(&p).await.unwrap(), before);
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let head = storage::load_head(&mut tx, &post).await.unwrap();
+    let head = storage::maintenance_head(&mut tx, &post).await.unwrap();
     assert_eq!(head.draft_revision, 1);
     assert_eq!(head.revision_counter, 3);
     assert_eq!((head.live_version, head.base_version), (None, None));

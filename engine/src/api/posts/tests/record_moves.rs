@@ -319,12 +319,12 @@ async fn refused_move(visibility: &str, role: Option<&str>, status: StatusCode) 
 
 #[tokio::test]
 async fn moving_another_authors_record_is_refused() {
-    refused_move("public", Some("author"), StatusCode::FORBIDDEN).await;
+    refused_move("public", Some("author"), StatusCode::NOT_FOUND).await;
 }
 
 #[tokio::test]
 async fn moving_a_record_without_write_access_is_refused() {
-    refused_move("public", Some("reader"), StatusCode::FORBIDDEN).await;
+    refused_move("public", Some("reader"), StatusCode::NOT_FOUND).await;
 }
 
 #[tokio::test]

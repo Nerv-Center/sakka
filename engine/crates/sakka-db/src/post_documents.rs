@@ -57,7 +57,7 @@ pub use versions::{
 use crate::grant_authority::{GrantActor, WriteActor};
 use storage::*;
 pub(crate) use storage::{
-    HeadScope, allocate_revision_in, allocate_revision_on, insert_revision_at, lock_head,
+    HeadScope, allocate_revision_in, allocate_revision_on, insert_revision_at, lock_visible_head,
     publish_form, publish_hash,
 };
 
@@ -99,14 +99,7 @@ pub async fn get_document(
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let head = readable_head(&mut tx, actor.user_id, post, HeadScope::Active).await?;
     let state = state_at(&mut tx, &head, head.draft_revision).await?;
     tx.commit().await?;
     Ok(state)
@@ -119,14 +112,7 @@ pub async fn get_retained_document(
 ) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    let head = readable_head(&mut tx, actor.user_id, post, HeadScope::Retained).await?;
     let result = state_at(&mut tx, &head, head.draft_revision).await?;
     tx.commit().await?;
     Ok(result)
@@ -141,12 +127,18 @@ pub async fn find_by_location(
     let mut tx = pool.begin().await?;
     authorize(&mut tx, actor.user_id, location, None).await?;
     let id = find_id(&mut tx, location).await?;
-    let result = if let Some(id) = id {
-        let head = load_head(&mut tx, &id).await?;
-        authorize(&mut tx, actor.user_id, location, Some(head.owner_id)).await?;
-        Some(state_at(&mut tx, &head, head.draft_revision).await?)
-    } else {
-        None
+    let head = match id {
+        Some(id) => match readable_head(&mut tx, actor.user_id, &id, HeadScope::Active).await {
+            Ok(head) => Some(head),
+            // A document the caller may not see answers like an empty address.
+            Err(DocumentError::Missing) => None,
+            Err(error) => return Err(error),
+        },
+        None => None,
+    };
+    let result = match head {
+        Some(head) => Some(state_at(&mut tx, &head, head.draft_revision).await?),
+        None => None,
     };
     tx.commit().await?;
     Ok(result)
@@ -174,14 +166,7 @@ pub async fn history_page(
     }
     let after = after.map(revision).transpose()?.unwrap_or(0);
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, actor.user_id, post, HeadScope::Retained).await?;
     let rows = sqlx::query_as::<_, StoredRevision>(sq(
         "SELECT revision,space,category,slug,raw_post,source_hash,created_by,created_at
          FROM post_document_revisions WHERE post_id=$1 AND revision>$2

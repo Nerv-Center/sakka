@@ -239,7 +239,9 @@ async fn never_published_post_is_a_draft_and_scheduled_post_is_scheduled() {
         "2099-01-01T00:00:00.000000000Z"
     );
     let mut tx = p.begin().await.unwrap();
-    let head = storage::load_head(&mut tx, &state.post_id).await.unwrap();
+    let head = storage::maintenance_head(&mut tx, &state.post_id)
+        .await
+        .unwrap();
     let unscheduled = crate::post_documents::status::status_for(&mut tx, &head, 1, None, 0)
         .await
         .unwrap();

@@ -1,7 +1,7 @@
 //! Captured managed-post publication and durable route claims; no filesystem I/O.
 use super::Operation;
 use crate::grant_authority::{GrantActor, WriteActor};
-use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_head};
+use crate::post_documents::{DocumentError, HeadScope, PostLocation, lock_visible_head};
 use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
@@ -100,7 +100,7 @@ pub(crate) async fn authorize(
     actor: &WriteActor,
     post: &str,
 ) -> Result<(), DocumentError> {
-    let (head, grant) = lock_head(tx, actor, post, HeadScope::Active).await?;
+    let (head, grant) = lock_visible_head(tx, actor, post, HeadScope::Active).await?;
     if !grant.may_write_post(actor.user_id(), head.owner_id) {
         return Err(DocumentError::Denied);
     }

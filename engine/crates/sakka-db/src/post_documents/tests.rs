@@ -154,7 +154,7 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
         .unwrap();
     assert!(matches!(
         get_document(&p, &DocumentReader::new(other), &first.post_id).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     crate::permissions::delete(&p, a.user_id, "news")
         .await
@@ -177,7 +177,7 @@ async fn post_documents_fresh_permission_owner_and_admin_policy() {
     let actor = crate::test_support::writer(&p, admin).await;
     assert!(matches!(
         get_document(&p, &actor.reader(), &first.post_id).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     crate::permissions::set(&p, admin, "news", "author")
         .await
@@ -499,7 +499,7 @@ async fn post_documents_owner_policy_survives_index_removal_and_first_save() {
     ));
     assert!(matches!(
         get_document(&p, &DocumentReader::new(other), &first.post_id).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     let mut cross = request();
     cross.space = "other".into();
@@ -691,7 +691,7 @@ async fn post_documents_null_owner_does_not_grant_adopter_ownership() {
         .unwrap();
     assert!(matches!(
         get_document(&p, &a.reader(), &first.post_id).await,
-        Err(DocumentError::Denied)
+        Err(DocumentError::Missing)
     ));
     cleanup(p).await;
 }
@@ -700,7 +700,9 @@ async fn post_documents_counter_overflow_and_noop_at_limit() {
     let (p, a) = fixture().await;
     let first = create_document(&p, a.grant(), request()).await.unwrap();
     let mut tx = crate::begin_write(&p).await.unwrap();
-    let h = super::load_head(&mut tx, &first.post_id).await.unwrap();
+    let h = super::maintenance_head(&mut tx, &first.post_id)
+        .await
+        .unwrap();
     let e = super::envelope_at(&mut tx, &first.post_id, 1)
         .await
         .unwrap();

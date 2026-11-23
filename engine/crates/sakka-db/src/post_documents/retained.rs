@@ -10,14 +10,7 @@ pub async fn retained_source_locations(
 ) -> Result<Vec<PostLocation>, DocumentError> {
     valid_id(post)?;
     let mut tx = pool.begin().await?;
-    let head = load_retained_head(&mut tx, post).await?;
-    authorize(
-        &mut tx,
-        actor.user_id,
-        &head.location(),
-        Some(head.owner_id),
-    )
-    .await?;
+    readable_head(&mut tx, actor.user_id, post, HeadScope::Retained).await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(sq(
         "SELECT DISTINCT space,category,slug FROM post_document_revisions WHERE post_id=$1 \
          UNION SELECT space,category,slug FROM post_document_heads WHERE post_id=$2",
