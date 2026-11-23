@@ -38,9 +38,13 @@ fn setup_placement(world: &World) -> SetupFuture<'_> {
 }
 
 fn addon_placement_put() -> Fixture {
-    fixture(Method::PUT, "/addon-placements", Actor::Operator, None, |_| {
-        body(PLACEMENT, placement())
-    })
+    fixture(
+        Method::PUT,
+        "/addon-placements",
+        Actor::Operator,
+        None,
+        |_| body(PLACEMENT, placement()),
+    )
 }
 
 fn addon_placement_delete() -> Fixture {
@@ -54,16 +58,22 @@ fn addon_placement_delete() -> Fixture {
 }
 
 fn addon_preview() -> Fixture {
-    fixture(Method::POST, "/addon-preview", Actor::Operator, None, |_| {
-        body(
-            "/addon-preview",
-            json!({"scope": "default", "placements": [{
-                "slot_id": "page-background",
-                "addon_id": "scanlines",
-                "params": {},
-            }]}),
-        )
-    })
+    fixture(
+        Method::POST,
+        "/addon-preview",
+        Actor::Operator,
+        None,
+        |_| {
+            body(
+                "/addon-preview",
+                json!({"scope": "default", "placements": [{
+                    "slot_id": "page-background",
+                    "addon_id": "scanlines",
+                    "params": {},
+                }]}),
+            )
+        },
+    )
 }
 
 fn home_sections_put() -> Fixture {
@@ -111,7 +121,11 @@ pub(super) fn all() -> Vec<Fixture> {
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![addon_preview(), home_sections_preview(), home_sections_render()]
+    vec![
+        addon_preview(),
+        home_sections_preview(),
+        home_sections_render(),
+    ]
 }
 
 refuses! {

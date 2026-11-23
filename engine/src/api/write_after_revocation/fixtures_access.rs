@@ -3,7 +3,9 @@
 //! access and share links.
 
 use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses, writes_nothing};
-use super::world::{Actor, CATEGORY, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_POST, PUBLIC_SPACE, World};
+use super::world::{
+    Actor, CATEGORY, PRIVATE_POST, PRIVATE_SPACE, PUBLIC_POST, PUBLIC_SPACE, World,
+};
 use axum::http::Method;
 use serde_json::json;
 
@@ -18,7 +20,6 @@ fn public_post_path() -> String {
 fn private_post_path() -> String {
     format!("{PRIVATE_SPACE}/{CATEGORY}/{PRIVATE_POST}")
 }
-
 
 fn setup_investigation(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
@@ -142,14 +143,18 @@ fn setup_share_link(world: &World) -> SetupFuture<'_> {
     })
 }
 
-
 fn investigation_prepare() -> Fixture {
     fixture(
         Method::POST,
         "/admin/investigations/prepare",
         Actor::Admin,
         None,
-        |_| body("/admin/investigations/prepare", json!({"url": private_post_url()})),
+        |_| {
+            body(
+                "/admin/investigations/prepare",
+                json!({"url": private_post_url()}),
+            )
+        },
     )
 }
 
@@ -178,7 +183,12 @@ fn investigation_end() -> Fixture {
         "/admin/investigations/{id}/end",
         Actor::Admin,
         Some(setup_investigation),
-        |world| empty(format!("/admin/investigations/{}/end", world.get("investigation"))),
+        |world| {
+            empty(format!(
+                "/admin/investigations/{}/end",
+                world.get("investigation")
+            ))
+        },
     )
 }
 
@@ -409,7 +419,12 @@ fn post_share_create() -> Fixture {
         "/admin/posts/{space}/{category}/{slug}/share",
         Actor::Admin,
         None,
-        |_| body(format!("/admin/posts/{}/share", public_post_path()), json!({})),
+        |_| {
+            body(
+                format!("/admin/posts/{}/share", public_post_path()),
+                json!({}),
+            )
+        },
     )
 }
 
@@ -450,7 +465,12 @@ fn private_post_share_create() -> Fixture {
         "/admin/posts/{space}/{category}/{slug}/share",
         Actor::Admin,
         None,
-        |_| body(format!("/admin/posts/{}/share", private_post_path()), json!({})),
+        |_| {
+            body(
+                format!("/admin/posts/{}/share", private_post_path()),
+                json!({}),
+            )
+        },
     )
 }
 
@@ -504,9 +524,7 @@ pub(super) fn all() -> Vec<Fixture> {
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![
-        investigation_prepare(),
-    ]
+    vec![investigation_prepare()]
 }
 
 refuses! {

@@ -42,9 +42,24 @@ fn exempt(method: Method, path: &'static str, reason: Reason, why: &'static str)
 pub(super) fn exemptions() -> Vec<Exemption> {
     use Reason::*;
     vec![
-        exempt(Method::POST, "/auth/login", Admission, "password sign-in creates a session"),
-        exempt(Method::POST, "/auth/register", Admission, "registration creates an account and session"),
-        exempt(Method::POST, "/auth/totp/verify", Admission, "second-factor sign-in creates a session"),
+        exempt(
+            Method::POST,
+            "/auth/login",
+            Admission,
+            "password sign-in creates a session",
+        ),
+        exempt(
+            Method::POST,
+            "/auth/register",
+            Admission,
+            "registration creates an account and session",
+        ),
+        exempt(
+            Method::POST,
+            "/auth/totp/verify",
+            Admission,
+            "second-factor sign-in creates a session",
+        ),
         exempt(
             Method::POST,
             "/auth/passkey/authenticate/start",
@@ -57,8 +72,18 @@ pub(super) fn exemptions() -> Vec<Exemption> {
             Admission,
             "passkey sign-in creates a session",
         ),
-        exempt(Method::POST, "/auth/oidc/exchange", Admission, "OIDC sign-in creates a session"),
-        exempt(Method::POST, "/v1/baitai/submit", JobAuthority, "submit-key job submission"),
+        exempt(
+            Method::POST,
+            "/auth/oidc/exchange",
+            Admission,
+            "OIDC sign-in creates a session",
+        ),
+        exempt(
+            Method::POST,
+            "/v1/baitai/submit",
+            JobAuthority,
+            "submit-key job submission",
+        ),
         exempt(
             Method::POST,
             "/v1/baitai/jobs/{id}/progress",
@@ -71,15 +96,30 @@ pub(super) fn exemptions() -> Vec<Exemption> {
             JobAuthority,
             "worker completion report",
         ),
-        exempt(Method::POST, "/v1/baitai/jobs/{id}/fail", JobAuthority, "worker failure report"),
+        exempt(
+            Method::POST,
+            "/v1/baitai/jobs/{id}/fail",
+            JobAuthority,
+            "worker failure report",
+        ),
         exempt(
             Method::PUT,
             "/v1/baitai/jobs/{id}/variant/{format}",
             JobAuthority,
             "worker variant upload",
         ),
-        exempt(Method::PUT, "/media-cap/{cap}", JobAuthority, "signed media capability upload"),
-        exempt(Method::POST, "/auth/tokens", Admission, "creates a personal API token"),
+        exempt(
+            Method::PUT,
+            "/media-cap/{cap}",
+            JobAuthority,
+            "signed media capability upload",
+        ),
+        exempt(
+            Method::POST,
+            "/auth/tokens",
+            Admission,
+            "creates a personal API token",
+        ),
         exempt(
             Method::POST,
             "/auth/passkey/register/finish",
@@ -187,7 +227,11 @@ fn mutating_routes() -> BTreeSet<Route> {
     ROUTE_POLICIES
         .iter()
         .map(|policy| (&policy.method, policy.path))
-        .chain(OTHER_AUTHED_ROUTES.iter().map(|route| (&route.method, route.path)))
+        .chain(
+            OTHER_AUTHED_ROUTES
+                .iter()
+                .map(|route| (&route.method, route.path)),
+        )
         .filter(|(method, _)| MUTATING.contains(method))
         .map(|(method, path)| (method.to_string(), path))
         .collect()
@@ -222,7 +266,9 @@ fn walk() -> (Vec<String>, Vec<String>) {
             stale.push(format!("fixture {method} {path}: not a mutating route"));
         }
         if exempted.contains(&(method.clone(), *path)) {
-            stale.push(format!("{method} {path}: has both a fixture and an exemption"));
+            stale.push(format!(
+                "{method} {path}: has both a fixture and an exemption"
+            ));
         }
     }
     for exemption in &exemptions {
@@ -266,7 +312,10 @@ fn every_mutating_route_has_a_fixture_or_exemption() {
             exemption.method, exemption.path, exemption.reason, exemption.why
         );
     }
-    println!("{} mutating routes without a fixture or exemption:", missing.len());
+    println!(
+        "{} mutating routes without a fixture or exemption:",
+        missing.len()
+    );
     for route in &missing {
         println!("  {route}");
     }

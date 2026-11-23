@@ -198,7 +198,10 @@ async fn counters_report_gate_holders_and_waiters() {
     });
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while observe::counts(tmp.path()).exclusive_waiting == 0 {
-        assert!(tokio::time::Instant::now() < deadline, "writer never waited");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "writer never waited"
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(

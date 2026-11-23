@@ -47,7 +47,12 @@ fn setup_bundle(world: &World) -> SetupFuture<'_> {
 fn setup_backend(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         world
-            .setup_as(Actor::Operator, "PUT", "/media/config", Some(backend_body()))
+            .setup_as(
+                Actor::Operator,
+                "PUT",
+                "/media/config",
+                Some(backend_body()),
+            )
             .await;
     })
 }
@@ -111,21 +116,24 @@ fn setup_restorable_post(world: &World) -> SetupFuture<'_> {
         )
         .await
         .expect("admin role in the space");
-        sqlx::query(sakka_db::sq("UPDATE spaces SET git_remote = $1 WHERE slug = $2"))
-            .bind(CODENAME)
-            .bind(PUBLIC_SPACE)
-            .execute(&world.state.pool)
-            .await
-            .expect("space codename");
+        sqlx::query(sakka_db::sq(
+            "UPDATE spaces SET git_remote = $1 WHERE slug = $2",
+        ))
+        .bind(CODENAME)
+        .bind(PUBLIC_SPACE)
+        .execute(&world.state.pool)
+        .await
+        .expect("space codename");
         let project = world.state.project_dir.clone();
         let post = format!("content/{PUBLIC_SPACE}/{CATEGORY}/{PUBLIC_POST}.typ");
         let version = tokio::task::spawn_blocking(move || {
             let path = project.join(&post);
             let current = std::fs::read_to_string(&path).expect("post file");
             std::fs::write(&path, format!("{current}\n// older version\n")).expect("older post");
-            let older = sakka_git::commit_to_codename(&project, CODENAME, &[post.as_str()], "older")
-                .expect("older commit")
-                .expect("older version");
+            let older =
+                sakka_git::commit_to_codename(&project, CODENAME, &[post.as_str()], "older")
+                    .expect("older commit")
+                    .expect("older version");
             std::fs::write(&path, &current).expect("current post");
             sakka_git::commit_to_codename(&project, CODENAME, &[post.as_str()], "current")
                 .expect("current commit");
@@ -138,13 +146,12 @@ fn setup_restorable_post(world: &World) -> SetupFuture<'_> {
 }
 
 fn library_update() -> Fixture {
-    fixture(
-        Method::PUT,
-        "/lib/{name}",
-        Actor::Operator,
-        None,
-        |_| body(format!("/lib/{LIBRARY}"), json!({"content": "#let waw = 1\n"})),
-    )
+    fixture(Method::PUT, "/lib/{name}", Actor::Operator, None, |_| {
+        body(
+            format!("/lib/{LIBRARY}"),
+            json!({"content": "#let waw = 1\n"}),
+        )
+    })
 }
 
 fn library_delete() -> Fixture {
@@ -168,13 +175,9 @@ fn bundle_freeze() -> Fixture {
 }
 
 fn media_config_update() -> Fixture {
-    fixture(
-        Method::PUT,
-        "/media/config",
-        Actor::Operator,
-        None,
-        |_| body("/media/config", backend_body()),
-    )
+    fixture(Method::PUT, "/media/config", Actor::Operator, None, |_| {
+        body("/media/config", backend_body())
+    })
 }
 
 fn media_config_delete() -> Fixture {
@@ -193,7 +196,12 @@ fn theme_assignment_set() -> Fixture {
         "/theme-assignments",
         Actor::Admin,
         Some(setup_assignable_theme),
-        |_| body("/theme-assignments", json!({"scope": "login", "theme_slug": THEME})),
+        |_| {
+            body(
+                "/theme-assignments",
+                json!({"scope": "login", "theme_slug": THEME}),
+            )
+        },
     )
 }
 
@@ -238,27 +246,21 @@ fn component_config_set() -> Fixture {
 }
 
 fn layout_update() -> Fixture {
-    fixture(
-        Method::PUT,
-        "/layout",
-        Actor::Operator,
-        None,
-        |_| body("/layout", json!({"max_width": 90})),
-    )
+    fixture(Method::PUT, "/layout", Actor::Operator, None, |_| {
+        body("/layout", json!({"max_width": 90}))
+    })
 }
 
 fn build_start() -> Fixture {
-    fixture(Method::POST, "/build", Actor::Operator, None, |_| empty("/build"))
+    fixture(Method::POST, "/build", Actor::Operator, None, |_| {
+        empty("/build")
+    })
 }
 
 fn git_config_update() -> Fixture {
-    fixture(
-        Method::PUT,
-        "/git/config",
-        Actor::Operator,
-        None,
-        |_| body("/git/config", json!({"username": "waw-git-user"})),
-    )
+    fixture(Method::PUT, "/git/config", Actor::Operator, None, |_| {
+        body("/git/config", json!({"username": "waw-git-user"}))
+    })
 }
 
 fn git_sync() -> Fixture {

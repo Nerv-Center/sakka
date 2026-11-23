@@ -69,7 +69,11 @@ pub(super) fn empty(uri: impl Into<String>) -> FixtureRequest {
 }
 
 /// A request with a raw body of `content_type`.
-pub(super) fn raw(uri: impl Into<String>, content_type: &'static str, bytes: Vec<u8>) -> FixtureRequest {
+pub(super) fn raw(
+    uri: impl Into<String>,
+    content_type: &'static str,
+    bytes: Vec<u8>,
+) -> FixtureRequest {
     FixtureRequest {
         uri: uri.into(),
         body: RequestBody::Raw {

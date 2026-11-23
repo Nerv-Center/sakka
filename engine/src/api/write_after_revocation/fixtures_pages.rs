@@ -153,18 +153,12 @@ fn sidebar_preview() -> Fixture {
 }
 
 fn page_create() -> Fixture {
-    fixture(
-        Method::POST,
-        "/admin/pages",
-        Actor::Operator,
-        None,
-        |_| {
-            body(
-                "/admin/pages",
-                json!({"slug": "waw-page", "title": "Synthetic page", "template": "blank-sections"}),
-            )
-        },
-    )
+    fixture(Method::POST, "/admin/pages", Actor::Operator, None, |_| {
+        body(
+            "/admin/pages",
+            json!({"slug": "waw-page", "title": "Synthetic page", "template": "blank-sections"}),
+        )
+    })
 }
 
 fn page_save() -> Fixture {

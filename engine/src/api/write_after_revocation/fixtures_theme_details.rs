@@ -2,7 +2,8 @@
 //! theme import and the live style previews.
 
 use super::fixtures::{
-    Fixture, FixtureRequest, RequestBody, SetupFuture, body, empty, fixture, refuses, writes_nothing,
+    Fixture, FixtureRequest, RequestBody, SetupFuture, body, empty, fixture, refuses,
+    writes_nothing,
 };
 use super::world::{Actor, DEFAULT_THEME, World};
 use axum::http::Method;
@@ -123,8 +124,8 @@ fn raw(uri: impl Into<String>, body: RequestBody) -> FixtureRequest {
 /// A theme archive the import accepts.
 fn theme_archive() -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     for (path, data) in [
         (
             "theme.toml",

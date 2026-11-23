@@ -36,15 +36,22 @@ fn setup_extra_token(world: &World) -> SetupFuture<'_> {
                 Some(json!({"name": "waw-extra", "scope": "user"})),
             )
             .await;
-        world.set("token", created["id"].as_i64().expect("token id").to_string());
+        world.set(
+            "token",
+            created["id"].as_i64().expect("token id").to_string(),
+        );
     })
 }
 
 fn setup_totp_enrolled(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
-        sakka_db::totp::set_secret(&world.state.pool, world.account(Actor::Admin).id, TOTP_SECRET)
-            .await
-            .expect("authenticator secret");
+        sakka_db::totp::set_secret(
+            &world.state.pool,
+            world.account(Actor::Admin).id,
+            TOTP_SECRET,
+        )
+        .await
+        .expect("authenticator secret");
     })
 }
 
@@ -74,22 +81,18 @@ fn current_totp_code() -> String {
 }
 
 fn password_change() -> Fixture {
-    fixture(
-        Method::PUT,
-        "/auth/password",
-        Actor::Admin,
-        None,
-        |_| {
-            body(
-                "/auth/password",
-                json!({"current": PASSWORD, "new": NEW_PASSWORD}),
-            )
-        },
-    )
+    fixture(Method::PUT, "/auth/password", Actor::Admin, None, |_| {
+        body(
+            "/auth/password",
+            json!({"current": PASSWORD, "new": NEW_PASSWORD}),
+        )
+    })
 }
 
 fn logout() -> Fixture {
-    fixture(Method::POST, "/auth/logout", Actor::Writer, None, |_| empty("/auth/logout"))
+    fixture(Method::POST, "/auth/logout", Actor::Writer, None, |_| {
+        empty("/auth/logout")
+    })
 }
 
 fn token_delete() -> Fixture {
@@ -138,7 +141,12 @@ fn totp_setup_confirm() -> Fixture {
         "/auth/totp/setup/confirm",
         Actor::Admin,
         Some(setup_totp_pending),
-        |_| body("/auth/totp/setup/confirm", json!({"code": current_totp_code()})),
+        |_| {
+            body(
+                "/auth/totp/setup/confirm",
+                json!({"code": current_totp_code()}),
+            )
+        },
     )
 }
 
@@ -153,13 +161,9 @@ fn totp_delete() -> Fixture {
 }
 
 fn profile_update() -> Fixture {
-    fixture(
-        Method::PATCH,
-        "/profile",
-        Actor::Admin,
-        None,
-        |_| body("/profile", json!({"display_name": "Synthetic Profile"})),
-    )
+    fixture(Method::PATCH, "/profile", Actor::Admin, None, |_| {
+        body("/profile", json!({"display_name": "Synthetic Profile"}))
+    })
 }
 
 fn lsp_ticket() -> Fixture {

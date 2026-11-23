@@ -3,7 +3,9 @@
 //! media remixes.
 
 use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses, writes_nothing};
-use super::world::{Actor, CATEGORY, OTHER_BACKEND, PRIVATE_SPACE, PUBLIC_POST, PUBLIC_SPACE, World};
+use super::world::{
+    Actor, CATEGORY, OTHER_BACKEND, PRIVATE_SPACE, PUBLIC_POST, PUBLIC_SPACE, World,
+};
 use axum::http::Method;
 use serde_json::{Value, json};
 
@@ -81,8 +83,12 @@ pub(super) fn init_bare_repository(path: &std::path::Path) {
     for directory in ["objects/info", "objects/pack", "refs/heads", "refs/tags"] {
         std::fs::create_dir_all(path.join(directory)).expect("bare repository directory");
     }
-    std::fs::write(path.join("HEAD"), "ref: refs/heads/main
-").expect("HEAD");
+    std::fs::write(
+        path.join("HEAD"),
+        "ref: refs/heads/main
+",
+    )
+    .expect("HEAD");
     std::fs::write(
         path.join("config"),
         "[core]
@@ -96,7 +102,12 @@ pub(super) fn init_bare_repository(path: &std::path::Path) {
 fn setup_blend(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         world
-            .seed_media(BLEND, b"synthetic blend", "application/x-blender", Actor::Admin)
+            .seed_media(
+                BLEND,
+                b"synthetic blend",
+                "application/x-blender",
+                Actor::Admin,
+            )
             .await;
     })
 }
@@ -112,7 +123,10 @@ fn setup_render_job(world: &World) -> SetupFuture<'_> {
                 Some(json!({"media_filename": BLEND, "frame": 1, "format": "png"})),
             )
             .await;
-        world.set("job", created["job_id"].as_i64().expect("job id").to_string());
+        world.set(
+            "job",
+            created["job_id"].as_i64().expect("job id").to_string(),
+        );
     })
 }
 
@@ -149,7 +163,9 @@ fn setup_preset(world: &World) -> SetupFuture<'_> {
 
 fn setup_image(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
-        world.seed_media(IMAGE, PNG, "image/png", Actor::Admin).await;
+        world
+            .seed_media(IMAGE, PNG, "image/png", Actor::Admin)
+            .await;
     })
 }
 
@@ -630,10 +646,7 @@ pub(super) fn all() -> Vec<Fixture> {
 }
 
 pub(super) fn no_write_all() -> Vec<Fixture> {
-    vec![
-        media_download_zip(),
-        canary_verify(),
-    ]
+    vec![media_download_zip(), canary_verify()]
 }
 
 refuses! {

@@ -221,7 +221,13 @@ impl World {
 
     /// Make `actor` space-admin of `space`.
     pub(super) async fn grant_space_admin(&self, actor: Actor, space: &str) {
-        grant_space_role(&self.state.pool, self.account(actor).id, space, "space-admin").await;
+        grant_space_role(
+            &self.state.pool,
+            self.account(actor).id,
+            space,
+            "space-admin",
+        )
+        .await;
     }
 
     /// Record a value for the fixture's request to read.
@@ -329,10 +335,12 @@ impl World {
             .join(name)
             .join("theme.toml");
         let mut text = std::fs::read_to_string(&manifest).expect("theme manifest");
-        text.push_str("
+        text.push_str(
+            "
 [regions]
 sidebar = true
-");
+",
+        );
         std::fs::write(&manifest, text).expect("theme manifest");
     }
 }
@@ -390,7 +398,10 @@ async fn create_token(app: &Router, session: &str) -> (String, i64) {
         Some(serde_json::json!({"name": "waw-token", "scope": "user"})),
     )
     .await;
-    assert!(status.is_success(), "token create returned {status}: {json}");
+    assert!(
+        status.is_success(),
+        "token create returned {status}: {json}"
+    );
     (
         json["token"].as_str().expect("raw token").to_owned(),
         json["id"].as_i64().expect("token id"),

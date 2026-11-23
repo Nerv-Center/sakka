@@ -105,9 +105,7 @@ fn released_outcome(
         Outcome::Landed
     } else if refusal(status) {
         Outcome::Refused
-    } else if status.is_success()
-        && SUCCEEDS_UNCHANGED.contains(&(method.as_str(), route))
-    {
+    } else if status.is_success() && SUCCEEDS_UNCHANGED.contains(&(method.as_str(), route)) {
         Outcome::SucceededUnchanged
     } else {
         Outcome::Other
@@ -498,9 +496,8 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                     finish(line, Outcome::Blocked)
                 }
                 (RevocationWait::GateBlocked, Err(error)) if error.contains(" 504 ") => {
-                    line.changes = format!(
-                        "revocation timed out waiting for the project gate: {error}"
-                    );
+                    line.changes =
+                        format!("revocation timed out waiting for the project gate: {error}");
                     finish(line, Outcome::Blocked)
                 }
                 (RevocationWait::GateHeldExclusive, Ok(_)) => {
@@ -515,9 +512,12 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                     );
                     finish(line, Outcome::Blocked)
                 }
-                (RevocationWait::Stuck(_), Ok(_)) if IN_TRANSACTION_CHECKS.contains(&line.label.as_str()) => {
+                (RevocationWait::Stuck(_), Ok(_))
+                    if IN_TRANSACTION_CHECKS.contains(&line.label.as_str()) =>
+                {
                     line.changes =
-                        "revocation waited for the write transaction the held request opened".into();
+                        "revocation waited for the write transaction the held request opened"
+                            .into();
                     finish(line, Outcome::Blocked)
                 }
                 (RevocationWait::Stuck(counts), _) => {
@@ -764,7 +764,12 @@ fn only_listed_routes_pass_with_an_unchanged_success() {
         Outcome::Other
     );
     assert_eq!(
-        released_outcome(&Method::DELETE, "/auth/logout", StatusCode::NO_CONTENT, false),
+        released_outcome(
+            &Method::DELETE,
+            "/auth/logout",
+            StatusCode::NO_CONTENT,
+            false
+        ),
         Outcome::Other
     );
     assert_eq!(
