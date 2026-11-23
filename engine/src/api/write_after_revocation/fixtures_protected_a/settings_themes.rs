@@ -214,7 +214,7 @@ refuses! {
     settings_instance_patch_refuses_after_revocation => settings_instance_patch,
     settings_secret_put_refuses_after_revocation => settings_secret_put,
     settings_secret_delete_refuses_after_revocation => settings_secret_delete,
-    #[ignore = "LANDED: k=0 body-hold, PATCH /settings/user writes user_preferences with 200 after password change and logout; account delete answers 500 for the writer"]
+    #[ignore = "LANDED: k=0 body-hold, PATCH /settings/user writes user_preferences with 200 after password change and logout; OTHER: after account delete at k=0 it answers 500 with no change"]
     settings_user_patch_refuses_after_revocation => settings_user_patch,
     settings_space_patch_refuses_after_revocation => settings_space_patch,
     theme_create_refuses_after_revocation => theme_create,

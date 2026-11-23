@@ -655,7 +655,7 @@ refuses! {
     git_remote_update_refuses_after_revocation => git_remote_update,
     git_remote_delete_refuses_after_revocation => git_remote_delete,
     git_remote_sync_refuses_after_revocation => git_remote_sync,
-    #[ignore = "OTHER: account delete at k=1 to 3 answers 500"]
+    #[ignore = "OTHER: after account delete at k=1 to 3 the request answers 500 with no change"]
     baitai_job_retry_refuses_after_revocation => baitai_job_retry,
     baitai_job_cancel_refuses_after_revocation => baitai_job_cancel,
     #[ignore = "LANDED: the render job and its media rows are created after every revocation kind"]

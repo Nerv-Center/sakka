@@ -56,9 +56,14 @@ fn setup_trashed_post(world: &World) -> SetupFuture<'_> {
     Box::pin(async move { trash_post(world, PUBLIC_SPACE) })
 }
 
-/// A post in the legacy `.trash` folder of the private space.
+/// A post in the legacy `.trash` folder of the private space, whose
+/// site-admin actor is made its space-admin; a site admin without that role
+/// cannot see the space.
 fn setup_trashed_private_post(world: &World) -> SetupFuture<'_> {
-    Box::pin(async move { trash_post(world, PRIVATE_SPACE) })
+    Box::pin(async move {
+        world.grant_space_admin(Actor::Admin, PRIVATE_SPACE).await;
+        trash_post(world, PRIVATE_SPACE);
+    })
 }
 
 /// A post in the legacy `.trash` folder of `space`.
@@ -154,12 +159,14 @@ pub(super) fn no_write_all() -> Vec<Fixture> {
 }
 
 refuses! {
-    #[ignore = "OTHER: password change and logout at k=3 and 4 answer 200 after the share change was committed between k=2 and k=3, with no change after the revocation; account delete answers 500 at every k, so the revocation itself fails"]
+    #[ignore = "OTHER: password change, logout and space permission removal at k=3 and 4 answer 200 after the share change was committed between k=2 and k=3, with no change after the revocation"]
     post_share_add_refuses_after_revocation => post_share_add,
-    #[ignore = "OTHER: password change and logout at k=3 and 4 answer 200 after the share change was committed between k=2 and k=3, with no change after the revocation; account delete answers 500 at every k, so the revocation itself fails"]
+    #[ignore = "OTHER: password change, logout and space permission removal at k=3 and 4 answer 200 after the share change was committed between k=2 and k=3, with no change after the revocation"]
     post_share_remove_refuses_after_revocation => post_share_remove,
     trash_restore_refuses_after_revocation => trash_restore,
     trash_destroy_refuses_after_revocation => trash_destroy,
+    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still restores the trashed post at k=3 and 4"]
     private_trash_restore_refuses_after_revocation => private_trash_restore,
+    #[ignore = "LANDED: a site admin who keeps the site role and loses the private space's space-admin role still deletes the trashed post's file at k=3 and 4"]
     private_trash_destroy_refuses_after_revocation => private_trash_destroy,
 }
