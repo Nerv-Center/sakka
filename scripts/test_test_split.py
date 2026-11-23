@@ -26,6 +26,11 @@ pub fn record(name: &str) {
         .write_all(format!("{name}\n").as_bytes())
         .unwrap();
 }
+/// Fails unless the runner named the built compiler_probe example.
+pub fn assert_probe_built() {
+    let probe = std::env::var_os("SAKKA_TEST_COMPILER_PROBE").expect("SAKKA_TEST_COMPILER_PROBE is unset");
+    assert!(std::path::Path::new(&probe).is_file(), "{probe:?} is not a file");
+}
 #[cfg(test)]
 mod tests {
     #[test]
@@ -35,6 +40,7 @@ mod tests {
     mod compiler_process {
         #[test]
         fn isolated() {
+            crate::assert_probe_built();
             crate::record("library isolated");
         }
     }
@@ -53,6 +59,7 @@ mod tests {
 mod compiler_process {
     #[test]
     fn isolated() {
+        sakka::assert_probe_built();
         sakka::record("binary isolated");
     }
 }

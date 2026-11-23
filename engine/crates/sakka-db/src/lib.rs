@@ -270,6 +270,30 @@ pub async fn init_in_memory() -> Result<Pool> {
     Ok(pool)
 }
 
+/// With memory statistics on, every SQLite allocation in the process takes
+/// one lock. Eight test threads creating databases spent more time waiting
+/// on it than working; the server's connections share it too.
+#[cfg(all(test, feature = "sqlite"))]
+mod sqlite_build_tests {
+    use sqlx::Connection;
+
+    #[tokio::test]
+    async fn sqlite_is_built_without_memory_statistics() {
+        let mut connection = sqlx::SqliteConnection::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let options: Vec<String> =
+            sqlx::query_scalar("SELECT compile_options FROM pragma_compile_options")
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+        assert!(
+            options.iter().any(|option| option == "DEFAULT_MEMSTATUS=0"),
+            "SQLite was built without LIBSQLITE3_FLAGS from .cargo/config.toml: {options:?}"
+        );
+    }
+}
+
 #[cfg(all(test, feature = "sqlite"))]
 mod disk_bytes_tests {
     use super::*;

@@ -204,6 +204,19 @@ tests with cfg(loom) and the loom feature passed on Windows x86_64. No blocking
 issue found in the delta. Untested no_std runtime behavior is not certified.
 """
 
+[[audits.form_urlencoded]]
+who = "0xdev <0xdev@noreply.codeberg.org>"
+criteria = "safe-to-deploy"
+delta = "1.2.2 -> 1.2.3"
+notes = """
+Reviewed the complete published delta. Both archive hashes match their locked
+checksums. Serializer::for_suffix now clamps a start position past the end of
+the target to its length instead of panicking. The percent-encoding
+requirement rises from 2.3.0 to 2.3.2 (Sakka locks 2.3.2). The rest is the
+version, the packaged lockfile and the VCS metadata. No unsafe code, build
+script, I/O or new dependency. The upstream tests were not run.
+"""
+
 [[audits.h2]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -541,6 +554,28 @@ short-lived workspace directories and separately enforces worker filesystem
 access. Actual Windows/Linux isolation tests exercise directory lifetime and
 cleanup. Full upstream tests and other-platform runtime tests were not run.
 This is source review, not a claim that a temporary path is a sandbox.
+"""
+
+[[audits.url]]
+who = "0xdev <0xdev@noreply.codeberg.org>"
+criteria = "safe-to-deploy"
+delta = "2.5.8 -> 2.5.9"
+notes = """
+Reviewed the complete published source delta from the existing 2.5.8
+exemption; this does not audit that baseline. Both archive hashes match their
+locked checksums. The RUSTSEC-2026-0592 fix is present: a blob: URL takes the
+origin of its inner URL only when that URL is http, https or file, so origin()
+no longer recurses once per nested blob: prefix. On 2.5.8, 1,500 nested
+prefixes overflow a 256 KiB thread stack in debug and release builds; Sakka's
+baitai worker test for this aborts with a stack overflow on 2.5.8 and passes
+on 2.5.9. Other changes follow the URL Standard: the path percent-encode set
+adds ^ and ` (userinfo already had ^), a backslash ends a port only for
+special schemes, the file-URL branch that dropped a host before a Windows
+drive letter is removed, and removing a .. segment searches only the path
+for the previous slash instead of the whole serialization (quadratic before).
+The rest is refactoring, documentation, tests and the form_urlencoded
+requirement rising to 1.2.3. No unsafe code, build script, I/O or new
+dependency. The upstream tests were not run.
 """
 
 [[audits.wait-timeout]]

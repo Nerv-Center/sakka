@@ -60,6 +60,9 @@ POSTGRES_ENGINE = ("-p", "sakka", "--no-default-features", "--features", "serve,
 
 ENGINE = ("--workspace",)
 ENGINE_PROBE = ("-p", "sakka")
+# The tests that start compiler_probe read its path from this variable. Cargo
+# chooses where it writes the example, and only its build messages say where.
+PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 # The unit tests of binary targets, run by --bin-tests.
 BIN_TESTS = ("--bins",)
 # Every other test target, run by --no-bin-tests. The sakka package has no
@@ -78,16 +81,16 @@ def select_workers() -> int:
     return threads
 
 
-def run_rust_tests(threads: int, selection: tuple[str, ...]) -> int:
+def run_rust_tests(threads: int, selection: tuple[str, ...], env: dict[str, str]) -> int:
     command = ["cargo", "test", *selection, "--locked", "--"]
     skipped = [argument for name in ISOLATED_FILTERS for argument in ("--skip", name)]
     print(f"Running independent Rust tests ({threads} workers)...", flush=True)
-    result = subprocess.run([*command, f"--test-threads={threads}", *skipped], cwd=REPO_ROOT)
+    result = subprocess.run([*command, f"--test-threads={threads}", *skipped], cwd=REPO_ROOT, env=env)
     if result.returncode != 0:
         return result.returncode
 
     print("Running compiler isolation and preview admission tests (one worker)...", flush=True)
-    result = subprocess.run([*command, "--test-threads=1", *ISOLATED_FILTERS], cwd=REPO_ROOT)
+    result = subprocess.run([*command, "--test-threads=1", *ISOLATED_FILTERS], cwd=REPO_ROOT, env=env)
     return result.returncode
 
 
@@ -106,7 +109,8 @@ def test_executables(command: list[str]) -> set[str] | None:
     return executables
 
 
-def run_other_tests(threads: int, selection: tuple[str, ...], others: tuple[tuple[str, ...], ...]) -> int:
+def run_other_tests(threads: int, selection: tuple[str, ...], others: tuple[tuple[str, ...], ...],
+                    env: dict[str, str]) -> int:
     """Build every test of the selection and run all except the binaries' unit tests."""
     # Each part names its targets, so a new kind of test target, such as an
     # example with `test = true`, would run in neither part. Refuse that.
@@ -127,23 +131,41 @@ def run_other_tests(threads: int, selection: tuple[str, ...], others: tuple[tupl
               *sorted(everything - covered), sep="\n  ", file=sys.stderr)
         return 1
     for targets in others:
-        returncode = run_rust_tests(threads, (*selection, *targets))
+        returncode = run_rust_tests(threads, (*selection, *targets), env)
         if returncode != 0:
             return returncode
     return 0
 
 
+def build_probe(probe: tuple[str, ...]) -> str | None:
+    """Build the compiler_probe example; its path, or None if the build failed."""
+    result = subprocess.run(["cargo", "build", *probe, "--locked", "--example", "compiler_probe",
+                             "--message-format=json-render-diagnostics"],
+                            cwd=REPO_ROOT, stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        target = message.get("target", {})
+        if message.get("reason") == "compiler-artifact" and message.get("executable") \
+                and target.get("name") == "compiler_probe" and "example" in target.get("kind", []):
+            return message["executable"]
+    print("Cargo built compiler_probe but named no executable for it", file=sys.stderr)
+    return None
+
+
 def run_engine_tests(threads: int, probe: tuple[str, ...], selection: tuple[str, ...],
                      others: tuple[tuple[str, ...], ...], part: str) -> int:
     print("Preparing native compiler isolation tests...", flush=True)
-    result = subprocess.run(["cargo", "build", *probe, "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT)
-    if result.returncode != 0:
-        return result.returncode
+    executable = build_probe(probe)
+    if executable is None:
+        return 1
+    env = dict(os.environ, **{PROBE_VARIABLE: executable})
     if part == "others":
-        return run_other_tests(threads, selection, others)
+        return run_other_tests(threads, selection, others, env)
     if part == "bins":
-        return run_rust_tests(threads, (*selection, *BIN_TESTS))
-    return run_rust_tests(threads, selection)
+        return run_rust_tests(threads, (*selection, *BIN_TESTS), env)
+    return run_rust_tests(threads, selection, env)
 
 
 def run_postgres_tests(threads: int, part: str) -> int:

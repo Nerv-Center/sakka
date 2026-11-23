@@ -1,6 +1,7 @@
 """The postgres scope runs both database crates on PostgreSQL, isolating as the engine scope does."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -11,17 +12,25 @@ import _tests
 
 DATABASE = ["-p", "sakka-db", "--no-default-features", "--features", "postgres,test-support"]
 ENGINE = ["-p", "sakka", "--no-default-features", "--features", "serve,postgres"]
+PROBE_BUILD = ["cargo", "build", *ENGINE, "--locked", "--example", "compiler_probe",
+               "--message-format=json-render-diagnostics"]
+PROBE = "/target/debug/examples/compiler_probe"
+PROBE_ARTIFACT = json.dumps({"reason": "compiler-artifact", "executable": PROBE,
+                             "target": {"name": "compiler_probe", "kind": ["example"]}})
 
 
 class TestPostgresScope(unittest.TestCase):
-    def run_scope(self, env: dict[str, str], failing: int | None = None,
-                  part: tuple[str, ...] = ()) -> tuple[int, list[list[str]], str]:
+    def run_scope(self, env: dict[str, str], failing: int | None = None, part: tuple[str, ...] = (),
+                  probe_output: str = PROBE_ARTIFACT) -> tuple[int, list[list[str]], str]:
         commands: list[list[str]] = []
+        self.environments: list[dict[str, str] | None] = []
 
-        def run(command, cwd=None, **_):
+        def run(command, cwd=None, env=None, **_):
             commands.append(list(command))
+            self.environments.append(env)
             failed = failing is not None and len(commands) == failing
-            return subprocess.CompletedProcess(command, 1 if failed else 0, stdout="")
+            stdout = probe_output if list(command) == PROBE_BUILD else ""
+            return subprocess.CompletedProcess(command, 1 if failed else 0, stdout=stdout)
 
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(_tests.subprocess, "run", side_effect=run), \
@@ -48,10 +57,12 @@ class TestPostgresScope(unittest.TestCase):
         skipped = [argument for name in _tests.ISOLATED_FILTERS for argument in ("--skip", name)]
         self.assertEqual(commands, [
             ["cargo", "test", *DATABASE, "--locked", "--", "--test-threads=3"],
-            ["cargo", "build", *ENGINE, "--locked", "--example", "compiler_probe"],
+            PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--locked", "--", "--test-threads=3", *skipped],
             ["cargo", "test", *ENGINE, "--locked", "--", "--test-threads=1", *_tests.ISOLATED_FILTERS],
         ])
+        for env in self.environments[2:]:
+            self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
 
     def test_first_part_runs_the_database_crate_and_builds_the_binary_tests(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--no-bin-tests",))
@@ -60,23 +71,33 @@ class TestPostgresScope(unittest.TestCase):
         listing = ["--no-run", "--message-format=json-render-diagnostics"]
         self.assertEqual(commands, [
             ["cargo", "test", *DATABASE, "--locked", "--", "--test-threads=3"],
-            ["cargo", "build", *ENGINE, "--locked", "--example", "compiler_probe"],
+            PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--locked", *listing],
             ["cargo", "test", *ENGINE, "--locked", "--test", "*", *listing],
             ["cargo", "test", *ENGINE, "--locked", "--bins", *listing],
             ["cargo", "test", *ENGINE, "--test", "*", "--locked", "--", "--test-threads=3", *skipped],
             ["cargo", "test", *ENGINE, "--test", "*", "--locked", "--", "--test-threads=1", *_tests.ISOLATED_FILTERS],
         ])
+        for env in self.environments[5:]:
+            self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
 
     def test_second_part_runs_only_the_engine_binary_tests(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--bin-tests",))
         self.assertEqual(code, 0)
         skipped = [argument for name in _tests.ISOLATED_FILTERS for argument in ("--skip", name)]
         self.assertEqual(commands, [
-            ["cargo", "build", *ENGINE, "--locked", "--example", "compiler_probe"],
+            PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=3", *skipped],
             ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=1", *_tests.ISOLATED_FILTERS],
         ])
+        for env in self.environments[1:]:
+            self.assertEqual(env[_tests.PROBE_VARIABLE], PROBE)
+
+    def test_a_probe_build_that_names_no_executable_stops_the_engine(self):
+        code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, part=("--bin-tests",),
+                                           probe_output="")
+        self.assertEqual(code, 1)
+        self.assertEqual(commands, [PROBE_BUILD])
 
     def test_database_failure_stops_before_the_engine(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"}, failing=1)

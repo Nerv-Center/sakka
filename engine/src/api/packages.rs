@@ -11,6 +11,7 @@ use crate::serve::AppState;
 
 const INDEX_URL: &str = "https://packages.typst.org/preview/index.json";
 const CACHE_TTL: Duration = Duration::from_secs(3600); // 1 hour
+const INDEX_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_PER_PAGE: usize = 24;
 const MAX_PER_PAGE: usize = 100;
 
@@ -98,12 +99,27 @@ struct PackageEntry {
 }
 
 pub struct PackageCache {
+    /// None: there is no index to read, and every lookup takes the fallbacks.
+    index_url: Option<String>,
+    fetch_timeout: Duration,
     inner: Mutex<Option<CachedIndex>>,
 }
 
 impl PackageCache {
     pub fn new() -> Self {
+        Self::reading(Some(INDEX_URL.to_string()), INDEX_FETCH_TIMEOUT)
+    }
+
+    /// For tests, which must not depend on packages.typst.org.
+    #[cfg(test)]
+    pub(crate) fn offline() -> Self {
+        Self::reading(None, INDEX_FETCH_TIMEOUT)
+    }
+
+    fn reading(index_url: Option<String>, fetch_timeout: Duration) -> Self {
         Self {
+            index_url,
+            fetch_timeout,
             inner: Mutex::new(None),
         }
     }
@@ -121,7 +137,11 @@ impl PackageCache {
         }
 
         // Try to fetch fresh data
-        match fetch_and_dedup() {
+        let fetched = match self.index_url.as_deref() {
+            Some(url) => fetch_and_dedup(url, self.fetch_timeout),
+            None => Err("no package index is configured".to_string()),
+        };
+        match fetched {
             Ok((packages, categories)) => {
                 *guard = Some(CachedIndex {
                     packages: packages.clone(),
@@ -160,8 +180,21 @@ impl PackageCache {
 }
 
 /// Fetch the index and deduplicate to latest version per package name.
-fn fetch_and_dedup() -> Result<(Vec<PackageEntry>, Vec<String>), String> {
-    let response = ureq::get(INDEX_URL)
+///
+/// `timeout` covers the whole fetch, from the DNS lookup to the end of the
+/// body. ureq sets no timeout by default, and the cache holds its lock while
+/// it fetches, so a server that never answers would otherwise keep this
+/// blocking thread and every later package request waiting forever.
+fn fetch_and_dedup(
+    index_url: &str,
+    timeout: Duration,
+) -> Result<(Vec<PackageEntry>, Vec<String>), String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
+    let response = agent
+        .get(index_url)
         .call()
         .map_err(|e| format!("HTTP request failed: {}", e))?;
 
@@ -404,10 +437,48 @@ mod tests {
         assert_eq!(pkg.description, "new");
     }
 
+    /// Only for a call that never returns. The fetch under test gives up after
+    /// 200 ms; this limit does not measure it.
+    const HANG_LIMIT: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn index_fetch_gives_up_on_a_server_that_never_answers() {
+        // The kernel completes the connection, and nothing ever reads the
+        // request or writes a response.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/index.json", listener.local_addr().unwrap());
+        let cache = PackageCache::reading(Some(url), Duration::from_millis(200));
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(cache.get_or_refresh().map(|_| ()));
+        });
+        let result = finished
+            .recv_timeout(HANG_LIMIT)
+            .unwrap_or_else(|_| panic!("the index fetch did not return within {HANG_LIMIT:?}"));
+        assert!(result.is_err(), "a server that never answers gave an index");
+        drop(listener);
+    }
+
+    #[test]
+    fn an_offline_cache_answers_without_an_index() {
+        let cache = PackageCache::offline();
+        assert!(cache.get_or_refresh().is_err());
+        assert!(cache.lookup_packages(&["cetz"]).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_test_app_state_reads_no_package_index() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let state = crate::serve::test_app_state(tmp.path(), pool).await;
+        assert_eq!(state.package_cache.index_url, None);
+    }
+
     #[test]
     #[ignore] // Requires network access
     fn fetch_live_index() {
-        let (packages, categories) = fetch_and_dedup().expect("Failed to fetch index");
+        let (packages, categories) =
+            fetch_and_dedup(INDEX_URL, INDEX_FETCH_TIMEOUT).expect("Failed to fetch index");
         assert!(
             packages.len() > 100,
             "Expected >100 deduplicated packages, got {}",

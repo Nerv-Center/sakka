@@ -99,6 +99,16 @@ unwrap_used                     = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
+# Argon2 password hashing and SQLite, which runs the migrations of every test
+# database, do most of the work in the engine tests. Unoptimized, one Argon2
+# hash took about 0.4 s. The other dependencies stay unoptimized, so they
+# build as quickly as before.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
 [profile.release]
 strip = true
 lto = "thin"

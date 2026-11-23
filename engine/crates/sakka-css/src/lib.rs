@@ -710,10 +710,10 @@ fn selector_escapes_via_sibling(selector: &Selector<'_>) -> bool {
             // (`:is(& .a ~ .b)`) correctly stays contained. Only pseudos in the
             // leftmost compound are reached — one after a combinator has already
             // returned above.
-            Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
-                if list.iter().any(selector_escapes_via_sibling) {
-                    return true;
-                }
+            Component::Is(list) | Component::Where(list) | Component::Negation(list)
+                if list.iter().any(selector_escapes_via_sibling) =>
+            {
+                return true;
             }
             _ => {}
         }

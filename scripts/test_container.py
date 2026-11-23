@@ -129,7 +129,7 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text("synthetic fixture\n")
                 (context / "Containerfile").write_text(
-                    "FROM docker.io/library/rust:1.94-bookworm\nCOPY . /probe\n"
+                    "FROM docker.io/library/rust:1.100.0-bookworm\nCOPY . /probe\n"
                 )
                 image = "localhost/sakka-context-test:" + uuid.uuid4().hex
                 try:

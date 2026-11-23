@@ -3,6 +3,8 @@
 # this script. CI runs this on every pipeline, also when it installs a
 # cargo-vet build it did not compile, because the advisory database changes
 # every day.
+# Extra arguments go to cargo audit. CI passes --db and --no-fetch so this
+# audit reads the copy scripts/fetch-advisory-db.sh fetched.
 set -eu
 
 config_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -19,4 +21,4 @@ cp "$config_dir/Cargo.lock" "$work/Cargo.lock"
 cp "$config_dir/audit.toml" "$work/.cargo/audit.toml"
 cd "$work"
 sha256sum Cargo.lock
-cargo audit --file Cargo.lock --deny warnings
+cargo audit --file Cargo.lock --deny warnings "$@"
