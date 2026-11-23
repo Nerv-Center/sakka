@@ -1541,10 +1541,6 @@ criteria = "safe-to-deploy"
 version = "0.8.11"
 criteria = "safe-to-deploy"
 
-[[exemptions.relative-path]]
-version = "2.0.1"
-criteria = "safe-to-deploy"
-
 [[exemptions.reqwest]]
 version = "0.12.28"
 criteria = "safe-to-deploy"
@@ -1579,18 +1575,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.rpassword]]
 version = "7.5.4"
-criteria = "safe-to-deploy"
-
-[[exemptions.rquickjs]]
-version = "0.12.1"
-criteria = "safe-to-deploy"
-
-[[exemptions.rquickjs-core]]
-version = "0.12.1"
-criteria = "safe-to-deploy"
-
-[[exemptions.rquickjs-sys]]
-version = "0.12.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.rtoolbox]]

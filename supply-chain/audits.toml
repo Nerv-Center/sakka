@@ -151,6 +151,27 @@ expanded API; unused formatting, parsing and optional integrations are outside
 the review. Revisit coverage if features or callers expand.
 """
 
+[[audits.cookie]]
+who = "0xdev <0xdev@noreply.codeberg.org>"
+criteria = "safe-to-deploy"
+delta = "0.18.1 -> 0.18.3"
+notes = """
+Reviewed the complete published source delta from the existing 0.18.1
+exemption; this does not audit that baseline. Both archive hashes match their
+locked checksums. The RUSTSEC-2026-0594 fix is present: private cookies take
+their nonce from OsRng instead of thread_rng, so a forked process no longer
+repeats its parent's nonces. Sakka gets cookie only through cookie_store, which
+enables just the percent-encode feature, so the private module is not
+compiled into Sakka. Expires parsing now makes the weekday prefix optional and
+maps two-digit years 0-69 to 2000-2069 and 70-99 to 1970-1999, as RFC 6265
+says; the new two-digit-year check slices with checked_sub and get, so short
+or malformed input returns an error instead of panicking. The manifest adds
+rust-version 1.56, an explicit lib target and a time floor of 0.3.9 (Sakka
+locks 0.3.53), and the package now ships a Cargo.lock that dependents ignore.
+build.rs is unchanged. No unsafe code, I/O or new dependency. The upstream
+tests were not run.
+"""
+
 [[audits.cssparser-color]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
