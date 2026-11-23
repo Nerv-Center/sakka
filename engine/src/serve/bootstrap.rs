@@ -102,6 +102,9 @@ pub fn run(
         for (location, reason) in &upgrade.skipped {
             tracing::warn!(%location, %reason, "Post record skipped by the upgrade");
         }
+        for warning in crate::commands::submit_key_warnings(&pool).await? {
+            tracing::warn!("{warning}");
+        }
         let (config, startup_gate) = load_configuration(&project_dir, &pool).await
             .map_err(|error| anyhow::anyhow!("Cannot load startup sources ({})", error.status()))?;
 

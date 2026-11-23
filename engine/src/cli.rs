@@ -2,6 +2,8 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[cfg(all(test, feature = "serve"))]
+mod baitai_key_tests;
+#[cfg(all(test, feature = "serve"))]
 mod operator_tests;
 
 #[derive(Parser)]
@@ -134,8 +136,9 @@ pub enum SetupTokenAction {
 #[derive(Subcommand)]
 pub enum BaitaiKeyAction {
     /// Create a key with a role ('submit' or 'worker') and a label. A submit
-    /// key needs an owner and at least one --space or --instance-media; it
-    /// reaches only media its owner can read within that scope.
+    /// key needs an owner and at least one --space, --all-spaces or
+    /// --instance-media; it reaches only media its owner can read within that
+    /// scope.
     Create {
         /// Key role: submit | worker
         #[arg(long)]
@@ -146,13 +149,36 @@ pub enum BaitaiKeyAction {
         /// Username of the account that owns a submit key
         #[arg(long)]
         owner: Option<String>,
-        /// Space a submit key may reach (repeatable)
-        #[arg(long = "space")]
-        spaces: Vec<String>,
-        /// Let a submit key reach media outside any space
-        #[arg(long)]
-        instance_media: bool,
+        #[command(flatten)]
+        scope: KeyScopeArgs,
     },
+    /// Replace a submit key's owner and scope
+    SetScope {
+        /// Key id, as `sakka baitai-key list` shows it
+        id: i64,
+        /// Username of the account that owns the key
+        #[arg(long)]
+        owner: String,
+        #[command(flatten)]
+        scope: KeyScopeArgs,
+    },
+    /// List keys with their owner and scope
+    List,
+}
+
+/// The spaces and files a submit key reaches.
+#[cfg(feature = "serve")]
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct KeyScopeArgs {
+    /// Space a submit key may reach (repeatable)
+    #[arg(long = "space", conflicts_with = "all_spaces")]
+    pub spaces: Vec<String>,
+    /// Let a submit key reach every space its owner can read
+    #[arg(long)]
+    pub all_spaces: bool,
+    /// Let a submit key reach media outside any space
+    #[arg(long)]
+    pub instance_media: bool,
 }
 
 #[derive(Subcommand)]

@@ -33,13 +33,27 @@ UPDATE baitai_jobs SET space = CASE
 END
 WHERE created_by_key IS NOT NULL;
 
--- A submit key reaches media only where its owner can read it and its scope
--- covers it. Keys without an owner are refused until re-created.
+-- A submit key reaches media only where its owner can read it, and only in
+-- its scope: space_scope 'listed' (the spaces in baitai_api_key_spaces) or
+-- 'owner_readable' (every space), plus media outside any space with
+-- instance_media. A key without an owner reads as an anonymous caller.
 ALTER TABLE baitai_api_keys ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE baitai_api_keys ADD COLUMN instance_media INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE baitai_api_keys ADD COLUMN space_scope TEXT NOT NULL DEFAULT 'listed'
+    CHECK (space_scope IN ('listed', 'owner_readable'));
 
 CREATE TABLE baitai_api_key_spaces (
     key_id INTEGER NOT NULL REFERENCES baitai_api_keys(id) ON DELETE CASCADE,
     space  TEXT    NOT NULL,
     PRIMARY KEY (key_id, space)
 );
+
+-- Submit keys made before keys had owners reached every file. They now reach
+-- what the first site administrator can read; with no site administrator they
+-- keep no owner and reach what an anonymous caller can read.
+UPDATE baitai_api_keys
+   SET owner_user_id = (SELECT MIN(id) FROM users WHERE role = 'admin'),
+       space_scope = 'owner_readable',
+       instance_media = 1
+ WHERE role = 'submit'
+   AND owner_user_id IS NULL;

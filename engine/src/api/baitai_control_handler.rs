@@ -47,9 +47,9 @@ fn unauthorized() -> Response {
         .into_response()
 }
 
-/// Accept ONLY `submit`-role baitai API keys with an owner. Worker keys, keys
-/// created before keys had owners, Sakka session cookies and user tokens are
-/// all rejected here.
+/// Accept ONLY `submit`-role baitai API keys. Worker keys, Sakka session
+/// cookies and user tokens are all rejected here. A key without an owner is
+/// accepted; admission gives it what an anonymous caller can read.
 async fn submit_auth_middleware(
     State(state): State<Arc<AppState>>,
     mut req: Request<axum::body::Body>,
@@ -60,7 +60,7 @@ async fn submit_auth_middleware(
     };
     let hash = super::auth::sha256_hex(token);
     match sakka_db::baitai_api_keys::find_by_hash(&state.pool, &hash).await {
-        Ok(Some(k)) if k.role == "submit" && k.owner_user_id.is_some() => {
+        Ok(Some(k)) if k.role == "submit" => {
             let pool = state.pool.clone();
             let id = k.id;
             tokio::spawn(async move {
@@ -241,6 +241,7 @@ mod tests {
             sakka_db::baitai_api_keys::SubmitScope {
                 owner_user_id: owner,
                 spaces: &["blog".to_string()],
+                space_scope: sakka_db::baitai_api_keys::SpaceScope::Listed,
                 instance_media: true,
             },
         )

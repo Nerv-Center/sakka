@@ -17,11 +17,46 @@ async fn submit_key(h: &Harness, raw: &str) -> i64 {
         sakka_db::baitai_api_keys::SubmitScope {
             owner_user_id: owner,
             spaces: &["open".to_string(), VAULT.to_string()],
+            space_scope: sakka_db::baitai_api_keys::SpaceScope::Listed,
             instance_media: false,
         },
     )
     .await
     .unwrap()
+}
+
+/// A submit key made before keys had owners, in the shape the upgrade leaves
+/// it: owned by the first site administrator (or by no one, when there was
+/// none), reaching every space its owner can read and media outside any
+/// space. The upgrade itself is tested in sakka-db.
+async fn upgraded_key(h: &Harness, raw: &str, owner: Option<i64>) -> i64 {
+    let id = sakka_db::baitai_api_keys::create(
+        h.pool(),
+        &crate::api::auth::sha256_hex(raw),
+        "submit",
+        "old",
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE baitai_api_keys SET owner_user_id = $1, space_scope = 'owner_readable',
+                instance_media = TRUE
+          WHERE id = $2",
+    )
+    .bind(owner)
+    .bind(id)
+    .execute(h.pool())
+    .await
+    .unwrap();
+    id
+}
+
+/// Private space `vault` holding `SECRET`, uploaded by its space admin.
+async fn vault_secret(h: &Harness) {
+    h.space(VAULT, "private").await;
+    let (keeper, _) = h.admin("vault-owner").await;
+    h.grant(keeper, VAULT, "space-admin").await;
+    h.media(SECRET, PNG, Some(keeper), true).await;
 }
 
 /// Public space `open` holding `open/pic.png`.
@@ -185,4 +220,121 @@ async fn status_refuses_another_keys_job() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+fn refused(status: StatusCode, jobs: usize) -> bool {
+    !status.is_success() && jobs == 0
+}
+
+#[tokio::test]
+async fn upgraded_key_refused_for_private_space_its_owner_cannot_read() {
+    let h = Harness::new().await;
+    vault_secret(&h).await;
+    let (first, _) = h.admin("first-admin").await;
+    upgraded_key(&h, KEY, Some(first)).await;
+
+    let (status, body) = submit(&h, KEY, SECRET).await;
+    assert!(
+        refused(status, job_count(&h).await),
+        "upgraded key queued private space media: {status} {body}"
+    );
+}
+
+#[tokio::test]
+async fn upgraded_key_submits_for_private_space_its_owner_can_read() {
+    let h = Harness::new().await;
+    vault_secret(&h).await;
+    let (first, _) = h.admin("first-admin").await;
+    h.grant(first, VAULT, "reader").await;
+    upgraded_key(&h, KEY, Some(first)).await;
+
+    let (status, body) = submit(&h, KEY, SECRET).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn upgraded_key_submits_for_public_space_media() {
+    let h = Harness::new().await;
+    open_pic(&h).await;
+    let (first, _) = h.admin("first-admin").await;
+    upgraded_key(&h, KEY, Some(first)).await;
+
+    let (status, body) = submit(&h, KEY, "open/pic.png").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// An upgraded key on an install without a site administrator has no owner
+/// and reaches what an anonymous caller can read.
+#[tokio::test]
+async fn ownerless_key_reaches_public_but_not_private_space_media() {
+    let h = Harness::new().await;
+    vault_secret(&h).await;
+    open_pic(&h).await;
+    upgraded_key(&h, KEY, None).await;
+
+    let (status, body) = submit(&h, KEY, SECRET).await;
+    assert!(
+        refused(status, job_count(&h).await),
+        "ownerless key queued private space media: {status} {body}"
+    );
+    let (status, body) = submit(&h, KEY, "open/pic.png").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Deleting a key's owner through `DELETE /admin/users/{id}` revokes the key,
+/// so it does not fall back to anonymous reach.
+#[tokio::test]
+async fn deleting_the_owner_revokes_the_key() {
+    let h = Harness::new().await;
+    open_pic(&h).await;
+    let (_, site_admin) = h.admin("site-admin").await;
+    let (owner, _) = h.admin("key-owner").await;
+    upgraded_key(&h, KEY, Some(owner)).await;
+    let (status, body) = submit(&h, KEY, "open/pic.png").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = h
+        .json(
+            "DELETE",
+            &format!("/admin/users/{owner}"),
+            Credential::Session(&site_admin),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "delete owner: {body}");
+
+    let (status, body) = submit(&h, KEY, "open/pic.png").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(job_count(&h).await, 1);
+}
+
+/// A key made with `--all-spaces` reaches a private space only once its owner
+/// can read it.
+#[tokio::test]
+async fn owner_readable_key_reaches_only_spaces_its_owner_can_read() {
+    let h = Harness::new().await;
+    vault_secret(&h).await;
+    let (owner, _) = h.user("readable-owner").await;
+    sakka_db::baitai_api_keys::create_submit(
+        h.pool(),
+        &crate::api::auth::sha256_hex(KEY),
+        "attack",
+        sakka_db::baitai_api_keys::SubmitScope {
+            owner_user_id: owner,
+            spaces: &[],
+            space_scope: sakka_db::baitai_api_keys::SpaceScope::OwnerReadable,
+            instance_media: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    let (status, body) = submit(&h, KEY, SECRET).await;
+    assert!(
+        !status.is_success() && job_count(&h).await == 0,
+        "owner-readable key queued private space media its owner cannot read: {status} {body}"
+    );
+    h.grant(owner, VAULT, "reader").await;
+    let (status, body) = submit(&h, KEY, SECRET).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }

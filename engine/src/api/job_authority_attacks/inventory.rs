@@ -152,6 +152,7 @@ async fn desk_on(h: Harness) -> Desk {
         sakka_db::baitai_api_keys::SubmitScope {
             owner_user_id: key_owner,
             spaces: &[VAULT.to_string()],
+            space_scope: sakka_db::baitai_api_keys::SpaceScope::Listed,
             instance_media: false,
         },
     )

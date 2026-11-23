@@ -5,8 +5,10 @@
 //! - `REACH(uid)`: `uid` can read the job's source under the media read rule
 //!   (`engine/src/api/access.rs`). An unscoped file: not private, or uploaded
 //!   by `uid`. A public or unlisted space: not private, or `uid` holds a write
-//!   role there. Any other space: `uid` holds a role there. A missing space, a
-//!   missing media row or a NULL `uid` reach nothing.
+//!   role there. Any other space: `uid` holds a role there. A missing space or
+//!   a missing media row reach nothing. A NULL `uid` matches no uploader and no
+//!   role, so it reaches what an anonymous caller can read: files that are not
+//!   private, outside any space or in a public or unlisted space.
 //! - `CREATOR`: the job's creator still holds the authority it queued the job
 //!   under. An unknown authority value is false.
 //!
@@ -20,10 +22,12 @@ const ANY_ROLE: &str = "('reader','author','editor','space-admin')";
 /// Roles that may write in a space, and so read its private files.
 const WRITE_ROLE: &str = "('author','editor','space-admin')";
 
-/// `uid` (an SQL expression) can read job `j`'s source.
+/// `uid` (an SQL expression, possibly NULL) can read job `j`'s source. The
+/// comparisons with `uid` sit inside `EXISTS` conditions, so a NULL `uid`
+/// leaves the result a plain boolean.
 pub(super) fn reach(uid: &str) -> String {
     format!(
-        "({uid} IS NOT NULL AND EXISTS (SELECT 1 FROM media rm WHERE rm.filename = j.media_filename AND (
+        "(EXISTS (SELECT 1 FROM media rm WHERE rm.filename = j.media_filename AND (
             (j.space IS NULL AND (rm.is_private = FALSE OR rm.uploaded_by = {uid}))
             OR EXISTS (SELECT 1 FROM spaces rs WHERE rs.slug = j.space AND (
                 (rs.visibility IN ('public','unlisted') AND (rm.is_private = FALSE
@@ -57,13 +61,14 @@ fn creator_arm(kind: JobAuthorityKind) -> String {
                 OR (j.space IS NULL AND EXISTS (SELECT 1 FROM media cm
                     WHERE cm.filename = j.media_filename AND cm.uploaded_by = j.created_by))))"
         ),
+        // A key without an owner reaches what an anonymous caller can read.
         JobAuthorityKind::SubmitKey => format!(
             "EXISTS (SELECT 1 FROM baitai_api_keys ck
                 WHERE ck.id = j.created_by_key AND ck.role = 'submit' AND ck.revoked = FALSE
-                  AND ck.owner_user_id IS NOT NULL
                   AND {}
-                  AND ((j.space IS NOT NULL AND EXISTS (SELECT 1 FROM baitai_api_key_spaces cs
-                            WHERE cs.key_id = ck.id AND cs.space = j.space))
+                  AND ((j.space IS NOT NULL AND (ck.space_scope = 'owner_readable'
+                          OR EXISTS (SELECT 1 FROM baitai_api_key_spaces cs
+                              WHERE cs.key_id = ck.id AND cs.space = j.space)))
                        OR (j.space IS NULL AND ck.instance_media = TRUE)))",
             reach("ck.owner_user_id")
         ),

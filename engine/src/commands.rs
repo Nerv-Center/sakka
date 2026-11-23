@@ -7,7 +7,7 @@ pub use server::{password_audit, reset_password, setup};
 #[cfg(feature = "serve")]
 mod baitai_key;
 #[cfg(feature = "serve")]
-pub use baitai_key::baitai_key;
+pub use baitai_key::{baitai_key, submit_key_warnings};
 #[cfg(feature = "serve")]
 mod operator;
 #[cfg(feature = "serve")]

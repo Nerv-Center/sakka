@@ -8,7 +8,8 @@ mod profile;
 mod registration;
 pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};
 pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
-pub use delete_row::{delete, delete_preserving_admin};
+pub(crate) use delete_row::delete_user_row;
+pub use delete_row::{PreservingDelete, RevokedSubmitKey, delete, delete_preserving_admin};
 pub use profile::update_profile_with_credential;
 pub use registration::{RegistrationAdmission, create_if_registration_open};
 pub(crate) use registration::{
@@ -786,7 +787,7 @@ mod tests {
         assert_eq!(
             [first.unwrap(), second.unwrap()]
                 .iter()
-                .filter(|v| **v)
+                .filter(|v| matches!(v, PreservingDelete::Deleted(_)))
                 .count(),
             1
         );

@@ -1,6 +1,7 @@
 //! Jobs queued before authority was recorded get the authority their creator
 //! columns and parameters imply, and submit-key jobs get the space their
-//! filename names.
+//! filename names. Submit keys made before keys had owners get the first site
+//! administrator as owner and reach what that account can read.
 
 #[tokio::test]
 async fn upgrade_records_authority_and_recomputes_key_job_spaces() {
@@ -92,4 +93,70 @@ async fn upgrade_records_authority_and_recomputes_key_job_spaces() {
             "{filename}: recomputed space differs from the media scope rule"
         );
     }
+}
+
+/// Every key's owner, space scope and instance-media columns, by id.
+async fn key_scopes(pool: &crate::Pool) -> Vec<(i64, Option<i64>, String, bool)> {
+    sqlx::query_as(crate::sq(
+        "SELECT id, owner_user_id, space_scope, instance_media FROM baitai_api_keys ORDER BY id",
+    ))
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn upgrade_gives_ownerless_submit_keys_the_first_site_admin() {
+    let pool = crate::test_support::pool_at_version(122).await;
+    let role = |admin| {
+        if admin {
+            crate::users::Role::Admin
+        } else {
+            crate::users::Role::User
+        }
+    };
+    let mut users = Vec::new();
+    for (name, admin) in [
+        ("member", false),
+        ("first-admin", true),
+        ("second-admin", true),
+    ] {
+        users.push(
+            crate::users::create(&pool, name, "$2b$hash", role(admin))
+                .await
+                .unwrap(),
+        );
+    }
+    let submit = crate::baitai_api_keys::create(&pool, "old-submit", "submit", "ci")
+        .await
+        .unwrap();
+    let worker = crate::baitai_api_keys::create(&pool, "old-worker", "worker", "gpu")
+        .await
+        .unwrap();
+    crate::test_support::finish_migrations(&pool).await;
+
+    assert_eq!(
+        key_scopes(&pool).await,
+        [
+            (submit, Some(users[1]), "owner_readable".to_string(), true),
+            (worker, None, "listed".to_string(), false)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn upgrade_without_a_site_admin_leaves_submit_keys_without_an_owner() {
+    let pool = crate::test_support::pool_at_version(122).await;
+    crate::users::create(&pool, "member", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    let submit = crate::baitai_api_keys::create(&pool, "old-submit", "submit", "ci")
+        .await
+        .unwrap();
+    crate::test_support::finish_migrations(&pool).await;
+
+    assert_eq!(
+        key_scopes(&pool).await,
+        [(submit, None, "owner_readable".to_string(), true)]
+    );
 }

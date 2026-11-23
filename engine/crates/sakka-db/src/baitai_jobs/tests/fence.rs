@@ -1,7 +1,7 @@
 //! The fence: which workers may claim a job, and when a claim stops being
 //! live.
 
-use super::fixture::{avif, grant, media, session, space, submit_key, user};
+use super::fixture::{avif, grant, media, owner_readable_key, session, space, submit_key, user};
 use super::*;
 
 async fn admitted(pool: &Pool, admission: Admission<'_>) -> i64 {
@@ -108,6 +108,60 @@ async fn an_unknown_authority_fails_at_claim() {
     let (_, token) = worker(&pool, "worker", true, "baitai").await;
     assert!(claim_next(&pool, token, 600, &[]).await.unwrap().is_none());
     assert_eq!(status(&pool, id).await.0, "failed");
+}
+
+/// An owner-readable key reaches each space its owner can read and no other;
+/// a key that lists spaces reaches only those; a key with no owner reaches
+/// what an anonymous caller can read.
+#[tokio::test]
+async fn each_space_scope_reaches_what_it_names() {
+    let pool = test_database().await;
+    space(&pool, "open", "public").await;
+    space(&pool, "vault", "private").await;
+    space(&pool, "other", "private").await;
+    media(&pool, "open/pic.png", None, false).await;
+    media(&pool, "vault/pic.png", None, true).await;
+    media(&pool, "other/pic.png", None, true).await;
+    let owner = user(&pool, "key-owner", false).await;
+    grant(&pool, owner, "vault", "reader").await;
+    let readable = owner_readable_key(&pool, owner).await;
+    let listed = submit_key(&pool, owner, &["vault"], false).await;
+    let ownerless = owner_readable_key(&pool, owner).await;
+    media(&pool, "loose.png", None, false).await;
+    media(&pool, "hidden.png", None, true).await;
+    sqlx::query(crate::sq(
+        "UPDATE baitai_api_keys SET owner_user_id = NULL, instance_media = TRUE WHERE id = $1",
+    ))
+    .bind(ownerless.0)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let cases = [
+        (&readable, "open/pic.png", true),
+        (&readable, "vault/pic.png", true),
+        (&readable, "other/pic.png", false),
+        (&listed, "vault/pic.png", true),
+        (&listed, "open/pic.png", false),
+        (&ownerless, "open/pic.png", true),
+        (&ownerless, "vault/pic.png", false),
+        (&ownerless, "loose.png", true),
+        (&ownerless, "hidden.png", false),
+        (&ownerless, "open/missing.png", false),
+    ];
+    for ((key, hash), filename, reaches) in cases {
+        let outcome = admit(
+            &pool,
+            avif(JobAuthority::SubmitKey(*key), Some(hash), filename),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            matches!(outcome, Admit::Admitted(_)),
+            reaches,
+            "key {key}, {filename}: {outcome:?}"
+        );
+    }
 }
 
 /// A live claim on a job in the private `vault` space, queued by a submit key

@@ -77,7 +77,28 @@ pub(crate) async fn submit_key(
         crate::baitai_api_keys::SubmitScope {
             owner_user_id: owner,
             spaces: &spaces,
+            space_scope: crate::baitai_api_keys::SpaceScope::Listed,
             instance_media,
+        },
+    )
+    .await
+    .unwrap();
+    (id, hash)
+}
+
+/// A submit key owned by `owner` reaching every space `owner` can read;
+/// returns `(id, hash)`.
+pub(crate) async fn owner_readable_key(pool: &Pool, owner: i64) -> (i64, String) {
+    let hash = format!("key-{}", uuid::Uuid::new_v4());
+    let id = crate::baitai_api_keys::create_submit(
+        pool,
+        &hash,
+        "test",
+        crate::baitai_api_keys::SubmitScope {
+            owner_user_id: owner,
+            spaces: &[],
+            space_scope: crate::baitai_api_keys::SpaceScope::OwnerReadable,
+            instance_media: false,
         },
     )
     .await

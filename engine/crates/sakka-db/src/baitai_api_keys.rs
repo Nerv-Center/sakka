@@ -17,63 +17,214 @@ pub struct BaitaiApiKey {
     pub last_used_at: Option<i64>,
     pub revoked: bool,
     /// The Sakka account whose read access bounds this key. A submit key
-    /// without an owner is refused.
+    /// without an owner reaches what an anonymous caller can read.
     pub owner_user_id: Option<i64>,
     /// Whether the key may submit unscoped (instance) media.
     pub instance_media: bool,
+    /// The stored [`SpaceScope`].
+    pub space_scope: String,
+}
+
+/// Which spaces a submit key reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceScope {
+    /// The spaces listed for the key, where its owner can read the media.
+    Listed,
+    /// Every space, where the key's owner can read the media.
+    OwnerReadable,
+}
+
+impl SpaceScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Listed => "listed",
+            Self::OwnerReadable => "owner_readable",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Option<Self> {
+        [Self::Listed, Self::OwnerReadable]
+            .into_iter()
+            .find(|scope| scope.as_str() == stored)
+    }
 }
 
 /// Where a submit key may reach, on top of its owner's read access.
 pub struct SubmitScope<'a> {
     pub owner_user_id: i64,
+    /// The listed spaces; only a [`SpaceScope::Listed`] key has any.
     pub spaces: &'a [String],
+    pub space_scope: SpaceScope,
     pub instance_media: bool,
 }
 
-/// Create a submit key owned by `scope.owner_user_id` that reaches the listed
-/// spaces and, with `instance_media`, unscoped files. `key_hash` must be
-/// `hex(sha256(raw))`. A key with no space and no instance media is refused.
+impl SubmitScope<'_> {
+    /// Refuse a scope that reaches nothing or lists spaces it does not use.
+    fn ensure_grantable(&self) -> Result<()> {
+        match self.space_scope {
+            SpaceScope::OwnerReadable => anyhow::ensure!(
+                self.spaces.is_empty(),
+                "a key reaching every space lists no spaces"
+            ),
+            SpaceScope::Listed => anyhow::ensure!(
+                !self.spaces.is_empty() || self.instance_media,
+                "a submit key needs a space, all spaces or instance media"
+            ),
+        }
+        Ok(())
+    }
+}
+
+/// Create a submit key owned by `scope.owner_user_id` reaching `scope`.
+/// `key_hash` must be `hex(sha256(raw))`. A scope that reaches nothing is
+/// refused.
 pub async fn create_submit(
     pool: &Pool,
     key_hash: &str,
     label: &str,
     scope: SubmitScope<'_>,
 ) -> Result<i64> {
-    anyhow::ensure!(
-        !scope.spaces.is_empty() || scope.instance_media,
-        "a submit key needs at least one space or instance media"
-    );
+    scope.ensure_grantable()?;
     let now = sakka_content::dates::now_seconds();
     let mut tx = crate::begin_write(pool).await?;
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_api_keys
-            (key_hash, role, label, created_at, owner_user_id, instance_media)
-         VALUES ($1, 'submit', $2, $3, $4, $5) RETURNING id",
+            (key_hash, role, label, created_at, owner_user_id, space_scope, instance_media)
+         VALUES ($1, 'submit', $2, $3, $4, $5, $6) RETURNING id",
     ))
     .bind(key_hash)
     .bind(label)
     .bind(now)
     .bind(scope.owner_user_id)
+    .bind(scope.space_scope.as_str())
     .bind(scope.instance_media)
     .fetch_one(&mut **tx)
     .await?;
-    for space in scope.spaces {
+    insert_spaces(&mut tx, id, scope.spaces).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn insert_spaces(tx: &mut crate::WriteTransaction, id: i64, spaces: &[String]) -> Result<()> {
+    for space in spaces {
         sqlx::query(crate::sq(
             "INSERT INTO baitai_api_key_spaces (key_id, space) VALUES ($1, $2)
              ON CONFLICT DO NOTHING",
         ))
         .bind(id)
         .bind(space)
-        .execute(&mut **tx)
+        .execute(&mut ***tx)
         .await?;
     }
+    Ok(())
+}
+
+/// What [`set_scope`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SetScope {
+    Updated,
+    NotFound,
+    WorkerKey,
+    Revoked,
+}
+
+/// Replace submit key `id`'s owner and whole scope in one write transaction.
+/// Worker keys, revoked keys and unknown ids are left unchanged, and so is
+/// every key when `scope` reaches nothing.
+pub async fn set_scope(pool: &Pool, id: i64, scope: SubmitScope<'_>) -> Result<SetScope> {
+    scope.ensure_grantable()?;
+    let mut tx = crate::begin_write(pool).await?;
+    let key = sqlx::query_as::<_, (String, bool)>(crate::sq(
+        "SELECT role, revoked FROM baitai_api_keys WHERE id = $1",
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let outcome = match key {
+        None => return Ok(SetScope::NotFound),
+        Some((role, _)) if role != "submit" => return Ok(SetScope::WorkerKey),
+        Some((_, true)) => return Ok(SetScope::Revoked),
+        Some(_) => SetScope::Updated,
+    };
+    sqlx::query(crate::sq(
+        "UPDATE baitai_api_keys SET owner_user_id = $1, space_scope = $2, instance_media = $3
+         WHERE id = $4",
+    ))
+    .bind(scope.owner_user_id)
+    .bind(scope.space_scope.as_str())
+    .bind(scope.instance_media)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(crate::sq(
+        "DELETE FROM baitai_api_key_spaces WHERE key_id = $1",
+    ))
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    insert_spaces(&mut tx, id, scope.spaces).await?;
     tx.commit().await?;
-    Ok(id)
+    Ok(outcome)
+}
+
+/// A key as `sakka baitai-key list` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyListing {
+    pub id: i64,
+    pub role: String,
+    pub label: String,
+    pub revoked: bool,
+    /// The owner's username; `None` when the key has no owner.
+    pub owner: Option<String>,
+    pub space_scope: SpaceScope,
+    /// Listed spaces in name order.
+    pub spaces: Vec<String>,
+    pub instance_media: bool,
+}
+
+/// Every key, revoked ones included, in id order.
+pub async fn list(pool: &Pool) -> Result<Vec<KeyListing>> {
+    let rows =
+        sqlx::query_as::<_, (i64, String, String, bool, Option<String>, String, bool)>(crate::sq(
+            "SELECT k.id, k.role, k.label, k.revoked, u.username, k.space_scope, k.instance_media
+               FROM baitai_api_keys k LEFT JOIN users u ON u.id = k.owner_user_id
+              ORDER BY k.id",
+        ))
+        .fetch_all(pool)
+        .await?;
+    let spaces = sqlx::query_as::<_, (i64, String)>(crate::sq(
+        "SELECT key_id, space FROM baitai_api_key_spaces ORDER BY key_id, space",
+    ))
+    .fetch_all(pool)
+    .await?;
+    let mut by_key: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+    for (key, space) in spaces {
+        by_key.entry(key).or_default().push(space);
+    }
+    rows.into_iter()
+        .map(
+            |(id, role, label, revoked, owner, space_scope, instance_media)| {
+                let space_scope = SpaceScope::parse(&space_scope).ok_or_else(|| {
+                    anyhow::anyhow!("key {id} has unknown space scope '{space_scope}'")
+                })?;
+                Ok(KeyListing {
+                    spaces: by_key.remove(&id).unwrap_or_default(),
+                    id,
+                    role,
+                    label,
+                    revoked,
+                    owner,
+                    space_scope,
+                    instance_media,
+                })
+            },
+        )
+        .collect()
 }
 
 /// Insert a key with no owner or scope. `key_hash` must be `hex(sha256(raw))`;
 /// raw keys are never stored. A submit key created this way is refused until
-/// it is re-created with [`create_submit`]. Returns the new id.
+/// [`set_scope`] gives it an owner and scope. Returns the new id.
 pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Result<i64> {
     let now = sakka_content::dates::now_seconds();
     let id = sqlx::query_scalar::<_, i64>(crate::sq(
@@ -174,6 +325,7 @@ mod tests {
                 SubmitScope {
                     owner_user_id: owner,
                     spaces: &none,
+                    space_scope: SpaceScope::Listed,
                     instance_media: false,
                 },
             )
@@ -188,6 +340,7 @@ mod tests {
             SubmitScope {
                 owner_user_id: owner,
                 spaces: &spaces,
+                space_scope: SpaceScope::Listed,
                 instance_media: false,
             },
         )
