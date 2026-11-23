@@ -31,6 +31,7 @@ mod fixtures_site_layout;
 mod fixtures_space_pages;
 mod fixtures_theme_details;
 mod harness;
+mod opener_check_points;
 mod revocation;
 mod snapshot;
 mod world;

@@ -64,9 +64,34 @@ pub async fn log(
     detail: Option<&str>,
     ip_addr: Option<&str>,
 ) -> Result<()> {
-    let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
-    let scope = visibility::scope_key(&mut tx, action, resource_type, resource_id, detail).await?;
+    log_in(
+        &mut tx,
+        user_id,
+        action,
+        resource_type,
+        resource_id,
+        detail,
+        ip_addr,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Record an audit row inside the caller's transaction, so it commits with
+/// the write it describes or not at all.
+pub async fn log_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    user_id: Option<i64>,
+    action: &str,
+    resource_type: Option<&str>,
+    resource_id: Option<&str>,
+    detail: Option<&str>,
+    ip_addr: Option<&str>,
+) -> Result<()> {
+    let now = sakka_content::dates::now_seconds();
+    let scope = visibility::scope_key(tx, action, resource_type, resource_id, detail).await?;
     sqlx::query(crate::sq(
         "INSERT INTO audit_log
          (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
@@ -80,9 +105,8 @@ pub async fn log(
     .bind(ip_addr)
     .bind(now)
     .bind(scope)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 

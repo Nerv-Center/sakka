@@ -662,7 +662,6 @@ refuses! {
     media_move_refuses_after_revocation => media_move,
     #[ignore = "LANDED: media moves to the other backend after every revocation kind"]
     media_migrate_refuses_after_revocation => media_migrate,
-    #[ignore = "LANDED: the hit is deleted and an audit row written after every revocation kind at k=0"]
     honeypot_unblock_refuses_after_revocation => honeypot_unblock,
     firewall_allowlist_add_refuses_after_revocation => firewall_allowlist_add,
     firewall_allowlist_remove_refuses_after_revocation => firewall_allowlist_remove,

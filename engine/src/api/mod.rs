@@ -112,6 +112,7 @@ pub mod trash;
 pub mod user_profile_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
+pub(crate) mod write_authority;
 pub(crate) use routes::protected_router;
 #[cfg(test)]
 pub use routes::router;
