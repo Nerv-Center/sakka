@@ -163,9 +163,10 @@ fn parse_default_visibility(value: &str) -> Result<Option<String>, ApiError> {
 pub async fn list(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<Vec<SpaceInfo>>, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
 
     // Filter: the /spaces directory is a discovery surface. Only `public`
     // spaces are listed to everyone; `unlisted` and `private` spaces are
@@ -214,11 +215,12 @@ pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
 
     // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let row = sakka_db::spaces::get(&state.pool, &space)

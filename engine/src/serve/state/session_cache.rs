@@ -24,25 +24,13 @@ impl SessionCache {
             .get_with_generation(hash, sakka_content::dates::now_seconds())
             .await
     }
-    pub async fn get_verified_with_generation(
-        &self,
-        pool: &sakka_db::Pool,
-        token: &str,
-        hash: &str,
-    ) -> (Option<AuthUser>, SessionGeneration) {
+    /// The cache generation for `hash`, read before an authoritative
+    /// credential lookup so a revocation that lands during it wins.
+    pub async fn generation(&self, hash: &str) -> SessionGeneration {
         self.inner
-            .get_verified_with_generation(
-                hash,
-                sakka_content::dates::now_seconds,
-                |user| async move {
-                    sakka_db::sessions::find_active_for_user(pool, token)
-                        .await
-                        .ok()
-                        .flatten()
-                        .is_some_and(|session| session.user_id == user.id)
-                },
-            )
+            .get_with_generation(hash, sakka_content::dates::now_seconds())
             .await
+            .1
     }
     #[cfg(test)]
     pub(super) async fn get_with_generation_at(

@@ -17,6 +17,7 @@ pub(crate) async fn issue_mfa_challenge(
     state: &AppState,
     user_id: i64,
     credential_hash: String,
+    first: sakka_db::admission::FirstFactor,
 ) -> String {
     let token = generate_token();
     let now = Instant::now();
@@ -52,6 +53,7 @@ pub(crate) async fn issue_mfa_challenge(
         MfaChallenge {
             user_id,
             credential_hash: zeroize::Zeroizing::new(credential_hash),
+            first,
             created_at: now,
         },
     );
@@ -76,13 +78,20 @@ mod tests {
                     MfaChallenge {
                         user_id: index as i64,
                         credential_hash: zeroize::Zeroizing::new("synthetic-hash".into()),
+                        first: sakka_db::admission::FirstFactor::Password,
                         created_at: now - Duration::from_secs(200 - index as u64),
                     },
                 );
             }
         }
 
-        let fresh = issue_mfa_challenge(&state, 1000, "fresh-hash".into()).await;
+        let fresh = issue_mfa_challenge(
+            &state,
+            1000,
+            "fresh-hash".into(),
+            sakka_db::admission::FirstFactor::Password,
+        )
+        .await;
         let pending = state.mfa_pending.lock().await;
         assert_eq!(pending.len(), MAX_PENDING);
         assert!(pending.contains_key(&fresh));

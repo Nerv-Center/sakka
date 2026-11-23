@@ -13,10 +13,11 @@ use super::*;
 /// - A valid invitation token is provided
 pub async fn register(
     State(state): State<Arc<AppState>>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     Json(body): Json<RegisterRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
+    let ip = origin.client().map(|ip| ip.to_string());
 
     // --- Bootstrap: allow first user regardless of registration settings ---
     let user_count = sakka_db::users::count(pool).await.unwrap_or(0);
@@ -185,100 +186,48 @@ pub async fn register(
         Some(gate) => gate,
         None => crate::mutation_store::recovery::acquire(&state.project_dir, pool).await?,
     };
-    let (user_id, role) = if is_bootstrap {
-        match sakka_db::users::create_first_admin(pool, username, &password_hash).await {
-            Ok(Some(id)) => (id, "admin".to_string()),
-            Ok(None) => {
-                return Err(ApiError(
-                    StatusCode::CONFLICT,
-                    "initial setup has already been completed".to_string(),
-                ));
-            }
-            Err(e) if sakka_db::is_unique_violation(&e) => {
-                return Err(ApiError(
-                    StatusCode::CONFLICT,
-                    "username already taken".to_string(),
-                ));
-            }
-            Err(e) => return Err(e.into()),
+    let new_account = match inv_hash.as_deref() {
+        _ if is_bootstrap => sakka_db::admission::NewAccount::Bootstrap {
+            username,
+            password_hash: &password_hash,
+        },
+        Some(hash) => sakka_db::admission::NewAccount::Invitation {
+            token_hash: hash,
+            expected_role: &role,
+            username,
+            password_hash: &password_hash,
+        },
+        None => sakka_db::admission::NewAccount::OpenRegistration {
+            username,
+            password_hash: &password_hash,
+        },
+    };
+    let admission = sakka_db::admission::admit(
+        pool,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Account(new_account),
+    )
+    .await;
+    let account = match admission {
+        Ok(admission) => admission
+            .account()
+            .map_err(|refusal| account_refusal(refusal, zone))?,
+        // A concurrent registration can insert the same username between the
+        // uniqueness check above and this INSERT. The unique constraint is the
+        // source of truth; surface the race as the same 409, never a 500.
+        Err(e) if sakka_db::is_unique_violation(&e) => {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "username already taken".to_string(),
+            ));
         }
-    } else {
-        match inv_hash.as_deref() {
-            Some(hash) => match sakka_db::invitations::claim_and_create_user(
-                pool,
-                hash,
-                &role,
-                username,
-                &password_hash,
-                is_bootstrap,
-                ip.as_deref(),
-                zone,
-            )
-            .await
-            {
-                Ok(sakka_db::invitations::InvitationAdmission::Created(id, claimed)) => {
-                    (id, claimed.role)
-                }
-                Ok(sakka_db::invitations::InvitationAdmission::Invalid) => {
-                    return Err(ApiError(
-                        StatusCode::FORBIDDEN,
-                        "invitation token is invalid or expired".to_string(),
-                    ));
-                }
-                Ok(sakka_db::invitations::InvitationAdmission::ZoneDenied) => {
-                    return Err(ApiError(
-                        StatusCode::FORBIDDEN,
-                        format!("login from {zone} is not allowed for this account"),
-                    ));
-                }
-                Ok(sakka_db::invitations::InvitationAdmission::MfaRequired) => {
-                    return Err(ApiError(
-                        StatusCode::FORBIDDEN,
-                        "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-                    ));
-                }
-                Err(e) if sakka_db::is_unique_violation(&e) => {
-                    return Err(ApiError(
-                        StatusCode::CONFLICT,
-                        "username already taken".to_string(),
-                    ));
-                }
-                Err(e) => return Err(e.into()),
-            },
-            None => {
-                match sakka_db::users::create_if_registration_open(
-                    pool, username, &password_hash, zone,
-                ).await
-                {
-                    Ok(sakka_db::users::RegistrationAdmission::Created(id)) => (id, role),
-                    Ok(sakka_db::users::RegistrationAdmission::Closed) => {
-                        return Err(ApiError(
-                            StatusCode::FORBIDDEN,
-                            "registration is closed".to_string(),
-                        ));
-                    }
-                    Ok(sakka_db::users::RegistrationAdmission::ZoneDenied) => return Err(ApiError(
-                        StatusCode::FORBIDDEN,
-                        format!("login from {zone} is not allowed for this account"),
-                    )),
-                    Ok(sakka_db::users::RegistrationAdmission::MfaRequired) => return Err(ApiError(
-                        StatusCode::FORBIDDEN,
-                        "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-                    )),
-                    // A concurrent registration can insert the same username between the
-                    // uniqueness check above and this INSERT (TOCTOU). The DB unique
-                    // constraint is the source of truth — surface the race as the same clean
-                    // 409, never a 500.
-                    Err(e) if sakka_db::is_unique_violation(&e) => {
-                        return Err(ApiError(
-                            StatusCode::CONFLICT,
-                            "username already taken".to_string(),
-                        ));
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-        }
+        Err(e) => return Err(e.into()),
+    };
+    let user_id = account.user_id();
+    let role = match account.invitation() {
+        Some(claimed) => claimed.role.clone(),
+        None => role,
     };
 
     // A setup token is only useful before the first admin exists. Remove it
@@ -298,43 +247,41 @@ pub async fn register(
     credential_race_tests::pause("register", username).await;
 
     // --- Create session ---
-    let token = generate_token();
-    let admission = sakka_db::sessions::create_if_credentials_current(
+    let proof = if setup_token_verified {
+        sakka_db::admission::Proof::SetupToken {
+            user_id,
+            password_hash: &password_hash,
+            role: role_enum.as_str(),
+        }
+    } else {
+        sakka_db::admission::Proof::Password {
+            user_id,
+            password_hash: &password_hash,
+            role: role_enum.as_str(),
+        }
+    };
+    let admission = sakka_db::admission::admit(
         pool,
-        &token,
-        user_id,
-        &password_hash,
-        role_enum.as_str(),
-        classify_ip(ip.as_deref().unwrap_or("0.0.0.0")),
-        if setup_token_verified {
-            sakka_db::sessions::SessionSecondFactor::VerifiedSetupToken
-        } else {
-            sakka_db::sessions::SessionSecondFactor::None
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof,
+            ttl_secs: SESSION_TTL_SECS,
         },
-        SESSION_TTL_SECS,
     )
     .await?;
-    match admission {
-        sakka_db::sessions::CredentialSessionOutcome::Created => {}
-        sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "Credentials changed; sign in again.".into(),
-            ));
-        }
-        sakka_db::sessions::CredentialSessionOutcome::ZoneDenied => {
+    let session = match admission.session() {
+        Ok(session) => session,
+        Err(sakka_db::admission::Refusal::ZoneDenied) => {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
                 "registration from this network zone is not allowed".into(),
             ));
         }
-        sakka_db::sessions::CredentialSessionOutcome::MfaRequired => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone; sign in again.".into(),
-            ));
+        Err(refusal) => {
+            return Err(sign_in_refusal(refusal));
         }
-    }
+    };
 
     // Fire-and-forget audit event: new user created
     let pool_clone = state.pool.clone();
@@ -352,11 +299,11 @@ pub async fn register(
         .await;
     });
 
-    let cookie = session_cookie(&token, state.is_https);
+    let cookie = session_cookie(&session, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
         Json(AuthResponse {
-            token,
+            token: session.token().to_owned(),
             user: UserInfo {
                 id: user_id,
                 username: username.to_string(),
@@ -369,6 +316,41 @@ pub async fn register(
         }),
     )
         .into_response())
+}
+
+/// The response to a refused account admission.
+fn account_refusal(
+    refusal: sakka_db::admission::Refusal,
+    zone: sakka_auth::NetworkZone,
+) -> ApiError {
+    use sakka_db::admission::Refusal;
+    match refusal {
+        Refusal::SetupClaimed => ApiError(
+            StatusCode::CONFLICT,
+            "initial setup has already been completed".to_string(),
+        ),
+        Refusal::RegistrationClosed => {
+            ApiError(StatusCode::FORBIDDEN, "registration is closed".to_string())
+        }
+        Refusal::InvitationInvalid => ApiError(
+            StatusCode::FORBIDDEN,
+            "invitation token is invalid or expired".to_string(),
+        ),
+        Refusal::InviterRevoked => ApiError(
+            StatusCode::FORBIDDEN,
+            "invitation is no longer valid; ask for a new one".to_string(),
+        ),
+        Refusal::ZoneDenied => ApiError(
+            StatusCode::FORBIDDEN,
+            format!("login from {zone} is not allowed for this account"),
+        ),
+        Refusal::MfaRequired => ApiError(
+            StatusCode::FORBIDDEN,
+            "MFA is required for this network zone but not enrolled. Set up MFA via localhost first."
+                .into(),
+        ),
+        other => sign_in_refusal(other),
+    }
 }
 
 async fn clear_setup_token(

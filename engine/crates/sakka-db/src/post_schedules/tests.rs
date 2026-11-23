@@ -72,7 +72,7 @@ async fn seed_legacy_schedule_document(
         .execute(p)
         .await
         .unwrap();
-    let actor = crate::test_support::writer(
+    let actor = crate::test_support::writer_before_second_factors(
         p,
         crate::users::create(p, name, "test", crate::users::Role::User)
             .await

@@ -8,6 +8,11 @@
 )]
 
 pub mod baitai_jobs;
+mod credentials;
+pub use credentials::{
+    api_token_by_hash, create_api_token, create_api_token_with_factor, create_session,
+    create_session_with_factor, create_user,
+};
 
 pub async fn pool() -> crate::Pool {
     #[cfg(feature = "sqlite")]
@@ -77,6 +82,23 @@ pub async fn firewall_pool() -> crate::Pool {
     #[cfg(feature = "postgres")]
     {
         postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await
+    }
+}
+
+/// An instance-token settings writer on `content`, for seeding firewall rules
+/// the way `POST /admin/firewall/*` writes them. Commit it after the write.
+pub async fn rule_writer(content: &crate::Pool) -> crate::settings::admin_write::AdminWrite {
+    use crate::settings::admin_write::{BeginAdminWrite, begin};
+    match begin(
+        content,
+        crate::grant_authority::GrantActor::GlobalToken,
+        false,
+    )
+    .await
+    .unwrap()
+    {
+        BeginAdminWrite::Granted(writer) => writer,
+        _ => panic!("the instance token holds settings authority"),
     }
 }
 
@@ -350,6 +372,19 @@ impl TestWriter {
 pub async fn writer(pool: &crate::Pool, user_id: i64) -> TestWriter {
     let token = uuid::Uuid::new_v4().to_string();
     crate::sessions::create(pool, &token, user_id, 3600)
+        .await
+        .unwrap();
+    TestWriter {
+        user_id,
+        presenting_hash: sakka_auth::sha256_hex(&token),
+    }
+}
+
+/// [`writer`] for a pool held at a schema version before migration 0124,
+/// whose sessions table has no second factor column.
+pub async fn writer_before_second_factors(pool: &crate::Pool, user_id: i64) -> TestWriter {
+    let token = uuid::Uuid::new_v4().to_string();
+    credentials::create_session_before_second_factors(pool, &token, user_id, 3600)
         .await
         .unwrap();
     TestWriter {

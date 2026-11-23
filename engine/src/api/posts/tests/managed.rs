@@ -48,6 +48,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
         State(state.clone()),
         Path(("news".into(), "general".into(), "original".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await
@@ -58,6 +59,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
         State(state.clone()),
         Path(("news".into(), "general".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
     )
     .await
     .unwrap();
@@ -68,6 +70,7 @@ async fn managed_public_reads_use_frozen_baseline_not_external_private_source() 
         State(state.clone()),
         Path(("news".into(), "general".into(), "original".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await

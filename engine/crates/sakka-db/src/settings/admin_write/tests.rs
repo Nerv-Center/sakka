@@ -11,10 +11,12 @@ async fn mac_write_waits_for_open_registration_policy_lock() {
         .unwrap();
 
     let mut registering = crate::begin_write(&pool).await.unwrap();
-    assert!(
-        crate::users::registration_open_in(&mut registering)
+    assert_eq!(
+        crate::users::admission_policy_shared_in(&mut registering)
             .await
             .unwrap()
+            .as_deref(),
+        Some("true")
     );
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let other = pool.clone();

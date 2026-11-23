@@ -313,9 +313,13 @@ async fn admin_reads_reflect_a_stored_custom_mac_config_not_defaults() {
     // Surface 1: the legacy `GET /settings` handler's `runtime_settings`
     // — the exact field `SecuritySettings.vue`'s `loadSettings` reads.
     let headers = bearer_for(&state, "mac-config-reader", sakka_db::users::Role::Admin).await;
-    let legacy = crate::api::settings::get_settings(State(state.clone()), headers)
-        .await
-        .unwrap();
+    let legacy = crate::api::settings::get_settings(
+        State(state.clone()),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         legacy
             .0

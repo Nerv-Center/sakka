@@ -279,6 +279,7 @@ async fn invalid_page_request_and_global_token_do_not_write() {
         .method("POST")
         .uri("/admin/pages")
         .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+        .extension(crate::api::local_peer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(
             r#"{"slug":"global-page","title":"Global","template":"blank-block"}"#,

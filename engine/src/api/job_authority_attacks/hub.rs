@@ -50,7 +50,7 @@ pub(super) async fn hub_harness() -> (Harness, Arc<baitai_hub::HubState>) {
         state.baitai_admin_key = Some(HUB_ADMIN.into());
         state.public_base_url = "https://sakka.example".into();
     }
-    let app = crate::api::router(state.clone());
+    let app = crate::api::local_router(state.clone());
     let h = Harness {
         _tmp: tmp,
         state,

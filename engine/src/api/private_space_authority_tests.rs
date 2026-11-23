@@ -249,6 +249,7 @@ async fn invitation_pagination_and_counts_exclude_private_scopes() {
                 email: None,
                 role: "reader",
                 invited_by: None,
+                issuer: sakka_db::invitations::Issuer::GlobalToken,
                 ttl_secs: 3600,
                 identity_type: None,
                 identity_value: None,

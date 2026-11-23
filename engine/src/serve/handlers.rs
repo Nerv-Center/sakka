@@ -146,7 +146,12 @@ pub(super) async fn serve_media(
             }
         };
         if !space.visibility.is_readable_without_role() {
-            let Some(user) = crate::api::posts::try_extract_auth(&state, req.headers()).await
+            let Some(user) = crate::api::posts::try_extract_auth(
+                &state,
+                crate::api::request_origin(req.extensions()),
+                req.headers(),
+            )
+            .await
             else {
                 return StatusCode::NOT_FOUND.into_response();
             };
@@ -203,7 +208,12 @@ pub(super) async fn serve_media(
                 return StatusCode::NOT_FOUND.into_response();
             }
             if row.is_private {
-                let auth_user = crate::api::posts::try_extract_auth(&state, req.headers()).await;
+                let auth_user = crate::api::posts::try_extract_auth(
+                    &state,
+                    crate::api::request_origin(req.extensions()),
+                    req.headers(),
+                )
+                .await;
                 if !crate::api::access::can_view_private_media(
                     &state,
                     auth_user.as_ref(),

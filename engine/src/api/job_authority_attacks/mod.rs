@@ -61,7 +61,7 @@ impl Harness {
     async fn new() -> Self {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let app = crate::api::router(state.clone());
+        let app = crate::api::local_router(state.clone());
         Self {
             _tmp: tmp,
             state,

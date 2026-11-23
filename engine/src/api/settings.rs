@@ -52,6 +52,7 @@ pub struct SettingsResponse {
 pub async fn get_settings(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<SettingsResponse>, ApiError> {
     // Infra config (base_url, editor, git, media, oidc) from TOML
     let config = crate::site_config::load(&state.project_dir).await?;
@@ -81,7 +82,7 @@ pub async fn get_settings(
     // The login page needs public branding, while the theme catalog and the
     // filesystem root serve authoring controls. Resolve the caller's roles
     // before adding either field to this public endpoint's response.
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     let operator_admin = auth_user.as_ref().is_some_and(|u| u.role == "admin");
     let dev_admin = state.dev_mode && state.api_token_hash.is_none();
     let roles = if let Some(user) = auth_user.as_ref().filter(|_| !operator_admin) {

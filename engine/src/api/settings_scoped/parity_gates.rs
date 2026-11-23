@@ -365,10 +365,13 @@ async fn secrets_never_appear_in_any_read_surface() {
     // Surface 2: the legacy public `GET /settings` handler's
     // runtime_settings — still live, still the SPA's login-page data
     // source, and reachable by anonymous callers.
-    let resp =
-        crate::api::settings::get_settings(State(state.clone()), axum::http::HeaderMap::new())
-            .await
-            .unwrap();
+    let resp = crate::api::settings::get_settings(
+        State(state.clone()),
+        axum::http::HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     let runtime_dump = serde_json::to_string(&resp.0.runtime_settings).unwrap();
     for def in &secret_defs {
         assert!(

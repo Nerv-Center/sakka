@@ -282,7 +282,7 @@ async fn claimed_job_rejects_traversal_media_filename() {
     // Seed an already-processing corrupt row to exercise byte-plane path
     // validation independently of dispatch's rejection of unbound jobs.
     let token =
-        sakka_db::api_tokens::find_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
+        sakka_db::test_support::api_token_by_hash(&state.pool, &crate::api::auth::sha256_hex(&raw))
             .await
             .unwrap()
             .unwrap();

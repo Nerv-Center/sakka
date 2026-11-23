@@ -52,6 +52,7 @@ pub async fn get_profile(
     State(state): State<Arc<AppState>>,
     Path(identity): Path<String>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<UserProfileResponse>, ApiError> {
     // axum's Path<String> extractor decodes percent-encoding automatically,
     // so the caller can use either `alice@host` or `alice%40host`.
@@ -71,7 +72,7 @@ pub async fn get_profile(
     }
 
     // Optional auth — anonymous viewers can read public profiles.
-    let auth_user = try_extract_auth(&state, &headers).await;
+    let auth_user = try_extract_auth(&state, origin.0, &headers).await;
 
     // Fetch every contribution by this identity (most-recent first).
     let rows = sakka_db::post_contributors::list_for_identity(&state.pool, &identity)
@@ -400,6 +401,7 @@ mod tests {
             State(state.clone()),
             Path("alice@localhost".into()),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .expect("public local user profile should succeed");
@@ -486,6 +488,7 @@ mod tests {
             State(state.clone()),
             Path("alice@localhost".into()),
             HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .expect("profile should succeed");
@@ -587,6 +590,7 @@ mod tests {
             State(state.clone()),
             Path("alice@localhost".into()),
             HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .expect("profile should succeed");
@@ -646,6 +650,7 @@ mod tests {
             State(state.clone()),
             Path("alice@localhost".into()),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .unwrap_err();
@@ -661,6 +666,7 @@ mod tests {
             State(state.clone()),
             Path("ghost@nowhere.example".into()),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .unwrap_err();
@@ -672,9 +678,14 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let long = "a".repeat(257) + "@example.com"; // > 256 chars total
-        let err = get_profile(State(state.clone()), Path(long), HeaderMap::new())
-            .await
-            .unwrap_err();
+        let err = get_profile(
+            State(state.clone()),
+            Path(long),
+            HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 
@@ -686,6 +697,7 @@ mod tests {
             State(state.clone()),
             Path("alice@evil.com\nLog Injection Attempt".to_string()),
             HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .unwrap_err();
@@ -731,6 +743,7 @@ mod tests {
             State(state.clone()),
             Path("bob@external.com".into()),
             headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         )
         .await
         .expect("git-only profile should succeed");

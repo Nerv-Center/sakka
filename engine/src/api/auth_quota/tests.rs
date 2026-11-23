@@ -29,6 +29,9 @@ fn request(method: Method, path: &str, ip: IpAddr) -> Request<Body> {
         .extensions_mut()
         .insert(crate::api::ClientIp(Some(ip.to_string())));
     request
+        .extensions_mut()
+        .insert(crate::api::origin_from(&ip.to_string()).0);
+    request
 }
 
 async fn routers() -> (tempfile::TempDir, sakka_db::Pool, Router, Router) {

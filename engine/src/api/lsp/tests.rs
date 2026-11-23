@@ -135,7 +135,7 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
             credential_hash: crate::api::auth::sha256_hex(session),
         },
     );
-    match authenticate_lsp_token(&state, raw).await {
+    match authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, raw).await {
         Some(LspAuth::Space { slug: s, .. }) => assert_eq!(s, "alpha"),
         other => panic!("expected Space(alpha), got {:?}", other.map(|_| ())),
     }
@@ -194,7 +194,9 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
         .await
         .unwrap();
     assert!(
-        authenticate_lsp_token(&state, &ticket).await.is_none(),
+        authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, &ticket)
+            .await
+            .is_none(),
         "revoked writer's unexpired ticket must not authorize an LSP session"
     );
     assert!(state.lsp_tickets.lock().await.is_empty());
@@ -213,7 +215,7 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
         },
     );
     assert!(matches!(
-        authenticate_lsp_token(&state, fresh).await,
+        authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, fresh).await,
         Some(LspAuth::Space { slug: space, .. }) if space == "alpha"
     ));
 }
@@ -253,7 +255,9 @@ async fn logged_out_session_cannot_redeem_its_lsp_ticket() {
         .unwrap();
 
     assert!(
-        authenticate_lsp_token(&state, ticket).await.is_none(),
+        authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, ticket)
+            .await
+            .is_none(),
         "a ticket must not outlive the session that issued it",
     );
 }
@@ -320,6 +324,7 @@ async fn active_lsp_session_closes_after_space_access_is_revoked() {
                             user_id,
                             slug: "alpha".into(),
                             credential_hash: crate::api::auth::sha256_hex(session),
+                            origin: crate::api::origin_from("127.0.0.1").0,
                         },
                         state.pool.clone(),
                         permit,

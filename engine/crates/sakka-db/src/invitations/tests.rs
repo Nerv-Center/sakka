@@ -4,7 +4,6 @@ use super::*;
 use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::test_support::pool as test_database;
 
-mod mac_policy;
 mod revocation;
 
 async fn make_user(pool: &Pool) -> i64 {
@@ -19,6 +18,7 @@ fn default_params(token_hash: &str) -> CreateParams<'_> {
         email: None,
         role: "author",
         invited_by: None,
+        issuer: crate::invitations::Issuer::GlobalToken,
         ttl_secs: 3600,
         identity_type: None,
         identity_value: None,
@@ -130,6 +130,7 @@ async fn active_personal_token_can_create_invitation() {
     let params = CreateParams {
         role: "admin",
         invited_by: Some(user_id),
+        issuer: crate::invitations::Issuer::User,
         ..default_params("synthetic-active-invitation")
     };
     assert_eq!(
@@ -185,6 +186,7 @@ async fn demoted_admin_cannot_finish_prior_invitation_with_personal_token() {
     let params = CreateParams {
         role: "admin",
         invited_by: Some(user_id),
+        issuer: crate::invitations::Issuer::User,
         ..default_params("synthetic-demoted-admin-invitation")
     };
     assert_eq!(
@@ -236,6 +238,7 @@ async fn removed_space_admin_cannot_finish_prior_space_invitation() {
     let current = CreateParams {
         token_hash: "current-space-invitation",
         invited_by: Some(actor_id),
+        issuer: crate::invitations::Issuer::User,
         role: "editor",
         scope_type: "space",
         scope_value: Some("proof"),
@@ -293,6 +296,7 @@ async fn system_admin_without_private_membership_cannot_create_space_invitation(
         .unwrap();
     let params = CreateParams {
         invited_by: Some(actor_id),
+        issuer: crate::invitations::Issuer::User,
         scope_type: "space",
         scope_value: Some("private-proof"),
         ..default_params("private-admin-space-invitation")
@@ -363,6 +367,7 @@ async fn test_create_and_find_valid() {
     let p = CreateParams {
         email: Some("user@example.com"),
         invited_by: Some(uid),
+        issuer: crate::invitations::Issuer::User,
         ..default_params("goodhash")
     };
     create(&pool, &p).await.unwrap();

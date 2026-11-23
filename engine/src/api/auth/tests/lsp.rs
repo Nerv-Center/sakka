@@ -222,7 +222,12 @@ async fn test_lsp_auth_rejects_raw_session_token() {
     );
 
     // Regression: the LSP handler must NOT accept a raw session token.
-    let ok = crate::api::lsp::authenticate_lsp_token(&state, &session_token).await;
+    let ok = crate::api::lsp::authenticate_lsp_token(
+        &state,
+        crate::api::origin_from("127.0.0.1").0,
+        &session_token,
+    )
+    .await;
     assert!(
         ok.is_none(),
         "LSP must reject raw session tokens — only tickets and the API token are valid"
@@ -271,15 +276,25 @@ async fn test_lsp_auth_accepts_ticket_and_consumes_it() {
         .to_string();
 
     // First use accepts and must return the correct Space variant.
-    match crate::api::lsp::authenticate_lsp_token(&state, &ticket).await {
+    match crate::api::lsp::authenticate_lsp_token(
+        &state,
+        crate::api::origin_from("127.0.0.1").0,
+        &ticket,
+    )
+    .await
+    {
         Some(crate::api::lsp::LspAuth::Space { slug: s, .. }) => assert_eq!(s, "alpha"),
         other => panic!("expected Space(alpha), got {:?}", other),
     }
     // Second use rejects (single-use).
     assert!(
-        crate::api::lsp::authenticate_lsp_token(&state, &ticket)
-            .await
-            .is_none(),
+        crate::api::lsp::authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            &ticket
+        )
+        .await
+        .is_none(),
         "ticket must be consumed on first use — replay must fail",
     );
 }
@@ -289,12 +304,16 @@ async fn test_lsp_auth_rejects_garbage_token() {
     let tmp = TempDir::new().unwrap();
     let state = make_state_with_auth(tmp.path()).await;
     assert!(
-        crate::api::lsp::authenticate_lsp_token(&state, "not-a-real-token")
-            .await
-            .is_none()
+        crate::api::lsp::authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            "not-a-real-token"
+        )
+        .await
+        .is_none()
     );
     assert!(
-        crate::api::lsp::authenticate_lsp_token(&state, "")
+        crate::api::lsp::authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, "")
             .await
             .is_none()
     );

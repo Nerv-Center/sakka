@@ -334,6 +334,11 @@ pub async fn create(
             email: payload.email.as_deref(),
             role,
             invited_by: Some(auth_user.id).filter(|&id| id != 0),
+            issuer: if auth_user.id == 0 {
+                sakka_db::invitations::Issuer::GlobalToken
+            } else {
+                sakka_db::invitations::Issuer::User
+            },
             ttl_secs,
             identity_type: payload.identity_type.as_deref(),
             identity_value: payload.identity_value.as_deref(),
@@ -422,6 +427,11 @@ pub async fn create_for_space(
             email: payload.email.as_deref(),
             role,
             invited_by: Some(auth_user.id).filter(|&id| id != 0),
+            issuer: if auth_user.id == 0 {
+                sakka_db::invitations::Issuer::GlobalToken
+            } else {
+                sakka_db::invitations::Issuer::User
+            },
             ttl_secs,
             identity_type: payload.identity_type.as_deref(),
             identity_value: payload.identity_value.as_deref(),

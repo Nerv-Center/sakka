@@ -2,6 +2,43 @@
 
 use super::*;
 
+// Rule writes in these tests each run under their own instance-token
+// settings writer on a separate content database.
+async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
+    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    let result = super::allow_add(&mut writer, pool, ip, note).await;
+    writer.commit().await?;
+    result
+}
+
+async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
+    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    let result = super::allow_remove(&mut writer, pool, ip).await;
+    writer.commit().await?;
+    result
+}
+
+async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlocklistEntry> {
+    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    let result = super::block_add(&mut writer, pool, ip, reason).await;
+    writer.commit().await?;
+    result
+}
+
+async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
+    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    let result = super::block_remove(&mut writer, pool, ip).await;
+    writer.commit().await?;
+    result
+}
+
+async fn move_block_to_allow(pool: &Pool, ip: &str) -> Result<AllowEntry> {
+    let mut writer = crate::test_support::rule_writer(&crate::test_support::pool().await).await;
+    let result = super::move_block_to_allow(&mut writer, pool, ip).await;
+    writer.commit().await?;
+    result
+}
+
 #[tokio::test]
 async fn firewall_rule_revision_tracks_committed_writes_only() {
     let pool = crate::test_support::firewall_pool().await;
