@@ -3,7 +3,11 @@
 #[cfg(feature = "serve")]
 mod server;
 #[cfg(feature = "serve")]
-pub use server::{baitai_key, password_audit, reset_password, setup};
+pub use server::{password_audit, reset_password, setup};
+#[cfg(feature = "serve")]
+mod baitai_key;
+#[cfg(feature = "serve")]
+pub use baitai_key::baitai_key;
 #[cfg(feature = "serve")]
 mod operator;
 #[cfg(feature = "serve")]
