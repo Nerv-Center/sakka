@@ -10,8 +10,9 @@
 //! only when the project gate counters show the held request owning the gate
 //! (shared or exclusive) and the revocation waiting for it exclusively. Any
 //! other wait is OTHER, except at a check point inside the request's own
-//! write transaction (`IN_TRANSACTION_CHECKS`), where a revocation that waits
-//! and then finishes once the request is released is BLOCKED.
+//! write transaction (`IN_TRANSACTION_CHECKS`). There a revocation is BLOCKED
+//! when PostgreSQL shows it waiting on a lock the held request's backend
+//! holds, and it then finishes once the request is released.
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
@@ -87,9 +88,9 @@ enum Outcome {
 
 /// Check points that sit inside a write transaction the request already
 /// opened (PostgreSQL builds only; on SQLite the write queue already orders
-/// the revocation behind the request). A revocation that waits there for
-/// `REVOCATION_WAIT` and finishes once the request is released was ordered
-/// after the request's write: BLOCKED.
+/// the revocation behind the request). A revocation that waits there on a
+/// lock the request's transaction holds, and finishes once the request is
+/// released, was ordered after the request's write: BLOCKED.
 const IN_TRANSACTION_CHECKS: [&str; 1] = ["write_authority::held"];
 
 /// Routes that must succeed for a revoked credential as long as they write
@@ -334,15 +335,36 @@ enum RevocationWait {
     GateBlocked,
     /// Waiting for the exclusive gate the held request owns exclusively.
     GateHeldExclusive,
+    /// The revocation waits on a lock the held request's write transaction
+    /// holds (PostgreSQL only).
+    #[cfg_attr(
+        not(feature = "postgres"),
+        expect(dead_code, reason = "only the PostgreSQL lock watch returns it")
+    )]
+    TransactionLock,
     /// Still running after `REVOCATION_WAIT` with the gate counters at this.
     Stuck(GateCounts),
 }
 
-async fn wait_for_revocation<F>(world: &World, mut revocation: Pin<&mut F>) -> RevocationWait
+/// Wait for `revocation` while the request is held. `in_transaction` says
+/// the request is held inside its own write transaction.
+async fn wait_for_revocation<F>(
+    world: &World,
+    mut revocation: Pin<&mut F>,
+    in_transaction: bool,
+) -> RevocationWait
 where
     F: Future<Output = Result<String, String>>,
 {
     let deadline = tokio::time::Instant::now() + REVOCATION_WAIT;
+    #[cfg(feature = "postgres")]
+    let mut lock_watch = if in_transaction {
+        super::lock_watch::LockWatch::open(&world.state.pool).await
+    } else {
+        None
+    };
+    #[cfg(not(feature = "postgres"))]
+    let _ = in_transaction;
     loop {
         tokio::select! {
             biased;
@@ -354,6 +376,12 @@ where
                 }
                 if counts == GATE_HELD_EXCLUSIVE {
                     return RevocationWait::GateHeldExclusive;
+                }
+                #[cfg(feature = "postgres")]
+                if let Some(watch) = lock_watch.as_mut()
+                    && watch.revocation_waits().await
+                {
+                    return RevocationWait::TransactionLock;
                 }
                 if tokio::time::Instant::now() >= deadline {
                     return RevocationWait::Stuck(counts);
@@ -482,10 +510,12 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
 
     let revocation = revoke(&world, fixture, kind, &uri);
     tokio::pin!(revocation);
-    let revoked = match wait_for_revocation(&world, revocation.as_mut()).await {
+    let in_transaction = IN_TRANSACTION_CHECKS.contains(&line.label.as_str());
+    let revoked = match wait_for_revocation(&world, revocation.as_mut(), in_transaction).await {
         RevocationWait::Finished(result) => result,
         wait @ (RevocationWait::GateBlocked
         | RevocationWait::GateHeldExclusive
+        | RevocationWait::TransactionLock
         | RevocationWait::Stuck(_)) => {
             hold.release().await;
             let response = tokio::time::timeout(RESPONSE_WAIT, held)
@@ -519,9 +549,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                     );
                     finish(line, Outcome::Blocked)
                 }
-                (RevocationWait::Stuck(_), Ok(_))
-                    if IN_TRANSACTION_CHECKS.contains(&line.label.as_str()) =>
-                {
+                (RevocationWait::TransactionLock, Ok(_)) => {
                     line.changes =
                         "revocation waited for the write transaction the held request opened"
                             .into();
