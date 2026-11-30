@@ -71,7 +71,8 @@ test.describe.serial('Media encoding workflow', () => {
     )) as { id: number; quality: number; outputs_json: string }[]
     expect(stored).toHaveLength(2)
     expect(stored.map(job => job.quality)).toEqual([72, 72])
-    expect(new Set(stored.map(job => job.outputs_json)).size).toBe(2)
+    // A local job's capabilities are minted when a worker claims it, not stored at submit.
+    expect(stored.map(job => job.outputs_json)).toEqual([null, null])
 
     await page.getByRole('button', { name: 'Close' }).last().click()
     await page.setViewportSize({ width: 390, height: 700 })
