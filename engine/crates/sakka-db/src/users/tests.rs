@@ -236,6 +236,40 @@ async fn test_update_password() {
     assert!(!not_found);
 }
 
+async fn password_change_rows(pool: &Pool, user_id: i64) -> i64 {
+    sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM audit_log WHERE action = $1 AND user_id = $2",
+    ))
+    .bind(crate::audit::actions::PASSWORD_CHANGE)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A verified password change writes its audit row in its own transaction:
+/// the row exists when the change returns, and a change that lost to
+/// another credential change writes none.
+#[tokio::test]
+async fn password_change_writes_its_audit_row_in_the_same_transaction() {
+    let pool = test_database().await;
+    let id = make_user(&pool, "heidi").await;
+
+    assert!(
+        update_password_if_current(&pool, id, "$2b$hash", "$2b$second")
+            .await
+            .unwrap()
+    );
+    assert_eq!(password_change_rows(&pool, id).await, 1);
+
+    assert!(
+        !update_password_if_current(&pool, id, "$2b$hash", "$2b$third")
+            .await
+            .unwrap()
+    );
+    assert_eq!(password_change_rows(&pool, id).await, 1);
+}
+
 /// Role enum Display must produce the column string exactly.
 #[tokio::test]
 async fn test_role_display() {
