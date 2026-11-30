@@ -97,12 +97,41 @@ pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option
     Ok(ts)
 }
 
+/// Delete a token by id. The owner's row is locked first, so the delete
+/// waits for a write admitted on this token, as a session delete does.
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    let owner: Option<i64> =
+        sqlx::query_scalar(crate::sq("SELECT user_id FROM api_tokens WHERE id = $1"))
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some(owner) = owner {
+        crate::grant_authority::lock_user(&mut tx, owner).await?;
+    }
     sqlx::query(crate::sq("DELETE FROM api_tokens WHERE id = $1"))
         .bind(id)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
+    tx.commit().await?;
     Ok(())
+}
+
+/// Delete one of the acting user's own tokens under its credential write.
+/// False when the user owns no token with this id. The caller commits
+/// `write`.
+pub async fn delete_owned(write: &mut crate::authorized::Authorized, id: i64) -> Result<bool> {
+    let Some(user_id) = write.user_id() else {
+        return Ok(false);
+    };
+    let deleted = sqlx::query(crate::sq(
+        "DELETE FROM api_tokens WHERE id = $1 AND user_id = $2",
+    ))
+    .bind(id)
+    .bind(user_id)
+    .execute(&mut ***write.tx())
+    .await?;
+    Ok(deleted.rows_affected() == 1)
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {

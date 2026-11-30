@@ -200,10 +200,6 @@ async fn operator_removal_waits_for_an_admitted_settings_write() {
 }
 
 #[tokio::test]
-#[cfg_attr(
-    feature = "postgres",
-    ignore = "LANDED on PostgreSQL: the token row is deleted while a write admitted on that token is still open"
-)]
 async fn token_deletion_waits_for_an_admitted_write() {
     let pool = test_database().await;
     let actor_id = crate::users::create(
