@@ -162,7 +162,8 @@ pub async fn update_password_by_id(pool: &Pool, id: i64, new_hash: &str) -> Resu
     replace_password(pool, id, None, new_hash).await
 }
 
-/// Replace a verified password only if another credential change has not won.
+/// Replace a verified password only if another credential change has not won,
+/// and write its audit row in the same transaction.
 /// A stale verification never replaces the new password or revokes its credentials.
 pub async fn update_password_if_current(
     pool: &Pool,
@@ -170,7 +171,24 @@ pub async fn update_password_if_current(
     expected_hash: &str,
     new_hash: &str,
 ) -> Result<bool> {
-    replace_password(pool, id, Some(expected_hash), new_hash).await
+    let mut tx = pool.begin().await?;
+    if !replace_password_in(&mut tx, id, Some(expected_hash), new_hash).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    let user = id.to_string();
+    crate::audit::log_in(
+        &mut tx,
+        Some(id),
+        crate::audit::actions::PASSWORD_CHANGE,
+        Some("user"),
+        Some(&user),
+        None,
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 async fn replace_password(
@@ -179,8 +197,24 @@ async fn replace_password(
     expected_hash: Option<&str>,
     new_hash: &str,
 ) -> Result<bool> {
-    let now = sakka_content::dates::now_seconds();
     let mut tx = pool.begin().await?;
+    if !replace_password_in(&mut tx, id, expected_hash, new_hash).await? {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Replace the password and delete the user's sessions and API tokens in
+/// `tx`. False when no row matched; the caller rolls back.
+async fn replace_password_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    id: i64,
+    expected_hash: Option<&str>,
+    new_hash: &str,
+) -> Result<bool> {
+    let now = sakka_content::dates::now_seconds();
     let rows = sqlx::query(crate::sq(
         "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3
          AND (password_hash = $4 OR $5 = FALSE)",
@@ -190,22 +224,20 @@ async fn replace_password(
     .bind(id)
     .bind(expected_hash.unwrap_or(""))
     .bind(expected_hash.is_some())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     if rows.rows_affected() == 0 {
-        tx.rollback().await?;
         return Ok(false);
     }
     sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query(crate::sq("DELETE FROM api_tokens WHERE user_id = $1"))
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    tx.commit().await?;
-    Ok(rows.rows_affected() > 0)
+    Ok(true)
 }
 
 /// Serialize a security-sensitive grant with password replacement and verify

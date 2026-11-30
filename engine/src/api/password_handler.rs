@@ -95,22 +95,6 @@ pub async fn change_password_handler(
         ));
     }
 
-    // Audit: fire-and-forget so a log failure never blocks the response.
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::PASSWORD_CHANGE,
-            Some("user"),
-            Some(&uid.to_string()),
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(Json(serde_json::json!({})))
 }
 
