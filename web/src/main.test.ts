@@ -24,11 +24,16 @@ beforeEach(() => {
   routingReady = ready
   const router = { isReady: () => { startupEvents.push('ready'); return ready } }
   const i18n = {}
+  const moodWeb = {}
   const app = {
-    use(plugin: unknown) { startupEvents.push(plugin === router ? 'use:router' : 'use:i18n'); return app },
+    use(plugin: unknown) {
+      startupEvents.push(plugin === router ? 'use:router' : plugin === moodWeb ? 'use:mood-web' : 'use:i18n')
+      return app
+    },
     mount(selector: string) { startupEvents.push(`mount:${selector}`) },
   }
   vi.doMock('vue', () => ({ createApp: () => { startupEvents.push('create'); return app } }))
+  vi.doMock('mood-web/vue', () => ({ MoodWeb: moodWeb }))
   vi.doMock('./App.vue', () => ({ default: {} }))
   vi.doMock('./router', () => {
     startupEvents.push(`router:${window.location.pathname}${window.location.search}`)
@@ -70,7 +75,7 @@ describe('application startup', () => {
     await import('./main')
     await vi.dynamicImportSettled()
     expect(events.filter(event => !event.startsWith('router:'))).toEqual([
-      'create', 'use:router', 'use:i18n', 'theme', 'ready',
+      'create', 'use:mood-web', 'use:router', 'use:i18n', 'theme', 'ready',
     ])
     expect(events).toContain('router:/_kanri/write/alpha/blog/post')
     finishRouting()

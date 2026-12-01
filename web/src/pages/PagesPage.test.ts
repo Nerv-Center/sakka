@@ -61,11 +61,11 @@ describe('Pages lists', () => {
     await remove.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/admin/pages')
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('lostword-characters')
+    expect(document.querySelector('dialog')?.textContent).toContain('lostword-characters')
     expect(deletePage).not.toHaveBeenCalled()
     ;(document.querySelector('[data-testid="confirm-modal-cancel"]') as HTMLButtonElement).click()
     await flushPromises()
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('dialog')).toBeNull()
   })
 
   it.each([
@@ -157,7 +157,7 @@ describe('New page dialog', () => {
     await wrapper.findAll('button').find(b => b.text() === 'New page')!.trigger('click')
     await flushPromises()
 
-    const dialog = document.querySelector('[role="dialog"]')!
+    const dialog = document.querySelector('dialog')!
     expect(dialog.querySelector('h2')?.textContent).toBe('New page')
     const labels = Array.from(dialog.querySelectorAll('label'))
     expect(labels.map(label => label.textContent)).toEqual(['Title', 'URL path', 'Template'])

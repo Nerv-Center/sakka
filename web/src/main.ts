@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { MoodWeb } from 'mood-web/vue'
 import './base.css'
 import './styles/admin-tokens.css'
 import 'mood-web/presets/flat/skin.css'
@@ -16,6 +17,8 @@ if (window.location.pathname.startsWith('/invite/')) {
 }
 
 const app = createApp(App)
+// Tracks presses from startup, so a dialog finds its opener in Safari.
+app.use(MoodWeb)
 // Auth redirects also load the router asynchronously, keeping auth independent
 // of router initialization. Initialize history after the invite URL rewrite.
 void import('./router').then(({ router }) => {

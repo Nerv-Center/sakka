@@ -58,7 +58,7 @@ describe('investigation access flow', () => {
     ;(document.querySelector('[data-cancel-access]') as HTMLButtonElement).click()
     await flushPromises()
     expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe(grant.reason)
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('dialog')).toBeNull()
   })
   it('links validation errors to retained fields and focuses the summary', async () => {
     const wrapper = await page()
