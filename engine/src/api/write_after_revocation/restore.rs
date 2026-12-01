@@ -13,8 +13,11 @@
 //!   starts as `AppState` construction leaves it.
 //!
 //! Every restore of a fixture writes into the databases of the first world
-//! it captured, so a fixture holds the connections of one world at a time,
-//! as a fixture that builds a new world for each run does.
+//! it captured. While a world is restored or a later preparation's world is
+//! built and captured, the previous run's pools are still open, so on
+//! PostgreSQL a fixture holds up to two worlds' main and firewall pools plus
+//! the base schema's pool: about three worlds' pools, at most 4 connections
+//! each, 20 in all.
 //!
 //! In-memory effects of the setup requests are not carried over. The session
 //! cache, the only in-memory record of who is signed in, is written after
