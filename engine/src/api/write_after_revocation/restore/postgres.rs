@@ -1,6 +1,7 @@
 //! PostgreSQL: a world's main and firewall databases are fixture schemas
 //! (`sakka_db::test_support`). A capture copies every table of both into the
-//! fixture's base schema, under a prefix of the captured world's own, and
+//! fixture's base schema, under a prefix of the captured world's own, in one
+//! REPEATABLE READ transaction, so every copy comes from one snapshot, and
 //! records each sequence's position. A restore connects new pools to the
 //! target world's schemas and, in one transaction sent in one round trip,
 //! empties every table, refills it from the captured copy and sets every
@@ -45,6 +46,12 @@ impl Store {
             }
         };
         let base_schema = schema_of(&base);
+        // The first captured world's pools stay open after its capture, so a
+        // task it spawned may still be writing while the tables are copied.
+        let mut snapshot = base
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ")
+            .await
+            .expect("start the capture transaction");
         let mut script = String::from("BEGIN;\nSET LOCAL session_replication_role = replica;\n");
         let mut refill = String::new();
         let mut sequences = String::new();
@@ -58,7 +65,7 @@ impl Store {
                 "SELECT tablename::text FROM pg_tables WHERE schemaname = $1 ORDER BY 1",
             )
             .bind(&schema)
-            .fetch_all(&base)
+            .fetch_all(&mut *snapshot)
             .await
             .expect("list the world's tables");
             for table in tables {
@@ -72,7 +79,7 @@ impl Store {
                     "CREATE TABLE {base_table} AS SELECT * FROM {}",
                     qualified(&schema, &table)
                 )))
-                .execute(&base)
+                .execute(&mut *snapshot)
                 .await
                 .expect("copy a world table");
                 let target_table = qualified(&target_schema, &table);
@@ -85,7 +92,7 @@ impl Store {
                 "SELECT sequencename::text FROM pg_sequences WHERE schemaname = $1 ORDER BY 1",
             )
             .bind(&schema)
-            .fetch_all(&base)
+            .fetch_all(&mut *snapshot)
             .await
             .expect("list the world's sequences");
             for sequence in names {
@@ -93,7 +100,7 @@ impl Store {
                     "SELECT last_value, is_called FROM {}",
                     qualified(&schema, &sequence)
                 )))
-                .fetch_one(&base)
+                .fetch_one(&mut *snapshot)
                 .await
                 .expect("read a sequence");
                 sequences.push_str(&format!(
@@ -102,6 +109,7 @@ impl Store {
                 ));
             }
         }
+        snapshot.commit().await.expect("commit the capture");
         script.push_str(&refill);
         script.push_str(&sequences);
         script.push_str("COMMIT;\n");
@@ -259,6 +267,102 @@ mod tests {
         let schema = base_schema(&store);
         drop(store);
         assert!(!schema_exists(&pools.main, &schema).await);
+    }
+
+    /// A transaction that commits while a capture is copying lands in all
+    /// of the copies or in none. The writer holds the firewall table the
+    /// capture copies after every main table, so it commits a row into each
+    /// schema after the main tables are copied and before the firewall table
+    /// is.
+    #[tokio::test]
+    async fn a_capture_copies_every_table_from_one_snapshot() {
+        let pools = world_pools().await;
+        let main = schema_of(&pools.main);
+        let allowlist = qualified(&schema_of(&pools.firewall), "allowlist");
+        let mut writer = pools.firewall.begin().await.expect("writer");
+        // The main table's triggers name other main tables without a schema.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL search_path TO {}, {}",
+            quote_ident(&main),
+            quote_ident(&schema_of(&pools.firewall))
+        )))
+        .execute(&mut *writer)
+        .await
+        .expect("search both schemas");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "LOCK TABLE {allowlist} IN ACCESS EXCLUSIVE MODE"
+        )))
+        .execute(&mut *writer)
+        .await
+        .expect("lock the firewall table");
+        let capturing = tokio::spawn({
+            let pools = pools.clone();
+            async move {
+                let mut store = Store::new();
+                store.capture(0, &pools, &pools).await;
+                store
+            }
+        });
+        let observer = sakka_db::test_support::empty_pool().await;
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks
+                     WHERE relation = $1::regclass AND NOT granted)",
+                )
+                .bind(&allowlist)
+                .fetch_one(&observer)
+                .await
+                .expect("read the lock table");
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the capture waits for the firewall table");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {} (key, value, updated_at) VALUES ('waw_snapshot', '', 0)",
+            qualified(&main, "settings")
+        )))
+        .execute(&mut *writer)
+        .await
+        .expect("write a main row");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {allowlist} (ip) VALUES ('192.0.2.1')"
+        )))
+        .execute(&mut *writer)
+        .await
+        .expect("write a firewall row");
+        writer.commit().await.expect("commit both rows");
+        let mut store = capturing.await.expect("the capture finished");
+        let base = base_schema(&store);
+        let count = |table: &str, filter: &str| {
+            format!(
+                "SELECT count(*) FROM {} WHERE {filter}",
+                qualified(&base, table)
+            )
+        };
+        let in_main: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count(
+            "m0_settings",
+            "key = 'waw_snapshot'",
+        )))
+        .fetch_one(&observer)
+        .await
+        .expect("count the main copy");
+        let in_firewall: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count(
+            "f0_allowlist",
+            "ip = '192.0.2.1'",
+        )))
+        .fetch_one(&observer)
+        .await
+        .expect("count the firewall copy");
+        store.release().await;
+        assert_eq!(
+            in_main, in_firewall,
+            "the copies hold {in_main} of the main row and {in_firewall} of the firewall row"
+        );
     }
 
     #[tokio::test]
