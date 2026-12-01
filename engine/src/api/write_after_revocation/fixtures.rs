@@ -65,6 +65,7 @@ impl Fixture {
             each_run: Some(setup),
             ..self
         }
+        .checked()
     }
 
     /// Build every run's world from scratch, setup included.
@@ -73,6 +74,20 @@ impl Fixture {
             fresh_worlds: true,
             ..self
         }
+        .checked()
+    }
+
+    /// A fresh world runs `setup` on every run and never `each_run`, so a
+    /// fixture may not ask for both.
+    fn checked(self) -> Self {
+        assert!(
+            !(self.fresh_worlds && self.each_run.is_some()),
+            "{} {}: each_run and fresh_worlds cannot both be set; a fresh world runs \
+             `setup` on every run and never `each_run`",
+            self.method,
+            self.route
+        );
+        self
     }
 
     /// Name the space the request acts in when its path names none.
@@ -195,3 +210,29 @@ macro_rules! writes_nothing {
 }
 
 pub(super) use {refuses, writes_nothing};
+
+fn no_request(_: &World) -> FixtureRequest {
+    empty("/")
+}
+
+fn no_setup(_: &World) -> SetupFuture<'_> {
+    Box::pin(async {})
+}
+
+/// A fresh world runs `setup` on every run and never `each_run`, so a
+/// fixture cannot ask for both, in either order.
+#[test]
+#[should_panic(expected = "each_run and fresh_worlds")]
+fn each_run_after_fresh_worlds_is_refused() {
+    let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
+        .fresh_worlds()
+        .each_run(no_setup);
+}
+
+#[test]
+#[should_panic(expected = "each_run and fresh_worlds")]
+fn fresh_worlds_after_each_run_is_refused() {
+    let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
+        .each_run(no_setup)
+        .fresh_worlds();
+}
