@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
 import './base.css'
 import './styles/admin-tokens.css'
+import 'mood-web/presets/flat/skin.css'
+import './styles/mood-aliases.css'
 import 'virtual:uno.css'
 import App from './App.vue'
 import i18n from './i18n'
