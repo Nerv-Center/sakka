@@ -173,7 +173,7 @@ impl Worlds {
 pub(super) async fn wait_for_builds(world: &World) {
     tokio::time::timeout(BUILD_IDLE_WAIT, world.state.build_queue.idle())
         .await
-        .expect("site build finished before the run");
+        .unwrap_or_else(|_| panic!("a site build was still running after {BUILD_IDLE_WAIT:?}"));
 }
 
 /// Close both pools and wait until every connection is returned.
@@ -183,7 +183,9 @@ async fn close(pools: Pools) {
         pools.firewall.close().await;
     })
     .await
-    .expect("the previous run returned its database connections");
+    .unwrap_or_else(|_| {
+        panic!("database connections were still in use {FENCE_WAIT:?} after their pools closed")
+    });
 }
 
 /// Each of two captured worlds is restored equal to itself in every row,
