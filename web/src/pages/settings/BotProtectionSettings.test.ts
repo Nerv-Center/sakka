@@ -28,10 +28,8 @@ const radio = (policy: string) => wrapper.get<HTMLInputElement>(`[data-testid="r
 const choose = async (policy: string) => { await radio(policy).setValue(true); await flushPromises() }
 const searchSwitch = () => row('seo_index').get('[role="switch"]')
 const SEARCH_WARNING = 'Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.'
-const dialog = () => {
-  const found = wrapper.find('dialog')
-  return found.exists() ? found.element as HTMLElement : null
-}
+// ConfirmModal teleports to <body>, outside the page's root node.
+const dialog = () => document.querySelector<HTMLElement>('dialog')
 function dialogPart(testId: string) {
   const part = dialog()?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
   if (!part) throw new Error(`no open dialog with ${testId}`)

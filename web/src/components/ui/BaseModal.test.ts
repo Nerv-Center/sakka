@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { mount, config, enableAutoUnmount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, it, expect, vi, type Mock } from 'vitest'
+import { mount, config, enableAutoUnmount, DOMWrapper } from '@vue/test-utils'
 import { toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import type { DialogOptions } from 'mood-web'
 import en from '@/i18n/locales/en.json'
 import BaseModal from './BaseModal.vue'
+import { fakeUseDialog } from '../../../test/fake-use-dialog'
 
 // The dialog behaviour itself (focus trap, top-dialog Escape, focus return)
 // is mood-web's and tested there in real browsers; these tests check what
@@ -15,7 +16,12 @@ vi.mock('mood-web/vue', () => ({ useDialog }))
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 enableAutoUnmount(afterEach)
 
-beforeEach(() => useDialog.mockReset())
+let open: Mock<() => void>
+beforeEach(() => {
+  useDialog.mockReset()
+  open = vi.fn<() => void>()
+  useDialog.mockImplementation(fakeUseDialog(open))
+})
 
 function dialogCall() {
   const call = useDialog.mock.calls.at(-1) as [Ref<HTMLDialogElement | null>, MaybeRefOrGetter<DialogOptions>]
@@ -30,26 +36,35 @@ function mountModal(props: Record<string, unknown> = {}) {
   })
 }
 
-describe('BaseModal', () => {
-  it('renders a <dialog> in place, named by its visible heading', () => {
-    const w = mountModal()
-    const dialog = w.get('dialog')
-    const heading = w.get('h2')
+// BaseModal teleports its <dialog> to <body>.
+function dialog() {
+  return new DOMWrapper(document.querySelector('dialog')!)
+}
 
-    expect(dialog.attributes('aria-labelledby')).toBe(heading.attributes('id'))
+describe('BaseModal', () => {
+  it('renders its <dialog> at the end of <body>, out of the parent markup', () => {
+    mountModal()
+    expect(document.querySelector('dialog')?.parentElement).toBe(document.body)
+  })
+
+  it('names its <dialog> by its visible heading', () => {
+    mountModal()
+    const heading = dialog().get('h2')
+
+    expect(dialog().attributes('aria-labelledby')).toBe(heading.attributes('id'))
     expect(heading.text()).toBe('Reduce protection?')
   })
 
   it('gives its icon-only close button an accessible name', () => {
-    const w = mountModal()
-    expect(w.get('button[aria-label]').attributes('aria-label')).toBe('Close')
+    mountModal()
+    expect(dialog().get('button[aria-label]').attributes('aria-label')).toBe('Close')
   })
 
   it('attaches mood-web to its <dialog>, dismissible by Escape and backdrop', () => {
-    const w = mountModal({ initialFocus: '#address' })
+    mountModal({ initialFocus: '#address' })
     const { target, options } = dialogCall()
 
-    expect(target.value).toBe(w.get('dialog').element)
+    expect(target.value).toBe(document.querySelector('dialog'))
     expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true, initialFocus: '#address' })
   })
 
@@ -66,7 +81,7 @@ describe('BaseModal', () => {
 
   it('emits close from its close button', async () => {
     const w = mountModal()
-    await w.get('button[aria-label="Close"]').trigger('click')
+    await dialog().get('button[aria-label="Close"]').trigger('click')
     expect(w.emitted('close')).toHaveLength(1)
   })
 
@@ -77,7 +92,7 @@ describe('BaseModal', () => {
     expect(options()).toMatchObject({ dismissible: false, closeOnBackdrop: false })
     options().onRequestClose?.('escape')
     options().onRequestClose?.('backdrop')
-    const close = w.get('button[aria-label="Close"]')
+    const close = dialog().get('button[aria-label="Close"]')
     expect(close.attributes('disabled')).toBeDefined()
     await close.trigger('click')
     expect(w.emitted('close')).toBeUndefined()
@@ -90,5 +105,34 @@ describe('BaseModal', () => {
     await w.setProps({ dismissible: false })
     dialogCall().options().onRequestClose?.('escape')
     expect(w.emitted('close')).toBeUndefined()
+  })
+})
+
+describe('BaseModal closed by the browser', () => {
+  // Chromium closes even a non-dismissible dialog on a second Escape with no
+  // user activation in between; the component is still mounted then.
+  it('opens a non-dismissible modal again', () => {
+    const w = mountModal({ dismissible: false })
+    dialogCall().options().onClose?.('escape')
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(w.emitted('close')).toBeUndefined()
+  })
+
+  it('reports a dismissible modal as closed', () => {
+    const w = mountModal()
+    dialogCall().options().onClose?.('escape')
+    expect(w.emitted('close')).toHaveLength(1)
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('neither reopens nor emits when it closes because it unmounts', () => {
+    // Listeners, since a wrapper forgets its emitted events on unmount.
+    const onClose = vi.fn()
+    const busy = mountModal({ dismissible: false, onClose })
+    const idle = mountModal({ onClose })
+    busy.unmount()
+    idle.unmount()
+    expect(open).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

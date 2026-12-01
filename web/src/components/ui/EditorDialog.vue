@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDialog } from 'mood-web/vue'
 
@@ -35,39 +35,53 @@ const { t } = useI18n()
 const titleId = useId()
 const dialogRef = ref<HTMLDialogElement | null>(null)
 
+// Unmounting closes the dialog too; registered before useDialog so it is
+// set when mood-web reports that close.
+let unmounting = false
+onBeforeUnmount(() => { unmounting = true })
+
 useDialog(dialogRef, () => ({
   dismissible: true,
   closeOnBackdrop: true,
   onRequestClose: () => emit('close'),
+  // A close the browser made on its own (a second Escape with no user
+  // activation in between) is reported, so the parent unmounts the dialog.
+  onClose: () => {
+    if (!unmounting) emit('close')
+  },
 }))
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    class="rounded-xl open:flex open:flex-col overflow-hidden"
-    :class="sizeClass"
-    :aria-labelledby="titleId"
-  >
-    <div class="flex items-center gap-3 px-4 py-3 border-b border-admin-border shrink-0">
-      <span :id="titleId" class="text-sm font-semibold text-admin-fg shrink-0">{{ title }}</span>
-      <!-- Optional centered action area — consumers (e.g. settings)
-           can slot a search input here so it lives in the chrome
-           instead of competing with content. Empty by default; the
-           flex-1 wrapper keeps the close button right-aligned. -->
-      <div class="flex-1 flex items-center justify-center min-w-0">
-        <slot name="header" />
+  <!-- At the end of <body>: out of the parent's CSS, click handlers and any
+       display:none ancestor (EditorDocument's tabs use v-show). -->
+  <Teleport to="body">
+    <dialog
+      ref="dialogRef"
+      class="rounded-xl backdrop:bg-black/15 open:flex open:flex-col overflow-hidden"
+      :class="sizeClass"
+      :aria-labelledby="titleId"
+    >
+      <div class="flex items-center gap-3 px-4 py-3 border-b border-admin-border shrink-0">
+        <span :id="titleId" class="text-sm font-semibold text-admin-fg shrink-0">{{ title }}</span>
+        <!-- Optional centered action area — consumers (e.g. settings)
+             can slot a search input here so it lives in the chrome
+             instead of competing with content. Empty by default; the
+             flex-1 wrapper keeps the close button right-aligned. -->
+        <div class="flex-1 flex items-center justify-center min-w-0">
+          <slot name="header" />
+        </div>
+        <button
+          class="w-6 h-6 flex items-center justify-center rounded text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer transition-colors shrink-0"
+          :aria-label="t('common.close')"
+          @click="emit('close')"
+        >
+          <div class="i-carbon-close text-sm"></div>
+        </button>
       </div>
-      <button
-        class="w-6 h-6 flex items-center justify-center rounded text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer transition-colors shrink-0"
-        :aria-label="t('common.close')"
-        @click="emit('close')"
-      >
-        <div class="i-carbon-close text-sm"></div>
-      </button>
-    </div>
-    <div :class="flushBody ? 'flex-1 min-h-0 flex flex-col' : 'px-4 py-4 overflow-y-auto'">
-      <slot />
-    </div>
-  </dialog>
+      <div :class="flushBody ? 'flex-1 min-h-0 flex flex-col' : 'px-4 py-4 overflow-y-auto'">
+        <slot />
+      </div>
+    </dialog>
+  </Teleport>
 </template>

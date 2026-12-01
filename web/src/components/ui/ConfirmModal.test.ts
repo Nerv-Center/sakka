@@ -6,19 +6,26 @@ import type { DialogOptions } from 'mood-web'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 import ConfirmModal from './ConfirmModal.vue'
+import { fakeUseDialog } from '../../../test/fake-use-dialog'
 
 const useDialog = vi.hoisted(() => vi.fn())
 vi.mock('mood-web/vue', () => ({ useDialog }))
 
-beforeEach(() => useDialog.mockReset())
+beforeEach(() => {
+  useDialog.mockReset()
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
+})
 
 function dialogOptions() {
   return toValue(useDialog.mock.calls.at(-1)![1] as MaybeRefOrGetter<DialogOptions>)
 }
 
+// BaseModal teleports its <dialog> to <body>; the stub keeps it in the
+// wrapper's own tree, reachable through w.get.
 function mountModal(props: Record<string, unknown>) {
   return mount(ConfirmModal, {
     props: { title: 't', message: 'm', ...props },
+    global: { stubs: { Teleport: true } },
   })
 }
 
