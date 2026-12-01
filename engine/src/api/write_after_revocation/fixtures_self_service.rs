@@ -56,7 +56,8 @@ fn setup_totp_enrolled(world: &World) -> SetupFuture<'_> {
 }
 
 /// A pending enrollment, as `POST /auth/totp/setup/start` leaves it. It is
-/// held in `AppState` memory only, so it is set again on every run's world.
+/// held in `AppState` memory only, which a restore does not bring back, so
+/// the fixture builds a fresh world for every run.
 fn setup_totp_pending(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         world.state.totp_pending.lock().await.insert(
@@ -141,7 +142,7 @@ fn totp_setup_confirm() -> Fixture {
         Method::POST,
         "/auth/totp/setup/confirm",
         Actor::Admin,
-        None,
+        Some(setup_totp_pending),
         |_| {
             body(
                 "/auth/totp/setup/confirm",
@@ -149,7 +150,7 @@ fn totp_setup_confirm() -> Fixture {
             )
         },
     )
-    .each_run(setup_totp_pending)
+    .fresh_worlds()
 }
 
 fn totp_delete() -> Fixture {

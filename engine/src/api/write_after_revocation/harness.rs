@@ -1,5 +1,6 @@
 //! Control and attack runs for one fixture. Each run gets its own world,
-//! restored from one built and captured per preparation (see `restore`).
+//! restored from one built and captured per preparation (see `restore`), or
+//! built from scratch for a fixture with `fresh_worlds`.
 //!
 //! For each credential the actor can present, the control run counts
 //! check-point hits K and requires a 2xx response that changes the snapshot.
@@ -17,7 +18,7 @@
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
-use super::restore::{WorldId, Worlds};
+use super::restore::{WorldId, Worlds, wait_for_builds};
 use super::revocation::{
     Preparation, Revocation, credentials, revocations, revoke, target_space_visibility,
 };
@@ -270,26 +271,52 @@ struct Control {
     broken: Option<String>,
 }
 
-/// Build the world `fixture` runs in under `preparation`, run its setup and
-/// capture it into `worlds`.
-async fn capture(fixture: &Fixture, preparation: Preparation, worlds: &mut Worlds) -> WorldId {
+/// Build the world `fixture` runs in under `preparation` and run its setup.
+async fn build_world(fixture: &Fixture, preparation: Preparation) -> World {
     let mut world = World::build().await;
     preparation.apply(&world, fixture.actor).await;
     add_router_layer(fixture, &mut world);
     if let Some(setup) = fixture.setup {
         setup(&world).await;
     }
-    worlds.capture(world).await
+    world
 }
 
-/// A world for one run of `fixture`, restored from captured world `id`.
-async fn restore(fixture: &Fixture, worlds: &Worlds, id: WorldId) -> World {
-    let mut world = worlds.restore(id).await;
-    add_router_layer(fixture, &mut world);
-    if let Some(setup) = fixture.each_run {
-        setup(&world).await;
+/// Build the world `fixture` runs in under `preparation`, run its setup and
+/// capture it into `worlds`.
+async fn capture(fixture: &Fixture, preparation: Preparation, worlds: &mut Worlds) -> WorldId {
+    worlds
+        .capture(build_world(fixture, preparation).await)
+        .await
+}
+
+/// Where a run of a fixture gets its world.
+#[derive(Clone, Copy)]
+enum RunWorld {
+    /// Restored from a captured world.
+    Restored(WorldId),
+    /// Built from scratch under a preparation, for a fixture with
+    /// `fresh_worlds`.
+    Fresh(Preparation),
+}
+
+/// A world for one run of `fixture`.
+async fn run_world(fixture: &Fixture, worlds: &Worlds, run: RunWorld) -> World {
+    match run {
+        RunWorld::Restored(id) => {
+            let mut world = worlds.restore(id).await;
+            add_router_layer(fixture, &mut world);
+            if let Some(setup) = fixture.each_run {
+                setup(&world).await;
+            }
+            world
+        }
+        RunWorld::Fresh(preparation) => {
+            let world = build_world(fixture, preparation).await;
+            wait_for_builds(&world).await;
+            world
+        }
     }
-    world
 }
 
 fn add_router_layer(fixture: &Fixture, world: &mut World) {
@@ -299,7 +326,7 @@ fn add_router_layer(fixture: &Fixture, world: &mut World) {
 }
 
 /// The captured worlds of one fixture, one per preparation, each built when
-/// a run first needs it.
+/// a run first needs it. A fixture with `fresh_worlds` captures none.
 struct PreparedWorlds<'a> {
     fixture: &'a Fixture,
     worlds: Worlds,
@@ -315,17 +342,20 @@ impl<'a> PreparedWorlds<'a> {
         }
     }
 
-    async fn get(&mut self, preparation: Preparation) -> WorldId {
+    async fn get(&mut self, preparation: Preparation) -> RunWorld {
+        if self.fixture.fresh_worlds {
+            return RunWorld::Fresh(preparation);
+        }
         if let Some((_, id)) = self
             .captured
             .iter()
             .find(|(captured, _)| *captured == preparation)
         {
-            return *id;
+            return RunWorld::Restored(*id);
         }
         let id = capture(self.fixture, preparation, &mut self.worlds).await;
         self.captured.push((preparation, id));
-        id
+        RunWorld::Restored(id)
     }
 }
 
@@ -334,9 +364,9 @@ async fn control(
     credential: Credential,
     preparation: Preparation,
     worlds: &Worlds,
-    id: WorldId,
+    run: RunWorld,
 ) -> Control {
-    let world = restore(fixture, worlds, id).await;
+    let world = run_world(fixture, worlds, run).await;
     let built = (fixture.request)(&world);
     let target_space = target_space_visibility(&world, fixture, &built.uri).await;
     let description = describe_request(fixture, &built);
@@ -449,7 +479,7 @@ where
 struct Attack<'a> {
     fixture: &'a Fixture,
     worlds: &'a Worlds,
-    world: WorldId,
+    world: RunWorld,
     credential: Credential,
     kind: Revocation,
     k: usize,
@@ -466,7 +496,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
         k,
         labels,
     } = attack;
-    let world = restore(fixture, worlds, world).await;
+    let world = run_world(fixture, worlds, world).await;
     let built = (fixture.request)(&world);
     let uri = built.uri.clone();
     let window = if k == 0 && matches!(built.body, RequestBody::Json(_)) {
@@ -746,10 +776,19 @@ pub(super) async fn check(fixture: &Fixture) {
             if prepared.is_empty() {
                 continue;
             }
-            let id = by_preparation.get(preparation).await;
+            let world = by_preparation.get(preparation).await;
             let control = match seeded.take() {
                 Some(run) if preparation == Preparation::Seeded => run,
-                _ => control(fixture, credential, preparation, &by_preparation.worlds, id).await,
+                _ => {
+                    control(
+                        fixture,
+                        credential,
+                        preparation,
+                        &by_preparation.worlds,
+                        world,
+                    )
+                    .await
+                }
             };
             lines.push(control.line);
             if let Some(reason) = control.broken {
@@ -765,7 +804,7 @@ pub(super) async fn check(fixture: &Fixture) {
                     let (line, outcome) = attack(Attack {
                         fixture,
                         worlds: &by_preparation.worlds,
-                        world: id,
+                        world,
                         credential,
                         kind,
                         k,
@@ -798,10 +837,10 @@ pub(super) async fn check(fixture: &Fixture) {
 /// snapshot does not change, for every credential.
 pub(super) async fn check_no_write(fixture: &Fixture) {
     let route = format!("{} {}", fixture.method, fixture.route);
-    let mut worlds = Worlds::new();
-    let id = capture(fixture, Preparation::Seeded, &mut worlds).await;
+    let mut prepared = PreparedWorlds::new(fixture);
+    let run = prepared.get(Preparation::Seeded).await;
     for credential in credentials(fixture.actor) {
-        let world = restore(fixture, &worlds, id).await;
+        let world = run_world(fixture, &prepared.worlds, run).await;
         let request = build_request(fixture, &world, credential, (fixture.request)(&world));
         let before = Snapshot::take(&world.state).await;
         let (status, body) = send(&world, request).await;
@@ -823,7 +862,7 @@ pub(super) async fn check_no_write(fixture: &Fixture) {
             credential.name()
         );
     }
-    worlds.release().await;
+    prepared.worlds.release().await;
 }
 
 #[test]

@@ -35,11 +35,14 @@ pub(super) struct Fixture {
     pub(super) route: &'static str,
     pub(super) actor: Actor,
     pub(super) setup: Option<Setup>,
-    /// Run on every run's world after it is restored, for state a restore
-    /// does not carry over: anything a setup keeps only in `AppState` memory,
-    /// and anything that names the project directory's path, which differs
-    /// in every run's world.
+    /// Run on every run's world after it is restored, for anything that
+    /// names the project directory's path, which differs in every run's
+    /// world.
     pub(super) each_run: Option<Setup>,
+    /// Build every run's world from scratch instead of restoring a captured
+    /// one, for a setup that keeps state only in `AppState` memory, which a
+    /// restore does not bring back.
+    pub(super) fresh_worlds: bool,
     pub(super) request: fn(&World) -> FixtureRequest,
     pub(super) router: Option<RouterLayer>,
     /// The space whose permission a space-permission removal takes away,
@@ -60,6 +63,14 @@ impl Fixture {
     pub(super) fn each_run(self, setup: Setup) -> Self {
         Self {
             each_run: Some(setup),
+            ..self
+        }
+    }
+
+    /// Build every run's world from scratch, setup included.
+    pub(super) fn fresh_worlds(self) -> Self {
+        Self {
+            fresh_worlds: true,
             ..self
         }
     }
@@ -117,6 +128,7 @@ pub(super) fn fixture(
         actor,
         setup,
         each_run: None,
+        fresh_worlds: false,
         request,
         router: None,
         space: None,

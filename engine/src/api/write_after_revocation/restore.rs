@@ -86,12 +86,9 @@ impl Worlds {
         }
     }
 
-    /// Capture `world` once no site build is running. Every commit a handler
-    /// queues is awaited before it answers, so none is pending either.
+    /// Capture `world` once no site build is running (`wait_for_builds`).
     pub(super) async fn capture(&mut self, world: World) -> WorldId {
-        tokio::time::timeout(BUILD_IDLE_WAIT, world.state.build_queue.idle())
-            .await
-            .expect("site build finished before the capture");
+        wait_for_builds(&world).await;
         let pools = Pools {
             main: world.state.pool.clone(),
             firewall: world.state.firewall_pool.clone(),
@@ -169,6 +166,14 @@ impl Worlds {
         }
         self.store.release().await;
     }
+}
+
+/// Wait until no site build is running in `world`. Every commit a handler
+/// queues is awaited before it answers, so none is pending either.
+pub(super) async fn wait_for_builds(world: &World) {
+    tokio::time::timeout(BUILD_IDLE_WAIT, world.state.build_queue.idle())
+        .await
+        .expect("site build finished before the run");
 }
 
 /// Close both pools and wait until every connection is returned.
