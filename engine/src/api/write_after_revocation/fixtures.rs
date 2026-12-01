@@ -35,6 +35,14 @@ pub(super) struct Fixture {
     pub(super) route: &'static str,
     pub(super) actor: Actor,
     pub(super) setup: Option<Setup>,
+    /// Run on every run's world after it is restored, for anything that
+    /// names the project directory's path, which differs in every run's
+    /// world.
+    pub(super) each_run: Option<Setup>,
+    /// Build every run's world from scratch instead of restoring a captured
+    /// one, for a setup that keeps state only in `AppState` memory, which a
+    /// restore does not bring back.
+    pub(super) fresh_worlds: bool,
     pub(super) request: fn(&World) -> FixtureRequest,
     pub(super) router: Option<RouterLayer>,
     /// The space whose permission a space-permission removal takes away,
@@ -49,6 +57,37 @@ impl Fixture {
             router: Some(layer),
             ..self
         }
+    }
+
+    /// Run `setup` on every run's world, after the restore.
+    pub(super) fn each_run(self, setup: Setup) -> Self {
+        Self {
+            each_run: Some(setup),
+            ..self
+        }
+        .checked()
+    }
+
+    /// Build every run's world from scratch, setup included.
+    pub(super) fn fresh_worlds(self) -> Self {
+        Self {
+            fresh_worlds: true,
+            ..self
+        }
+        .checked()
+    }
+
+    /// A fresh world runs `setup` on every run and never `each_run`, so a
+    /// fixture may not ask for both.
+    fn checked(self) -> Self {
+        assert!(
+            !(self.fresh_worlds && self.each_run.is_some()),
+            "{} {}: each_run and fresh_worlds cannot both be set; a fresh world runs \
+             `setup` on every run and never `each_run`",
+            self.method,
+            self.route
+        );
+        self
     }
 
     /// Name the space the request acts in when its path names none.
@@ -103,6 +142,8 @@ pub(super) fn fixture(
         route,
         actor,
         setup,
+        each_run: None,
+        fresh_worlds: false,
         request,
         router: None,
         space: None,
@@ -169,3 +210,29 @@ macro_rules! writes_nothing {
 }
 
 pub(super) use {refuses, writes_nothing};
+
+fn no_request(_: &World) -> FixtureRequest {
+    empty("/")
+}
+
+fn no_setup(_: &World) -> SetupFuture<'_> {
+    Box::pin(async {})
+}
+
+/// A fresh world runs `setup` on every run and never `each_run`, so a
+/// fixture cannot ask for both, in either order.
+#[test]
+#[should_panic(expected = "each_run and fresh_worlds")]
+fn each_run_after_fresh_worlds_is_refused() {
+    let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
+        .fresh_worlds()
+        .each_run(no_setup);
+}
+
+#[test]
+#[should_panic(expected = "each_run and fresh_worlds")]
+fn fresh_worlds_after_each_run_is_refused() {
+    let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
+        .each_run(no_setup)
+        .fresh_worlds();
+}

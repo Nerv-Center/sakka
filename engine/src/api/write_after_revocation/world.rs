@@ -1,6 +1,7 @@
-//! One seeded instance per run: accounts with sessions and personal API
-//! tokens, a private and a public space, and a category and post in each, on
-//! a temporary project directory.
+//! A seeded instance: accounts with sessions and personal API tokens, a
+//! private and a public space, and a category and post in each, on a
+//! temporary project directory. The harness builds one per fixture and
+//! preparation and restores it before each run (see `restore`).
 
 use crate::api::rbac_http_test::{
     create_test_user, grant_space_role, make_state, seed_post_with_file, seed_space,
@@ -118,7 +119,7 @@ impl Account {
 }
 
 pub(super) struct World {
-    _directory: TempDir,
+    directory: TempDir,
     pub(super) state: Arc<AppState>,
     pub(super) app: Router,
     accounts: Vec<(Actor, Account)>,
@@ -132,12 +133,7 @@ impl World {
         let project = directory.path();
         let mut state = Arc::try_unwrap(make_state(project).await)
             .unwrap_or_else(|_| panic!("fresh state has one owner"));
-        state.media_backends.insert(
-            OTHER_BACKEND.into(),
-            Arc::new(sakka_media::local::LocalBackend::new(
-                &project.join(OTHER_BACKEND),
-            )),
-        );
+        add_other_backend(&mut state);
         let state = Arc::new(state);
         let mut seeded = Vec::new();
         for actor in Actor::ALL {
@@ -203,12 +199,49 @@ impl World {
             ));
         }
         Self {
-            _directory: directory,
+            directory,
             state,
             app,
             accounts,
             values: Mutex::default(),
         }
+    }
+
+    /// A world over a project directory and databases restored from a built
+    /// one. `state` is new; the accounts and recorded values are the built
+    /// world's.
+    pub(super) fn restored(
+        directory: TempDir,
+        mut state: AppState,
+        accounts: Vec<(Actor, Account)>,
+        values: HashMap<&'static str, String>,
+    ) -> Self {
+        add_other_backend(&mut state);
+        let state = Arc::new(state);
+        let app = crate::api::local_router(state.clone());
+        Self {
+            directory,
+            state,
+            app,
+            accounts,
+            values: Mutex::new(values),
+        }
+    }
+
+    pub(super) fn directory(&self) -> &std::path::Path {
+        self.directory.path()
+    }
+
+    pub(super) fn accounts(&self) -> &[(Actor, Account)] {
+        &self.accounts
+    }
+
+    /// Every value the fixture's setup recorded.
+    pub(super) fn values(&self) -> HashMap<&'static str, String> {
+        self.values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(super) fn account(&self, actor: Actor) -> &Account {
@@ -345,15 +378,43 @@ sidebar = true
     }
 }
 
-fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
-    std::fs::create_dir_all(destination).expect("theme directory");
-    for entry in std::fs::read_dir(source).expect("read theme directory") {
-        let entry = entry.expect("theme entry");
+/// The second local backend, which `AppState` construction does not add.
+fn add_other_backend(state: &mut AppState) {
+    let root = state.project_dir.join(OTHER_BACKEND);
+    state.media_backends.insert(
+        OTHER_BACKEND.into(),
+        Arc::new(sakka_media::local::LocalBackend::new(&root)),
+    );
+}
+
+/// Copy every directory and file under `source` to `destination`. The
+/// mutation store's directories are created private, as the store creates
+/// them, so its permission check accepts the copy. Anything else, such as a
+/// symlink, panics: a world's project holds only directories and files.
+pub(super) fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
+    copy_directory(source, destination, false);
+}
+
+fn copy_directory(source: &std::path::Path, destination: &std::path::Path, private: bool) {
+    if private {
+        crate::project_lock::private_directory(destination).expect("create private directory");
+    } else {
+        std::fs::create_dir_all(destination).expect("create directory");
+    }
+    for entry in std::fs::read_dir(source).expect("read directory") {
+        let entry = entry.expect("directory entry");
         let target = destination.join(entry.file_name());
-        if entry.file_type().expect("theme entry type").is_dir() {
-            copy_tree(&entry.path(), &target);
+        let kind = entry.file_type().expect("entry type");
+        if kind.is_dir() {
+            let private = private || entry.file_name() == crate::project_lock::STORE;
+            copy_directory(&entry.path(), &target, private);
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target).expect("copy file");
         } else {
-            std::fs::copy(entry.path(), &target).expect("copy theme file");
+            panic!(
+                "{} is neither a file nor a directory",
+                entry.path().display()
+            );
         }
     }
 }

@@ -1,8 +1,8 @@
 //! Whole-state snapshots: every row of every table in each database pool of
 //! `AppState`, and every file under the project directory with a content
-//! hash, taken once the site build queue is idle. Rows are rendered as text by the database and sorted, so two dumps of
-//! the same state compare equal. A diff names the tables and files that
-//! changed.
+//! hash, taken once the site build queue is idle. Rows are rendered as text
+//! by the database and sorted, so two dumps of the same state compare equal.
+//! A diff names the tables and files that changed.
 
 use crate::serve::AppState;
 use sha2::{Digest, Sha256};
@@ -42,7 +42,21 @@ const IGNORED_FILES: &[&str] = &[];
 const IGNORED_FILE_NAMES: &[&str] = &[".manifest.json"];
 
 /// Longest wait for a background site build before a snapshot.
-const BUILD_IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+pub(super) const BUILD_IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Pseudo-table of a complete dump that holds the database's sequence
+/// positions, one `name=value` row each.
+const SEQUENCES: &str = "(sequences)";
+
+/// What a dump leaves out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The columns, tables and files listed above, which a refused request
+    /// may change.
+    Compared,
+    /// Nothing: every row, sequence position and file.
+    Everything,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
@@ -86,14 +100,27 @@ impl Snapshot {
     /// Dump every table and file once no site build is running, so the
     /// files a background build writes and locks are settled first.
     pub(super) async fn take(state: &AppState) -> Self {
+        Self::dump(state, Scope::Compared).await
+    }
+
+    /// Dump everything: the ignored columns, tables and files, and each
+    /// database's sequence positions.
+    pub(super) async fn complete(state: &AppState) -> Self {
+        Self::dump(state, Scope::Everything).await
+    }
+
+    async fn dump(state: &AppState, scope: Scope) -> Self {
         tokio::time::timeout(BUILD_IDLE_WAIT, state.build_queue.idle())
             .await
             .expect("site build finished before the snapshot");
         let mut tables = BTreeMap::new();
-        tables.insert("main".to_owned(), dump_pool(&state.pool).await);
-        tables.insert("firewall".to_owned(), dump_pool(&state.firewall_pool).await);
+        tables.insert("main".to_owned(), dump_pool(&state.pool, scope).await);
+        tables.insert(
+            "firewall".to_owned(),
+            dump_pool(&state.firewall_pool, scope).await,
+        );
         let project = state.project_dir.clone();
-        let files = tokio::task::spawn_blocking(move || dump_files(&project))
+        let files = tokio::task::spawn_blocking(move || dump_files(&project, scope))
             .await
             .expect("file snapshot task");
         Self { tables, files }
@@ -157,7 +184,10 @@ fn row_delta(old: &[String], new: &[String]) -> (usize, usize) {
     (added + new.len() - j, removed + old.len() - i)
 }
 
-fn ignored_columns(table: &str) -> Vec<String> {
+fn ignored_columns(table: &str, scope: Scope) -> Vec<String> {
+    if scope == Scope::Everything {
+        return Vec::new();
+    }
     IGNORED_COLUMNS
         .iter()
         .filter(|(t, _)| *t == table)
@@ -165,18 +195,19 @@ fn ignored_columns(table: &str) -> Vec<String> {
         .collect()
 }
 
-fn quote_ident(name: &str) -> String {
+pub(super) fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-async fn dump_pool(pool: &sakka_db::Pool) -> BTreeMap<String, Vec<String>> {
-    let mut dump = BTreeMap::new();
-    for table in table_names(pool).await {
-        if IGNORED_TABLES.contains(&table.as_str()) {
-            continue;
-        }
-        let rows = table_rows(pool, &table).await;
-        dump.insert(table, rows);
+async fn dump_pool(pool: &sakka_db::Pool, scope: Scope) -> BTreeMap<String, Vec<String>> {
+    let tables: Vec<String> = table_names(pool)
+        .await
+        .into_iter()
+        .filter(|table| scope == Scope::Everything || !IGNORED_TABLES.contains(&table.as_str()))
+        .collect();
+    let mut dump = table_rows(pool, &tables, scope).await;
+    if scope == Scope::Everything {
+        dump.insert(SEQUENCES.to_owned(), sequence_positions(pool).await);
     }
     dump
 }
@@ -192,9 +223,23 @@ async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     .expect("list tables")
 }
 
+/// Every row of each of `tables`, sorted.
 #[cfg(feature = "sqlite")]
-async fn table_rows(pool: &sakka_db::Pool, table: &str) -> Vec<String> {
-    let ignored = ignored_columns(table);
+async fn table_rows(
+    pool: &sakka_db::Pool,
+    tables: &[String],
+    scope: Scope,
+) -> BTreeMap<String, Vec<String>> {
+    let mut dump = BTreeMap::new();
+    for table in tables {
+        dump.insert(table.clone(), one_table_rows(pool, table, scope).await);
+    }
+    dump
+}
+
+#[cfg(feature = "sqlite")]
+async fn one_table_rows(pool: &sakka_db::Pool, table: &str, scope: Scope) -> Vec<String> {
+    let ignored = ignored_columns(table, scope);
     let columns: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
             .bind(table)
@@ -220,32 +265,113 @@ async fn table_rows(pool: &sakka_db::Pool, table: &str) -> Vec<String> {
         .expect("dump table")
 }
 
+/// `sqlite_sequence`, which exists once a table with `AUTOINCREMENT` does.
+#[cfg(feature = "sqlite")]
+async fn sequence_positions(pool: &sakka_db::Pool) -> Vec<String> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence')",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("look for sqlite_sequence");
+    if !exists {
+        return Vec::new();
+    }
+    sqlx::query_scalar("SELECT name || '=' || seq AS r FROM sqlite_sequence ORDER BY r")
+        .fetch_all(pool)
+        .await
+        .expect("read sqlite_sequence")
+}
+
 #[cfg(feature = "postgres")]
 async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT table_name::text FROM information_schema.tables \
-         WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' \
-         ORDER BY table_name",
+        "SELECT tablename::text FROM pg_tables WHERE schemaname = current_schema() ORDER BY 1",
     )
     .fetch_all(pool)
     .await
     .expect("list tables")
 }
 
+/// Every row of each of `tables`, sorted, in one query: one round trip per
+/// database instead of one per table.
 #[cfg(feature = "postgres")]
-async fn table_rows(pool: &sakka_db::Pool, table: &str) -> Vec<String> {
-    let sql = format!(
-        "SELECT (to_jsonb(t) - $1::text[])::text AS r FROM {} t ORDER BY r",
-        quote_ident(table)
-    );
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(ignored_columns(table))
+async fn table_rows(
+    pool: &sakka_db::Pool,
+    tables: &[String],
+    scope: Scope,
+) -> BTreeMap<String, Vec<String>> {
+    let mut dump: BTreeMap<String, Vec<String>> = tables
+        .iter()
+        .map(|table| (table.clone(), Vec::new()))
+        .collect();
+    if tables.is_empty() {
+        return dump;
+    }
+    let selects: Vec<String> = tables
+        .iter()
+        .map(|table| {
+            let ignored: Vec<String> = ignored_columns(table, scope)
+                .iter()
+                .map(|column| quote_literal(column))
+                .collect();
+            let row = if ignored.is_empty() {
+                "to_jsonb(t)".to_owned()
+            } else {
+                format!("(to_jsonb(t) - ARRAY[{}]::text[])", ignored.join(", "))
+            };
+            format!(
+                "SELECT {}::text AS n, {row}::text AS r FROM {} t",
+                quote_literal(table),
+                quote_ident(table)
+            )
+        })
+        .collect();
+    // Within each table the rows sort by `r` alone, as a query per table
+    // sorts them.
+    let sql = format!("{} ORDER BY n, r", selects.join(" UNION ALL "));
+    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
         .await
-        .expect("dump table")
+        .expect("dump tables");
+    for (table, row) in rows {
+        dump.get_mut(&table).expect("a listed table").push(row);
+    }
+    dump
 }
 
-fn dump_files(project: &Path) -> BTreeMap<String, String> {
+#[cfg(feature = "postgres")]
+pub(super) fn quote_literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// Each sequence's last value and whether it was handed out, read from the
+/// sequence itself: `pg_sequences` shows no value once `setval(.., false)`
+/// ran.
+#[cfg(feature = "postgres")]
+async fn sequence_positions(pool: &sakka_db::Pool) -> Vec<String> {
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT sequencename::text FROM pg_sequences \
+         WHERE schemaname = current_schema() ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("list sequences");
+    let mut positions = Vec::new();
+    for name in names {
+        let (value, called): (i64, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT last_value, is_called FROM {}",
+            quote_ident(&name)
+        )))
+        .fetch_one(pool)
+        .await
+        .expect("read a sequence");
+        positions.push(format!("{name}={value},{called}"));
+    }
+    positions
+}
+
+fn dump_files(project: &Path, scope: Scope) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     for entry in walkdir::WalkDir::new(project).sort_by_file_name() {
         let entry = entry.expect("walk project directory");
@@ -258,12 +384,13 @@ fn dump_files(project: &Path) -> BTreeMap<String, String> {
             .expect("path under project")
             .to_string_lossy()
             .replace('\\', "/");
-        if IGNORED_FILES
-            .iter()
-            .any(|prefix| relative.starts_with(prefix))
-            || IGNORED_FILE_NAMES
+        if scope == Scope::Compared
+            && (IGNORED_FILES
                 .iter()
-                .any(|name| relative.rsplit('/').next() == Some(*name))
+                .any(|prefix| relative.starts_with(prefix))
+                || IGNORED_FILE_NAMES
+                    .iter()
+                    .any(|name| relative.rsplit('/').next() == Some(*name)))
         {
             continue;
         }

@@ -46,7 +46,8 @@ fn setup_git_remote(world: &World) -> SetupFuture<'_> {
 
 /// A codename repository with one commit and an empty bare remote inside
 /// the project directory, so a push shows in the snapshot. The remote row is
-/// written directly because the HTTP API only accepts network URLs.
+/// written directly because the HTTP API only accepts network URLs. The row
+/// names the project directory's path, so it is set up on every run's world.
 fn setup_git_remote_with_repository(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         let project = world.state.project_dir.clone();
@@ -296,9 +297,10 @@ fn git_remote_sync() -> Fixture {
         Method::POST,
         "/admin/git-remotes/{codename}/sync",
         Actor::Operator,
-        Some(setup_git_remote_with_repository),
+        None,
         |_| empty(format!("/admin/git-remotes/{REMOTE}/sync")),
     )
+    .each_run(setup_git_remote_with_repository)
 }
 
 fn baitai_job_retry() -> Fixture {

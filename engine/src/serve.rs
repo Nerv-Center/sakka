@@ -90,12 +90,12 @@ use policy::security_header_map;
 #[cfg(test)]
 use policy::static_cache_control;
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
-#[cfg(test)]
-pub(crate) use state::test_app_state;
 pub use state::{
     AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, PasskeyAuthState,
     PasskeyRegState, SessionCache,
 };
+#[cfg(test)]
+pub(crate) use state::{test_app_state, test_app_state_over};
 #[cfg(all(test, unix))]
 mod held_bootstrap_tests;
 #[cfg(test)]

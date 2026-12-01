@@ -21,6 +21,10 @@ fn private_post_path() -> String {
     format!("{PRIVATE_SPACE}/{CATEGORY}/{PRIVATE_POST}")
 }
 
+/// How long the investigation grants of the setup and of the create
+/// request last, in seconds.
+pub(super) const INVESTIGATION_GRANT_SECONDS: i64 = 3000;
+
 fn setup_investigation(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         let created = world
@@ -31,7 +35,7 @@ fn setup_investigation(world: &World) -> SetupFuture<'_> {
                 Some(json!({
                     "url": private_post_url(),
                     "reason": "Synthetic report: review the exact reported item",
-                    "expires_at": sakka_content::dates::now_seconds() + 3000,
+                    "expires_at": sakka_content::dates::now_seconds() + INVESTIGATION_GRANT_SECONDS,
                 })),
             )
             .await;
@@ -181,7 +185,7 @@ fn investigation_create() -> Fixture {
                 json!({
                     "url": private_post_url(),
                     "reason": "Synthetic report: review the exact reported item",
-                    "expires_at": sakka_content::dates::now_seconds() + 3000,
+                    "expires_at": sakka_content::dates::now_seconds() + INVESTIGATION_GRANT_SECONDS,
                 }),
             )
         },
