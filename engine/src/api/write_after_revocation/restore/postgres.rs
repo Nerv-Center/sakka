@@ -373,17 +373,24 @@ mod tests {
             .execute(&pool)
             .await
             .expect("create a role");
-        // A connection outside the pool, so no pooled connection keeps the
-        // role.
-        let mut connection = PgConnection::connect_with(&pool.connect_options())
-            .await
-            .expect("database connection");
-        sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE {role}")))
-            .execute(&mut connection)
-            .await
-            .expect("take the role");
-        let checked = tokio::spawn(async move {
-            require_replication_role(&mut connection).await;
+        // Roles belong to the whole cluster and no fixture cleanup removes
+        // them, so every step that can panic after CREATE ROLE runs in this
+        // task, whose panic is caught, and DROP ROLE always runs.
+        let checked = tokio::spawn({
+            let options = pool.connect_options();
+            let role = role.clone();
+            async move {
+                // A connection outside the pool, so no pooled connection
+                // keeps the role.
+                let mut connection = PgConnection::connect_with(&options)
+                    .await
+                    .expect("database connection");
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE {role}")))
+                    .execute(&mut connection)
+                    .await
+                    .expect("take the role");
+                require_replication_role(&mut connection).await;
+            }
         })
         .await;
         sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE {role}")))
