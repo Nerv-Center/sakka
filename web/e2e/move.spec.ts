@@ -57,7 +57,7 @@ test.describe('Move posts', () => {
     await page.getByRole('dialog', { name: 'Actions for Move Test Post' }).getByRole('button', { name: 'Move', exact: true }).click()
 
     // Move modal should appear
-    const modal = page.locator('.fixed')
+    const modal = page.getByRole('dialog')
     await expect(modal.getByText('Move "Move Test Post"')).toBeVisible()
 
     // Space is pre-filled to the post's current space (example) for a
@@ -109,7 +109,7 @@ test.describe('Move posts', () => {
     await actionBar.getByRole('button', { name: 'Move', exact: true }).click()
 
     // Move modal should show count
-    const modal = page.locator('.fixed')
+    const modal = page.getByRole('dialog')
     await expect(modal.getByText('Move 2 posts')).toBeVisible()
 
     // Bulk move has no pre-fill — pick the destination space explicitly.
