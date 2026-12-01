@@ -27,7 +27,13 @@
 //! Before a restore, the pools of the run before it are closed. A task that
 //! run spawned and left running then fails on the closed pool instead of
 //! writing into the next run.
+//!
+//! A restored world's rows keep the timestamps they had at capture, so
+//! time-limited state a setup wrote ages across a fixture's runs. A restore
+//! later than [`CAPTURE_MAX_AGE`] after its capture fails, so expired state
+//! never passes as a refusal.
 
+use super::fixtures_access::INVESTIGATION_GRANT_SECONDS;
 use super::snapshot::BUILD_IDLE_WAIT;
 use super::world::{Account, Actor, World, copy_tree};
 use std::collections::HashMap;
@@ -46,6 +52,14 @@ use sqlite as backend;
 /// Longest wait for the previous run's database connections to be returned
 /// once its pools are closed.
 const FENCE_WAIT: Duration = Duration::from_secs(40);
+
+/// Longest time a restore may come after its capture: half the shortest
+/// lifetime of time-limited state a fixture setup writes, the investigation
+/// grant's. The other half is left for the run after the restore. Every
+/// other such lifetime is longer: sessions 7 days, invitations at least
+/// 1 hour, post document due dates 1 day.
+const CAPTURE_MAX_AGE: Duration =
+    Duration::from_secs(INVESTIGATION_GRANT_SECONDS.unsigned_abs() / 2);
 
 /// The main and firewall databases of one world.
 #[derive(Clone)]
@@ -77,6 +91,7 @@ struct Captured {
     values: HashMap<&'static str, String>,
     api_token_hash: String,
     databases: backend::Base,
+    captured_at: std::time::Instant,
 }
 
 impl Worlds {
@@ -125,6 +140,7 @@ impl Worlds {
             values,
             api_token_hash,
             databases,
+            captured_at: std::time::Instant::now(),
         });
         WorldId(self.captured.len() - 1)
     }
@@ -133,6 +149,7 @@ impl Worlds {
     /// handed out before it first.
     pub(super) async fn restore(&self, id: WorldId) -> World {
         let captured = &self.captured[id.0];
+        check_capture_age(captured.captured_at.elapsed());
         let target = self.target.as_ref().expect("a captured world");
         let mut previous = self.previous.lock().await;
         // The new pools connect before the old ones close, so a PostgreSQL
@@ -169,6 +186,30 @@ impl Worlds {
         }
         self.store.release().await;
     }
+}
+
+/// Panic when a restore comes later than [`CAPTURE_MAX_AGE`] after its
+/// capture.
+fn check_capture_age(age: Duration) {
+    assert!(
+        age <= CAPTURE_MAX_AGE,
+        "restoring a world captured {}s ago, over the {}s limit: the investigation grant \
+         a setup wrote lasts {INVESTIGATION_GRANT_SECONDS}s from capture, and an expired \
+         grant would pass as a refusal",
+        age.as_secs(),
+        CAPTURE_MAX_AGE.as_secs()
+    );
+}
+
+#[test]
+fn a_restore_at_the_age_limit_is_allowed() {
+    check_capture_age(CAPTURE_MAX_AGE);
+}
+
+#[test]
+#[should_panic(expected = "over the 1500s limit")]
+fn a_restore_past_the_age_limit_is_refused() {
+    check_capture_age(CAPTURE_MAX_AGE + Duration::from_secs(1));
 }
 
 /// Wait until no site build is running in `world`. Every commit a handler
