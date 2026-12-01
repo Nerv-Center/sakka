@@ -634,7 +634,8 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                 }
                 (RevocationWait::GateHeldExclusive, Err(error)) if error.contains(" 504 ") => {
                     line.changes = format!(
-                        "revocation timed out waiting for the project gate the held request                          owns exclusively: {error}"
+                        "revocation timed out waiting for the project gate the held request \
+                         owns exclusively: {error}"
                     );
                     finish(line, Outcome::Blocked)
                 }
