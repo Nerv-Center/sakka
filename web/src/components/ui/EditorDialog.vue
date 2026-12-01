@@ -20,10 +20,11 @@ const sizeClass = computed(() => {
     // xl is the settings-page surface: grow on bigger viewports so we
     // don't sit in a sea of empty space on a 4K monitor, but cap
     // somewhere reasonable so reading flow doesn't become wide-line ugly.
-    // The other sizes sit 5rem from the top rather than centred.
-    case 'xl': return 'mt-20 w-full max-w-3xl xl:max-w-4xl 2xl:max-w-5xl max-h-[85vh]'
-    case 'lg': return 'mt-20 w-full max-w-lg max-h-[85vh]'
-    default:   return 'mt-20 w-full max-w-md max-h-[85vh]'
+    // The other sizes sit 5rem from the top, centred across; base.css's
+    // margin reset removes the browser's margin:auto, so each side is set.
+    case 'xl': return 'mt-20 mx-auto mb-auto w-full max-w-3xl xl:max-w-4xl 2xl:max-w-5xl max-h-[85vh]'
+    case 'lg': return 'mt-20 mx-auto mb-auto w-full max-w-lg max-h-[85vh]'
+    default:   return 'mt-20 mx-auto mb-auto w-full max-w-md max-h-[85vh]'
   }
 })
 

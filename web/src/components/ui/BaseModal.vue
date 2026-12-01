@@ -53,12 +53,13 @@ const { controller } = useDialog(dialogRef, () => ({
 
 <template>
   <!-- At the end of <body>: out of the parent's CSS, click handlers and any
-       display:none ancestor. Keys typed in the modal stay out of page-level
-       shortcuts. -->
+       display:none ancestor. m-auto restores the browser's centring, which
+       base.css's margin reset removes. Keys typed in the modal stay out of
+       page-level shortcuts. -->
   <Teleport to="body">
     <dialog
       ref="dialogRef"
-      class="text-admin-fg open:flex open:flex-col overflow-y-auto"
+      class="m-auto text-admin-fg open:flex open:flex-col overflow-y-auto"
       @keydown.stop
       :aria-labelledby="titleId"
       :style="{ width, maxHeight, maxWidth: 'calc(100vw - 2rem)' }"

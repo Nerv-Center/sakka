@@ -47,6 +47,11 @@ describe('BaseModal', () => {
     expect(document.querySelector('dialog')?.parentElement).toBe(document.body)
   })
 
+  it('centres its <dialog>, which the global margin reset would pin to the top left', () => {
+    mountModal()
+    expect(dialog().classes()).toContain('m-auto')
+  })
+
   it('names its <dialog> by its visible heading', () => {
     mountModal()
     const heading = dialog().get('h2')

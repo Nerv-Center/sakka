@@ -84,6 +84,9 @@ describe('EditorDialog', () => {
 
   it('default sizes stay height-capped dialogs', () => {
     mountDialog({ size: 'lg' })
+    // 5rem from the top and centred across: the global margin reset
+    // removes the browser's margin:auto.
+    expect(dialog().classes()).toEqual(expect.arrayContaining(['mt-20', 'mx-auto', 'mb-auto']))
     expect(dialog().classes()).toContain('max-h-[85vh]')
     expect(dialog().classes()).not.toContain('max-h-none')
   })
