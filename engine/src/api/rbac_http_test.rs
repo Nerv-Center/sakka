@@ -48,15 +48,26 @@ pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppSt
     std::fs::create_dir_all(tmp.join("content")).expect("create content dir");
 
     let pool = sakka_db::test_support::pool().await;
+    let firewall_pool = sakka_db::test_support::firewall_pool().await;
     let token_hash = auth::hash_password("rbac-test-token").expect("hash");
+    Arc::new(state_over(tmp, pool, firewall_pool, token_hash))
+}
 
-    Arc::new(crate::serve::AppState {
+/// The state [`make_state`] builds, over databases and a project directory
+/// that already exist, with `token_hash` as the global API token's hash.
+pub(super) fn state_over(
+    tmp: &std::path::Path,
+    pool: sakka_db::Pool,
+    firewall_pool: sakka_db::Pool,
+    token_hash: String,
+) -> crate::serve::AppState {
+    crate::serve::AppState {
         api_token_hash: Some(token_hash),
         // No-refill bucket (burst 50) so a test can drain it and assert 429
         // deterministically.
         preview_rate_limiter: TokenBucket::new(50, 0.0),
-        ..crate::serve::test_app_state(tmp, pool.clone()).await
-    })
+        ..crate::serve::test_app_state_over(tmp, pool, firewall_pool)
+    }
 }
 
 /// Create a user with `role` and return `(user_id, raw_session_token)`.

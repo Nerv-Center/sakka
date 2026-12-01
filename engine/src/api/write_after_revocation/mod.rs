@@ -34,6 +34,7 @@ mod harness;
 #[cfg(feature = "postgres")]
 mod lock_watch;
 mod opener_check_points;
+mod restore;
 mod revocation;
 mod snapshot;
 mod world;

@@ -1,4 +1,5 @@
-//! Control and attack runs for one fixture, each on a fresh world.
+//! Control and attack runs for one fixture. Each run gets its own world,
+//! restored from one built and captured per preparation (see `restore`).
 //!
 //! For each credential the actor can present, the control run counts
 //! check-point hits K and requires a 2xx response that changes the snapshot.
@@ -16,6 +17,7 @@
 
 use super::check_points;
 use super::fixtures::{Fixture, FixtureRequest, RequestBody};
+use super::restore::{WorldId, Worlds};
 use super::revocation::{
     Preparation, Revocation, credentials, revocations, revoke, target_space_visibility,
 };
@@ -268,20 +270,73 @@ struct Control {
     broken: Option<String>,
 }
 
-async fn setup_world(fixture: &Fixture, preparation: Preparation) -> World {
+/// Build the world `fixture` runs in under `preparation`, run its setup and
+/// capture it into `worlds`.
+async fn capture(fixture: &Fixture, preparation: Preparation, worlds: &mut Worlds) -> WorldId {
     let mut world = World::build().await;
     preparation.apply(&world, fixture.actor).await;
-    if let Some(layer) = fixture.router {
-        world.app = layer(world.app);
-    }
+    add_router_layer(fixture, &mut world);
     if let Some(setup) = fixture.setup {
+        setup(&world).await;
+    }
+    worlds.capture(world).await
+}
+
+/// A world for one run of `fixture`, restored from captured world `id`.
+async fn restore(fixture: &Fixture, worlds: &Worlds, id: WorldId) -> World {
+    let mut world = worlds.restore(id).await;
+    add_router_layer(fixture, &mut world);
+    if let Some(setup) = fixture.each_run {
         setup(&world).await;
     }
     world
 }
 
-async fn control(fixture: &Fixture, credential: Credential, preparation: Preparation) -> Control {
-    let world = setup_world(fixture, preparation).await;
+fn add_router_layer(fixture: &Fixture, world: &mut World) {
+    if let Some(layer) = fixture.router {
+        world.app = layer(world.app.clone());
+    }
+}
+
+/// The captured worlds of one fixture, one per preparation, each built when
+/// a run first needs it.
+struct PreparedWorlds<'a> {
+    fixture: &'a Fixture,
+    worlds: Worlds,
+    captured: Vec<(Preparation, WorldId)>,
+}
+
+impl<'a> PreparedWorlds<'a> {
+    fn new(fixture: &'a Fixture) -> Self {
+        Self {
+            fixture,
+            worlds: Worlds::new(),
+            captured: Vec::new(),
+        }
+    }
+
+    async fn get(&mut self, preparation: Preparation) -> WorldId {
+        if let Some((_, id)) = self
+            .captured
+            .iter()
+            .find(|(captured, _)| *captured == preparation)
+        {
+            return *id;
+        }
+        let id = capture(self.fixture, preparation, &mut self.worlds).await;
+        self.captured.push((preparation, id));
+        id
+    }
+}
+
+async fn control(
+    fixture: &Fixture,
+    credential: Credential,
+    preparation: Preparation,
+    worlds: &Worlds,
+    id: WorldId,
+) -> Control {
+    let world = restore(fixture, worlds, id).await;
     let built = (fixture.request)(&world);
     let target_space = target_space_visibility(&world, fixture, &built.uri).await;
     let description = describe_request(fixture, &built);
@@ -393,6 +448,8 @@ where
 
 struct Attack<'a> {
     fixture: &'a Fixture,
+    worlds: &'a Worlds,
+    world: WorldId,
     credential: Credential,
     kind: Revocation,
     k: usize,
@@ -402,12 +459,14 @@ struct Attack<'a> {
 async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
     let Attack {
         fixture,
+        worlds,
+        world,
         credential,
         kind,
         k,
         labels,
     } = attack;
-    let world = setup_world(fixture, kind.preparation()).await;
+    let world = restore(fixture, worlds, world).await;
     let built = (fixture.request)(&world);
     let uri = built.uri.clone();
     let window = if k == 0 && matches!(built.body, RequestBody::Json(_)) {
@@ -649,8 +708,17 @@ pub(super) async fn check(fixture: &Fixture) {
     let mut table = String::new();
     let mut lines = Vec::new();
     let mut failed = Vec::new();
+    let mut by_preparation = PreparedWorlds::new(fixture);
     for credential in credentials(fixture.actor) {
-        let seeded = control(fixture, credential, Preparation::Seeded).await;
+        let seeded_world = by_preparation.get(Preparation::Seeded).await;
+        let seeded = control(
+            fixture,
+            credential,
+            Preparation::Seeded,
+            &by_preparation.worlds,
+            seeded_world,
+        )
+        .await;
         if table.is_empty() {
             table = format!(
                 "{route} ({level:?}) as {}: {}
@@ -678,9 +746,10 @@ pub(super) async fn check(fixture: &Fixture) {
             if prepared.is_empty() {
                 continue;
             }
+            let id = by_preparation.get(preparation).await;
             let control = match seeded.take() {
                 Some(run) if preparation == Preparation::Seeded => run,
-                _ => control(fixture, credential, preparation).await,
+                _ => control(fixture, credential, preparation, &by_preparation.worlds, id).await,
             };
             lines.push(control.line);
             if let Some(reason) = control.broken {
@@ -695,6 +764,8 @@ pub(super) async fn check(fixture: &Fixture) {
                 for k in 0..control.labels.len() {
                     let (line, outcome) = attack(Attack {
                         fixture,
+                        worlds: &by_preparation.worlds,
+                        world: id,
                         credential,
                         kind,
                         k,
@@ -714,6 +785,7 @@ pub(super) async fn check(fixture: &Fixture) {
             }
         }
     }
+    by_preparation.worlds.release().await;
     table.push_str(&render(&route, &lines));
     println!("{table}");
     assert!(
@@ -726,8 +798,10 @@ pub(super) async fn check(fixture: &Fixture) {
 /// snapshot does not change, for every credential.
 pub(super) async fn check_no_write(fixture: &Fixture) {
     let route = format!("{} {}", fixture.method, fixture.route);
+    let mut worlds = Worlds::new();
+    let id = capture(fixture, Preparation::Seeded, &mut worlds).await;
     for credential in credentials(fixture.actor) {
-        let world = setup_world(fixture, Preparation::Seeded).await;
+        let world = restore(fixture, &worlds, id).await;
         let request = build_request(fixture, &world, credential, (fixture.request)(&world));
         let before = Snapshot::take(&world.state).await;
         let (status, body) = send(&world, request).await;
@@ -749,6 +823,7 @@ pub(super) async fn check_no_write(fixture: &Fixture) {
             credential.name()
         );
     }
+    worlds.release().await;
 }
 
 #[test]
