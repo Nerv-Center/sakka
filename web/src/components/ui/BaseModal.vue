@@ -24,8 +24,9 @@ const titleId = useId()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 
-// mood-web reads dismissible and closeOnBackdrop once, when it attaches; a
-// modal that turns busy while open refuses the close request here.
+// mood-web reads dismissible and closeOnBackdrop once, when it attaches, so
+// they stay true there and this check of the current prop is the only gate
+// for Escape, the backdrop and the close button.
 function _handleClose() {
   if (props.dismissible) emit('close')
 }
@@ -36,8 +37,8 @@ let unmounting = false
 onBeforeUnmount(() => { unmounting = true })
 
 const { controller } = useDialog(dialogRef, () => ({
-  dismissible: props.dismissible,
-  closeOnBackdrop: props.dismissible,
+  dismissible: true,
+  closeOnBackdrop: true,
   initialFocus: props.initialFocus,
   onRequestClose: _handleClose,
   // The browser closes even a non-dismissible dialog on a second Escape

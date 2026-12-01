@@ -77,6 +77,19 @@ describe('EditorDialog', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
+  it('keeps keys typed in it out of page-level shortcuts', () => {
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    try {
+      mountDialog()
+      dialog().get('button[aria-label="Close"]').element
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+      expect(onKey).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
   it('keeps its lighter backdrop', () => {
     mountDialog()
     expect(dialog().classes()).toContain('backdrop:bg-black/15')

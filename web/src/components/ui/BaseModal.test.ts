@@ -73,7 +73,7 @@ describe('BaseModal', () => {
     expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true, initialFocus: '#address' })
   })
 
-  it('leaves initial focus to the browser, which honours autofocus fields', () => {
+  it('passes no initialFocus when the prop is absent', () => {
     mountModal()
     expect(dialogCall().options().initialFocus).toBeUndefined()
   })
@@ -94,13 +94,25 @@ describe('BaseModal', () => {
     const w = mountModal({ dismissible: false })
     const { options } = dialogCall()
 
-    expect(options()).toMatchObject({ dismissible: false, closeOnBackdrop: false })
+    // mood-web reads these once, when attaching, so they stay open and the
+    // component decides from the current prop.
+    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true })
     options().onRequestClose?.('escape')
     options().onRequestClose?.('backdrop')
     const close = dialog().get('button[aria-label="Close"]')
     expect(close.attributes('disabled')).toBeDefined()
     await close.trigger('click')
     expect(w.emitted('close')).toBeUndefined()
+  })
+
+  it('dismisses through Escape and backdrop once a busy modal turns idle', async () => {
+    const w = mountModal({ dismissible: false })
+    await w.setProps({ dismissible: true })
+    const { options } = dialogCall()
+    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true })
+    options().onRequestClose?.('backdrop')
+    options().onRequestClose?.('escape')
+    expect(w.emitted('close')).toHaveLength(2)
   })
 
   it('stops dismissing once it turns busy after opening', async () => {

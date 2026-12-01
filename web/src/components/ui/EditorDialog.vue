@@ -55,11 +55,13 @@ useDialog(dialogRef, () => ({
 
 <template>
   <!-- At the end of <body>: out of the parent's CSS, click handlers and any
-       display:none ancestor (EditorDocument's tabs use v-show). -->
+       display:none ancestor (EditorDocument's tabs use v-show). Keys typed
+       in it stay out of page-level shortcuts (Ctrl+K, focus-mode Escape). -->
   <Teleport to="body">
     <dialog
       ref="dialogRef"
       class="rounded-xl backdrop:bg-black/15 open:flex open:flex-col overflow-hidden"
+      @keydown.stop
       :class="sizeClass"
       :aria-labelledby="titleId"
     >
