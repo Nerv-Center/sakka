@@ -24,6 +24,15 @@ use tower::ServiceExt;
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
 
+/// Argon2 hashes of the global API token [`make_state`] sets and of the
+/// password [`create_test_user`] gives every account, computed once per test
+/// process instead of once per state or account: Argon2 is slow by design,
+/// and every state and account hashes the same two strings.
+static TOKEN_HASH: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| auth::hash_password("rbac-test-token").expect("hash"));
+static PASSWORD_HASH: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| auth::hash_password("test-password-xyz").expect("hash"));
+
 /// An explicitly assigned operator for executable-theme and instance-code tests.
 async fn create_test_operator(pool: &sakka_db::Pool, username: &str) -> (i64, String) {
     let (id, token) = create_test_user(pool, username, sakka_db::users::Role::Admin).await;
@@ -49,8 +58,7 @@ pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppSt
 
     let pool = sakka_db::test_support::pool().await;
     let firewall_pool = sakka_db::test_support::firewall_pool().await;
-    let token_hash = auth::hash_password("rbac-test-token").expect("hash");
-    Arc::new(state_over(tmp, pool, firewall_pool, token_hash))
+    Arc::new(state_over(tmp, pool, firewall_pool, TOKEN_HASH.clone()))
 }
 
 /// The state [`make_state`] builds, over databases and a project directory
@@ -77,8 +85,7 @@ pub(super) async fn create_test_user(
     username: &str,
     role: sakka_db::users::Role,
 ) -> (i64, String) {
-    let hash = auth::hash_password("test-password-xyz").expect("hash");
-    let id = sakka_db::users::create(pool, username, &hash, role)
+    let id = sakka_db::users::create(pool, username, &PASSWORD_HASH, role)
         .await
         .expect("create user");
     let token = sakka_auth::generate_token();
