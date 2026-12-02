@@ -122,7 +122,7 @@ impl Store {
         let Some(base) = self.base.take() else {
             return;
         };
-        sqlx::query(sqlx::AssertSqlSafe(drop_statement(&schema_of(&base))))
+        sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&schema_of(&base))))
             .execute(&base)
             .await
             .expect("drop the base schema");
@@ -151,7 +151,7 @@ impl Drop for Store {
                 let mut connection = PgConnection::connect_with(&options)
                     .await
                     .map_err(|error| error.to_string())?;
-                sqlx::query(sqlx::AssertSqlSafe(statement))
+                sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
                     .execute(&mut connection)
                     .await
                     .map_err(|error| error.to_string())?;
@@ -261,8 +261,14 @@ async fn require_replication_role(connection: &mut PgConnection) {
     }
 }
 
+/// Drop `schema` and everything in it. A lock another session holds on
+/// one of its tables fails the drop after 10 s instead of making it wait
+/// for ever.
 fn drop_statement(schema: &str) -> String {
-    format!("DROP SCHEMA IF EXISTS {} CASCADE", quote_ident(schema))
+    format!(
+        "SET lock_timeout = '10s'; DROP SCHEMA IF EXISTS {} CASCADE",
+        quote_ident(schema)
+    )
 }
 
 /// The fixture schema a pool's connections are named after and search.
@@ -463,6 +469,35 @@ mod tests {
         ] {
             assert!(message.contains(name), "{name} is not named: {message}");
         }
+    }
+
+    /// Dropping an unreleased store gives up when another session holds a
+    /// lock on a base table, instead of hanging the panicking test.
+    #[tokio::test]
+    async fn dropping_a_store_whose_schema_is_locked_gives_up() {
+        let pools = world_pools().await;
+        let mut store = Store::new();
+        store.capture(0, &pools, &pools).await;
+        let base = base_schema(&store);
+        let mut holder = pools.main.begin().await.expect("lock holder");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "LOCK TABLE {} IN ACCESS SHARE MODE",
+            qualified(&base, "m0_users")
+        )))
+        .execute(&mut *holder)
+        .await
+        .expect("lock a base table");
+        let dropped = tokio::task::spawn_blocking(move || drop(store));
+        let finished = tokio::time::timeout(std::time::Duration::from_secs(30), dropped).await;
+        holder.rollback().await.expect("release the lock");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&base)))
+            .execute(&pools.main)
+            .await
+            .expect("drop the base schema the store left");
+        assert!(
+            finished.is_ok(),
+            "dropping the store still waited on the lock after 30 s"
+        );
     }
 
     #[tokio::test]
