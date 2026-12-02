@@ -23,6 +23,7 @@ import tomllib
 
 from _ci_pipeline import CHECKS, local_pipeline, verify_results
 from _ci_snapshot import git, snapshot, stage_snapshot
+from _wsl import linux_path, local_ci_config, wsl_prefix
 
 GIB = 1024**3
 LINKER_CONFIG = '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n'
@@ -244,15 +245,11 @@ def main() -> int:
     parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     repo = args.repo.resolve()
-    config_path = Path(os.fsdecode(git(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'sakka-local-ci.json')).strip())
-    if not config_path.is_file():
-        raise RuntimeError('Missing sakka-local-ci.json in the checkout Git directory; see README local release checks')
-    config = json.loads(config_path.read_text(encoding='utf-8'))
+    config = local_ci_config(repo)
     if os.name == 'nt':
         check_space(host_free_space(config, repo))
-        distribution = config['wsl_distribution']
-        prefix = ['wsl.exe', '-d', distribution, '-u', config['wsl_user'], '-e']
-        linux_repo = subprocess.check_output([*prefix, 'wslpath', '-a', str(repo)], text=True).strip()
+        prefix = wsl_prefix(config)
+        linux_repo = linux_path(prefix, repo)
         return subprocess.call([*prefix, 'python3', linux_repo + '/scripts/_check_release.py', '--repo', linux_repo])
     return run(repo, config)
 

@@ -190,6 +190,7 @@ steps:
       - python3 -W error -m unittest discover -s scripts -p 'test_woodpecker_secrets.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_prebuilt.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_editor_syntax.py'
+      - python3 -W error -m unittest discover -s scripts -p 'test_wsl.py'
       - python3 scripts/_tests.py engine --no-bin-tests
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
