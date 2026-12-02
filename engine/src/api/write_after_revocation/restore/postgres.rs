@@ -23,11 +23,17 @@ pub(super) struct Store {
     /// schema named, so the cleanup of abandoned fixture schemas leaves it
     /// alone.
     base: Option<sakka_db::Pool>,
+    /// Main and firewall schemas of every captured world, dropped at
+    /// release.
+    worlds: Vec<String>,
 }
 
 impl Store {
     pub(super) fn new() -> Self {
-        Self { base: None }
+        Self {
+            base: None,
+            worlds: Vec::new(),
+        }
     }
 
     /// Copy every table of `world`'s schemas into the base schema, under
@@ -46,6 +52,8 @@ impl Store {
             }
         };
         let base_schema = schema_of(&base);
+        self.worlds
+            .extend([schema_of(&world.main), schema_of(&world.firewall)]);
         // The first captured world's pools stay open after its capture, so a
         // task it spawned may still be writing while the tables are copied.
         let mut snapshot = base
@@ -117,15 +125,19 @@ impl Store {
         Base { script }
     }
 
-    /// Drop the base schema and close its pool.
+    /// Drop every captured world's schemas and the base schema, and close
+    /// the base pool. The worlds' pools are closed by then.
     pub(super) async fn release(&mut self) {
         let Some(base) = self.base.take() else {
             return;
         };
-        sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&schema_of(&base))))
-            .execute(&base)
-            .await
-            .expect("drop the base schema");
+        let base_schema = schema_of(&base);
+        for schema in self.worlds.drain(..).chain([base_schema]) {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&schema)))
+                .execute(&base)
+                .await
+                .unwrap_or_else(|error| panic!("drop schema {schema}: {error}"));
+        }
         base.close().await;
     }
 }
@@ -498,6 +510,29 @@ mod tests {
             finished.is_ok(),
             "dropping the store still waited on the lock after 30 s"
         );
+    }
+
+    /// Release drops the schemas of every captured world, as well as the
+    /// base schema, once their pools are closed.
+    #[tokio::test]
+    async fn release_drops_the_captured_world_schemas() {
+        let first = world_pools().await;
+        let second = world_pools().await;
+        let mut store = Store::new();
+        store.capture(0, &first, &first).await;
+        store.capture(1, &second, &first).await;
+        let schemas = [&first.main, &first.firewall, &second.main, &second.firewall].map(schema_of);
+        for pool in [&first.main, &first.firewall, &second.main, &second.firewall] {
+            pool.close().await;
+        }
+        store.release().await;
+        let observer = sakka_db::test_support::empty_pool().await;
+        for schema in &schemas {
+            assert!(
+                !schema_exists(&observer, schema).await,
+                "release left world schema {schema}"
+            );
+        }
     }
 
     #[tokio::test]

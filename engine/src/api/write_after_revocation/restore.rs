@@ -178,8 +178,10 @@ impl Worlds {
     }
 
     /// Close the pools of the world handed out last and remove the captured
-    /// databases. A fixture that panics skips this; the captured databases
-    /// are then removed when the store is dropped.
+    /// databases, on PostgreSQL the captured worlds' schemas too. A fixture
+    /// that panics skips this; the store then removes its captured copies
+    /// when it is dropped, and the worlds' schemas are left to the cleanup
+    /// of abandoned fixture schemas.
     pub(super) async fn release(mut self) {
         if let Some(old) = self.previous.get_mut().take() {
             close(old).await;
