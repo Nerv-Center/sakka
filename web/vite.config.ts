@@ -6,35 +6,7 @@ import UnoCSS from 'unocss/vite'
 import { localeMessages } from './build/locale-messages'
 import { strictBuildLogger } from './build/strict-warnings'
 import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
-
-/**
- * Patch codemirror-languageserver's hover tooltip:
- * 1. Position below cursor (not above) so the mouse stays in hover range.
- * 2. Render plain-string hover content as markdown. tinymist sends hover
- *    docs as bare strings instead of {kind:"markdown", value:"..."}, so
- *    formatContents skips marked.parse(). This patch treats plain strings
- *    as markdown so doc comments render with proper formatting.
- */
-function patchLspHover(): Plugin {
-  return {
-    name: 'patch-lsp-hover-position',
-    transform(code, id) {
-      if (id.includes('codemirror-languageserver')) {
-        code = code.replace('above: true,', 'above: false,')
-        // tinymist sends hover content as a plain string instead of
-        // { kind: "markdown", value: "..." }, so formatContents skips
-        // markdown rendering.  Patch: treat plain strings as markdown.
-        // esbuild may rename the `marked` import, so we use a dynamic import
-        // to ensure it's always available regardless of bundler mangling.
-        code = code.replace(
-          /else if \(typeof contents === (['"])string\1\) \{\s*return contents;\s*\}/,
-          `else if (typeof contents === 'string') { const { marked: _m } = await import('marked'); return await _m.parse(contents); }`
-        )
-        return { code }
-      }
-    },
-  }
-}
+import { lspHoverBelow } from './build/lsp-hover-patch'
 
 /**
  * Proxy all non-SPA requests to the backend in dev mode.
@@ -79,7 +51,7 @@ export default defineConfig(({ command }) => ({
   base: '/_kanri/',
   plugins: [
     proxyPublicSite(),
-    patchLspHover(),
+    lspHoverBelow(),
     vue(),
     // Precompile locale JSON to AST resources for the runtime-only Vue I18n build.
     localeMessages(fileURLToPath(new URL('./src/i18n/locales', import.meta.url))),

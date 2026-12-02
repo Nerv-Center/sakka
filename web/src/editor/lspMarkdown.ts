@@ -24,7 +24,7 @@ export function renderMarkdown(markdown: string): string {
   return renderBlocks(lines, false, 0)
 }
 
-/** The part of the `marked` API that codemirror-languageserver and the hover patch in vite.config.ts call. */
+/** The part of the `marked` API that codemirror-languageserver calls. */
 export const marked = { parse: renderMarkdown }
 
 /** Block quotes and lists nested deeper than this are shown as text. */
