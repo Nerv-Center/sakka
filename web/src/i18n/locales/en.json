@@ -512,6 +512,7 @@
     }
   },
   "palette": {
+    "label": "Command palette",
     "searchPlaceholder": "Search notes, commands, spaces… ( # for tag )",
     "noResults": "No results",
     "groups": {

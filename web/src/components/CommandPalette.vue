@@ -503,6 +503,7 @@ onMounted(() => {
 <template>
   <dialog
     ref="dialogRef"
+    :aria-label="t('palette.label')"
     class="mt-[15vh] mx-auto mb-auto w-[calc(100%-2rem)] max-w-2xl max-h-none bg-admin-surface rounded-xl shadow-2xl overflow-hidden backdrop:bg-black/50"
   >
     <!-- 15vh from the top, centred across: base.css's margin reset removes

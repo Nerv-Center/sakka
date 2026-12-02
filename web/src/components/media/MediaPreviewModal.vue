@@ -70,6 +70,7 @@ function resetPreviewZoom() {
   <Teleport to="body">
     <dialog
       ref="dialogRef"
+      :aria-label="selected.filename"
       class="m-0 p-0 w-full h-full max-w-none max-h-none border-none rounded-none shadow-none bg-transparent open:flex open:flex-col backdrop:bg-black/85 backdrop:backdrop-blur-sm"
     >
       <!-- Top bar -->

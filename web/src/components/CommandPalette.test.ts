@@ -699,6 +699,12 @@ describe('CommandPalette as a modal dialog', () => {
     wrapper.unmount()
   })
 
+  it('names its dialog Command palette', () => {
+    const wrapper = mountPalette()
+    expect(wrapper.element.getAttribute('aria-label')).toBe('Command palette')
+    wrapper.unmount()
+  })
+
   it('closes from Escape and the backdrop', () => {
     const wrapper = mountPalette()
     dialogCall(useDialog).options().onRequestClose?.('escape')

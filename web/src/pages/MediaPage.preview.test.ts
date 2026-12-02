@@ -80,6 +80,7 @@ it('shows the preview as a modal <dialog> that Escape closes and a backdrop clic
   const preview = wrapper.getComponent(MediaPreviewModal)
   const { target, options } = dialogCall(useDialog)
   expect(target.value).toBe(preview.get('dialog').element)
+  expect(preview.get('dialog').attributes('aria-label')).toBe('photo.png')
   // The preview fills the viewport; a click beside the file closes it instead.
   expect(options()).toMatchObject({ closeOnBackdrop: false })
   wrapper.unmount()
