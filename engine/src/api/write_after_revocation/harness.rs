@@ -825,9 +825,9 @@ pub(super) async fn check(fixture: &Fixture) {
             }
         }
     }
-    by_preparation.worlds.release().await;
     table.push_str(&render(&route, &lines));
     println!("{table}");
+    by_preparation.worlds.release().await;
     assert!(
         failed.is_empty(),
         "{route} ({level:?}) has failing runs: {failed:?}\n{table}"
