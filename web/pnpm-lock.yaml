@@ -94,8 +94,8 @@ importers:
         specifier: ^16.4.2
         version: 16.4.2
       mood-web:
-        specifier: file:vendor/mood-web-0.1.4.tgz
-        version: file:vendor/mood-web-0.1.4.tgz(vue@3.5.43(typescript@5.9.3))
+        specifier: file:vendor/mood-web-0.2.0.tgz
+        version: file:vendor/mood-web-0.2.0.tgz(vue@3.5.43(typescript@5.9.3))
       sakka-cards:
         specifier: file:../cards
         version: file:../cards
@@ -2089,9 +2089,9 @@ packages:
   mlly@1.8.2:
     resolution: {integrity: sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==}
 
-  mood-web@file:vendor/mood-web-0.1.4.tgz:
-    resolution: {integrity: sha512-uwP+/bj0XVq2Rpl9GVWW0OclQ5xlx9bsK5iSCMwWE9cu2JSYI0GHG4L9khgz1TRuCNQKiC9+8PYdRyxifrEYQg==, tarball: file:vendor/mood-web-0.1.4.tgz}
-    version: 0.1.4
+  mood-web@file:vendor/mood-web-0.2.0.tgz:
+    resolution: {integrity: sha512-J8jv2CDNzbMpjW6MdmFvDkZNO3Vqekr1KPtrQFe7BCEcIlAPbDc3mopCCuRBWRH5PLM4FN48Q5RS8WLijwNMKA==, tarball: file:vendor/mood-web-0.2.0.tgz}
+    version: 0.2.0
     peerDependencies:
       vue: ^3.5
     peerDependenciesMeta:
@@ -4605,7 +4605,7 @@ snapshots:
       pkg-types: 1.3.1
       ufo: 1.6.4
 
-  mood-web@file:vendor/mood-web-0.1.4.tgz(vue@3.5.43(typescript@5.9.3)):
+  mood-web@file:vendor/mood-web-0.2.0.tgz(vue@3.5.43(typescript@5.9.3)):
     optionalDependencies:
       vue: 3.5.43(typescript@5.9.3)
 
