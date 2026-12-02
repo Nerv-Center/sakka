@@ -181,10 +181,11 @@ release, then `just push` when ready to publish.
 
 ### Web commands
 
-Commands under `web/` run in a podman container. On Windows the container runs
-in the WSL distribution and user named by `wsl_distribution` and `wsl_user` in
-`sakka-local-ci.json` (see Local release checks); podman must run there, as root
-by default. On Linux it runs under local podman.
+`just web` commands run in a podman container. On Windows the container runs
+in the WSL distribution named by `wsl_distribution` in `sakka-local-ci.json`
+(see Local release checks). `wsl_user` is the user that runs podman; the setup
+the release check uses runs it as `root`. On Linux the container runs under
+local podman.
 
 Run `just web install` after a clone and after each change to
 `web/pnpm-lock.yaml`.
@@ -199,8 +200,8 @@ Run `just web install` after a clone and after each change to
 - `just web forget-windows`: delete the Windows `web/node_modules`
 
 `just dev` still runs Vite on Windows and needs its own install: run
-`pnpm install` in `web/`. `just web forget-windows` deletes that folder, so
-`just dev` needs it until the dev server also runs in the container.
+`pnpm install` in `web/`. `just dev` needs that folder: do not run
+`just web forget-windows` while you use `just dev`, because it deletes the folder.
 
 ### Repair an existing release image
 

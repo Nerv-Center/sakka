@@ -613,6 +613,11 @@ class RunTests(WebRunTestCase):
                            {'CI': 'woodpecker', 'PATH': '/usr/bin', 'SAKKA_E2E_BINARY': 'b'})], calls)
 
 
+def free(amount: int) -> mock.Mock:
+    """A disk_usage result with `amount` bytes free."""
+    return mock.Mock(free=amount)
+
+
 class CliTests(WebRunTestCase):
     def main(self, *argv: str, run_code: int = 0, platform: str = 'win32') -> tuple[int, mock.Mock]:
         with mock.patch.object(_web, 'run', return_value=run_code) as run:
@@ -652,16 +657,37 @@ class CliTests(WebRunTestCase):
         self.assertEqual(3, self.main('pnpm', 'test', run_code=3)[0])
 
     def test_lint_fix_prints_git_diff_stat_afterwards(self):
-        git_calls = []
+        events = []
 
         def record(argv, **kwargs):
-            git_calls.append(list(argv))
+            events.append(list(argv))
             return subprocess.CompletedProcess(argv, 0)
-        with mock.patch.object(_web.subprocess, 'run', side_effect=record):
-            code, run = self.main('lint-fix')
+
+        def lint(kind, command, **kwargs):
+            events.append((kind, command))
+            return 0
+        with mock.patch.object(_web.subprocess, 'run', side_effect=record), \
+                mock.patch.object(_web, 'run', side_effect=lint):
+            code = _web.main(['lint-fix'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(0, code)
-        self.assertEqual(('lint-fix', ['pnpm', 'run', 'lint:fix']), run.call_args.args)
-        self.assertEqual([['git', '-C', str(self.repo), 'diff', '--stat', '--', 'web/src']], git_calls)
+        self.assertEqual([('lint-fix', ['pnpm', 'run', 'lint:fix']),
+                          ['git', '-C', str(self.repo), 'diff', '--stat', '--', 'web/src']], events)
+
+    def test_unknown_subcommand_is_rejected(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.main('publish')
+        self.assertEqual(2, raised.exception.code)
+
+    def test_extra_arguments_on_install_are_rejected(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.main('install', '--force')
+        self.assertEqual(2, raised.exception.code)
+
+    def test_forget_windows_goes_through_main(self):
+        with mock.patch.object(_web, 'forget_windows', return_value=7) as forget:
+            code = _web.main(['forget-windows'], repo=self.repo, platform='win32', environ={})
+        self.assertEqual(7, code)
+        forget.assert_called_once_with(self.repo, 'win32')
 
     def test_lint_fix_returns_the_lint_exit_code(self):
         git_calls = []
@@ -683,11 +709,17 @@ class FormatSizeTests(unittest.TestCase):
         self.assertEqual('1.1 GB', _web.format_size(1_100_000_000))
         self.assertEqual('12 kB', _web.format_size(12_000))
 
+    def test_rounding_moves_up_a_unit_before_showing_1000(self):
+        self.assertEqual('1.0 MB', _web.format_size(999_999))
+        self.assertEqual('1.0 GB', _web.format_size(999_600_000))
+        self.assertEqual('10 kB', _web.format_size(9_960))
+        self.assertEqual('9.9 kB', _web.format_size(9_940))
+
 
 class VolumesTests(WebRunTestCase):
     SIZES = {'sakka-pnpm-store': 1_100_000_000, 'sakka-corepack': 318_000_000}
 
-    def fake(self, missing: tuple[str, ...] = (), du_fails: bool = False):
+    def fake(self, missing: tuple[str, ...] = (), du_fails: bool = False, denied: tuple[str, ...] = ()):
         outer = self
 
         class Fake(FakeSubprocess):
@@ -698,7 +730,9 @@ class VolumesTests(WebRunTestCase):
                     self.calls.append(argv)
                     name = tail[-1]
                     if name in missing:
-                        return subprocess.CompletedProcess(argv, 1, '', 'no such volume')
+                        return subprocess.CompletedProcess(argv, 1, '', 'Error: no such volume ' + name)
+                    if name in denied:
+                        return subprocess.CompletedProcess(argv, 125, '', 'Error: permission denied\nmore')
                     return subprocess.CompletedProcess(argv, 0, f'/vol/{name}/_data\n', '')
                 if tail[:2] == ['du', '-sb']:
                     self.calls.append(argv)
@@ -734,6 +768,14 @@ class VolumesTests(WebRunTestCase):
         self.assertIn('not created', out.splitlines()[2])
         self.assertNotIn('not created', out.splitlines()[1])
 
+    def test_inspect_failure_is_not_reported_as_not_created(self):
+        code, out = self.volumes(self.fake(denied=('sakka-corepack',)))
+        self.assertEqual(1, code)
+        self.assertNotIn('not created', out)
+        self.assertIn('sakka-corepack: Error: permission denied', self.stderr.getvalue())
+        self.assertNotIn('more', self.stderr.getvalue())
+        self.assertIn('1.1 GB', out)
+
     def test_unreadable_size_is_not_shown_as_zero(self):
         _, out = self.volumes(self.fake(du_fails=True))
         self.assertIn('size unavailable', out.splitlines()[0])
@@ -767,7 +809,7 @@ class ForgetWindowsTests(WebRunTestCase):
         (self.folder / 'pkg' / 'index.js').write_text('x')
 
     def forget(self, answer: str = 'y', platform: str = 'win32', usage=None) -> int:
-        usage = usage or [shutil._ntuple_diskusage(10, 8, 2), shutil._ntuple_diskusage(10, 7, 3)]
+        usage = usage or [free(2), free(3)]
 
         def ask(prompt: str) -> str:
             self.prompts.append(prompt)
@@ -788,13 +830,34 @@ class ForgetWindowsTests(WebRunTestCase):
         self.assertTrue(self.folder.exists())
 
     def assert_deleted_on(self, answer: str) -> None:
-        usage = [shutil._ntuple_diskusage(5_000_000_000, 4_000_000_000, 1_000_000_000),
-                 shutil._ntuple_diskusage(5_000_000_000, 2_800_000_000, 2_200_000_000)]
+        usage = [free(1_000_000_000), free(2_200_000_000)]
         self.populate()
         self.assertEqual(0, self.forget(answer, usage=usage))
         self.assertFalse(self.folder.exists())
         drive = self.folder.drive or self.folder.anchor
         self.assertEqual(f'Freed 1.2 GB on {drive}\n', self.stdout.getvalue())
+
+    def test_no_measured_gain_prints_no_figure(self):
+        for after in (5, 3):
+            with self.subTest(after=after):
+                self.populate()
+                self.stdout = io.StringIO()
+                self.assertEqual(0, self.forget(usage=[free(5), free(after)]))
+                self.assertFalse(self.folder.exists())
+                self.assertEqual(f'Deleted {self.folder}.\n', self.stdout.getvalue())
+
+    def test_refuses_when_web_is_a_link_to_elsewhere(self):
+        self.populate()
+        original = Path.resolve
+        elsewhere = self.tmp / 'elsewhere' / 'node_modules'
+
+        def resolve(path, *args, **kwargs):
+            return elsewhere if path == self.folder else original(path, *args, **kwargs)
+        with mock.patch.object(Path, 'resolve', autospec=True, side_effect=resolve):
+            self.assertEqual(1, self.forget())
+        self.assertIn('outside', self.stderr.getvalue())
+        self.assertEqual([], self.prompts)
+        self.assertTrue(self.folder.exists())
 
     def test_forget_windows_deletes_on_y_and_prints_freed_space(self):
         self.assert_deleted_on('y')
@@ -856,7 +919,8 @@ class ForgetWindowsTests(WebRunTestCase):
         self.populate()
         with mock.patch.object(_web.shutil, 'rmtree', side_effect=PermissionError('denied')):
             self.assertEqual(1, self.forget())
-        self.assertIn(f'Could not delete {self.folder}: denied', self.stderr.getvalue())
+        self.assertIn(f'Could not delete {self.folder}: denied. Close programs that use files in it, '
+                      'such as just dev, then run again.', self.stderr.getvalue())
 
     @unittest.skipUnless(sys.platform == 'win32', 'junctions are created with mklink on Windows')
     def test_forget_windows_keeps_what_a_junction_inside_points_to(self):

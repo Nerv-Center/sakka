@@ -333,35 +333,43 @@ SIZE_UNITS = ('B', 'kB', 'MB', 'GB', 'TB')
 
 def format_size(size: int) -> str:
     """Show `size` in decimal units, like podman does."""
-    value = float(size)
-    unit = 0
-    while value >= 1000 and unit < len(SIZE_UNITS) - 1:
+    if size < 1000:
+        return f'{size} B'
+    value = size / 1000
+    unit = 1
+    # Round first: 999.9 kB is shown as 1.0 MB, never as 1000 kB.
+    while unit < len(SIZE_UNITS) - 1 and round(value if round(value, 1) >= 10 else round(value, 1)) >= 1000:
         value /= 1000
         unit += 1
-    if unit == 0 or value >= 10:
-        return f'{round(value)} {SIZE_UNITS[unit]}'
-    return f'{value:.1f} {SIZE_UNITS[unit]}'
+    if round(value, 1) < 10:
+        return f'{value:.1f} {SIZE_UNITS[unit]}'
+    return f'{round(value)} {SIZE_UNITS[unit]}'
 
 
 def show_volumes(repo: Path = REPO_ROOT, platform: str = sys.platform,
                  environ: Mapping[str, str] = os.environ) -> int:
     """Print the name and size of this checkout's node_modules volume and the shared volumes."""
-    if runner(platform, environ) == 'direct':
-        return fail('CI runs web commands without podman, so there are no volumes.')
     setup = prepare(repo.resolve(), platform, environ)
     if isinstance(setup, str):
         return fail(setup)
+    if setup.mode == 'direct':
+        return fail('CI runs web commands without podman, so there are no volumes.')
+    code = 0
     for name in volumes(setup.checkout).values():
         inspect = subprocess.run([*setup.prefix, 'podman', 'volume', 'inspect', '--format', '{{.Mountpoint}}', name],
-                                 capture_output=True, text=True)
+                                 capture_output=True, **DECODE)
         if inspect.returncode != 0:
-            print(f'{name}  not created')
+            reason = (inspect.stderr.strip().splitlines() or ['podman volume inspect failed'])[0]
+            if 'no such volume' in reason.lower():
+                print(f'{name}  not created')
+            else:
+                code = fail(f'{name}: {reason}')
             continue
         du = subprocess.run([*setup.prefix, 'du', '-sb', inspect.stdout.strip()], capture_output=True, **DECODE)
         fields = du.stdout.split()
         measured = du.returncode == 0 and fields and fields[0].isdigit()
         print(f'{name}  {format_size(int(fields[0])) if measured else "size unavailable"}')
-    return 0
+    return code
 
 
 def is_link(path: Path) -> bool:
@@ -383,6 +391,8 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
         return 0
     if linked:
         return fail(f'{folder} is a symbolic link or junction. Remove the link yourself, then run again.')
+    if folder.resolve() != repo.resolve() / NODE_MODULES:
+        return fail(f'{folder} resolves outside the checkout. Remove the link, then run again.')
     try:
         answer = ask(f'Delete {folder}? [y/N] ')
     except (EOFError, KeyboardInterrupt) as interrupted:
@@ -394,33 +404,39 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
     try:
         shutil.rmtree(folder)
     except OSError as error:
-        return fail(f'Could not delete {folder}: {error}')
+        return fail(f'Could not delete {folder}: {error}. Close programs that use files in it, '
+                    'such as just dev, then run again.')
     freed = shutil.disk_usage(folder.parent).free - before
-    print(f'Freed {format_size(max(freed, 0))} on {folder.drive or folder.anchor}')
+    # Other programs write to the drive too, so a gain of zero or less is not a measurement.
+    if freed > 0:
+        print(f'Freed {format_size(freed)} on {folder.drive or folder.anchor}')
+    else:
+        print(f'Deleted {folder}.')
     return 0
 
 
-# The command each subcommand runs: (kind, pnpm arguments before the caller's own).
-COMMANDS: dict[str, tuple[str, list[str]]] = {
-    'install': ('install', ['pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true']),
-    'add': ('deps', ['pnpm', 'add']),
-    'remove': ('deps', ['pnpm', 'remove']),
-    'pnpm': ('check', ['pnpm']),
-    'lint-fix': ('lint-fix', ['pnpm', 'run', 'lint:fix']),
-    'grammar': ('grammar', ['pnpm', 'run', 'build:grammar']),
-    'vendor': ('vendor', ['pnpm', 'run', 'vendor:hljs']),
-}
-PASSTHROUGH = ('add', 'remove', 'pnpm')
-HELP = {
-    'install': 'install web/node_modules from web/pnpm-lock.yaml',
-    'add': 'add packages: pnpm add ...',
-    'remove': 'remove packages: pnpm remove ...',
-    'pnpm': 'run any pnpm command',
-    'lint-fix': 'fix lint errors in web/src and show the changes',
-    'grammar': 'build the Typst parser',
-    'vendor': 'refresh the vendored highlight.js files',
-    'volumes': 'show the volumes and their sizes',
-    'forget-windows': 'delete the Windows web/node_modules',
+@dataclass(frozen=True)
+class Subcommand:
+    """One `just web` subcommand; `kind` and `command` are empty for those that do not run pnpm."""
+    help: str
+    kind: str = ''
+    command: tuple[str, ...] = ()
+    # Everything after the name goes to pnpm untouched, flags included.
+    passthrough: bool = False
+
+
+SUBCOMMANDS: dict[str, Subcommand] = {
+    'install': Subcommand('install web/node_modules from web/pnpm-lock.yaml', 'install',
+                          ('pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true')),
+    'add': Subcommand('add packages: pnpm add ...', 'deps', ('pnpm', 'add'), True),
+    'remove': Subcommand('remove packages: pnpm remove ...', 'deps', ('pnpm', 'remove'), True),
+    'pnpm': Subcommand('run any pnpm command', 'check', ('pnpm',), True),
+    'lint-fix': Subcommand('fix lint errors in web/src and show the changes', 'lint-fix',
+                           ('pnpm', 'run', 'lint:fix')),
+    'grammar': Subcommand('build the Typst parser', 'grammar', ('pnpm', 'run', 'build:grammar')),
+    'vendor': Subcommand('refresh the vendored highlight.js files', 'vendor', ('pnpm', 'run', 'vendor:hljs')),
+    'volumes': Subcommand('show the volumes and their sizes'),
+    'forget-windows': Subcommand('delete the Windows web/node_modules'),
 }
 
 
@@ -428,18 +444,18 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
          environ: Mapping[str, str] = os.environ) -> int:
     parser = argparse.ArgumentParser(prog='just web', description='Run web/ commands in a podman container.')
     commands = parser.add_subparsers(dest='command', required=True, metavar='command')
-    for name, text in HELP.items():
-        commands.add_parser(name, help=text, description=text)
+    for name, spec in SUBCOMMANDS.items():
+        commands.add_parser(name, help=spec.help, description=spec.help)
     argv = sys.argv[1:] if argv is None else argv
-    # Everything after these subcommands goes to pnpm untouched, flags included.
-    own, rest = (argv[:1], argv[1:]) if argv[:1] and argv[0] in PASSTHROUGH else (argv, [])
+    passes = bool(argv) and argv[0] in SUBCOMMANDS and SUBCOMMANDS[argv[0]].passthrough
+    own, rest = (argv[:1], argv[1:]) if passes else (argv, [])
     args = parser.parse_args(own)
     if args.command == 'volumes':
         return show_volumes(repo, platform, environ)
     if args.command == 'forget-windows':
         return forget_windows(repo, platform)
-    kind, command = COMMANDS[args.command]
-    code = run(kind, [*command, *rest], repo=repo, platform=platform, environ=environ)
+    spec = SUBCOMMANDS[args.command]
+    code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ)
     if args.command == 'lint-fix':
         subprocess.run(['git', '-C', str(repo), 'diff', '--stat', '--', 'web/src'])
     return code
