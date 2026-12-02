@@ -464,6 +464,7 @@ mod tests {
             "CREATE TABLE waw_parent (v integer);
              CREATE TABLE waw_child () INHERITS (waw_parent);
              CREATE TABLE waw_always (id integer GENERATED ALWAYS AS IDENTITY);
+             CREATE TABLE waw_computed (v integer, w integer GENERATED ALWAYS AS (v + 1) STORED);
              CREATE TYPE waw_mood AS ENUM ('calm');
              CREATE TABLE waw_typed (mood waw_mood);
              CREATE FUNCTION waw_unchanged() RETURNS trigger LANGUAGE plpgsql
@@ -499,6 +500,7 @@ mod tests {
             "waw_parent",
             "waw_child",
             "waw_always.id is an identity column",
+            "waw_computed.w is a generated column",
             "waw_typed",
             "trigger waw_fires_always",
             "rule waw_rule_fires_always",
