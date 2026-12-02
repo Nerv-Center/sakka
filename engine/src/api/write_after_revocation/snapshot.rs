@@ -2,7 +2,9 @@
 //! firewall databases, and every file under the project directory with a
 //! content hash, taken once the site build queue is idle. Rows are rendered
 //! as text by the database and sorted, so two dumps of the same state
-//! compare equal. A diff names the tables and files that changed.
+//! compare equal. A diff names the tables and files that changed. On
+//! PostgreSQL the restored worlds of one fixture dump the tables of a list
+//! they share, which release checks (see [`TableLists`]).
 
 use super::restore::Pools;
 use super::world::World;
@@ -127,9 +129,9 @@ impl Source {
 /// captured tables, so a table a run adds is still there when the fixture
 /// ends, and [`TableLists::changed`] finds it then.
 ///
-/// A SQLite snapshot reads the tables with their columns, in the query it
-/// needs anyway, and leaves these lists empty: a SQLite restore makes new
-/// databases, so a table a run adds is gone before the fixture ends.
+/// SQLite fixtures share no lists: a SQLite snapshot reads the tables with
+/// their columns, in the query it needs anyway, and a SQLite restore makes
+/// new databases, so a table a run adds is gone before the fixture ends.
 #[derive(Clone, Default)]
 pub(super) struct TableLists {
     main: Arc<OnceCell<Vec<String>>>,
@@ -298,6 +300,8 @@ fn dumped(table: &str, scope: Scope) -> bool {
     scope == Scope::Everything || !IGNORED_TABLES.contains(&table)
 }
 
+/// On SQLite only [`TableLists::changed`] calls this, and SQLite fixtures
+/// share no table lists: it exists so that code builds for both databases.
 #[cfg(feature = "sqlite")]
 async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     sqlx::query_scalar(
@@ -313,8 +317,7 @@ async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
 /// table, which also says which tables there are, then the rows of every
 /// table. Each query is a round trip to the connection's worker thread, and
 /// two queries per table made the dumps the largest cost of a SQLite fixture
-/// run. `listed` is not used: the first query already sees a table a run
-/// added, at no extra cost.
+/// run. `listed` is always None on SQLite (see [`TableLists`]).
 #[cfg(feature = "sqlite")]
 async fn table_rows(
     pool: &sakka_db::Pool,

@@ -45,7 +45,7 @@
 //! never passes as a refusal.
 
 use super::fixtures_access::INVESTIGATION_GRANT_SECONDS;
-use super::snapshot::{BUILD_IDLE_WAIT, TableLists};
+use super::snapshot::{BUILD_IDLE_WAIT, Source, TableLists};
 use super::world::{Account, Actor, World, copy_tree};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -99,13 +99,17 @@ pub(super) struct Worlds {
     target: Option<Pools>,
     /// Pools of the world handed out last, closed before the next restore.
     previous: tokio::sync::Mutex<Option<Pools>>,
-    /// On PostgreSQL, pools on the first captured world's databases, open
-    /// from the first capture to release, that restores load and snapshots
-    /// read through. None on SQLite, where a restore makes new in-memory
-    /// databases only the run's own pools reach.
-    fixture_pools: Option<Pools>,
-    /// Table lists the snapshots of every restored world share on
-    /// PostgreSQL.
+    /// What the restored worlds share on PostgreSQL. None on SQLite, where a
+    /// restore makes new in-memory databases only the run's own pools reach.
+    shared: Option<Shared>,
+}
+
+/// What the restored worlds of a PostgreSQL fixture share.
+struct Shared {
+    /// Pools on the first captured world's databases, open from the first
+    /// capture to release, that restores load and snapshots read through.
+    pools: Pools,
+    /// The table lists of those snapshots.
     tables: TableLists,
 }
 
@@ -130,8 +134,7 @@ impl Worlds {
             captured: Vec::new(),
             target: None,
             previous: tokio::sync::Mutex::new(None),
-            fixture_pools: None,
-            tables: TableLists::default(),
+            shared: None,
         }
     }
 
@@ -159,7 +162,10 @@ impl Worlds {
             // Restores write into these databases; their pools stay open
             // until the first restore opens new ones.
             *self.previous.get_mut() = Some(pools);
-            self.fixture_pools = backend::fixture_pools(target).await;
+            self.shared = backend::fixture_pools(target).await.map(|pools| Shared {
+                pools,
+                tables: TableLists::default(),
+            });
         } else {
             close(pools).await;
         }
@@ -188,7 +194,10 @@ impl Worlds {
         if let Some(old) = previous.take() {
             close(old).await;
         }
-        let through = self.fixture_pools.as_ref().unwrap_or(&pools);
+        let (through, snapshot_source) = match &self.shared {
+            Some(shared) => (&shared.pools, shared.tables.source(&shared.pools)),
+            None => (&pools, Source::listing_each_time(pools.clone())),
+        };
         captured.databases.load(through).await;
         let directory = TempDir::new().expect("project directory");
         copy_tree(captured.files.path(), directory.path());
@@ -198,7 +207,6 @@ impl Worlds {
             pools.firewall.clone(),
             captured.api_token_hash.clone(),
         );
-        let snapshot_source = self.tables.source(through);
         *previous = Some(pools);
         World::restored(
             directory,
@@ -219,13 +227,13 @@ impl Worlds {
     /// the restored worlds' databases are no longer the ones their snapshots
     /// listed (see [`TableLists`]).
     pub(super) async fn release(mut self) {
-        let last = self.previous.get_mut().take();
-        let changed = match self.fixture_pools.as_ref().or(last.as_ref()) {
-            Some(pools) => self.tables.changed(pools).await,
-            None => Vec::new(),
-        };
-        for pools in [last, self.fixture_pools.take()].into_iter().flatten() {
-            close(pools).await;
+        if let Some(last) = self.previous.get_mut().take() {
+            close(last).await;
+        }
+        let mut changed = Vec::new();
+        if let Some(shared) = self.shared.take() {
+            changed = shared.tables.changed(&shared.pools).await;
+            close(shared.pools).await;
         }
         self.store.release().await;
         assert!(
