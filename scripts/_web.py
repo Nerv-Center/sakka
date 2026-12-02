@@ -31,7 +31,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 NODE_IMAGE = 'docker.io/library/node@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e'
 MARKER = '.sakka-lockfile'
 INSTALLING_KINDS = ('install', 'deps')
-MARKER_SCRIPT = f'"$@" && sha256sum pnpm-lock.yaml > node_modules/{MARKER}'
+MARKER_SCRIPT = f'rm -f node_modules/{MARKER} && "$@" && sha256sum pnpm-lock.yaml > node_modules/{MARKER}'
+# Prints the marker only when it is a regular file, never following a link
+# and never reading more than a hash line's worth.
+READ_MARKER_SCRIPT = '[ -f "$1" ] && [ ! -L "$1" ] && head -c 200 -- "$1"'
+# Prints the first argument whose resolved path differs from itself.
+UNRESOLVED_SCRIPT = 'for p; do [ "$(realpath -m -- "$p")" = "$p" ] || { echo "$p"; exit 1; }; done'
+NODE_MODULES = 'web/node_modules'
 INSTALL_HINT = 'Run: just web install'
 
 
@@ -81,13 +87,13 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     """Build everything after `podman` for running `command` in web/."""
     root = linux_checkout
     named = volumes(root)
-    args = ['run', '--rm', '--name', name]
+    args = ['run', '--rm', '--name', name, '--pull=missing' if kind.name == 'install' else '--pull=never']
     if not kind.network:
         args.append('--network=none')
-    args += ['--cap-drop=all', '--security-opt=no-new-privileges',
+    args += ['--http-proxy=false', '--cap-drop=all', '--security-opt=no-new-privileges',
              '--read-only', '--tmpfs', '/tmp:rw,exec,size=4g',
              '-v', f'{root}:{root}:ro',
-             '-v', f'{named["node_modules"]}:{root}/web/node_modules',
+             '-v', f'{named["node_modules"]}:{root}/{NODE_MODULES}',
              '-v', f'{named["corepack"]}:/corepack']
     if kind.name in INSTALLING_KINDS:
         args += ['-v', f'{named["store"]}:/pnpm-store']
@@ -109,7 +115,9 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
 def runner(platform: str, environ: Mapping[str, str]) -> str:
     if platform == 'win32':
         return 'wsl'
-    return 'direct' if environ.get('CI') else 'podman'
+    # Only Woodpecker's steps run inside the node image already; any other
+    # CI value on Linux could be a host shell.
+    return 'direct' if environ.get('CI') == 'woodpecker' else 'podman'
 
 
 def fail(message: str) -> int:
@@ -117,20 +125,57 @@ def fail(message: str) -> int:
     return 1
 
 
-def podman_missing(config: dict | None) -> int:
+def setup_error(prefix: list[str], config: dict | None) -> str | None:
+    """Say which of WSL, its distribution or podman is missing, or None when all work."""
     if config is None:
-        return fail('podman not found. Install it: see README, local release checks')
-    distribution, user = config['wsl_distribution'], config['wsl_user']
-    return fail(f'podman not found in WSL distribution {distribution}. '
-                f'Install it: wsl -d {distribution} -u {user} -e apt-get install -y podman')
-
-
-def podman_works(prefix: list[str]) -> bool:
+        try:
+            found = subprocess.run(['podman', '--version'], capture_output=True).returncode == 0
+        except OSError:
+            found = False
+        return None if found else 'podman not found. Install it: see README, local release checks'
+    distribution = config['wsl_distribution']
     try:
-        result = subprocess.run([*prefix, 'podman', '--version'], capture_output=True, text=True)
+        started = subprocess.run([*prefix, 'true'], capture_output=True)
     except OSError:
-        return False
-    return result.returncode == 0
+        return 'WSL is not installed. Install it: wsl --install'
+    if started.returncode != 0:
+        return f'WSL distribution {distribution} not found. Install it: wsl --install -d {distribution}'
+    if subprocess.run([*prefix, 'podman', '--version'], capture_output=True).returncode != 0:
+        return (f'podman not found in WSL distribution {distribution}. Install it: '
+                f'wsl -d {distribution} -u root -e sh -c "apt-get update && apt-get install -y podman"')
+    return None
+
+
+def relative_paths(spec: Kind) -> list[str]:
+    """The checkout paths a container of `spec` writes, plus the node_modules mount point."""
+    return [*(path.rstrip('/') for path in spec.writable), NODE_MODULES]
+
+
+def symlinked_path(prefix: list[str], mode: str, root: str, paths: list[str]) -> str | None:
+    """Return the first of `paths` that is or passes through a symbolic link where the runtime resolves it.
+
+    A container running at the same time can still swap a path between this
+    check and the mount; this closes the window only for links left behind.
+    """
+    if mode == 'wsl':
+        absolute = [f'{root}/{path}' for path in paths]
+        result = subprocess.run([*prefix, 'sh', '-c', UNRESOLVED_SCRIPT, 'sh', *absolute],
+                                capture_output=True, text=True)
+        if result.returncode == 0:
+            return None
+        reported = result.stdout.strip()
+        return reported[len(root) + 1:] if reported.startswith(root + '/') else reported or paths[0]
+    for path in paths:
+        target = Path(root).joinpath(*path.split('/'))
+        if Path(os.path.realpath(target)) != target:
+            return path
+    return None
+
+
+def image_error(prefix: list[str]) -> str | None:
+    if subprocess.run([*prefix, 'podman', 'image', 'exists', NODE_IMAGE], capture_output=True).returncode != 0:
+        return f'The node image is not present. {INSTALL_HINT}'
+    return None
 
 
 def installed_lockfile_error(prefix: list[str], volume: str, lockfile: Path) -> str | None:
@@ -142,7 +187,7 @@ def installed_lockfile_error(prefix: list[str], volume: str, lockfile: Path) -> 
                              capture_output=True, text=True)
     marker = None
     if inspect.returncode == 0:
-        read = subprocess.run([*prefix, 'cat', f'{inspect.stdout.strip()}/{MARKER}'],
+        read = subprocess.run([*prefix, 'sh', '-c', READ_MARKER_SCRIPT, 'sh', f'{inspect.stdout.strip()}/{MARKER}'],
                               capture_output=True, text=True)
         if read.returncode == 0 and read.stdout.split():
             marker = read.stdout.split()[0]
@@ -157,9 +202,11 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int:
     """Run `command` in web/ as `kind` and return its exit code."""
     spec = KINDS[kind]
+    repo = repo.resolve()
+    passed = {key: env[key] for key in spec.env if key in (env or {})}
     mode = runner(platform, environ)
     if mode == 'direct':
-        return subprocess.run(command, cwd=repo / 'web').returncode
+        return subprocess.run(command, cwd=repo / 'web', env={**environ, **passed}).returncode
 
     config = None
     prefix: list[str] = []
@@ -169,20 +216,32 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         except RuntimeError as error:
             return fail(str(error))
         prefix = wsl_prefix(config)
-    if not podman_works(prefix):
-        return podman_missing(config)
+    error = setup_error(prefix, config)
+    if error:
+        return fail(error)
     checkout = linux_path(prefix, repo) if mode == 'wsl' else repo.as_posix()
 
+    link = symlinked_path(prefix, mode, checkout, relative_paths(spec))
+    if link:
+        return fail(f'{link} is or passes through a symbolic link. Restore it: git checkout -- {link}')
+    for path in spec.writable:
+        if not path.endswith('/') and not (repo / path).exists():
+            return fail(f'{path} is missing. Restore it: git checkout -- {path}')
+
+    if kind != 'install':
+        error = image_error(prefix)
+        if error:
+            return fail(error)
     if kind not in INSTALLING_KINDS:
         error = installed_lockfile_error(prefix, volumes(checkout)['node_modules'], repo / 'web' / 'pnpm-lock.yaml')
         if error:
             return fail(error)
 
-    for path in (*(p for p in spec.writable if p.endswith('/')), 'web/node_modules/'):
+    for path in (*(p for p in spec.writable if p.endswith('/')), NODE_MODULES):
         (repo / path).mkdir(parents=True, exist_ok=True)
 
     name = f'sakka-web-{kind}-{checkout_hash(checkout)}-{os.getpid()}'
-    args = podman_args(spec, checkout, command, name, env or {})
+    args = podman_args(spec, checkout, command, name, passed)
     try:
         return subprocess.run([*prefix, 'podman', *args]).returncode
     except KeyboardInterrupt:
