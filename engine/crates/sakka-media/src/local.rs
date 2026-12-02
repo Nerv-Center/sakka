@@ -441,6 +441,40 @@ impl MediaBackend for LocalBackend {
         Some(&self.media_dir)
     }
 
+    async fn free_space(&self) -> Option<u64> {
+        let dir = self.media_dir.clone();
+        match tokio::task::spawn_blocking(move || {
+            let metadata = std::fs::metadata(&dir)?;
+            if !metadata.is_dir() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotADirectory,
+                    "media path is not a directory",
+                ));
+            }
+            fs2::available_space(&dir)
+        })
+        .await
+        {
+            Ok(Ok(free_space)) => Some(free_space),
+            Ok(Err(error)) => {
+                tracing::warn!(
+                    directory = %self.media_dir.display(),
+                    %error,
+                    "could not read free space for the media directory"
+                );
+                None
+            }
+            Err(error) => {
+                tracing::warn!(
+                    directory = %self.media_dir.display(),
+                    %error,
+                    "could not read free space for the media directory"
+                );
+                None
+            }
+        }
+    }
+
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
         crate::local_identity::validate(self, filename).await?;
         let is_structured =
@@ -586,6 +620,8 @@ fn verbatim(path: &Path) -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod free_space_tests;
 #[cfg(test)]
 mod identity_tests;
 #[cfg(test)]
