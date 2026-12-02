@@ -98,10 +98,7 @@ const blogPosts: PostLight[] = [
 function mountPalette(spaces: SpaceInfo[] = [], posts: PostEntry[] = []) {
   return mount(CommandPalette, {
     props: { spaces, posts },
-    global: {
-      plugins: [i18n],
-      stubs: { Teleport: true },
-    },
+    global: { plugins: [i18n] },
     attachTo: document.body,
   })
 }

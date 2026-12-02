@@ -56,7 +56,6 @@ function resetVar(v: BaseCssVar) {
               v-if="isChanged(v) && !readOnly"
               class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 ml-auto"
               :title="t('theme.varFieldList.resetToSaved')"
-              @mousedown.stop
               @click="resetVar(v)"
             >
               <div class="i-carbon-undo block text-xs"></div>
