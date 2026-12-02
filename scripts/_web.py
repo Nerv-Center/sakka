@@ -36,19 +36,25 @@ MARKER_SCRIPT = f'rm -f node_modules/{MARKER} && "$@" && sha256sum pnpm-lock.yam
 # and never reading more than a hash line's worth.
 READ_MARKER_SCRIPT = '[ -f "$1" ] && [ ! -L "$1" ] && head -c 200 -- "$1"'
 # Walks each path below the root ($1) one component at a time and prints the
-# first component whose resolved path differs from itself.
+# first component whose resolved path differs from itself (exit 1); exits 2
+# when realpath fails.
 LINKED_COMPONENT_SCRIPT = (
     'root=$1; shift; set -f; '
     'for p; do cur=$root; IFS=/; '
     'for c in ${p#"$root"/}; do cur=$cur/$c; '
-    '[ "$(realpath -m -- "$cur")" = "$cur" ] || { echo "$cur"; exit 1; }; '
+    'r=$(realpath -m -- "$cur") || exit 2; '
+    '[ "$r" = "$cur" ] || { printf \'%s\\n\' "$cur"; exit 1; }; '
     'done; unset IFS; done')
-# Prints, NUL-separated, every symbolic link that is or lies inside an argument.
-LEFT_LINKS_SCRIPT = ('for p; do if [ -L "$p" ]; then printf "%s\\0" "$p"; '
-                     'elif [ -d "$p" ]; then find "$p" -type l -print0 || exit 1; fi; done')
+# Prints, NUL-separated, every symbolic link or named pipe that is or lies
+# inside an argument.
+LEFT_LINKS_SCRIPT = ('for p; do if [ -L "$p" ] || [ -p "$p" ]; then printf "%s\\0" "$p"; '
+                     'elif [ -d "$p" ]; then find "$p" \\( -type l -o -type p \\) -print0 || exit 1; fi; done')
 SHOWN_LINKS = 10
 NODE_MODULES = 'web/node_modules'
 INSTALL_HINT = 'Run: just web install'
+# Output read back from the checkout or a volume can hold names that are not
+# valid UTF-8.
+DECODE = {'encoding': 'utf-8', 'errors': 'backslashreplace'}
 
 
 @dataclass(frozen=True)
@@ -173,13 +179,13 @@ def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str
     if mode == 'wsl':
         absolute = [f'{root}/{path}' for path in paths]
         result = subprocess.run([*prefix, 'sh', '-c', LINKED_COMPONENT_SCRIPT, 'sh', root, *absolute],
-                                capture_output=True, text=True)
+                                capture_output=True, **DECODE)
         if result.returncode == 0:
             return None
         reported = result.stdout.strip()
-        if reported.startswith(root + '/'):
+        if result.returncode == 1 and reported.startswith(root + '/'):
             return linked(reported[len(root) + 1:])
-        return f'Could not check {root} for symbolic links: {result.stderr.strip()}'
+        return check_failed(root, result)
     base = Path(root)
     for path in paths:
         current = base
@@ -190,14 +196,18 @@ def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str
     return None
 
 
+def check_failed(root: str, result: subprocess.CompletedProcess) -> str:
+    return f'Could not check {root} for symbolic links: {result.stderr.strip() or result.stdout.strip()}'
+
+
 def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
-    """Name symbolic links a container left in its writable outputs, or None when there are none."""
+    """Name symbolic links and named pipes a container left in its writable outputs, or None."""
     outputs = [f'{root}/{path.rstrip("/")}' for path in kind.writable]
     if not outputs:
         return None
-    result = subprocess.run([*prefix, 'sh', '-c', LEFT_LINKS_SCRIPT, 'sh', *outputs], capture_output=True, text=True)
+    result = subprocess.run([*prefix, 'sh', '-c', LEFT_LINKS_SCRIPT, 'sh', *outputs], capture_output=True, **DECODE)
     if result.returncode != 0:
-        return f'Could not check {root} for symbolic links: {result.stderr.strip()}'
+        return check_failed(root, result)
     links = [link[len(root) + 1:] if link.startswith(root + '/') else link
              for link in result.stdout.split('\0') if link]
     if not links:
@@ -205,7 +215,8 @@ def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
     shown = ', '.join(links[:SHOWN_LINKS])
     if len(links) > SHOWN_LINKS:
         shown += f' … and {len(links) - SHOWN_LINKS} more'
-    return f'{kind.name} left symbolic links in its output: {shown}. Remove them before using the output.'
+    return (f'{kind.name} left symbolic links or named pipes in its output: {shown}. '
+            'Remove them before using the output.')
 
 
 def image_error(prefix: list[str], image: str) -> str | None:
@@ -224,7 +235,7 @@ def installed_lockfile_error(prefix: list[str], volume: str, lockfile: Path) -> 
     marker = None
     if inspect.returncode == 0:
         read = subprocess.run([*prefix, 'sh', '-c', READ_MARKER_SCRIPT, 'sh', f'{inspect.stdout.strip()}/{MARKER}'],
-                              capture_output=True, text=True)
+                              capture_output=True, **DECODE)
         if read.returncode == 0 and read.stdout.split():
             marker = read.stdout.split()[0]
     if marker is None:
@@ -257,9 +268,6 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         return fail(error)
     checkout = linux_path(prefix, repo) if mode == 'wsl' else repo.as_posix()
 
-    for path in spec.writable:
-        if not path.endswith('/') and not (repo / path).exists():
-            return fail(f'{path} is missing. Restore it: git checkout -- {path}')
     if kind != 'install':
         error = image_error(prefix, spec.image)
         if error:
@@ -269,12 +277,16 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         if error:
             return fail(error)
 
-    # Checked right before the mkdirs, which follow links on the Linux
-    # runner, and again right before podman mounts the paths.
+    # Checked right before the mkdirs, which follow links, and again right
+    # before podman mounts the paths.
     paths = relative_paths(spec)
     error = link_error(prefix, mode, checkout, paths)
     if error:
         return fail(error)
+    # After the link check, so a dangling link is reported as a link.
+    for path in spec.writable:
+        if not path.endswith('/') and not (repo / path).exists():
+            return fail(f'{path} is missing. Restore it: git checkout -- {path}')
     for path in (*(p for p in spec.writable if p.endswith('/')), NODE_MODULES):
         (repo / path).mkdir(parents=True, exist_ok=True)
     error = link_error(prefix, mode, checkout, paths)
