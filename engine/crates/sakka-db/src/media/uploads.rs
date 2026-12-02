@@ -2,8 +2,14 @@
 //! Claims serialize application metadata changes; they do not make remote
 //! object storage transactional. Uncertain filenames retain ownership authority.
 
-use crate::{Db, Pool, WriteTransaction, media::MediaRow};
-use anyhow::{Context, Result, ensure};
+use crate::{
+    Db, Pool, WriteTransaction,
+    media::{
+        MediaRow,
+        upload_limits::{self, LimitRefusal, UploadLimits},
+    },
+};
+use anyhow::{Context, Result, bail, ensure};
 use sqlx::Transaction;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
@@ -52,6 +58,7 @@ pub enum UploadActor<'a> {
 pub enum AuthorizedReserve {
     Reserved(Claim, Option<MediaRow>, MediaRow),
     Conflict,
+    OverLimit(LimitRefusal),
     CredentialRevoked,
     ScopeDenied,
     ScopeHidden,
@@ -726,7 +733,11 @@ pub async fn reserve(
     else {
         return Ok(None);
     };
-    reserve_claimed(row, claim).await
+    match reserve_claimed(row, claim, UploadLimits::default()).await? {
+        Reservation::Reserved(claim, previous) => Ok(Some((claim, previous))),
+        Reservation::Taken => Ok(None),
+        Reservation::OverLimit(_) => bail!("upload limit refused a reservation without limits"),
+    }
 }
 
 /// Reserve a new upload only while its presenting credential and current
@@ -735,6 +746,7 @@ pub async fn reserve_authorized(
     pool: &Pool,
     row: &MediaRow,
     actor: UploadActor<'_>,
+    limits: UploadLimits,
 ) -> Result<AuthorizedReserve> {
     let (claim, scoped_private) = match acquire_inner(
         pool,
@@ -757,16 +769,24 @@ pub async fn reserve_authorized(
     };
     let mut row = row.clone();
     row.is_private |= scoped_private;
-    Ok(match reserve_claimed(&row, claim).await? {
-        Some((claim, previous)) => AuthorizedReserve::Reserved(claim, previous, row),
-        None => AuthorizedReserve::Conflict,
+    Ok(match reserve_claimed(&row, claim, limits).await? {
+        Reservation::Reserved(claim, previous) => AuthorizedReserve::Reserved(claim, previous, row),
+        Reservation::Taken => AuthorizedReserve::Conflict,
+        Reservation::OverLimit(refusal) => AuthorizedReserve::OverLimit(refusal),
     })
+}
+
+enum Reservation {
+    Reserved(Claim, Option<MediaRow>),
+    Taken,
+    OverLimit(LimitRefusal),
 }
 
 async fn reserve_claimed(
     row: &MediaRow,
     mut claim: Claim,
-) -> Result<Option<(Claim, Option<MediaRow>)>> {
+    limits: UploadLimits,
+) -> Result<Reservation> {
     let mut tx = claim.transaction().await?;
     let previous =
         sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))
@@ -778,7 +798,13 @@ async fn reserve_claimed(
         claim.release(&mut tx, false).await?;
         tx.commit().await?;
         claim.committed();
-        return Ok(None);
+        return Ok(Reservation::Taken);
+    }
+    if let Some(refusal) = upload_limits::admit(&mut tx, limits, row, previous.as_ref()).await? {
+        claim.release(&mut tx, false).await?;
+        tx.commit().await?;
+        claim.committed();
+        return Ok(Reservation::OverLimit(refusal));
     }
     if previous.is_none() {
         // While this row is provisional, pending claims deny all reads.
@@ -787,7 +813,7 @@ async fn reserve_claimed(
             .context("inserting provisional upload metadata")?;
     }
     tx.commit().await?;
-    Ok(Some((claim, previous)))
+    Ok(Reservation::Reserved(claim, previous))
 }
 
 /// Roll back a definitely unwritten upload without erasing prior authority.

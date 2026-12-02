@@ -1,6 +1,7 @@
 //! Filename claims preserve authority through collisions and remote uncertainty.
 
 use super::*;
+use crate::media::upload_limits::UploadLimits;
 
 async fn owner(pool: &Pool, name: &str) -> i64 {
     crate::users::create(pool, name, "*", crate::users::Role::User)
@@ -53,6 +54,7 @@ async fn authorized_upload_reserves_for_current_writer() {
             user_id,
             presenting_hash: &hash,
         },
+        UploadLimits::default(),
     )
     .await
     .unwrap();
@@ -74,6 +76,7 @@ async fn authorized_upload_reserves_for_current_writer() {
             user_id,
             presenting_hash: &token_hash,
         },
+        UploadLimits::default(),
     )
     .await
     .unwrap() else {
@@ -89,11 +92,14 @@ async fn global_token_can_reserve_unscoped_but_not_scoped_upload() {
     let pool = crate::test_support::pool().await;
     let mut row = media_row(0);
     row.uploaded_by = None;
-    let AuthorizedReserve::Reserved(claim, previous, _) =
-        reserve_authorized(&pool, &row, UploadActor::GlobalToken)
-            .await
-            .unwrap()
-    else {
+    let AuthorizedReserve::Reserved(claim, previous, _) = reserve_authorized(
+        &pool,
+        &row,
+        UploadActor::GlobalToken,
+        UploadLimits::default(),
+    )
+    .await
+    .unwrap() else {
         panic!("global token must retain unscoped media upload access");
     };
     reject(claim, previous.as_ref(), &row.filename)
@@ -101,9 +107,14 @@ async fn global_token_can_reserve_unscoped_but_not_scoped_upload() {
         .unwrap();
     row.filename = "vault/private.pdf".into();
     assert!(matches!(
-        reserve_authorized(&pool, &row, UploadActor::GlobalToken)
-            .await
-            .unwrap(),
+        reserve_authorized(
+            &pool,
+            &row,
+            UploadActor::GlobalToken,
+            UploadLimits::default()
+        )
+        .await
+        .unwrap(),
         AuthorizedReserve::ScopeDenied
     ));
 }
@@ -132,6 +143,7 @@ async fn revoked_session_and_personal_token_cannot_reserve_upload() {
                     user_id,
                     presenting_hash: hash,
                 },
+                UploadLimits::default(),
             )
             .await
             .unwrap(),
@@ -181,6 +193,7 @@ async fn removed_writer_role_cannot_reserve_upload() {
                 user_id,
                 presenting_hash: &hash,
             },
+            UploadLimits::default(),
         )
         .await
         .unwrap(),
@@ -211,7 +224,9 @@ async fn scoped_private_upload_uses_current_visibility_and_membership() {
         presenting_hash: &hash,
     };
     let AuthorizedReserve::Reserved(claim, previous, admitted) =
-        reserve_authorized(&pool, &row, actor).await.unwrap()
+        reserve_authorized(&pool, &row, actor, UploadLimits::default())
+            .await
+            .unwrap()
     else {
         panic!("private-space writer must reserve a private upload");
     };
@@ -230,7 +245,9 @@ async fn scoped_private_upload_uses_current_visibility_and_membership() {
         .await
         .unwrap();
     assert!(matches!(
-        reserve_authorized(&pool, &row, actor).await.unwrap(),
+        reserve_authorized(&pool, &row, actor, UploadLimits::default())
+            .await
+            .unwrap(),
         AuthorizedReserve::ScopeHidden
     ));
 }

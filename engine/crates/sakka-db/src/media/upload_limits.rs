@@ -3,9 +3,11 @@
 //! Allowances limit original uploads only. Variants have no rows in the media
 //! table, so usage sums count original uploads only.
 
-use crate::{Pool, q, sq};
+use crate::{Db, Pool, q, sq};
 use anyhow::{Result, anyhow};
 use std::collections::HashMap;
+
+use super::MediaRow;
 
 /// The smallest per-account byte allowance that can be stored.
 pub const MIN_ALLOWANCE_BYTES: u64 = 1_048_576;
@@ -20,6 +22,33 @@ pub enum Allowance {
     /// The account has a byte limit.
     Bytes(u64),
 }
+
+/// Byte limits applied while reserving an original upload.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UploadLimits {
+    pub site_cap_bytes: u64,
+    pub default_allowance_bytes: u64,
+}
+
+/// The limit that refused an upload reservation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitKind {
+    Site,
+    Account,
+}
+
+/// Details of an upload reservation refused by a byte limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitRefusal {
+    pub kind: LimitKind,
+    pub used_bytes: u64,
+    pub limit_bytes: u64,
+    pub file_bytes: u64,
+}
+
+// Serializes upload limit checks and is used nowhere else.
+#[cfg(feature = "postgres")]
+const UPLOAD_LIMIT_LOCK_KEY: i64 = 7_318_404_211;
 
 /// The result of an authorized allowance change.
 #[derive(Debug, PartialEq, Eq)]
@@ -127,6 +156,93 @@ pub async fn site_used(executor: impl sqlx::Executor<'_, Database = crate::Db>) 
     .fetch_one(executor)
     .await?;
     decode_bytes(bytes)
+}
+
+pub(crate) async fn admit(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    limits: UploadLimits,
+    row: &MediaRow,
+    previous: Option<&MediaRow>,
+) -> Result<Option<LimitRefusal>> {
+    let account_limit = if let Some(user_id) = row.uploaded_by {
+        let role: Option<String> = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
+            .bind(user_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+        match role.as_deref() {
+            None | Some("admin") => None,
+            Some(_) => match allowance(&mut **tx, user_id).await? {
+                Allowance::Default if limits.default_allowance_bytes > 0 => {
+                    Some(limits.default_allowance_bytes)
+                }
+                Allowance::Default | Allowance::Unlimited => None,
+                Allowance::Bytes(bytes) => Some(bytes),
+            },
+        }
+    } else {
+        None
+    };
+
+    if limits.site_cap_bytes == 0 && account_limit.is_none() {
+        return Ok(None);
+    }
+
+    #[cfg(feature = "postgres")]
+    sqlx::query(sq("SELECT pg_advisory_xact_lock($1)"))
+        .bind(UPLOAD_LIMIT_LOCK_KEY)
+        .execute(&mut **tx)
+        .await?;
+
+    let file_bytes = decode_bytes(row.size)?;
+    let site_total = if limits.site_cap_bytes > 0 {
+        let previous_bytes = previous
+            .map(|previous| decode_bytes(previous.size))
+            .transpose()?
+            .unwrap_or(0);
+        Some(site_used(&mut **tx).await?.saturating_sub(previous_bytes))
+    } else {
+        None
+    };
+    let account_total = if let Some(user_id) = row.uploaded_by {
+        if account_limit.is_some() {
+            let previous_bytes = previous
+                .filter(|previous| previous.uploaded_by == row.uploaded_by)
+                .map(|previous| decode_bytes(previous.size))
+                .transpose()?
+                .unwrap_or(0);
+            Some(
+                used_by_user(&mut **tx, user_id)
+                    .await?
+                    .saturating_sub(previous_bytes),
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if let Some(site_total) = site_total
+        && site_total.saturating_add(file_bytes) > limits.site_cap_bytes
+    {
+        return Ok(Some(LimitRefusal {
+            kind: LimitKind::Site,
+            used_bytes: site_total,
+            limit_bytes: limits.site_cap_bytes,
+            file_bytes,
+        }));
+    }
+    if let (Some(account_total), Some(account_limit)) = (account_total, account_limit)
+        && account_total.saturating_add(file_bytes) > account_limit
+    {
+        return Ok(Some(LimitRefusal {
+            kind: LimitKind::Account,
+            used_bytes: account_total,
+            limit_bytes: account_limit,
+            file_bytes,
+        }));
+    }
+    Ok(None)
 }
 
 /// Set an account allowance after rechecking the acting administrator in the

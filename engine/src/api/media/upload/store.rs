@@ -49,11 +49,20 @@ pub(super) async fn store_upload(
                     presenting_hash,
                 }
             };
-            let (claim, previous, row) = match uploads::reserve_authorized(&state.pool, &row, actor)
-                .await?
+            let (claim, previous, row) = match uploads::reserve_authorized(
+                &state.pool,
+                &row,
+                actor,
+                sakka_db::media::upload_limits::UploadLimits::default(),
+            )
+            .await?
             {
                 uploads::AuthorizedReserve::Reserved(claim, previous, row) => (claim, previous, row),
                 uploads::AuthorizedReserve::Conflict => continue,
+                uploads::AuthorizedReserve::OverLimit(_) => {
+                    tracing::error!(filename = %row.filename, "upload limit refused a reservation without limits");
+                    return Err(ApiError::internal("media upload failed"));
+                }
                 uploads::AuthorizedReserve::CredentialRevoked => {
                     return Err(ApiError::from_auth(
                         crate::api::auth_core::AuthError::InvalidCredentials,
