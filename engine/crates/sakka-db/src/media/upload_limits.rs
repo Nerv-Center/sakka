@@ -32,8 +32,20 @@ pub enum AllowanceUpdate {
 }
 
 /// Read one account's allowance override.
-pub async fn allowance(pool: &Pool, user_id: i64) -> Result<Allowance> {
-    read_allowance(pool, user_id).await
+pub async fn allowance(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    user_id: i64,
+) -> Result<Allowance> {
+    let row = sqlx::query_as::<_, (Option<i64>,)>(sq(
+        "SELECT allowance_bytes FROM upload_allowances WHERE user_id=$1",
+    ))
+    .bind(user_id)
+    .fetch_optional(executor)
+    .await?;
+    match row {
+        None => Ok(Allowance::Default),
+        Some((bytes,)) => decode_stored_allowance(bytes),
+    }
 }
 
 /// Read allowance overrides for the requested accounts.
@@ -86,11 +98,14 @@ pub async fn used_by(pool: &Pool, user_ids: &[i64]) -> Result<HashMap<i64, u64>>
 }
 
 /// Sum original upload bytes attributed to one account.
-pub async fn used_by_user(pool: &Pool, user_id: i64) -> Result<u64> {
+pub async fn used_by_user(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    user_id: i64,
+) -> Result<u64> {
     let bytes = sqlx::query_scalar::<_, i64>(sq("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT)
          FROM media WHERE uploaded_by=$1"))
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
     decode_bytes(bytes)
 }
@@ -105,11 +120,11 @@ pub async fn used_by_global_token(pool: &Pool) -> Result<u64> {
 }
 
 /// Sum all original upload bytes on the site.
-pub async fn site_used(pool: &Pool) -> Result<u64> {
+pub async fn site_used(executor: impl sqlx::Executor<'_, Database = crate::Db>) -> Result<u64> {
     let bytes = sqlx::query_scalar::<_, i64>(sq(
         "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media",
     ))
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
     decode_bytes(bytes)
 }
@@ -119,7 +134,7 @@ pub async fn site_used(pool: &Pool) -> Result<u64> {
 pub async fn set_allowance_authorized(
     pool: &Pool,
     user_id: i64,
-    allowance: Allowance,
+    new_allowance: Allowance,
     actor: crate::grant_authority::GrantActor<'_>,
 ) -> Result<AllowanceUpdate> {
     let actor_user_id = match actor {
@@ -139,12 +154,12 @@ pub async fn set_allowance_authorized(
     if !crate::grant_authority::lock_user(&mut tx, user_id).await? {
         return Ok(AllowanceUpdate::NotFound);
     }
-    if matches!(allowance, Allowance::Bytes(bytes) if bytes < MIN_ALLOWANCE_BYTES) {
+    if matches!(new_allowance, Allowance::Bytes(bytes) if bytes < MIN_ALLOWANCE_BYTES) {
         return Ok(AllowanceUpdate::TooSmall);
     }
 
-    let previous = read_allowance(&mut **tx, user_id).await?;
-    match allowance {
+    let previous = allowance(&mut **tx, user_id).await?;
+    match new_allowance {
         Allowance::Default => {
             sqlx::query(sq("DELETE FROM upload_allowances WHERE user_id=$1"))
                 .bind(user_id)
@@ -182,7 +197,7 @@ pub async fn set_allowance_authorized(
     let detail = format!(
         "upload allowance changed from {} to {}",
         allowance_value(previous),
-        allowance_value(allowance),
+        allowance_value(new_allowance),
     );
     crate::audit::log_in(
         &mut tx,
@@ -196,22 +211,6 @@ pub async fn set_allowance_authorized(
     .await?;
     tx.commit().await?;
     Ok(AllowanceUpdate::Applied { previous })
-}
-
-async fn read_allowance(
-    executor: impl sqlx::Executor<'_, Database = crate::Db>,
-    user_id: i64,
-) -> Result<Allowance> {
-    let row = sqlx::query_as::<_, (Option<i64>,)>(sq(
-        "SELECT allowance_bytes FROM upload_allowances WHERE user_id=$1",
-    ))
-    .bind(user_id)
-    .fetch_optional(executor)
-    .await?;
-    match row {
-        None => Ok(Allowance::Default),
-        Some((bytes,)) => decode_stored_allowance(bytes),
-    }
 }
 
 fn decode_stored_allowance(bytes: Option<i64>) -> Result<Allowance> {

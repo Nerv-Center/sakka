@@ -311,3 +311,22 @@ async fn deleting_an_account_removes_its_override_and_moves_usage_to_the_site() 
     assert_eq!(site_used(&pool).await.unwrap(), 100);
     assert_eq!(used_by_global_token(&pool).await.unwrap(), 100);
 }
+
+#[tokio::test]
+async fn reads_run_inside_a_write_transaction() {
+    let pool = crate::test_support::pool().await;
+    let user_id = owner(&pool, "transaction-reads").await;
+    let row = media_row(Some(user_id), "transaction-700", 700);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+
+    crate::media::upsert(&mut **tx, &row).await.unwrap();
+    assert_eq!(used_by_user(&mut **tx, user_id).await.unwrap(), 700);
+    assert_eq!(site_used(&mut **tx).await.unwrap(), 700);
+    assert_eq!(
+        allowance(&mut **tx, user_id).await.unwrap(),
+        Allowance::Default
+    );
+
+    drop(tx);
+    assert_eq!(site_used(&pool).await.unwrap(), 0);
+}
