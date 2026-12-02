@@ -179,6 +179,29 @@ record are retained under `.superpowers/local-release-checks/`. A missing,
 skipped or empty required check fails validation. Use `just bump` to create the
 release, then `just push` when ready to publish.
 
+### Web commands
+
+Commands under `web/` run in a podman container. On Windows the container runs
+in the WSL distribution and user named by `wsl_distribution` and `wsl_user` in
+`sakka-local-ci.json` (see Local release checks); podman must run there, as root
+by default. On Linux it runs under local podman.
+
+Run `just web install` after a clone and after each change to
+`web/pnpm-lock.yaml`.
+
+- `just web install`: install `web/node_modules` from the lockfile
+- `just web add <package>` and `just web remove <package>`: change dependencies
+- `just web pnpm <arguments>`: run any other pnpm command
+- `just web lint-fix`: fix lint errors in `web/src`, then list the changed files
+- `just web grammar`: build the Typst parser
+- `just web vendor`: refresh the vendored highlight.js files
+- `just web volumes`: list the volumes and their sizes
+- `just web forget-windows`: delete the Windows `web/node_modules`
+
+`just dev` still runs Vite on Windows and needs its own install: run
+`pnpm install` in `web/`. `just web forget-windows` deletes that folder, so
+`just dev` needs it until the dev server also runs in the container.
+
 ### Repair an existing release image
 
 CI-only packaging fixes do not require a version bump. After checking and

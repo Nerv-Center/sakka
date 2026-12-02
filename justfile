@@ -51,6 +51,15 @@ kill target="all":
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
 
+# `just web install` (after a clone and after each change to web/pnpm-lock.yaml),
+# `just web add -D vitest`, `just web remove vitest`, `just web pnpm exec vitest --version`,
+# `just web lint-fix`, `just web grammar`, `just web vendor`, `just web volumes`,
+# `just web forget-windows`.
+
+# Run web commands (pnpm, lint fixes, generated files) in a podman container.
+web *args:
+    {{python}} scripts/_web.py {{args}}
+
 # `just check release` (default) runs the complete local Woodpecker release
 # checks before creating a tag. `just check clippy` runs clippy with each
 # feature set CI builds; it lints only code that compiles on this OS.

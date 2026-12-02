@@ -17,13 +17,16 @@ or podman is missing. It does not build the image or set up WSL.
 """
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
-from typing import Mapping
+from typing import Callable, Mapping
 
 from _wsl import linux_path, local_ci_config, wsl_prefix
 
@@ -245,28 +248,44 @@ def installed_lockfile_error(prefix: list[str], volume: str, lockfile: Path) -> 
     return None
 
 
-def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[str, str] | None = None,
-        platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int:
-    """Run `command` in web/ as `kind` and return its exit code."""
-    spec = KINDS[kind]
-    repo = repo.resolve()
-    passed = {key: env[key] for key in spec.env if key in (env or {})}
+@dataclass(frozen=True)
+class Setup:
+    mode: str
+    prefix: list[str]
+    checkout: str
+
+
+def prepare(repo: Path, platform: str, environ: Mapping[str, str]) -> Setup | str:
+    """Resolve how to reach podman for `repo`, or return the line saying what is missing."""
     mode = runner(platform, environ)
     if mode == 'direct':
-        return subprocess.run(command, cwd=repo / 'web', env={**environ, **passed}).returncode
-
+        return Setup(mode, [], '')
     config = None
     prefix: list[str] = []
     if mode == 'wsl':
         try:
             config = local_ci_config(repo)
         except RuntimeError as error:
-            return fail(str(error))
+            return str(error)
         prefix = wsl_prefix(config)
     error = setup_error(prefix, config)
     if error:
-        return fail(error)
-    checkout = linux_path(prefix, repo) if mode == 'wsl' else repo.as_posix()
+        return error
+    return Setup(mode, prefix, linux_path(prefix, repo) if mode == 'wsl' else repo.as_posix())
+
+
+def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[str, str] | None = None,
+        platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int:
+    """Run `command` in web/ as `kind` and return its exit code."""
+    spec = KINDS[kind]
+    repo = repo.resolve()
+    passed = {key: env[key] for key in spec.env if key in (env or {})}
+    setup = prepare(repo, platform, environ)
+    if isinstance(setup, str):
+        return fail(setup)
+    if setup.mode == 'direct':
+        return subprocess.run(command, cwd=repo / 'web', env={**environ, **passed}).returncode
+    mode, prefix, checkout = setup.mode, setup.prefix, setup.checkout
 
     if kind != 'install':
         error = image_error(prefix, spec.image)
@@ -305,3 +324,119 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         fail(error)
         return code or 1
     return code
+
+
+SIZE_UNITS = ('B', 'kB', 'MB', 'GB', 'TB')
+
+
+def format_size(size: int) -> str:
+    """Show `size` in decimal units, like podman does."""
+    value = float(size)
+    unit = 0
+    while value >= 1000 and unit < len(SIZE_UNITS) - 1:
+        value /= 1000
+        unit += 1
+    if unit == 0 or value >= 10:
+        return f'{round(value)} {SIZE_UNITS[unit]}'
+    return f'{value:.1f} {SIZE_UNITS[unit]}'
+
+
+def show_volumes(repo: Path = REPO_ROOT, platform: str = sys.platform,
+                 environ: Mapping[str, str] = os.environ) -> int:
+    """Print the name and size of this checkout's node_modules volume and the shared volumes."""
+    if runner(platform, environ) == 'direct':
+        return fail('CI runs web commands without podman, so there are no volumes.')
+    setup = prepare(repo.resolve(), platform, environ)
+    if isinstance(setup, str):
+        return fail(setup)
+    for name in volumes(setup.checkout).values():
+        inspect = subprocess.run([*setup.prefix, 'podman', 'volume', 'inspect', '--format', '{{.Mountpoint}}', name],
+                                 capture_output=True, text=True)
+        if inspect.returncode != 0:
+            print(f'{name}  not created')
+            continue
+        du = subprocess.run([*setup.prefix, 'du', '-sb', inspect.stdout.strip()], capture_output=True, **DECODE)
+        fields = du.stdout.split()
+        measured = du.returncode == 0 and fields and fields[0].isdigit()
+        print(f'{name}  {format_size(int(fields[0])) if measured else "size unavailable"}')
+    return 0
+
+
+def is_link(path: Path) -> bool:
+    """True when `path` is a symbolic link or a junction; raises FileNotFoundError when it is missing."""
+    info = os.lstat(path)
+    return stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
+def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
+                   ask: Callable[[str], str] = input) -> int:
+    """Delete the Windows web/node_modules after asking, and print the drive space freed."""
+    if platform != 'win32':
+        return fail('forget-windows is for Windows only.')
+    folder = repo.resolve() / NODE_MODULES
+    try:
+        linked = is_link(folder)
+    except FileNotFoundError:
+        print(f'{NODE_MODULES} does not exist.')
+        return 0
+    if linked:
+        return fail(f'{folder} is a symbolic link or junction. Remove the link yourself, then run again.')
+    if ask(f'Delete {folder}? [y/N] ').strip().lower() not in ('y', 'yes'):
+        return 0
+    before = shutil.disk_usage(folder.parent).free
+    try:
+        shutil.rmtree(folder)
+    except OSError as error:
+        return fail(f'Could not delete {folder}: {error}')
+    freed = shutil.disk_usage(folder.parent).free - before
+    print(f'Freed {format_size(max(freed, 0))} on {folder.drive or folder.anchor}')
+    return 0
+
+
+# The command each subcommand runs: (kind, pnpm arguments before the caller's own).
+COMMANDS: dict[str, tuple[str, list[str]]] = {
+    'install': ('install', ['pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true']),
+    'add': ('deps', ['pnpm', 'add']),
+    'remove': ('deps', ['pnpm', 'remove']),
+    'pnpm': ('check', ['pnpm']),
+    'lint-fix': ('lint-fix', ['pnpm', 'run', 'lint:fix']),
+    'grammar': ('grammar', ['pnpm', 'run', 'build:grammar']),
+    'vendor': ('vendor', ['pnpm', 'run', 'vendor:hljs']),
+}
+PASSTHROUGH = ('add', 'remove', 'pnpm')
+HELP = {
+    'install': 'install web/node_modules from web/pnpm-lock.yaml',
+    'add': 'add packages: pnpm add ...',
+    'remove': 'remove packages: pnpm remove ...',
+    'pnpm': 'run any pnpm command',
+    'lint-fix': 'fix lint errors in web/src and show the changes',
+    'grammar': 'build the Typst parser',
+    'vendor': 'refresh the vendored highlight.js files',
+    'volumes': 'show the volumes and their sizes',
+    'forget-windows': 'delete the Windows web/node_modules',
+}
+
+
+def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str = sys.platform,
+         environ: Mapping[str, str] = os.environ) -> int:
+    parser = argparse.ArgumentParser(prog='just web', description='Run web/ commands in a podman container.')
+    commands = parser.add_subparsers(dest='command', required=True, metavar='command')
+    for name, text in HELP.items():
+        commands.add_parser(name, help=text, description=text)
+    argv = sys.argv[1:] if argv is None else argv
+    # Everything after these subcommands goes to pnpm untouched, flags included.
+    own, rest = (argv[:1], argv[1:]) if argv[:1] and argv[0] in PASSTHROUGH else (argv, [])
+    args = parser.parse_args(own)
+    if args.command == 'volumes':
+        return show_volumes(repo, platform, environ)
+    if args.command == 'forget-windows':
+        return forget_windows(repo, platform)
+    kind, command = COMMANDS[args.command]
+    code = run(kind, [*command, *rest], repo=repo, platform=platform, environ=environ)
+    if args.command == 'lint-fix':
+        subprocess.run(['git', '-C', str(repo), 'diff', '--stat', '--', 'web/src'])
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())
