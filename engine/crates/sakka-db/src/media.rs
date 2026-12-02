@@ -5,6 +5,7 @@ use super::{Pool, q};
 use anyhow::Result;
 
 mod listing;
+pub mod upload_limits;
 pub mod uploads;
 pub mod versions;
 pub use listing::{list_filtered, list_in_space};

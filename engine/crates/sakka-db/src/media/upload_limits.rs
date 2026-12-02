@@ -1,0 +1,244 @@
+//! Per-account upload allowance overrides and usage queries.
+//!
+//! Allowances limit original uploads only. Variants have no rows in the media
+//! table, so usage sums count original uploads only.
+
+use crate::{Pool, q, sq};
+use anyhow::{Result, anyhow};
+use std::collections::HashMap;
+
+/// The smallest per-account byte allowance that can be stored.
+pub const MIN_ALLOWANCE_BYTES: u64 = 1_048_576;
+
+/// An account's upload allowance override.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Allowance {
+    /// No account-specific override exists.
+    Default,
+    /// The account has no upload limit.
+    Unlimited,
+    /// The account has a byte limit.
+    Bytes(u64),
+}
+
+/// The result of an authorized allowance change.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AllowanceUpdate {
+    Applied { previous: Allowance },
+    NotFound,
+    TooSmall,
+    CredentialRevoked,
+    AuthorityRevoked,
+}
+
+/// Read one account's allowance override.
+pub async fn allowance(pool: &Pool, user_id: i64) -> Result<Allowance> {
+    read_allowance(pool, user_id).await
+}
+
+/// Read allowance overrides for the requested accounts.
+pub async fn allowances_for(pool: &Pool, user_ids: &[i64]) -> Result<HashMap<i64, Allowance>> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders: Vec<String> = (1..=user_ids.len()).map(|i| format!("${i}")).collect();
+    let raw = format!(
+        "SELECT user_id, allowance_bytes FROM upload_allowances WHERE user_id IN ({})",
+        placeholders.join(", "),
+    );
+    let sql = q(&raw);
+    let mut query = sqlx::query_as::<_, (i64, Option<i64>)>(sqlx::AssertSqlSafe(sql));
+    for &user_id in user_ids {
+        query = query.bind(user_id);
+    }
+    let rows = query.fetch_all(pool).await?;
+    let mut result = HashMap::with_capacity(rows.len());
+    for (user_id, bytes) in rows {
+        result.insert(user_id, decode_stored_allowance(bytes)?);
+    }
+    Ok(result)
+}
+
+/// Sum original upload bytes for the requested accounts.
+pub async fn used_by(pool: &Pool, user_ids: &[i64]) -> Result<HashMap<i64, u64>> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders: Vec<String> = (1..=user_ids.len()).map(|i| format!("${i}")).collect();
+    let raw = format!(
+        "SELECT uploaded_by, CAST(COALESCE(SUM(size), 0) AS BIGINT)
+         FROM media
+         WHERE uploaded_by IN ({})
+         GROUP BY uploaded_by",
+        placeholders.join(", "),
+    );
+    let sql = q(&raw);
+    let mut query = sqlx::query_as::<_, (i64, i64)>(sqlx::AssertSqlSafe(sql));
+    for &user_id in user_ids {
+        query = query.bind(user_id);
+    }
+    let rows = query.fetch_all(pool).await?;
+    let mut result = HashMap::with_capacity(rows.len());
+    for (user_id, bytes) in rows {
+        result.insert(user_id, decode_bytes(bytes)?);
+    }
+    Ok(result)
+}
+
+/// Sum original upload bytes attributed to one account.
+pub async fn used_by_user(pool: &Pool, user_id: i64) -> Result<u64> {
+    let bytes = sqlx::query_scalar::<_, i64>(sq("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT)
+         FROM media WHERE uploaded_by=$1"))
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    decode_bytes(bytes)
+}
+
+/// Sum original upload bytes whose uploader is the global token.
+pub async fn used_by_global_token(pool: &Pool) -> Result<u64> {
+    let bytes = sqlx::query_scalar::<_, i64>(sq("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT)
+         FROM media WHERE uploaded_by IS NULL"))
+    .fetch_one(pool)
+    .await?;
+    decode_bytes(bytes)
+}
+
+/// Sum all original upload bytes on the site.
+pub async fn site_used(pool: &Pool) -> Result<u64> {
+    let bytes = sqlx::query_scalar::<_, i64>(sq(
+        "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media",
+    ))
+    .fetch_one(pool)
+    .await?;
+    decode_bytes(bytes)
+}
+
+/// Set an account allowance after rechecking the acting administrator in the
+/// same write transaction as the override and its audit row.
+pub async fn set_allowance_authorized(
+    pool: &Pool,
+    user_id: i64,
+    allowance: Allowance,
+    actor: crate::grant_authority::GrantActor<'_>,
+) -> Result<AllowanceUpdate> {
+    let actor_user_id = match actor {
+        crate::grant_authority::GrantActor::GlobalToken => None,
+        crate::grant_authority::GrantActor::Personal { user_id, .. } => Some(user_id),
+    };
+    let mut tx = crate::begin_write(pool).await?;
+    match crate::grant_authority::current(&mut tx, actor, None).await? {
+        crate::grant_authority::GrantStatus::CredentialRevoked => {
+            return Ok(AllowanceUpdate::CredentialRevoked);
+        }
+        crate::grant_authority::GrantStatus::AuthorityRevoked => {
+            return Ok(AllowanceUpdate::AuthorityRevoked);
+        }
+        crate::grant_authority::GrantStatus::Current => {}
+    }
+    if !crate::grant_authority::lock_user(&mut tx, user_id).await? {
+        return Ok(AllowanceUpdate::NotFound);
+    }
+    if matches!(allowance, Allowance::Bytes(bytes) if bytes < MIN_ALLOWANCE_BYTES) {
+        return Ok(AllowanceUpdate::TooSmall);
+    }
+
+    let previous = read_allowance(&mut **tx, user_id).await?;
+    match allowance {
+        Allowance::Default => {
+            sqlx::query(sq("DELETE FROM upload_allowances WHERE user_id=$1"))
+                .bind(user_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        Allowance::Unlimited => {
+            sqlx::query(sq(
+                "INSERT INTO upload_allowances (user_id, allowance_bytes)
+                 VALUES ($1, $2)
+                 ON CONFLICT (user_id) DO UPDATE
+                 SET allowance_bytes = excluded.allowance_bytes",
+            ))
+            .bind(user_id)
+            .bind(Option::<i64>::None)
+            .execute(&mut **tx)
+            .await?;
+        }
+        Allowance::Bytes(bytes) => {
+            let bytes = i64::try_from(bytes)
+                .map_err(|_| anyhow!("upload allowance exceeds the database integer range"))?;
+            sqlx::query(sq(
+                "INSERT INTO upload_allowances (user_id, allowance_bytes)
+                 VALUES ($1, $2)
+                 ON CONFLICT (user_id) DO UPDATE
+                 SET allowance_bytes = excluded.allowance_bytes",
+            ))
+            .bind(user_id)
+            .bind(bytes)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    let resource_id = user_id.to_string();
+    let detail = format!(
+        "upload allowance changed from {} to {}",
+        allowance_value(previous),
+        allowance_value(allowance),
+    );
+    crate::audit::log_in(
+        &mut tx,
+        actor_user_id,
+        crate::audit::actions::UPLOAD_ALLOWANCE_CHANGE,
+        Some("user"),
+        Some(&resource_id),
+        Some(&detail),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(AllowanceUpdate::Applied { previous })
+}
+
+async fn read_allowance(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    user_id: i64,
+) -> Result<Allowance> {
+    let row = sqlx::query_as::<_, (Option<i64>,)>(sq(
+        "SELECT allowance_bytes FROM upload_allowances WHERE user_id=$1",
+    ))
+    .bind(user_id)
+    .fetch_optional(executor)
+    .await?;
+    match row {
+        None => Ok(Allowance::Default),
+        Some((bytes,)) => decode_stored_allowance(bytes),
+    }
+}
+
+fn decode_stored_allowance(bytes: Option<i64>) -> Result<Allowance> {
+    match bytes {
+        None => Ok(Allowance::Unlimited),
+        Some(bytes) => Ok(Allowance::from_storage(bytes)?),
+    }
+}
+
+fn decode_bytes(bytes: i64) -> Result<u64> {
+    u64::try_from(bytes)
+        .map_err(|error| anyhow!("database returned a negative upload byte sum: {error}"))
+}
+
+fn allowance_value(allowance: Allowance) -> String {
+    match allowance {
+        Allowance::Default => "default".to_owned(),
+        Allowance::Unlimited => "none".to_owned(),
+        Allowance::Bytes(bytes) => bytes.to_string(),
+    }
+}
+
+impl Allowance {
+    fn from_storage(bytes: i64) -> Result<Self> {
+        Ok(Self::Bytes(decode_bytes(bytes)?))
+    }
+}
+
+#[cfg(test)]
+mod tests;
