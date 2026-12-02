@@ -353,3 +353,47 @@ async fn admission_refuses_a_source_whose_revision_moved() {
     );
     assert_eq!(jobs(&pool).await, 0);
 }
+
+/// A revoked credential is refused as revoked even when the revocation also
+/// changed the source row the caller checked; a current credential is
+/// refused with an error for the same change.
+#[tokio::test]
+async fn source_is_checked_after_the_credential() {
+    let pool = test_database().await;
+    space(&pool, "news", "private").await;
+    let author = user(&pool, "author", false).await;
+    grant(&pool, author, "news", "author").await;
+    media(&pool, "news/photo.png", Some(author), true).await;
+    let checked = crate::media::find(&pool, "news/photo.png")
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE media SET uploaded_by = NULL WHERE filename = $1",
+    ))
+    .bind("news/photo.png")
+    .execute(&pool)
+    .await
+    .unwrap();
+    let presented = session(&pool, author).await;
+    for (credential, revoked) in [("not-a-presented-credential", true), (&*presented, false)] {
+        let outcome = admit(
+            &pool,
+            Admission {
+                expected_source: Some(&checked),
+                ..avif(
+                    JobAuthority::Uploader(author),
+                    Some(credential),
+                    "news/photo.png",
+                )
+            },
+        )
+        .await;
+        if revoked {
+            assert_eq!(outcome.unwrap(), Admit::Revoked(Revocation::Credential));
+        } else {
+            assert!(outcome.is_err(), "admitted a changed source: {outcome:?}");
+        }
+    }
+    assert_eq!(jobs(&pool).await, 0);
+}

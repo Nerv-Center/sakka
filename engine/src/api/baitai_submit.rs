@@ -247,6 +247,7 @@ pub(crate) async fn submit(
             quality: request.quality,
             params_json: request.params_json,
             expected_version: expected_version.as_deref(),
+            expected_source: Some(media_row),
             retry_of: request.retry_of,
             route,
         },
@@ -403,40 +404,9 @@ async fn prepare_source(
     if derive_outputs(kind, media_filename, params_json).is_empty() {
         anyhow::bail!("invalid encoding output specification");
     }
-    current_source_version(state, media_row).await
-}
-
-/// The source's current revision, `None` when it has none yet, after
-/// checking that the media row still is `media_row` and its storage outcome
-/// is verified. Nothing is written: admission stamps an unversioned source
-/// once the credential holds, and refuses the job when the revision moved.
-pub(crate) async fn current_source_version(
-    state: &AppState,
-    media_row: &sakka_db::media::MediaRow,
-) -> anyhow::Result<Option<String>> {
-    let media_filename = media_row.filename.as_str();
-    let source_version = sakka_db::media::versions::get(&state.pool, media_filename).await?;
-    let current = sakka_db::media::find(&state.pool, media_filename)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("media is no longer indexed"))?;
-    anyhow::ensure!(
-        current.backend == media_row.backend
-            && current.sha256 == media_row.sha256
-            && current.uploaded_by == media_row.uploaded_by
-            && current.uploaded_at == media_row.uploaded_at
-            && current.is_private == media_row.is_private,
-        "media changed before job submission"
-    );
-    anyhow::ensure!(
-        !sakka_db::media::uploads::read_blocked(&state.pool, media_filename).await?,
-        "media storage outcome is not verified"
-    );
-    anyhow::ensure!(
-        sakka_db::media::versions::get(&state.pool, media_filename).await? == source_version,
-        "media changed before job submission"
-    );
-
-    Ok(source_version)
+    // The row and its storage outcome are checked again inside admission,
+    // after the credential holds.
+    sakka_db::media::versions::get(&state.pool, media_filename).await
 }
 
 #[cfg(test)]

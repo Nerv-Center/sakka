@@ -173,6 +173,7 @@ pub(crate) async fn seed_hub_record(
             quality,
             params_json,
             expected_version: None,
+            expected_source: None,
             retry_of: None,
             route: JobRoute::Hub,
         },

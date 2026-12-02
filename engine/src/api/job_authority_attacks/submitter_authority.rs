@@ -156,6 +156,7 @@ async fn upload_job_quota_holds_under_concurrent_uploads() {
                 quality: 80,
                 params_json: None,
                 expected_version: None,
+                expected_source: None,
                 retry_of: None,
                 route: sakka_db::baitai_jobs::JobRoute::Local,
             },

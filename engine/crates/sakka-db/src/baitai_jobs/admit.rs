@@ -37,6 +37,10 @@ pub struct Admission<'a> {
     /// longer this one. `None` when the source had no revision yet; it is
     /// stamped in the admitting transaction.
     pub expected_version: Option<&'a str>,
+    /// The media row the caller checked the job against. The admission is
+    /// refused with an error when the source is no longer this row or its
+    /// storage outcome is not verified. `None` skips the check.
+    pub expected_source: Option<&'a crate::media::MediaRow>,
     /// Requeue this terminally failed job instead of inserting a new one. The
     /// job is attributed to the admission's authority from then on.
     pub retry_of: Option<i64>,
@@ -92,6 +96,12 @@ pub async fn admit(pool: &Pool, admission: Admission<'_>) -> Result<Admit> {
     if let Some(revoked) = hold_credential(&mut tx, &admission).await? {
         return Ok(Admit::Revoked(revoked));
     }
+    // The source is checked only once the credential holds: revoking a
+    // credential can also change the source row (an account delete clears its
+    // uploader), and such a request is refused as revoked.
+    if let Some(expected) = admission.expected_source {
+        check_source_in(&mut tx, expected).await?;
+    }
     // Stamped only once the credential holds, so a refused admission leaves
     // no revision row behind.
     let version = crate::media::versions::ensure_in(&mut tx, admission.media_filename).await?;
@@ -133,6 +143,30 @@ pub async fn admit(pool: &Pool, admission: Admission<'_>) -> Result<Admit> {
         prune_terminal_for_creator(pool, user, key).await?;
     }
     Ok(Admit::Admitted(id))
+}
+
+/// Fail unless the source still is `expected` and its storage outcome is
+/// verified.
+async fn check_source_in(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    expected: &crate::media::MediaRow,
+) -> Result<()> {
+    let current = crate::media::find(&mut **tx, &expected.filename)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("media is no longer indexed"))?;
+    anyhow::ensure!(
+        current.backend == expected.backend
+            && current.sha256 == expected.sha256
+            && current.uploaded_by == expected.uploaded_by
+            && current.uploaded_at == expected.uploaded_at
+            && current.is_private == expected.is_private,
+        "media changed before job submission"
+    );
+    anyhow::ensure!(
+        !crate::media::uploads::read_blocked(&mut **tx, &expected.filename).await?,
+        "media storage outcome is not verified"
+    );
+    Ok(())
 }
 
 /// Lock and recheck the presented credential. `None` means it holds.

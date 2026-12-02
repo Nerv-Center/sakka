@@ -657,16 +657,13 @@ refuses! {
     git_remote_update_refuses_after_revocation => git_remote_update,
     git_remote_delete_refuses_after_revocation => git_remote_delete,
     git_remote_sync_refuses_after_revocation => git_remote_sync,
-    #[ignore = "OTHER: after account delete at k=1 to 3 the request answers 500 with no change"]
     baitai_job_retry_refuses_after_revocation => baitai_job_retry,
     baitai_job_cancel_refuses_after_revocation => baitai_job_cancel,
-    #[ignore = "OTHER: after account delete at k=1 to 3 the request answers 500 with no change"]
     baitai_render_refuses_after_revocation => baitai_render,
     encoding_preset_create_refuses_after_revocation => encoding_preset_create,
     encoding_preset_update_refuses_after_revocation => encoding_preset_update,
     encoding_preset_delete_refuses_after_revocation => encoding_preset_delete,
     encoding_default_set_refuses_after_revocation => encoding_default_set,
-    #[ignore = "OTHER: after account delete at k=1 to 3 the file is reported as not queued with no change"]
     encoding_submit_refuses_after_revocation => encoding_submit,
     media_bulk_delete_refuses_after_revocation => media_bulk_delete,
     media_bulk_move_refuses_after_revocation => media_bulk_move,
@@ -686,4 +683,64 @@ refuses! {
 writes_nothing! {
     media_download_zip_makes_no_lasting_write => media_download_zip,
     canary_verify_makes_no_lasting_write => canary_verify,
+}
+
+/// A retry paused after its read checks, whose administrator's account is
+/// then deleted, is refused as revoked and leaves the job failed. Deleting
+/// the account also clears the source's uploader, so a source check that
+/// runs before the credential check reports a changed source instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn baitai_job_retry_after_account_delete_answers_revoked() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let world = World::build().await;
+    setup_failed_render_job(&world).await;
+    let job: i64 = world.get("job").parse().expect("job id");
+    let admin = world.account(Actor::Admin).clone();
+    let revoker = world.account(Actor::Revoker).clone();
+
+    let (_armed, pause) = super::check_points::pause_at(Actor::Admin.username(), 3);
+    let app = world.app.clone();
+    let (name, value) = admin.credential_header(super::world::Credential::Session);
+    let held = tokio::spawn(async move {
+        app.oneshot(
+            Request::post(format!("/admin/baitai/jobs/{job}/retry"))
+                .header(name, value)
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("router")
+        .status()
+    });
+    let (_, label) = pause.started.await.expect("retry reached its check point");
+    assert_eq!(label, "access::require_media_source_read");
+
+    let deleted = world
+        .app
+        .clone()
+        .oneshot(
+            Request::delete(format!("/admin/users/{}", admin.id))
+                .header(
+                    axum::http::header::COOKIE,
+                    format!("sakka_session={}", revoker.session),
+                )
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("router")
+        .status();
+    assert!(deleted.is_success(), "account delete answered {deleted}");
+
+    pause.resume.send(()).expect("resume the retry");
+    let status = held.await.expect("retry task");
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let record = sakka_db::baitai_jobs::get(&world.state.pool, job)
+        .await
+        .expect("job lookup")
+        .expect("job row");
+    assert_eq!(record.status, "failed");
 }
