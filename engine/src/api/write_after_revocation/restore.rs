@@ -243,7 +243,9 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
 
     let mut worlds = Worlds::new();
     let plain = World::build().await;
+    wait_for_builds(&plain).await;
     let plain_snapshot = Snapshot::complete(&plain.state).await;
+    let plain_times = modified_times(plain.directory());
     let plain_id = worlds.capture(plain).await;
     let changed = World::build().await;
     write_everywhere(&changed).await;
@@ -255,6 +257,16 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     );
 
     let first = worlds.restore(plain_id).await;
+    let restored_times = modified_times(first.directory());
+    let moved: Vec<_> = plain_times
+        .iter()
+        .filter(|(path, time)| restored_times.get(*path) != Some(*time))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        moved.is_empty(),
+        "restored files with another modification time: {moved:?}"
+    );
     let restored = Snapshot::complete(&first.state).await;
     assert!(
         restored == plain_snapshot,
@@ -308,6 +320,32 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     );
     drop((first, second, third));
     worlds.release().await;
+}
+
+/// Modification time of every file under `root`, by path relative to it.
+fn modified_times(
+    root: &std::path::Path,
+) -> std::collections::BTreeMap<std::path::PathBuf, std::time::SystemTime> {
+    let mut times = std::collections::BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("read directory") {
+            let entry = entry.expect("directory entry");
+            if entry.file_type().expect("entry type").is_dir() {
+                pending.push(entry.path());
+            } else {
+                let modified = entry
+                    .metadata()
+                    .expect("file metadata")
+                    .modified()
+                    .expect("modification time");
+                let path = entry.path();
+                let relative = path.strip_prefix(root).expect("a path under the root");
+                times.insert(relative.to_path_buf(), modified);
+            }
+        }
+    }
+    times
 }
 
 /// Add and remove rows in both databases, move a sequence, and change and
