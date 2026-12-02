@@ -660,13 +660,13 @@ refuses! {
     #[ignore = "OTHER: after account delete at k=1 to 3 the request answers 500 with no change"]
     baitai_job_retry_refuses_after_revocation => baitai_job_retry,
     baitai_job_cancel_refuses_after_revocation => baitai_job_cancel,
-    #[ignore = "LANDED: the render job and its media rows are created after every revocation kind"]
+    #[ignore = "OTHER: after account delete at k=1 to 3 the request answers 500 with no change"]
     baitai_render_refuses_after_revocation => baitai_render,
     encoding_preset_create_refuses_after_revocation => encoding_preset_create,
     encoding_preset_update_refuses_after_revocation => encoding_preset_update,
     encoding_preset_delete_refuses_after_revocation => encoding_preset_delete,
     encoding_default_set_refuses_after_revocation => encoding_default_set,
-    #[ignore = "LANDED: baitai_jobs and media_versions rows are created after every revocation kind"]
+    #[ignore = "OTHER: after account delete at k=1 to 3 the file is reported as not queued with no change"]
     encoding_submit_refuses_after_revocation => encoding_submit,
     media_bulk_delete_refuses_after_revocation => media_bulk_delete,
     media_bulk_move_refuses_after_revocation => media_bulk_move,

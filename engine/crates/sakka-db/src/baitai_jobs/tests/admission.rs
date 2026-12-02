@@ -266,3 +266,90 @@ async fn unknown_or_inconsistent_authority_parses_to_a_refusal() {
         assert_eq!(row.authority(), None, "{authority} {created_by:?}");
     }
 }
+
+/// An unversioned source is stamped by the admission that queues its job,
+/// and only once the credential holds: a refused admission leaves no
+/// revision row behind.
+#[tokio::test]
+async fn unversioned_source_is_stamped_only_by_an_admitted_job() {
+    let pool = test_database().await;
+    space(&pool, "news", "private").await;
+    let author = user(&pool, "author", false).await;
+    grant(&pool, author, "news", "author").await;
+    media(&pool, "news/photo.png", Some(author), true).await;
+    sqlx::query(crate::sq("DELETE FROM media_versions WHERE filename = $1"))
+        .bind("news/photo.png")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let refused = admit(
+        &pool,
+        avif(
+            JobAuthority::Uploader(author),
+            Some("not-a-presented-credential"),
+            "news/photo.png",
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused, Admit::Revoked(Revocation::Credential));
+    assert_eq!(
+        crate::media::versions::get(&pool, "news/photo.png")
+            .await
+            .unwrap(),
+        None
+    );
+
+    let presented = session(&pool, author).await;
+    let Admit::Admitted(id) = admit(
+        &pool,
+        avif(
+            JobAuthority::Uploader(author),
+            Some(&presented),
+            "news/photo.png",
+        ),
+    )
+    .await
+    .unwrap() else {
+        panic!("the author's job was not admitted");
+    };
+    let stamped = crate::media::versions::get(&pool, "news/photo.png")
+        .await
+        .unwrap();
+    assert!(stamped.is_some());
+    assert_eq!(
+        get(&pool, id).await.unwrap().unwrap().source_version,
+        stamped
+    );
+}
+
+/// A job checked against one source revision is not queued once the source
+/// has another.
+#[tokio::test]
+async fn admission_refuses_a_source_whose_revision_moved() {
+    let pool = test_database().await;
+    space(&pool, "news", "private").await;
+    let author = user(&pool, "author", false).await;
+    grant(&pool, author, "news", "author").await;
+    media(&pool, "news/photo.png", Some(author), true).await;
+    let presented = session(&pool, author).await;
+
+    let outcome = admit(
+        &pool,
+        Admission {
+            expected_version: Some("an-earlier-revision"),
+            ..avif(
+                JobAuthority::Uploader(author),
+                Some(&presented),
+                "news/photo.png",
+            )
+        },
+    )
+    .await;
+    assert!(
+        outcome.is_err(),
+        "admitted against a moved revision: {outcome:?}"
+    );
+    assert_eq!(jobs(&pool).await, 0);
+}

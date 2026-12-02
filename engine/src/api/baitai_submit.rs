@@ -221,7 +221,8 @@ pub(crate) async fn submit(
     media_row: &sakka_db::media::MediaRow,
     request: JobRequest<'_>,
 ) -> anyhow::Result<Admit> {
-    prepare_source(state, media_row, request.kind, request.params_json).await?;
+    let expected_version =
+        prepare_source(state, media_row, request.kind, request.params_json).await?;
     // Opt-in cutover: with a remote hub configured, the job runs there.
     // Unset (the default): the in-tree queue.
     #[cfg(feature = "serve")]
@@ -245,6 +246,7 @@ pub(crate) async fn submit(
             kind: request.kind.as_str(),
             quality: request.quality,
             params_json: request.params_json,
+            expected_version: expected_version.as_deref(),
             retry_of: request.retry_of,
             route,
         },
@@ -389,7 +391,7 @@ async fn prepare_source(
     media_row: &sakka_db::media::MediaRow,
     kind: JobKind,
     params_json: Option<&str>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Option<String>> {
     let media_filename = media_row.filename.as_str();
 
     // Refuse paths that could escape the backend even if a caller forgot to
@@ -404,12 +406,16 @@ async fn prepare_source(
     current_source_version(state, media_row).await
 }
 
+/// The source's current revision, `None` when it has none yet, after
+/// checking that the media row still is `media_row` and its storage outcome
+/// is verified. Nothing is written: admission stamps an unversioned source
+/// once the credential holds, and refuses the job when the revision moved.
 pub(crate) async fn current_source_version(
     state: &AppState,
     media_row: &sakka_db::media::MediaRow,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Option<String>> {
     let media_filename = media_row.filename.as_str();
-    let source_version = sakka_db::media::versions::ensure(&state.pool, media_filename).await?;
+    let source_version = sakka_db::media::versions::get(&state.pool, media_filename).await?;
     let current = sakka_db::media::find(&state.pool, media_filename)
         .await?
         .ok_or_else(|| anyhow::anyhow!("media is no longer indexed"))?;
@@ -426,10 +432,7 @@ pub(crate) async fn current_source_version(
         "media storage outcome is not verified"
     );
     anyhow::ensure!(
-        sakka_db::media::versions::get(&state.pool, media_filename)
-            .await?
-            .as_deref()
-            == Some(source_version.as_str()),
+        sakka_db::media::versions::get(&state.pool, media_filename).await? == source_version,
         "media changed before job submission"
     );
 

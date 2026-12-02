@@ -3,8 +3,10 @@
 //! [`admit`] checks, in one write transaction, that the presented credential
 //! is still current, that the new row's creator holds the authority it claims
 //! (`CREATOR` from [`super::fence`], which includes reach to the source), and
-//! that the creator is under its in-flight limit. A concurrent revocation
-//! either commits first and refuses the job, or waits for it.
+//! that the creator is under its in-flight limit. The source's revision is
+//! stamped in the same transaction, after the credential check, so a refused
+//! job writes nothing. A concurrent revocation either commits first and
+//! refuses the job, or waits for it.
 
 use anyhow::Result;
 
@@ -30,6 +32,11 @@ pub struct Admission<'a> {
     pub kind: &'a str,
     pub quality: i64,
     pub params_json: Option<&'a str>,
+    /// The source revision the caller checked the media row against. The
+    /// admission is refused with an error when the source's revision is no
+    /// longer this one. `None` when the source had no revision yet; it is
+    /// stamped in the admitting transaction.
+    pub expected_version: Option<&'a str>,
     /// Requeue this terminally failed job instead of inserting a new one. The
     /// job is attributed to the admission's authority from then on.
     pub retry_of: Option<i64>,
@@ -84,6 +91,12 @@ pub async fn admit(pool: &Pool, admission: Admission<'_>) -> Result<Admit> {
     let mut tx = crate::begin_write(pool).await?;
     if let Some(revoked) = hold_credential(&mut tx, &admission).await? {
         return Ok(Admit::Revoked(revoked));
+    }
+    // Stamped only once the credential holds, so a refused admission leaves
+    // no revision row behind.
+    let version = crate::media::versions::ensure_in(&mut tx, admission.media_filename).await?;
+    if let Some(expected) = admission.expected_version {
+        anyhow::ensure!(version == expected, "media changed before job submission");
     }
     let id = match admission.retry_of {
         Some(id) => {
