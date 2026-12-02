@@ -16,8 +16,19 @@
 //! it captured. While a world is restored or a later preparation's world is
 //! built and captured, the previous run's pools are still open, so on
 //! PostgreSQL a fixture holds up to two worlds' main and firewall pools plus
-//! the base schema's pool: about three worlds' pools, at most 4 connections
-//! each, 20 in all.
+//! the base schema's pool, at most 4 connections each, and the fixture's own
+//! pools on the first world's databases. Those also allow 4 but keep their
+//! one open connection, because a fixture restores and snapshots one world
+//! at a time: at most 22 in use.
+//!
+//! On PostgreSQL, restores load and restored worlds' snapshots read through
+//! the fixture's own pools, which stay open from the first capture to
+//! release. Every new connection starts a server process that fills its
+//! catalog caches and plans each statement anew, and a run's own pools are
+//! new each run. The fixture's pools are never handed to a run's `AppState`,
+//! so closing a run's pools still stops what that run left behind. They
+//! reach whichever world was restored last, so a restored world's snapshots
+//! show that world only until the next restore.
 //!
 //! In-memory effects of the setup requests are not carried over. The session
 //! cache, the only in-memory record of who is signed in, is written after
@@ -88,6 +99,11 @@ pub(super) struct Worlds {
     target: Option<Pools>,
     /// Pools of the world handed out last, closed before the next restore.
     previous: tokio::sync::Mutex<Option<Pools>>,
+    /// On PostgreSQL, pools on the first captured world's databases, open
+    /// from the first capture to release, that restores load and snapshots
+    /// read through. None on SQLite, where a restore makes new in-memory
+    /// databases only the run's own pools reach.
+    fixture_pools: Option<Pools>,
     /// Table lists the snapshots of every restored world share.
     tables: TableLists,
 }
@@ -113,6 +129,7 @@ impl Worlds {
             captured: Vec::new(),
             target: None,
             previous: tokio::sync::Mutex::new(None),
+            fixture_pools: None,
             tables: TableLists::default(),
         }
     }
@@ -141,6 +158,7 @@ impl Worlds {
             // Restores write into these databases; their pools stay open
             // until the first restore opens new ones.
             *self.previous.get_mut() = Some(pools);
+            self.fixture_pools = backend::fixture_pools(target).await;
         } else {
             close(pools).await;
         }
@@ -169,7 +187,8 @@ impl Worlds {
         if let Some(old) = previous.take() {
             close(old).await;
         }
-        captured.databases.load(&pools).await;
+        let through = self.fixture_pools.as_ref().unwrap_or(&pools);
+        captured.databases.load(through).await;
         let directory = TempDir::new().expect("project directory");
         copy_tree(captured.files.path(), directory.path());
         let state = crate::api::rbac_http_test::state_over(
@@ -178,7 +197,7 @@ impl Worlds {
             pools.firewall.clone(),
             captured.api_token_hash.clone(),
         );
-        let snapshot_source = self.tables.source(&pools);
+        let snapshot_source = self.tables.source(through);
         *previous = Some(pools);
         World::restored(
             directory,
@@ -198,10 +217,13 @@ impl Worlds {
     /// Fails, after removing everything, when the restored worlds' tables
     /// are no longer the ones their snapshots listed.
     pub(super) async fn release(mut self) {
-        let mut changed = Vec::new();
-        if let Some(old) = self.previous.get_mut().take() {
-            changed = self.tables.changed(&old).await;
-            close(old).await;
+        let last = self.previous.get_mut().take();
+        let changed = match self.fixture_pools.as_ref().or(last.as_ref()) {
+            Some(pools) => self.tables.changed(pools).await,
+            None => Vec::new(),
+        };
+        for pools in [last, self.fixture_pools.take()].into_iter().flatten() {
+            close(pools).await;
         }
         self.store.release().await;
         assert!(

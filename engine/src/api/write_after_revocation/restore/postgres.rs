@@ -203,6 +203,12 @@ pub(super) async fn open(target: &Pools) -> Pools {
     }
 }
 
+/// The fixture's own pools on `target`'s schemas, which restores load and
+/// snapshots read through.
+pub(super) async fn fixture_pools(target: &Pools) -> Option<Pools> {
+    Some(open(target).await)
+}
+
 /// Tables in schema `$1` that the restore script cannot bring back as a
 /// built world has them, one line each.
 const UNRESTORABLE_TABLES: &str = "
