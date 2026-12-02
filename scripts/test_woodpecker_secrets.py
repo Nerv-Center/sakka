@@ -83,7 +83,7 @@ class SecretUsesTests(unittest.TestCase):
 
     def test_the_repository_workflow_uses_its_publication_secrets_on_tags(self):
         import yaml
-        workflow = yaml.safe_load((ROOT / '.woodpecker.yml').read_text(encoding='utf-8'))
+        workflow = yaml.safe_load((ROOT / '.woodpecker/main.yml').read_text(encoding='utf-8'))
         uses = {(use.secret, use.step) for use in secret_uses(workflow, 'tag')}
         self.assertIn(('codeberg_package_token', 'publish-prebuilt'), uses)
         self.assertIn(('minisign_key', 'sign'), uses)

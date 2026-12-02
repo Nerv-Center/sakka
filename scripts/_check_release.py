@@ -21,7 +21,7 @@ import tempfile
 import time
 import tomllib
 
-from _ci_pipeline import CHECKS, local_pipeline, verify_results
+from _ci_pipeline import CHECKS, WORKFLOW_PATHS, local_pipeline, verify_results, workflow_files, workflow_name
 from _ci_snapshot import git, snapshot, stage_snapshot
 
 GIB = 1024**3
@@ -82,6 +82,16 @@ def run_pipeline(command: list[str], cwd: Path, log: Path, timeout: float, env=N
             return process.returncode if process.returncode >= 0 else 128 - process.returncode
         finally:
             stop_process(process)
+
+
+def tree_workflows(repo: Path, tree: str) -> dict[str, dict]:
+    """The workflows Woodpecker would read from a source tree, by workflow name."""
+    import yaml
+    listing = git(repo, 'ls-tree', '-z', '--full-tree', tree, '--', *WORKFLOW_PATHS).decode()
+    paths = workflow_files(listing)
+    if not paths:
+        raise RuntimeError('The candidate has no Woodpecker workflow')
+    return {workflow_name(path): yaml.safe_load(git(repo, 'show', f'{tree}:{path}')) for path in paths}
 
 
 def check_candidate(repo: Path, tree: str, archive: Path) -> None:
@@ -195,11 +205,11 @@ def run(repo: Path, config: dict) -> int:
         code = 1
         try:
             tree = snapshot(repo, archive)
-            workflow = yaml.safe_load(git(repo, 'show', tree + ':.woodpecker.yml'))
+            workflows = tree_workflows(repo, tree)
             version = tomllib.loads(git(repo, 'show', tree + ':Cargo.toml').decode())['workspace']['package']['version']
-            record.update(tree=tree, version=version)
+            record.update(tree=tree, version=version, workflows=sorted(workflows))
             pipeline = evidence / 'checks.yml'
-            pipeline.write_text(yaml.safe_dump(local_pipeline(workflow), sort_keys=False))
+            pipeline.write_text(yaml.safe_dump(local_pipeline(workflows), sort_keys=False))
             # Refuse unrelated work before touching the known generated config.
             if git(source, 'remote').strip() or git(source, 'status', '--porcelain', '--untracked-files=no').strip():
                 raise RuntimeError('Local CI source has remotes or tracked edits')
