@@ -208,7 +208,7 @@ def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
     result = subprocess.run([*prefix, 'sh', '-c', LEFT_LINKS_SCRIPT, 'sh', *outputs], capture_output=True, **DECODE)
     if result.returncode != 0:
         return check_failed(root, 'symbolic links or named pipes', result)
-    links =[link[len(root) + 1:] if link.startswith(root + '/') else link
+    links = [link[len(root) + 1:] if link.startswith(root + '/') else link
              for link in result.stdout.split('\0') if link]
     if not links:
         return None
