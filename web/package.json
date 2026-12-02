@@ -47,7 +47,6 @@
     "@tiptap/vue-3": "3.32.0",
     "codemirror": "^6.0.2",
     "codemirror-languageserver": "^1.18.1",
-    "events": "^3.3.0",
     "marked": "^16.4.2",
     "sakka-cards": "file:../cards",
     "sakka-effects": "file:../effects",

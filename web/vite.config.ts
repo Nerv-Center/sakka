@@ -88,8 +88,6 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      // Browser polyfill for Node's EventEmitter, required by codemirror-languageserver
-      events: 'events',
       'sakka-editor-syntax-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/editor-syntax/sakka_editor_syntax.js', import.meta.url))
         : parserAssets(fileURLToPath(new URL('..', import.meta.url))),
       'sakka-post-file-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/post-file/sakka_post_file.js', import.meta.url))
