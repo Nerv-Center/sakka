@@ -11,6 +11,33 @@ CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format',
           'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-prebuilt', 'publish-image'}
 REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
+# The workflow files Woodpecker looks for when the repository's config path
+# setting is empty, as it is for sakka, in the order it reads them. The
+# trailing slash marks the folder.
+WORKFLOW_PATHS = ('.woodpecker/', '.woodpecker.yaml', '.woodpecker.yml')
+
+
+def workflow_files(listing: str) -> list[str]:
+    """The workflow files Woodpecker reads from a commit, sorted by path.
+
+    `listing` is the output of `git ls-tree -z --full-tree COMMIT --` with
+    WORKFLOW_PATHS, which lists what is directly in the folder. Woodpecker
+    reads every .yml and .yaml file directly in .woodpecker/, and when there
+    is none, the first of the other two paths that is a file.
+    """
+    folder, files = [], set()
+    for entry in filter(None, listing.split('\0')):
+        info, path = entry.split('\t', 1)
+        if info.split()[1] != 'blob':
+            continue
+        if path.startswith('.woodpecker/'):
+            if path.endswith(('.yml', '.yaml')):
+                folder.append(path)
+        else:
+            files.add(path)
+    if folder:
+        return sorted(folder)
+    return [path for path in WORKFLOW_PATHS[1:] if path in files][:1]
 
 
 def assembly_step(publisher: dict) -> dict:
