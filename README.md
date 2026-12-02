@@ -151,8 +151,9 @@ non-root user, executable hashes, offline Tinymist and media encoders. The
 temporary image tag and archive are removed after verification.
 
 The runner requires Python 3.11+, `scripts/requirements-ci.txt`, Woodpecker CLI
-3.19 and an existing Linux Podman installation. Configure the checkout's Git
-directory (`git rev-parse --git-dir`) with `sakka-local-ci.json`:
+3.19 and an existing Linux Podman installation. Configure the clone's common Git
+directory (`git rev-parse --git-common-dir`; all worktrees of a clone share it)
+with `sakka-local-ci.json`:
 
 ```json
 {

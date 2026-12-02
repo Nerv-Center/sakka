@@ -1,6 +1,5 @@
 """Exercise real Woodpecker event routing without running publishing plugins."""
 from copy import deepcopy
-import json
 from pathlib import Path
 import shlex
 import shutil
@@ -11,6 +10,7 @@ import unittest
 import yaml
 
 from _ci_snapshot import git
+from _wsl import local_ci_config
 from test_ci_snapshot import repository
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,10 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(sys.platform == 'linux', 'Requires the configured Linux Woodpecker CLI')
 class RoutingTests(unittest.TestCase):
     def test_tag_push_and_guarded_manual_routes(self):
-        config = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-path', 'sakka-local-ci.json').decode().strip())
         cli = shutil.which('woodpecker-cli')
-        if not cli and config.is_file():
-            cli = json.loads(config.read_text()).get('cli')
+        if not cli:
+            try:
+                cli = local_ci_config(ROOT).get('cli')
+            except RuntimeError:
+                pass
         if not cli or not Path(cli).is_file():
             self.skipTest('Configure the local Woodpecker CLI to run event routing probes')
         original = yaml.safe_load((ROOT/'.woodpecker.yml').read_text())
