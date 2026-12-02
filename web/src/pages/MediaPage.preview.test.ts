@@ -81,18 +81,24 @@ it('shows the preview as a modal <dialog> that Escape closes and a backdrop clic
   const { target, options } = dialogCall(useDialog)
   expect(target.value).toBe(preview.get('dialog').element)
   expect(preview.get('dialog').attributes('aria-label')).toBe('photo.png')
-  // The preview fills the viewport; a click beside the file closes it instead.
+  // The preview fills the viewport, so there is no backdrop to click.
   expect(options()).toMatchObject({ closeOnBackdrop: false })
   wrapper.unmount()
 })
 
-it('closes the preview from its named close button and from a click beside the file', async () => {
+it('closes the preview from its named close button', async () => {
   const wrapper = await render()
   await openPreview(wrapper)
   await wrapper.getComponent(MediaPreviewModal).get('button[aria-label="Close"]').trigger('click')
   expect(previewOpen(wrapper)).toBe(false)
-  wrapper.getComponent(MediaDetailPanel).vm.$emit('openPreview'); await flushPromises()
-  await wrapper.getComponent(MediaPreviewModal).get('[data-preview-viewport]').trigger('click')
-  expect(previewOpen(wrapper)).toBe(false)
+  wrapper.unmount()
+})
+
+it('keeps the preview open on a click beside the image', async () => {
+  const wrapper = await render()
+  await openPreview(wrapper)
+  // The image's frame fills the viewport, so a click beside the image lands on the frame.
+  await wrapper.getComponent(MediaPreviewModal).get('[data-preview-viewport] > div').trigger('click')
+  expect(previewOpen(wrapper)).toBe(true)
   wrapper.unmount()
 })

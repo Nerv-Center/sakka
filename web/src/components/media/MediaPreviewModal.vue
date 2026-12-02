@@ -18,8 +18,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const dialogRef = ref<HTMLDialogElement | null>(null)
 
-// Open while mounted; Escape closes it. The dialog fills the viewport, so
-// there is no backdrop to click; a click beside the file closes it instead.
+// Open while mounted; Escape and the close button close it. The dialog
+// fills the viewport, so there is no backdrop to click.
 useModalDialog(dialogRef, () => emit('close'), () => ({ closeOnBackdrop: false }))
 
 const previewZoom = ref(1)
