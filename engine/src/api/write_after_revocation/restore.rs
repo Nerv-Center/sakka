@@ -34,7 +34,7 @@
 //! never passes as a refusal.
 
 use super::fixtures_access::INVESTIGATION_GRANT_SECONDS;
-use super::snapshot::BUILD_IDLE_WAIT;
+use super::snapshot::{BUILD_IDLE_WAIT, TableLists};
 use super::world::{Account, Actor, World, copy_tree};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -68,6 +68,16 @@ pub(super) struct Pools {
     pub(super) firewall: sakka_db::Pool,
 }
 
+impl Pools {
+    /// The pools `state` runs on.
+    pub(super) fn of(state: &crate::serve::AppState) -> Self {
+        Self {
+            main: state.pool.clone(),
+            firewall: state.firewall_pool.clone(),
+        }
+    }
+}
+
 /// The captured worlds of one fixture.
 pub(super) struct Worlds {
     /// Every captured world's database contents.
@@ -78,6 +88,8 @@ pub(super) struct Worlds {
     target: Option<Pools>,
     /// Pools of the world handed out last, closed before the next restore.
     previous: tokio::sync::Mutex<Option<Pools>>,
+    /// Table lists the snapshots of every restored world share.
+    tables: TableLists,
 }
 
 /// One world of a [`Worlds`].
@@ -101,16 +113,14 @@ impl Worlds {
             captured: Vec::new(),
             target: None,
             previous: tokio::sync::Mutex::new(None),
+            tables: TableLists::default(),
         }
     }
 
     /// Capture `world` once no site build is running (`wait_for_builds`).
     pub(super) async fn capture(&mut self, world: World) -> WorldId {
         wait_for_builds(&world).await;
-        let pools = Pools {
-            main: world.state.pool.clone(),
-            firewall: world.state.firewall_pool.clone(),
-        };
+        let pools = Pools::of(&world.state);
         let first = self.target.is_none();
         let target = self.target.get_or_insert_with(|| pools.clone());
         let databases = self
@@ -168,12 +178,14 @@ impl Worlds {
             pools.firewall.clone(),
             captured.api_token_hash.clone(),
         );
+        let snapshot_source = self.tables.source(&pools);
         *previous = Some(pools);
         World::restored(
             directory,
             state,
             captured.accounts.clone(),
             captured.values.clone(),
+            snapshot_source,
         )
     }
 
@@ -182,11 +194,21 @@ impl Worlds {
     /// that panics skips this; the store then removes its captured copies
     /// when it is dropped, and the worlds' schemas are left to the cleanup
     /// of abandoned fixture schemas.
+    ///
+    /// Fails, after removing everything, when the restored worlds' tables
+    /// are no longer the ones their snapshots listed.
     pub(super) async fn release(mut self) {
+        let mut changed = Vec::new();
         if let Some(old) = self.previous.get_mut().take() {
+            changed = self.tables.changed(&old).await;
             close(old).await;
         }
         self.store.release().await;
+        assert!(
+            changed.is_empty(),
+            "the tables of the restored worlds changed after their snapshots listed them: {}",
+            changed.join("; ")
+        );
     }
 }
 
@@ -244,12 +266,12 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     let mut worlds = Worlds::new();
     let plain = World::build().await;
     wait_for_builds(&plain).await;
-    let plain_snapshot = Snapshot::complete(&plain.state).await;
+    let plain_snapshot = Snapshot::complete(&plain).await;
     let plain_times = modified_times(plain.directory());
     let plain_id = worlds.capture(plain).await;
     let changed = World::build().await;
     write_everywhere(&changed).await;
-    let changed_snapshot = Snapshot::complete(&changed.state).await;
+    let changed_snapshot = Snapshot::complete(&changed).await;
     let changed_id = worlds.capture(changed).await;
     assert!(
         plain_snapshot != changed_snapshot,
@@ -267,7 +289,7 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
         moved.is_empty(),
         "restored files with another modification time: {moved:?}"
     );
-    let restored = Snapshot::complete(&first.state).await;
+    let restored = Snapshot::complete(&first).await;
     assert!(
         restored == plain_snapshot,
         "first restore differs: {}",
@@ -278,7 +300,7 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
         .expect("the restored project's mutation store opens");
 
     write_everywhere(&first).await;
-    let written = plain_snapshot.diff(&Snapshot::complete(&first.state).await);
+    let written = plain_snapshot.diff(&Snapshot::complete(&first).await);
     for table in [
         "main.users",
         "main.sessions",
@@ -304,7 +326,7 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
             .await,
         Err(sqlx::Error::PoolClosed)
     ));
-    let restored = Snapshot::complete(&second.state).await;
+    let restored = Snapshot::complete(&second).await;
     assert!(
         restored == changed_snapshot,
         "restore of the second world differs: {}",
@@ -312,13 +334,32 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     );
 
     let third = worlds.restore(plain_id).await;
-    let restored = Snapshot::complete(&third.state).await;
+    let restored = Snapshot::complete(&third).await;
     assert!(
         restored == plain_snapshot,
         "restore after writes differs: {}",
         plain_snapshot.diff(&restored)
     );
     drop((first, second, third));
+    worlds.release().await;
+}
+
+/// A table a run adds after the restored worlds' snapshots listed their
+/// tables is in none of their snapshots, so release fails and names it.
+#[tokio::test]
+#[should_panic(expected = "waw_added")]
+async fn release_refuses_a_table_added_after_the_listing() {
+    use super::snapshot::Snapshot;
+
+    let mut worlds = Worlds::new();
+    let id = worlds.capture(World::build().await).await;
+    let world = worlds.restore(id).await;
+    Snapshot::take(&world).await;
+    sqlx::query("CREATE TABLE waw_added (v integer)")
+        .execute(&world.state.pool)
+        .await
+        .expect("add a table");
+    drop(world);
     worlds.release().await;
 }
 

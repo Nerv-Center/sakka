@@ -1,13 +1,16 @@
-//! Whole-state snapshots: every row of every table in each database pool of
-//! `AppState`, and every file under the project directory with a content
-//! hash, taken once the site build queue is idle. Rows are rendered as text
-//! by the database and sorted, so two dumps of the same state compare equal.
-//! A diff names the tables and files that changed.
+//! Whole-state snapshots: every row of every table in a world's main and
+//! firewall databases, and every file under the project directory with a
+//! content hash, taken once the site build queue is idle. Rows are rendered
+//! as text by the database and sorted, so two dumps of the same state
+//! compare equal. A diff names the tables and files that changed.
 
-use crate::serve::AppState;
+use super::restore::Pools;
+use super::world::World;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 /// Columns left out of every dump, as `(table, column)`. An entry belongs
 /// here only when the column changes during a request whose write was
@@ -96,28 +99,81 @@ impl std::fmt::Display for Changes {
     }
 }
 
+/// Where the snapshots of a world read its databases, and the table lists
+/// they share.
+#[derive(Clone)]
+pub(super) struct Source {
+    pools: Pools,
+    tables: TableLists,
+}
+
+/// The tables of a world's main and firewall databases, each listed by the
+/// first dump that reads it. Only migrations create tables, and they run
+/// when a world is built, so every world one fixture restores holds the
+/// tables of the first; [`TableLists::changed`] checks that when the fixture
+/// ends.
+#[derive(Clone, Default)]
+pub(super) struct TableLists {
+    main: Arc<OnceCell<Vec<String>>>,
+    firewall: Arc<OnceCell<Vec<String>>>,
+}
+
+impl TableLists {
+    /// A source reading `pools` with these table lists.
+    pub(super) fn source(&self, pools: &Pools) -> Source {
+        Source {
+            pools: pools.clone(),
+            tables: self.clone(),
+        }
+    }
+
+    /// For each listed database whose tables in `pools` differ from its
+    /// list, a line naming both. A table added after the list was taken is
+    /// in no snapshot, so a write to it would pass unseen.
+    pub(super) async fn changed(&self, pools: &Pools) -> Vec<String> {
+        let mut changed = Vec::new();
+        for (name, listed, pool) in [
+            ("main", &self.main, &pools.main),
+            ("firewall", &self.firewall, &pools.firewall),
+        ] {
+            if let Some(listed) = listed.get() {
+                let now = table_names(pool).await;
+                if &now != listed {
+                    changed.push(format!("{name}: listed {listed:?}, now {now:?}"));
+                }
+            }
+        }
+        changed
+    }
+}
+
 impl Snapshot {
     /// Dump every table and file once no site build is running, so the
     /// files a background build writes and locks are settled first.
-    pub(super) async fn take(state: &AppState) -> Self {
-        Self::dump(state, Scope::Compared).await
+    pub(super) async fn take(world: &World) -> Self {
+        Self::dump(world, Scope::Compared).await
     }
 
     /// Dump everything: the ignored columns, tables and files, and each
     /// database's sequence positions.
-    pub(super) async fn complete(state: &AppState) -> Self {
-        Self::dump(state, Scope::Everything).await
+    pub(super) async fn complete(world: &World) -> Self {
+        Self::dump(world, Scope::Everything).await
     }
 
-    async fn dump(state: &AppState, scope: Scope) -> Self {
+    async fn dump(world: &World, scope: Scope) -> Self {
+        let state = &world.state;
         tokio::time::timeout(BUILD_IDLE_WAIT, state.build_queue.idle())
             .await
             .expect("site build finished before the snapshot");
+        let Source { pools, tables: lists } = world.snapshot_source();
         let mut tables = BTreeMap::new();
-        tables.insert("main".to_owned(), dump_pool(&state.pool, scope).await);
+        tables.insert(
+            "main".to_owned(),
+            dump_pool(&pools.main, &lists.main, scope).await,
+        );
         tables.insert(
             "firewall".to_owned(),
-            dump_pool(&state.firewall_pool, scope).await,
+            dump_pool(&pools.firewall, &lists.firewall, scope).await,
         );
         let project = state.project_dir.clone();
         let files = tokio::task::spawn_blocking(move || dump_files(&project, scope))
@@ -199,11 +255,17 @@ pub(super) fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-async fn dump_pool(pool: &sakka_db::Pool, scope: Scope) -> BTreeMap<String, Vec<String>> {
-    let tables: Vec<String> = table_names(pool)
+async fn dump_pool(
+    pool: &sakka_db::Pool,
+    listed: &OnceCell<Vec<String>>,
+    scope: Scope,
+) -> BTreeMap<String, Vec<String>> {
+    let tables: Vec<String> = listed
+        .get_or_init(|| table_names(pool))
         .await
-        .into_iter()
+        .iter()
         .filter(|table| scope == Scope::Everything || !IGNORED_TABLES.contains(&table.as_str()))
+        .cloned()
         .collect();
     let mut dump = table_rows(pool, &tables, scope).await;
     if scope == Scope::Everything {
