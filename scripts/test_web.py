@@ -1,6 +1,7 @@
 """Check the podman command lines built for web/ commands and the checks run makes before them."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import os
@@ -63,6 +64,7 @@ class FakeSubprocess:
 
     def __init__(self, *, distro: bool = True, podman_ok: bool = True, image: bool = True,
                  volume: bool = True, marker: str | None = None, link: str | None = None,
+                 link_check_error: str | None = None, leftover: tuple[str, ...] = (),
                  interrupt: bool = False):
         self.calls: list[list[str]] = []
         self.distro = distro
@@ -71,6 +73,8 @@ class FakeSubprocess:
         self.volume = volume
         self.marker = marker
         self.link = link
+        self.link_check_error = link_check_error
+        self.leftover = leftover
         self.interrupt = interrupt
 
     def __call__(self, argv, **kwargs):
@@ -90,9 +94,13 @@ class FakeSubprocess:
         if tail[:3] == ['podman', 'volume', 'inspect']:
             return subprocess.CompletedProcess(argv, 0, MOUNTPOINT + '\n', '')
         if tail[:2] == ['sh', '-c'] and 'realpath' in tail[2]:
-            if self.link in tail[4:]:
+            if self.link_check_error is not None:
+                return subprocess.CompletedProcess(argv, 127, '', self.link_check_error + '\n')
+            if self.link and any(p == self.link or p.startswith(self.link + '/') for p in tail[5:]):
                 return subprocess.CompletedProcess(argv, 1, self.link + '\n', '')
             return subprocess.CompletedProcess(argv, 0, '', '')
+        if tail[:2] == ['sh', '-c'] and 'find' in tail[2]:
+            return subprocess.CompletedProcess(argv, 0, ''.join(p + '\0' for p in self.leftover), '')
         if tail[:2] == ['sh', '-c'] and 'head -c' in tail[2]:
             if self.marker is None:
                 return subprocess.CompletedProcess(argv, 1, '', '')
@@ -100,6 +108,11 @@ class FakeSubprocess:
         if tail[:2] == ['podman', 'run'] and self.interrupt:
             raise KeyboardInterrupt
         return subprocess.CompletedProcess(argv, 0, '', '')
+
+    def scripts(self, word: str) -> list[list[str]]:
+        """Calls of `sh -c <script>` whose script contains `word`, without the prefix."""
+        tails = [c[len(PREFIX):] if c[:len(PREFIX)] == PREFIX else c for c in self.calls]
+        return [t for t in tails if t[:2] == ['sh', '-c'] and word in t[2]]
 
     def container_runs(self) -> list[list[str]]:
         return [c for c in self.calls if 'run' in c and 'podman' in c
@@ -270,6 +283,14 @@ class SetupErrorTests(WebRunTestCase):
         self.assertIn([*PREFIX, 'podman', 'image', 'exists', NODE_IMAGE], fake.calls)
         self.assertEqual([], fake.container_runs())
 
+    def test_image_check_uses_the_kinds_own_image(self):
+        other = 'docker.io/library/example@sha256:' + '1' * 64
+        fake = FakeSubprocess(image=False, marker=good_marker())
+        with mock.patch.dict(_web.KINDS, {'check': _web.Kind('check', ('web/test-results/',), False, (), other)}):
+            self.assertNotEqual(0, self.run_web(fake))
+        self.assertIn([*PREFIX, 'podman', 'image', 'exists', other], fake.calls)
+        self.assertEqual([], fake.container_runs())
+
     def test_missing_single_file_output_names_git_checkout(self):
         fake = FakeSubprocess(marker=good_marker())
         self.assertNotEqual(0, self.run_web(fake, kind='grammar'))
@@ -279,39 +300,110 @@ class SetupErrorTests(WebRunTestCase):
 
 
 class SymlinkTests(WebRunTestCase):
+    def plant_link(self, link: Path, target: Path):
+        """Make `link` point at `target`: a real link when the host allows one, else a patched realpath."""
+        try:
+            os.symlink(target, link, target_is_directory=True)
+            return contextlib.nullcontext()
+        except OSError:
+            real = os.path.realpath
+
+            def planted(path, *args, **kwargs):
+                path = Path(path)
+                if path == link or link in path.parents:
+                    return str(target / path.relative_to(link))
+                return real(path, *args, **kwargs)
+            return mock.patch.object(_web.os.path, 'realpath', side_effect=planted)
+
+    def assert_refused_before_mkdir_and_podman(self, fake: FakeSubprocess):
+        self.assertEqual([], fake.container_runs())
+        self.assertFalse((self.repo / 'web' / 'node_modules').exists())
+
     def test_wsl_runner_refuses_a_symlinked_output_before_mkdir_and_podman(self):
         link = f'{CHECKOUT}/web/src/api/generated'
         fake = FakeSubprocess(marker=good_marker(), link=link)
         self.assertNotEqual(0, self.run_web(fake, kind='contracts'))
-        [check] = [c for c in fake.calls if c[len(PREFIX):len(PREFIX) + 2] == ['sh', '-c']
-                   and 'realpath' in c[len(PREFIX) + 2]]
-        self.assertEqual([link, f'{CHECKOUT}/web/node_modules'], check[len(PREFIX) + 4:])
-        self.assertIn('web/src/api/generated', self.stderr.getvalue())
-        self.assertIn('git checkout -- web/src/api/generated', self.stderr.getvalue())
-        self.assertEqual([], fake.container_runs())
+        [check] = fake.scripts('realpath')
+        self.assertEqual([CHECKOUT, link, f'{CHECKOUT}/web/node_modules'], check[4:])
+        self.assertEqual('web/src/api/generated is a symbolic link. Remove the link, then run again.\n',
+                         self.stderr.getvalue())
         self.assertFalse((self.repo / 'web' / 'src').exists())
-        self.assertFalse((self.repo / 'web' / 'node_modules').exists())
+        self.assert_refused_before_mkdir_and_podman(fake)
+
+    def test_wsl_runner_names_a_linked_parent_component(self):
+        fake = FakeSubprocess(marker=good_marker(), link=f'{CHECKOUT}/web/src/api')
+        self.assertNotEqual(0, self.run_web(fake, kind='contracts'))
+        self.assertEqual('web/src/api is a symbolic link. Remove the link, then run again.\n',
+                         self.stderr.getvalue())
+        self.assert_refused_before_mkdir_and_podman(fake)
+
+    def test_wsl_check_without_an_answer_names_the_checkout(self):
+        fake = FakeSubprocess(marker=good_marker(), link_check_error='sh: 1: realpath: not found')
+        self.assertNotEqual(0, self.run_web(fake, kind='contracts'))
+        self.assertEqual(f'Could not check {CHECKOUT} for symbolic links: sh: 1: realpath: not found\n',
+                         self.stderr.getvalue())
+        self.assert_refused_before_mkdir_and_podman(fake)
 
     def test_podman_runner_refuses_a_symlinked_output_before_mkdir_and_podman(self):
         outside = self.tmp / 'outside' / 'target'
         (self.repo / 'web' / 'src' / 'api').mkdir(parents=True)
-        generated = self.repo / 'web' / 'src' / 'api' / 'generated'
         fake = FakeSubprocess(marker=good_marker())
-        try:
-            os.symlink(outside, generated, target_is_directory=True)
-            code = self.run_web(fake, kind='contracts', platform='linux')
-        except OSError:  # the host does not allow creating symbolic links
-            real = os.path.realpath
-
-            def planted(path, *args, **kwargs):
-                return str(outside) if Path(path) == generated else real(path, *args, **kwargs)
-            with mock.patch.object(_web.os.path, 'realpath', side_effect=planted):
-                code = self.run_web(fake, kind='contracts', platform='linux')
-        self.assertNotEqual(0, code)
-        self.assertIn('git checkout -- web/src/api/generated', self.stderr.getvalue())
-        self.assertEqual([], fake.container_runs())
+        with self.plant_link(self.repo / 'web' / 'src' / 'api' / 'generated', outside):
+            self.assertNotEqual(0, self.run_web(fake, kind='contracts', platform='linux'))
+        self.assertEqual('web/src/api/generated is a symbolic link. Remove the link, then run again.\n',
+                         self.stderr.getvalue())
         self.assertFalse(outside.exists())
-        self.assertFalse((self.repo / 'web' / 'node_modules').exists())
+        self.assert_refused_before_mkdir_and_podman(fake)
+
+    def test_podman_runner_names_a_linked_parent_component(self):
+        outside = self.tmp / 'outside' / 'api'
+        (self.repo / 'web' / 'src').mkdir(parents=True)
+        fake = FakeSubprocess(marker=good_marker())
+        with self.plant_link(self.repo / 'web' / 'src' / 'api', outside):
+            self.assertNotEqual(0, self.run_web(fake, kind='contracts', platform='linux'))
+        self.assertEqual('web/src/api is a symbolic link. Remove the link, then run again.\n',
+                         self.stderr.getvalue())
+        self.assertFalse(outside.exists())
+        self.assert_refused_before_mkdir_and_podman(fake)
+
+    def test_links_are_checked_after_the_marker_and_again_after_mkdir(self):
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_web(fake, kind='contracts'))
+        runs = fake.container_runs()
+        steps = ['marker' if 'head -c' in ' '.join(c) else 'links' if 'realpath' in ' '.join(c)
+                 else 'run' if c in runs else None for c in fake.calls]
+        self.assertEqual(['marker', 'links', 'links', 'run'], [s for s in steps if s])
+
+    def test_links_left_in_outputs_fail_the_run_and_are_listed(self):
+        fake = FakeSubprocess(marker=good_marker(), leftover=(f'{CHECKOUT}/web/test-results/x',))
+        self.assertEqual(1, self.run_web(fake, kind='check'))
+        self.assertEqual('check left symbolic links in its output: web/test-results/x. '
+                         'Remove them before using the output.\n', self.stderr.getvalue())
+        [find] = fake.scripts('find')
+        self.assertEqual([f'{CHECKOUT}/web/test-results'], find[4:])
+
+    def test_more_than_ten_left_links_are_counted(self):
+        links = tuple(f'{CHECKOUT}/web/dist/{i}' for i in range(12))
+        fake = FakeSubprocess(marker=good_marker(), leftover=links)
+        self.assertEqual(1, self.run_web(fake, kind='build'))
+        shown = ', '.join(f'web/dist/{i}' for i in range(10))
+        self.assertEqual(f'build left symbolic links in its output: {shown} … and 2 more. '
+                         'Remove them before using the output.\n', self.stderr.getvalue())
+
+    def test_left_links_are_checked_in_single_file_outputs(self):
+        (self.repo / 'web' / 'src' / 'editor').mkdir(parents=True)
+        for name in ('typst-parser.js', 'typst-parser.terms.js'):
+            (self.repo / 'web' / 'src' / 'editor' / name).write_text('', encoding='utf-8')
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_web(fake, kind='grammar'))
+        [find] = fake.scripts('find')
+        self.assertEqual([f'{CHECKOUT}/web/src/editor/typst-parser.js',
+                          f'{CHECKOUT}/web/src/editor/typst-parser.terms.js'], find[4:])
+
+    def test_kinds_without_outputs_skip_the_left_link_check(self):
+        fake = FakeSubprocess()
+        self.assertEqual(0, self.run_web(fake, kind='install', command=['pnpm', 'install']))
+        self.assertEqual([], fake.scripts('find'))
 
 
 class RunTests(WebRunTestCase):
@@ -377,13 +469,15 @@ class RunTests(WebRunTestCase):
                 return subprocess.CompletedProcess(argv, 3)
             return result
         self.assertEqual(3, self.run_web(failing_run))
+        self.assertEqual(1, len(fake.scripts('find')))
+        self.assertEqual('', self.stderr.getvalue())
 
     def test_interrupt_removes_the_container_by_name(self):
         fake = FakeSubprocess(marker=good_marker(), interrupt=True)
         self.assertEqual(130, self.run_web(fake))
         [call] = fake.container_runs()
         name = call[call.index('--name') + 1]
-        self.assertEqual([*PREFIX, 'podman', 'rm', '-f', name], fake.calls[-1])
+        self.assertEqual([*PREFIX, 'podman', 'rm', '-f', name], fake.calls[fake.calls.index(call) + 1])
 
     def test_podman_runner_uses_the_checkout_path_without_a_prefix(self):
         fake = FakeSubprocess(marker=good_marker())

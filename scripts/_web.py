@@ -35,8 +35,18 @@ MARKER_SCRIPT = f'rm -f node_modules/{MARKER} && "$@" && sha256sum pnpm-lock.yam
 # Prints the marker only when it is a regular file, never following a link
 # and never reading more than a hash line's worth.
 READ_MARKER_SCRIPT = '[ -f "$1" ] && [ ! -L "$1" ] && head -c 200 -- "$1"'
-# Prints the first argument whose resolved path differs from itself.
-UNRESOLVED_SCRIPT = 'for p; do [ "$(realpath -m -- "$p")" = "$p" ] || { echo "$p"; exit 1; }; done'
+# Walks each path below the root ($1) one component at a time and prints the
+# first component whose resolved path differs from itself.
+LINKED_COMPONENT_SCRIPT = (
+    'root=$1; shift; set -f; '
+    'for p; do cur=$root; IFS=/; '
+    'for c in ${p#"$root"/}; do cur=$cur/$c; '
+    '[ "$(realpath -m -- "$cur")" = "$cur" ] || { echo "$cur"; exit 1; }; '
+    'done; unset IFS; done')
+# Prints, NUL-separated, every symbolic link that is or lies inside an argument.
+LEFT_LINKS_SCRIPT = ('for p; do if [ -L "$p" ]; then printf "%s\\0" "$p"; '
+                     'elif [ -d "$p" ]; then find "$p" -type l -print0 || exit 1; fi; done')
+SHOWN_LINKS = 10
 NODE_MODULES = 'web/node_modules'
 INSTALL_HINT = 'Run: just web install'
 
@@ -151,29 +161,55 @@ def relative_paths(spec: Kind) -> list[str]:
     return [*(path.rstrip('/') for path in spec.writable), NODE_MODULES]
 
 
-def symlinked_path(prefix: list[str], mode: str, root: str, paths: list[str]) -> str | None:
-    """Return the first of `paths` that is or passes through a symbolic link where the runtime resolves it.
+def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str | None:
+    """Name the first component of `paths` that is a symbolic link where the runtime resolves it.
 
     A container running at the same time can still swap a path between this
     check and the mount; this closes the window only for links left behind.
     """
+    def linked(component: str) -> str:
+        return f'{component} is a symbolic link. Remove the link, then run again.'
+
     if mode == 'wsl':
         absolute = [f'{root}/{path}' for path in paths]
-        result = subprocess.run([*prefix, 'sh', '-c', UNRESOLVED_SCRIPT, 'sh', *absolute],
+        result = subprocess.run([*prefix, 'sh', '-c', LINKED_COMPONENT_SCRIPT, 'sh', root, *absolute],
                                 capture_output=True, text=True)
         if result.returncode == 0:
             return None
         reported = result.stdout.strip()
-        return reported[len(root) + 1:] if reported.startswith(root + '/') else reported or paths[0]
+        if reported.startswith(root + '/'):
+            return linked(reported[len(root) + 1:])
+        return f'Could not check {root} for symbolic links: {result.stderr.strip()}'
+    base = Path(root)
     for path in paths:
-        target = Path(root).joinpath(*path.split('/'))
-        if Path(os.path.realpath(target)) != target:
-            return path
+        current = base
+        for part in path.split('/'):
+            current = current / part
+            if Path(os.path.realpath(current)) != current:
+                return linked(current.relative_to(base).as_posix())
     return None
 
 
-def image_error(prefix: list[str]) -> str | None:
-    if subprocess.run([*prefix, 'podman', 'image', 'exists', NODE_IMAGE], capture_output=True).returncode != 0:
+def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
+    """Name symbolic links a container left in its writable outputs, or None when there are none."""
+    outputs = [f'{root}/{path.rstrip("/")}' for path in kind.writable]
+    if not outputs:
+        return None
+    result = subprocess.run([*prefix, 'sh', '-c', LEFT_LINKS_SCRIPT, 'sh', *outputs], capture_output=True, text=True)
+    if result.returncode != 0:
+        return f'Could not check {root} for symbolic links: {result.stderr.strip()}'
+    links = [link[len(root) + 1:] if link.startswith(root + '/') else link
+             for link in result.stdout.split('\0') if link]
+    if not links:
+        return None
+    shown = ', '.join(links[:SHOWN_LINKS])
+    if len(links) > SHOWN_LINKS:
+        shown += f' … and {len(links) - SHOWN_LINKS} more'
+    return f'{kind.name} left symbolic links in its output: {shown}. Remove them before using the output.'
+
+
+def image_error(prefix: list[str], image: str) -> str | None:
+    if subprocess.run([*prefix, 'podman', 'image', 'exists', image], capture_output=True).returncode != 0:
         return f'The node image is not present. {INSTALL_HINT}'
     return None
 
@@ -221,15 +257,11 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         return fail(error)
     checkout = linux_path(prefix, repo) if mode == 'wsl' else repo.as_posix()
 
-    link = symlinked_path(prefix, mode, checkout, relative_paths(spec))
-    if link:
-        return fail(f'{link} is or passes through a symbolic link. Restore it: git checkout -- {link}')
     for path in spec.writable:
         if not path.endswith('/') and not (repo / path).exists():
             return fail(f'{path} is missing. Restore it: git checkout -- {path}')
-
     if kind != 'install':
-        error = image_error(prefix)
+        error = image_error(prefix, spec.image)
         if error:
             return fail(error)
     if kind not in INSTALLING_KINDS:
@@ -237,13 +269,27 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         if error:
             return fail(error)
 
+    # Checked right before the mkdirs, which follow links on the Linux
+    # runner, and again right before podman mounts the paths.
+    paths = relative_paths(spec)
+    error = link_error(prefix, mode, checkout, paths)
+    if error:
+        return fail(error)
     for path in (*(p for p in spec.writable if p.endswith('/')), NODE_MODULES):
         (repo / path).mkdir(parents=True, exist_ok=True)
+    error = link_error(prefix, mode, checkout, paths)
+    if error:
+        return fail(error)
 
     name = f'sakka-web-{kind}-{checkout_hash(checkout)}-{os.getpid()}'
     args = podman_args(spec, checkout, command, name, passed)
     try:
-        return subprocess.run([*prefix, 'podman', *args]).returncode
+        code = subprocess.run([*prefix, 'podman', *args]).returncode
     except KeyboardInterrupt:
         subprocess.run([*prefix, 'podman', 'rm', '-f', name], capture_output=True)
-        return 130
+        code = 130
+    error = left_links_error(prefix, spec, checkout)
+    if error:
+        fail(error)
+        return code or 1
+    return code
