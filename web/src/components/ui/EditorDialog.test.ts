@@ -77,14 +77,15 @@ describe('EditorDialog', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('keeps keys typed in it out of page-level shortcuts', () => {
+  it("lets keys reach page-level shortcuts such as the editor's Ctrl+S", () => {
+    // The shortcuts that must not act behind a modal check isModalDialogOpen.
     const onKey = vi.fn()
     window.addEventListener('keydown', onKey)
     try {
       mountDialog()
       dialog().get('button[aria-label="Close"]').element
-        .dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
-      expect(onKey).not.toHaveBeenCalled()
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }))
+      expect(onKey).toHaveBeenCalledTimes(1)
     } finally {
       window.removeEventListener('keydown', onKey)
     }

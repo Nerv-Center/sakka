@@ -38,6 +38,7 @@ import { useWikiHierarchy } from '@/composables/useWikiHierarchy'
 import { useContributors } from '@/composables/useContributors'
 import { useAuth as _useAuthForBack } from '@/composables/useAuth'
 import { useEditorCommands } from './useEditorCommands'
+import { isModalDialogOpen } from '@/utils/modal-dialog'
 
 /** Owns the post editor's document state and lifecycle. */
 export function usePostEditor() {
@@ -166,7 +167,7 @@ export function usePostEditor() {
   // Escape-to-close for the floating overlay. Only active while the overlay
   // is open; otherwise we'd swallow Escape from other components.
   function onFloatingOutlineEscape(e: KeyboardEvent) {
-    if (e.key === 'Escape') showRightRail.value = false
+    if (e.key === 'Escape' && !isModalDialogOpen()) showRightRail.value = false
   }
   watch([showRightRail, outlinePlacement], ([show, placement]) => {
     const shouldListen = show && placement === 'floating'

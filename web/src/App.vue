@@ -5,6 +5,7 @@ import HybridShell from './kanri/HybridShell.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import { useAuth } from './composables/useAuth'
 import { useCommandPalette } from './composables/useCommandPalette'
+import { isModalDialogOpen } from './utils/modal-dialog'
 
 const route = useRoute()
 const { loadUser } = useAuth()
@@ -32,7 +33,8 @@ const paletteAvailable = computed(() => !isPublic.value && !isShellRoute.value)
 
 function handleGlobalKey(e: KeyboardEvent) {
   if (!paletteAvailable.value) return
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+  // The palette would open behind an open modal dialog, unreachable.
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !isModalDialogOpen()) {
     e.preventDefault()
     toggle()
   }
