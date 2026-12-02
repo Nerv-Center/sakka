@@ -185,7 +185,10 @@ impl Snapshot {
         tokio::time::timeout(BUILD_IDLE_WAIT, state.build_queue.idle())
             .await
             .expect("site build finished before the snapshot");
-        let Source { pools, tables: lists } = world.snapshot_source();
+        let Source {
+            pools,
+            tables: lists,
+        } = world.snapshot_source();
         let mut tables = BTreeMap::new();
         tables.insert(
             "main".to_owned(),
@@ -367,7 +370,9 @@ async fn table_rows(
         .await
         .expect("dump tables");
     for (table, row) in rows {
-        dump.get_mut(&table).expect("a table the columns named").push(row);
+        dump.get_mut(&table)
+            .expect("a table the columns named")
+            .push(row);
     }
     dump
 }
