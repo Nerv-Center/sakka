@@ -43,7 +43,7 @@ const pickerShown = ref(false)
 
 // The swatch opens and closes the picker; placement, Escape and a press
 // outside are mood-web's.
-const { isOpen } = usePopover(popoverRef, swatchRef, {
+const { controller } = usePopover(popoverRef, swatchRef, {
   onToggle: (open) => { if (!open) finishPicker() },
 })
 
@@ -54,9 +54,10 @@ function showPicker(event: ToggleEvent) {
 // While the picker is open, Escape belongs to it: the browser closes it (the
 // key is not prevented), and a row around it, such as SettingRow cancelling
 // an override, does not see the key. Focus usually stays on the swatch, since
-// dragging in the picker does not move it, so this sits on the root.
+// dragging in the picker does not move it, so this sits on the root. The
+// live state: the close is reported only one task later.
 function keepEscape(event: KeyboardEvent) {
-  if (isOpen.value) event.stopPropagation()
+  if (controller.value?.isOpen) event.stopPropagation()
 }
 
 function handlePickerChange(c: string | { hex?: string; hex8?: string }) {

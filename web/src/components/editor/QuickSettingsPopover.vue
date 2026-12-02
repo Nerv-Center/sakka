@@ -8,7 +8,8 @@
  * everything else.
  *
  * Mounted while open; a mood-web popover placed at the `top`/`left` point,
- * rendered in place, which the browser shows in the top layer.
+ * rendered in place, which the browser shows in the top layer. Opened from
+ * `source` (the rail's prefs button), which closes it and gets focus back.
  */
 import { ref, computed, onMounted } from 'vue'
 import { usePopover } from 'mood-web/vue'
@@ -29,6 +30,8 @@ const props = defineProps<{
    *  viewport edges. */
   top: number
   left: number
+  /** The button that opened it; a press on it closes the popover. */
+  source?: HTMLElement | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -77,9 +80,13 @@ const { controller } = usePopover(popoverRef, ref(null), {
   anchor: () => ({ x: props.left, y: props.top }),
   offset: 0,
   initialFocus: 'first',
-  onToggle: (open) => { if (!open) emit('close') },
 })
-onMounted(() => { controller.value?.open() })
+onMounted(() => { controller.value?.open({ source: props.source ?? undefined }) })
+// Reported at `beforetoggle`, in the task of the close, so the parent's open
+// state is current when the next press arrives; `toggle` comes a task later.
+function reportClose(event: ToggleEvent) {
+  if (event.newState === 'closed') emit('close')
+}
 </script>
 
 <template>
@@ -89,6 +96,7 @@ onMounted(() => { controller.value?.open() })
     class="fixed w-[280px] bg-admin-surface border border-admin-border rounded-xl shadow-xl p-3.5"
     role="dialog"
     :aria-label="t('editor.quickSettings.heading')"
+    @beforetoggle="reportClose"
   >
     <h4 class="text-[10.5px] font-semibold tracking-[0.14em] uppercase text-admin-muted mb-2.5">{{ t('editor.quickSettings.heading') }}</h4>
     <p v-if="saveError" class="text-xs text-admin-danger mb-2" role="alert">{{ saveError }}</p>

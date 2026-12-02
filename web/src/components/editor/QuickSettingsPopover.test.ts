@@ -188,9 +188,23 @@ describe('QuickSettingsPopover', () => {
     expect(call.controller().isOpen).toBe(true)
   })
 
-  it('reports a close from mood-web (Escape, a press outside) as close', async () => {
+  it('opens from the button it is given, which then closes it and gets focus back', async () => {
+    const gear = document.createElement('button')
+    document.body.append(gear)
+    try {
+      await mountPopover({ source: gear })
+      expect(popoverCall(usePopover).controller().source).toBe(gear)
+      expect(gear.getAttribute('aria-expanded')).toBe('true')
+    } finally {
+      gear.remove()
+    }
+  })
+
+  it('reports a close from mood-web (Escape, a press outside) as close at once, so a press right after opens it again', async () => {
     const w = await mountPopover()
     popoverCall(usePopover).controller().close()
+    expect(w.emitted('close')).toHaveLength(1)
+    await flushPromises()
     expect(w.emitted('close')).toHaveLength(1)
   })
 

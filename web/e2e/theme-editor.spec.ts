@@ -172,10 +172,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(page.locator(PICKER)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.locator(PICKER)).toHaveCount(0)
-    // The editor learns of the close from the toggle event, which can come after
-    // a press Playwright sends at once; a person's next press comes far later.
-    await expect(page.locator('.color-picker-panel > *')).toHaveCount(0)
-
+    // A press right after Escape opens it again.
     await swatches.first().click()
     await expect(page.locator(PICKER)).toBeVisible()
     await swatches.first().click()
@@ -202,6 +199,45 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(picker).toHaveCSS('border-top-width', '0px')
     // No visible shadow: UnoCSS writes shadow-none as transparent layers.
     await expect(picker).toHaveCSS('box-shadow', /^(rgba\(0, 0, 0, 0\) 0px 0px 0px 0px(, )?)+$/)
+  })
+
+  test('color picker: a press on its swatch closes it with focus in its hex field, and Enter on another swatch moves it', async ({ page }) => {
+    await page.goto(editUrl)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+
+    await openSiteColors(page)
+    const swatches = page.locator('.w-7.h-7.rounded-md.border.cursor-pointer')
+    const picker = page.locator(PICKER)
+    await swatches.first().click()
+    await expect(picker).toBeVisible()
+    await picker.locator('input').first().focus()
+    // Held like a person's press: the focus leaving the picker on mousedown must not close and reopen it.
+    await swatches.first().click({ delay: 90 })
+    await expect(picker).toHaveCount(0)
+    await page.waitForTimeout(300)
+    await expect(picker).toHaveCount(0)
+
+    // The swatches are buttons: Enter on one opens the picker there, Enter on another moves it.
+    await swatches.first().focus()
+    await page.keyboard.press('Enter')
+    await expect(picker).toBeVisible()
+    await expect(swatches.first()).toHaveAttribute('aria-expanded', 'true')
+    const other = swatches.last()
+    await other.focus()
+    await page.keyboard.press('Enter')
+    await expect(picker).toBeVisible()
+    await expect(other).toHaveAttribute('aria-expanded', 'true')
+    await expect(swatches.first()).not.toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(async () => {
+      const [s, p] = [(await other.boundingBox())!, (await picker.boundingBox())!]
+      const gap = p.y >= s.y ? p.y - (s.y + s.height) : s.y - (p.y + p.height)
+      return { gap: Math.round(gap), left: Math.round(p.x - s.x) }
+    }).toEqual({ gap: 4, left: 0 })
+    // Escape gives focus back to the swatch it was opened from.
+    await picker.locator('input').first().focus()
+    await page.keyboard.press('Escape')
+    await expect(picker).toHaveCount(0)
+    await expect(other).toBeFocused()
   })
 
   test('the base color picker opens from its swatch and Escape closes it, back on the swatch', async ({ page }) => {

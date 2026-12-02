@@ -528,6 +528,7 @@ async function handleDeleteCategory(
             >
               <!-- Color dot -->
               <button
+                type="button"
                 class="cat-color-swatch"
                 :style="{ background: cat.color || '#d1d5db' }"
                 :title="t('pages.spaceEditorPage.titleCategoryColor')"

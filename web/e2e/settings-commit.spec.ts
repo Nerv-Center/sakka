@@ -96,9 +96,7 @@ test.describe('Settings commit behavior', () => {
     await expect(picker).toHaveCount(0)
     await expect(swatch).toBeFocused()
     expect(await escapes()).toBe(0)
-    // Closed, Escape is the row's again. The input learns of the close from the
-    // toggle event, which also sets aria-expanded.
-    await expect(swatch).toHaveAttribute('aria-expanded', 'false')
+    // Closed, Escape is the row's again, right away.
     await page.keyboard.press('Escape')
     expect(await escapes()).toBe(1)
   })

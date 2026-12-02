@@ -98,9 +98,12 @@ describe('ColorSeedInput', () => {
     expect(w.emitted('change')).toBeUndefined()
 
     controller.close()
+    await flushPromises()
     expect(w.emitted('change')).toEqual([['#00ff00']])
     controller.open()
+    await flushPromises()
     controller.close()
+    await flushPromises()
     expect(w.emitted('change')).toHaveLength(1)
   })
 
@@ -132,9 +135,9 @@ describe('ColorSeedInput', () => {
       expect(escape().defaultPrevented).toBe(false)
       expect(outer).not.toHaveBeenCalled()
 
-      // Closed, the row's own Escape (cancel an override) still gets the key.
+      // Closed, the row's own Escape (cancel an override) gets the key at once,
+      // before mood-web reports the close.
       popoverCall(usePopover).controller().close()
-      await flushPromises()
       escape()
       expect(outer).toHaveBeenCalledTimes(1)
     } finally {

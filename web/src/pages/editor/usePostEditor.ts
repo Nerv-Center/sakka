@@ -517,14 +517,15 @@ export function usePostEditor() {
 
   // --- Quick settings popover (left rail gear button) ---
   const quickSettingsOpen = ref(false)
-  const quickSettingsAnchor = ref<{ top: number; left: number }>({ top: 0, left: 0 })
+  const quickSettingsAnchor = ref<{ top: number; left: number; source: HTMLElement | null }>({ top: 0, left: 0, source: null })
   function toggleQuickSettings(e: MouseEvent) {
     if (quickSettingsOpen.value) {
       quickSettingsOpen.value = false
       return
     }
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    quickSettingsAnchor.value = { top: rect.top, left: rect.right + 8 }
+    const button = e.currentTarget as HTMLElement
+    const rect = button.getBoundingClientRect()
+    quickSettingsAnchor.value = { top: rect.top, left: rect.right + 8, source: button }
     quickSettingsOpen.value = true
   }
 

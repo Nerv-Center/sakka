@@ -1,44 +1,46 @@
 import { ref, watch } from 'vue'
 import { usePopover } from 'mood-web/vue'
-import type { Anchor } from 'mood-web'
 import { classifyValue } from '@/utils/css-vars'
 
 /**
  * One color picker shared by many swatches: `openPicker` names the value it
  * edits, or is null while closed. The caller binds `pickerPanel` to the
- * picker's panel, rendered in place; mood-web shows it next to the swatch
- * that opened it and closes it on Escape and a press outside, which clears
- * `openPicker`. Setting `openPicker` to null closes it too.
+ * picker's panel, rendered in place, and passes the pressed swatch, a
+ * `<button type="button">`, to togglePicker. mood-web treats that swatch as
+ * the trigger while the picker is open from it: the picker sits next to it,
+ * a press on it closes the picker, Escape returns focus to it. Escape and a
+ * press outside close the picker and clear `openPicker`; setting
+ * `openPicker` to null closes it too.
  */
 export function useColorPicker() {
   const openPicker = ref<string | null>(null)
   const pickerPanel = ref<HTMLElement | null>(null)
-  // Replaced by the pressed swatch before every open.
-  let anchor: Anchor = { x: 0, y: 0 }
 
   const { controller } = usePopover(pickerPanel, ref(null), {
-    anchor: () => anchor,
     offset: 4,
     onToggle: (open) => { if (!open) openPicker.value = null },
   })
 
-  // After the render, so the panel holds the new picker when it is placed.
   watch(openPicker, (name) => {
+    if (name === null) controller.value?.close()
+  })
+
+  /**
+   * Opens the picker for `name` next to `swatch`, moves it there from another
+   * swatch, or closes it when it is open for `name`. Decided from the live
+   * popover state: openPicker learns of a close (Escape, a press outside)
+   * only one task later.
+   */
+  function togglePicker(name: string, swatch: HTMLElement) {
     const popover = controller.value
     if (!popover) return
-    if (name === null) popover.close()
-    else if (popover.isOpen) popover.reposition()
-    else popover.open()
-  }, { flush: 'post' })
-
-  /** Opens the picker for `name` next to `swatch`, or closes it when it is already open for `name`. */
-  function togglePicker(name: string, swatch: HTMLElement) {
-    if (openPicker.value === name) {
+    if (popover.isOpen && openPicker.value === name) {
+      popover.close()
       openPicker.value = null
       return
     }
-    anchor = swatch
     openPicker.value = name
+    popover.toggle({ source: swatch })
   }
 
   function handlePickerChange(

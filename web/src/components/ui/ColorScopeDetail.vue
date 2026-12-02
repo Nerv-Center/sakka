@@ -28,11 +28,13 @@ defineEmits<{
     <div class="flex flex-col gap-3">
       <div v-for="color in colors" :key="color.name">
         <div class="flex items-center gap-2 mb-1">
-          <div
+          <button
+            type="button"
             :style="{ backgroundColor: color.value }"
-            class="w-7 h-7 rounded-md border border-admin-border cursor-pointer shrink-0"
+            class="w-7 h-7 p-0 rounded-md border border-admin-border cursor-pointer shrink-0"
+            :aria-label="t('admin.theme.colorPickerLabel', { label: color.label })"
             @click="$emit('open-picker', color.name, $event)"
-          />
+          ></button>
           <span class="text-xs font-medium flex-1">{{ color.label }}</span>
         </div>
         <div class="pl-9">

@@ -562,6 +562,28 @@ test.describe('Quick settings popover', () => {
     await page.getByTestId('notehead-meta').click()
     await expect(popover).toHaveCount(0)
   })
+
+  test('opens again on a press right after Escape, and the gear closes it with focus inside', async ({ page }) => {
+    await openEditor(page, NOTE)
+    await expectEditorLoaded(page)
+
+    const gear = page.getByTestId('left-rail-prefs')
+    const popover = page.getByTestId('quick-settings-popover')
+    await gear.click()
+    await expect(popover).toBeVisible({ timeout: 5_000 })
+    await page.keyboard.press('Escape')
+    await gear.click()
+    await expect(popover).toBeVisible()
+    await expect(gear).toHaveAttribute('aria-expanded', 'true')
+
+    await popover.getByRole('switch').first().focus()
+    await gear.click()
+    await expect(popover).toHaveCount(0)
+    await page.waitForTimeout(300)
+    await expect(popover).toHaveCount(0)
+    // The close puts back the gear's own attributes: it has no aria-expanded of its own.
+    await expect(gear).not.toHaveAttribute('aria-expanded')
+  })
 })
 
 test.describe('Editor metadata display', () => {

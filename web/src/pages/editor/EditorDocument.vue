@@ -603,6 +603,7 @@ const {
       v-if="quickSettingsOpen"
       :top="quickSettingsAnchor.top"
       :left="quickSettingsAnchor.left"
+      :source="quickSettingsAnchor.source"
       @close="quickSettingsOpen = false"
     />
 

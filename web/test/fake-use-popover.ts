@@ -1,52 +1,78 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import type { Mock } from 'vitest'
-import type { PopoverController, PopoverOptions } from 'mood-web'
+import type { PopoverController, PopoverOpenOptions, PopoverOptions } from 'mood-web'
 
-/** The fake controller, with a count of reposition() calls. */
+/** The fake controller, with a count of reposition() calls and the source of the current open. */
 export interface FakePopoverController extends PopoverController {
   repositions: number
+  readonly source: HTMLElement | null
 }
 
 /**
  * A stand-in for mood-web's usePopover in happy-dom unit tests, which have no
- * popover API. Like the real one, open() fires `beforetoggle` on the panel
- * before the state changes, onToggle reports every change, and unmounting an
- * open popover reports the close. A click on the trigger toggles it, as the
- * browser does for a popover's invoker, and `data-state` on the panel and
- * `aria-expanded` on the trigger follow the state, as the library sets them.
+ * popover API. As in the library:
+ * - `isOpen` and `beforetoggle` on the panel change in the same task as
+ *   open() and close(); `aria-expanded` on the trigger or this open's source
+ *   too.
+ * - onToggle, the `isOpen` ref and `data-state` on the panel follow one task
+ *   later (a microtask here, the native `toggle` event there), and an open
+ *   and close in between report no change.
+ * - toggle({ source }) from another source moves the panel there.
+ * - A click on the trigger toggles it, as the browser does for a popover's
+ *   invoker. Unmounting an open popover reports the close.
  */
 export function fakeUsePopover() {
   return (panel: Ref<HTMLElement | null>, trigger: Ref<HTMLElement | null>, options: MaybeRefOrGetter<PopoverOptions | undefined> = {}) => {
     const controller = shallowRef<FakePopoverController | null>(null)
     const isOpen = ref(false)
-    const set = (open: boolean) => {
-      if (isOpen.value === open) return
+    let shown = false
+    let source: HTMLElement | null = null
+    let pending = false
+
+    const report = () => {
+      pending = false
+      if (isOpen.value === shown) return
+      isOpen.value = shown
+      panel.value?.setAttribute('data-state', shown ? 'open' : 'closed')
+      toValue(options)?.onToggle?.(shown)
+    }
+    const set = (open: boolean, from: HTMLElement | null = null) => {
+      if (shown === open) return
       panel.value?.dispatchEvent(Object.assign(new Event('beforetoggle'), { oldState: open ? 'closed' : 'open', newState: open ? 'open' : 'closed' }))
-      isOpen.value = open
-      mark()
-      toValue(options)?.onToggle?.(open)
+      shown = open
+      if (open) source = from
+      ;(source ?? trigger.value)?.setAttribute('aria-expanded', String(open))
+      if (!open) source = null
+      if (!pending) { pending = true; queueMicrotask(report) }
     }
-    const toggle = () => set(!isOpen.value)
-    const mark = () => {
-      panel.value?.setAttribute('data-state', isOpen.value ? 'open' : 'closed')
-      trigger.value?.setAttribute('aria-expanded', String(isOpen.value))
+    const toggle = (opts: PopoverOpenOptions = {}) => {
+      const from = opts.source ?? null
+      if (!shown) { set(true, from); return }
+      const moves = from !== null && from !== source
+      set(false)
+      if (moves) set(true, from)
     }
+    const onTriggerClick = () => toggle()
+
     onMounted(() => {
-      mark()
+      panel.value?.setAttribute('data-state', 'closed')
+      trigger.value?.setAttribute('aria-expanded', 'false')
       controller.value = {
         repositions: 0,
-        open: () => set(true),
+        get source() { return source },
+        open: (opts: PopoverOpenOptions = {}) => set(true, opts.source ?? null),
         close: () => set(false),
         toggle,
-        get isOpen() { return isOpen.value },
-        reposition() { if (isOpen.value) this.repositions++ },
+        get isOpen() { return shown },
+        reposition() { if (shown) this.repositions++ },
         destroy() {},
       }
-      trigger.value?.addEventListener('click', toggle)
+      trigger.value?.addEventListener('click', onTriggerClick)
     })
     onBeforeUnmount(() => {
-      trigger.value?.removeEventListener('click', toggle)
+      trigger.value?.removeEventListener('click', onTriggerClick)
       set(false)
+      report()
       controller.value = null
     })
     return { controller, isOpen }

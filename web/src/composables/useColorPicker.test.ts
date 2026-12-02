@@ -37,20 +37,35 @@ describe('useColorPicker', () => {
     expect(call.trigger.value).toBeNull()
   })
 
-  it('opens next to the swatch pressed and closes on a second press of it', async () => {
+  it('opens from the swatch pressed, 4 px from it, and closes on a second press of it', async () => {
     const { picker, a } = mountPicker()
     picker.togglePicker('primary', a)
-    await flushPromises()
     const call = popoverCall(usePopover)
     expect(picker.openPicker.value).toBe('primary')
     expect(call.controller().isOpen).toBe(true)
-    expect((call.options().anchor as () => unknown)()).toBe(a)
+    expect(call.controller().source).toBe(a)
+    expect(call.options().anchor).toBeUndefined()
     expect(call.options().offset).toBe(4)
 
     picker.togglePicker('primary', a)
+    expect(call.controller().isOpen).toBe(false)
     await flushPromises()
     expect(picker.openPicker.value).toBeNull()
-    expect(call.controller().isOpen).toBe(false)
+  })
+
+  it('opens again on a press right after a close, before mood-web reports the close', async () => {
+    const { picker, a } = mountPicker()
+    picker.togglePicker('primary', a)
+    await flushPromises()
+    const controller = popoverCall(usePopover).controller()
+    controller.close()
+    // The close is not reported yet: openPicker still names the swatch.
+    expect(picker.openPicker.value).toBe('primary')
+    picker.togglePicker('primary', a)
+    expect(controller.isOpen).toBe(true)
+    await flushPromises()
+    expect(picker.openPicker.value).toBe('primary')
+    expect(controller.isOpen).toBe(true)
   })
 
   it('moves to another swatch while open', async () => {
@@ -58,12 +73,13 @@ describe('useColorPicker', () => {
     picker.togglePicker('primary', a)
     await flushPromises()
     picker.togglePicker('accent', b)
+    const controller = popoverCall(usePopover).controller()
+    expect(controller.isOpen).toBe(true)
+    expect(controller.source).toBe(b)
+    expect(b.getAttribute('aria-expanded')).toBe('true')
+    expect(a.getAttribute('aria-expanded')).toBe('false')
     await flushPromises()
-    const call = popoverCall(usePopover)
     expect(picker.openPicker.value).toBe('accent')
-    expect(call.controller().isOpen).toBe(true)
-    expect(call.controller().repositions).toBe(1)
-    expect((call.options().anchor as () => unknown)()).toBe(b)
   })
 
   it('clears the open name when mood-web closes the picker (Escape, a press outside)', async () => {
@@ -71,6 +87,7 @@ describe('useColorPicker', () => {
     picker.togglePicker('primary', a)
     await flushPromises()
     popoverCall(usePopover).controller().close()
+    await flushPromises()
     expect(picker.openPicker.value).toBeNull()
   })
 

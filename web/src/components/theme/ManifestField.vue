@@ -110,6 +110,7 @@ function onText(e: Event) {
     <!-- Colour swatch + hex (colours normally live in the Colours tab; here for completeness) -->
     <div v-else-if="field.spec.control === 'color'" class="flex items-center gap-2">
       <button
+        type="button"
         class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
         :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
         :style="{ backgroundColor: value }"
