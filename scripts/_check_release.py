@@ -1,7 +1,7 @@
 """Run the current release checks locally, without signing or publishing.
 
-Machine configuration lives in the checkout's Git directory as
-sakka-local-ci.json. The Linux cache must already contain a clean,
+Machine configuration lives in the common Git directory (shared by all
+worktrees of a clone) as sakka-local-ci.json. The Linux cache must already contain a clean,
 remote-less source repository. No tools or build trees are installed here.
 """
 from __future__ import annotations

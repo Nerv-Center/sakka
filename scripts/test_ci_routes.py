@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import yaml
 
 from _ci_snapshot import git
@@ -16,15 +17,30 @@ from test_ci_snapshot import repository
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def configured_cli(repo: Path) -> str | None:
+    """The Woodpecker CLI on PATH, else the one named by the local CI config, else None."""
+    cli = shutil.which('woodpecker-cli')
+    if not cli:
+        try:
+            cli = local_ci_config(repo).get('cli')
+        except RuntimeError:
+            pass
+    return cli
+
+
+class CliLookupTests(unittest.TestCase):
+    def test_missing_config_means_no_cli_instead_of_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('shutil.which', return_value=None):
+            repo = Path(tmp) / 'repo'
+            repo.mkdir()
+            subprocess.run(['git', '-C', str(repo), 'init', '-q'], check=True, capture_output=True)
+            self.assertIsNone(configured_cli(repo))
+
+
 @unittest.skipUnless(sys.platform == 'linux', 'Requires the configured Linux Woodpecker CLI')
 class RoutingTests(unittest.TestCase):
     def test_tag_push_and_guarded_manual_routes(self):
-        cli = shutil.which('woodpecker-cli')
-        if not cli:
-            try:
-                cli = local_ci_config(ROOT).get('cli')
-            except RuntimeError:
-                pass
+        cli = configured_cli(ROOT)
         if not cli or not Path(cli).is_file():
             self.skipTest('Configure the local Woodpecker CLI to run event routing probes')
         original = yaml.safe_load((ROOT/'.woodpecker.yml').read_text())

@@ -11,13 +11,14 @@ import os
 from pathlib import Path
 import subprocess
 
+from _ci_snapshot import git
+
 CONFIG_NAME = 'sakka-local-ci.json'
 
 
 def local_ci_config(repo: Path) -> dict:
     """Read sakka-local-ci.json from the common Git directory of `repo`."""
-    common = os.fsdecode(subprocess.check_output(
-        ['git', '-C', str(repo), 'rev-parse', '--path-format=absolute', '--git-common-dir'])).strip()
+    common = os.fsdecode(git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')).strip()
     path = Path(common) / CONFIG_NAME
     if not path.is_file():
         raise RuntimeError(f'Missing {path}; see README local release checks')
