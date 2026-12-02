@@ -114,6 +114,7 @@ function onText(e: Event) {
         class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
         :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
         :style="{ backgroundColor: value }"
+        :disabled="readOnly"
         @click="emit('pick-color', field.varName, $event)"
       ></button>
       <input

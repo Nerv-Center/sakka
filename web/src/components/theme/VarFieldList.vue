@@ -72,6 +72,7 @@ function resetVar(v: BaseCssVar) {
                 :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
                 :style="{ backgroundColor: v.value }"
                 :data-swatch="v.name"
+                :disabled="readOnly"
                 @click="emit('pick-color', v.name, $event)"
               ></button>
               <input

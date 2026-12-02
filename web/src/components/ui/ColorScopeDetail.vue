@@ -33,6 +33,7 @@ defineEmits<{
             :style="{ backgroundColor: color.value }"
             class="w-7 h-7 p-0 rounded-md border border-admin-border cursor-pointer shrink-0"
             :aria-label="t('admin.theme.colorPickerLabel', { label: color.label })"
+            :disabled="readOnly"
             @click="$emit('open-picker', color.name, $event)"
           ></button>
           <span class="text-xs font-medium flex-1">{{ color.label }}</span>
