@@ -185,7 +185,7 @@ def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str
         reported = result.stdout.strip()
         if result.returncode == 1 and reported.startswith(root + '/'):
             return linked(reported[len(root) + 1:])
-        return check_failed(root, result)
+        return check_failed(root, 'symbolic links', result)
     base = Path(root)
     for path in paths:
         current = base
@@ -196,8 +196,8 @@ def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str
     return None
 
 
-def check_failed(root: str, result: subprocess.CompletedProcess) -> str:
-    return f'Could not check {root} for symbolic links: {result.stderr.strip() or result.stdout.strip()}'
+def check_failed(root: str, subject: str, result: subprocess.CompletedProcess) -> str:
+    return f'Could not check {root} for {subject}: {result.stderr.strip() or result.stdout.strip()}'
 
 
 def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
@@ -207,8 +207,8 @@ def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
         return None
     result = subprocess.run([*prefix, 'sh', '-c', LEFT_LINKS_SCRIPT, 'sh', *outputs], capture_output=True, **DECODE)
     if result.returncode != 0:
-        return check_failed(root, result)
-    links = [link[len(root) + 1:] if link.startswith(root + '/') else link
+        return check_failed(root, 'symbolic links or named pipes', result)
+    links =[link[len(root) + 1:] if link.startswith(root + '/') else link
              for link in result.stdout.split('\0') if link]
     if not links:
         return None

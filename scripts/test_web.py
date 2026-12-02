@@ -65,7 +65,8 @@ class FakeSubprocess:
     """Answer the wsl, podman and sh calls run makes; record every argv."""
 
     def __init__(self, *, distro: bool = True, podman_ok: bool = True, image: bool = True,
-                 volume: bool = True, marker: str | None = None, link: str | None = None,
+                 volume: bool = True, marker: str | None = None, marker_raw: bytes | None = None,
+                 link: str | None = None,
                  link_check: tuple[int, bytes, bytes] | None = None, leftover: tuple[str, ...] = (),
                  leftover_raw: bytes | None = None, leftover_error: str | None = None,
                  on_link_check=None, interrupt: bool = False):
@@ -75,6 +76,7 @@ class FakeSubprocess:
         self.image = image
         self.volume = volume
         self.marker = marker
+        self.marker_raw = marker_raw
         self.link = link
         self.link_check = link_check
         self.leftover = leftover
@@ -126,12 +128,15 @@ class FakeSubprocess:
                 raw = b''.join(p.encode() + b'\0' for p in self.leftover)
             return self.output(argv, 0, raw, b'', kwargs)
         if tail[:2] == ['sh', '-c'] and 'head -c' in tail[2]:
-            if self.marker is None:
-                return subprocess.CompletedProcess(argv, 1, '', '')
-            return subprocess.CompletedProcess(argv, 0, self.marker, '')
+            raw = self.marker_raw if self.marker_raw is not None else (
+                None if self.marker is None else self.marker.encode())
+            if raw is None:
+                return self.output(argv, 1, b'', b'', kwargs)
+            return self.output(argv, 0, raw, b'', kwargs)
         if tail[:2] == ['podman', 'run'] and self.interrupt:
             raise KeyboardInterrupt
         return subprocess.CompletedProcess(argv, 0, '', '')
+
     def scripts(self, word: str) -> list[list[str]]:
         """Calls of `sh -c <script>` whose script contains `word`, without the prefix."""
         tails = [c[len(PREFIX):] if c[:len(PREFIX)] == PREFIX else c for c in self.calls]
@@ -461,8 +466,8 @@ class SymlinkTests(WebRunTestCase):
     def test_failed_left_link_check_fails_the_run(self):
         fake = FakeSubprocess(marker=good_marker(), leftover_error='find: permission denied')
         self.assertEqual(1, self.run_web(fake))
-        self.assertEqual(f'Could not check {CHECKOUT} for symbolic links: find: permission denied\n',
-                         self.stderr.getvalue())
+        self.assertEqual(f'Could not check {CHECKOUT} for symbolic links or named pipes: '
+                         'find: permission denied\n', self.stderr.getvalue())
 
     def test_left_links_are_checked_after_an_interrupt(self):
         fake = FakeSubprocess(marker=good_marker(), interrupt=True, leftover=(f'{CHECKOUT}/web/test-results/x',))
@@ -521,6 +526,13 @@ class RunTests(WebRunTestCase):
         fake = FakeSubprocess(marker='0' * 64 + '  pnpm-lock.yaml\n')
         self.assertNotEqual(0, self.run_web(fake))
         self.assertIn('just web install', self.stderr.getvalue())
+        self.assertEqual([], fake.container_runs())
+
+    def test_marker_that_is_not_text_counts_as_a_changed_lockfile(self):
+        fake = FakeSubprocess(marker_raw=b'\x81' * 64 + b'  pnpm-lock.yaml\n')
+        self.assertNotEqual(0, self.run_web(fake))
+        self.assertEqual('web/pnpm-lock.yaml changed since the last install. Run: just web install\n',
+                         self.stderr.getvalue())
         self.assertEqual([], fake.container_runs())
 
     def test_install_skips_the_marker_and_image_checks(self):
@@ -648,6 +660,14 @@ class ShellScriptTests(unittest.TestCase):
 
     def test_tree_without_links_passes(self):
         self.assertEqual((0, ''), self.linked_component('repo/web/src/api/generated'))
+
+    def test_link_loop_makes_the_check_fail_without_naming_a_link(self):
+        self.link('repo/web/src/a', 'repo/web/src/b')
+        self.link('repo/web/src/b', 'repo/web/src/a')
+        if subprocess.run([self.sh, '-c', 'realpath -m -- "$1"', 'sh', self.sh_path('repo/web/src/a')],
+                          capture_output=True).returncode == 0:
+            self.skipTest('this realpath resolves link loops without failing (Git Bash)')
+        self.assertEqual((2, ''), self.linked_component('repo/web/src/a/generated'))
 
     def test_left_links_and_pipes_are_listed(self):
         dist = self.base / 'repo' / 'web' / 'dist' / 'assets'
