@@ -535,6 +535,33 @@ test.describe('Quick settings popover', () => {
     await page.getByTestId('shell-rail-item-editor').click()
     await expect(page.getByText('Word wrap')).toBeVisible()
   })
+
+  test('closes on Escape, a second press on the prefs button and a press outside', async ({ page }) => {
+    await openEditor(page, NOTE)
+    await expectEditorLoaded(page)
+
+    const gear = page.getByTestId('left-rail-prefs')
+    const popover = page.getByTestId('quick-settings-popover')
+    await gear.click()
+    await expect(popover).toBeVisible({ timeout: 5_000 })
+    // Opening focuses the first control; Escape closes and gives focus back.
+    await expect(popover.getByRole('radio').first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    await expect(gear).toBeFocused()
+
+    await gear.click()
+    await expect(popover).toBeVisible()
+    await gear.click()
+    await expect(popover).toHaveCount(0)
+    await page.waitForTimeout(300)
+    await expect(popover).toHaveCount(0)
+
+    await gear.click()
+    await expect(popover).toBeVisible()
+    await page.getByTestId('notehead-meta').click()
+    await expect(popover).toHaveCount(0)
+  })
 })
 
 test.describe('Editor metadata display', () => {

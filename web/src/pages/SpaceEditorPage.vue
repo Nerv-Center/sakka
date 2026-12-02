@@ -143,21 +143,12 @@ function clearIcon(cat: CategoryInfo) {
 }
 
 // --- Category color picker ---
-const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
-const pickerPosition = ref({ top: 0, left: 0 })
+const { openPicker, pickerPanel, togglePicker, handlePickerChange } = useColorPicker()
 const pickerCatSlug = ref<string | null>(null)
 
 function openColorPickerAt(cat: CategoryInfo, event: MouseEvent) {
   pickerCatSlug.value = cat.slug
-  const el = event.currentTarget as HTMLElement
-  const rect = el.getBoundingClientRect()
-  const pickerHeight = 230
-  const fitsBelow = rect.bottom + pickerHeight + 8 < window.innerHeight
-  pickerPosition.value = {
-    top: fitsBelow ? rect.bottom + 4 : rect.top - pickerHeight - 4,
-    left: rect.left,
-  }
-  togglePicker(cat.slug)
+  togglePicker(cat.slug, event.currentTarget as HTMLElement)
 }
 
 const pickerCat = computed(() => {
@@ -658,26 +649,19 @@ async function handleDeleteCategory(
   />
 
   <!-- Category color picker -->
-  <Teleport to="body">
-    <div
+  <div ref="pickerPanel" data-color-picker class="color-picker-panel">
+    <ChromePicker
       v-if="openPicker && pickerCat"
-      data-color-picker
-      class="fixed z-[9999]"
-      :style="{ top: pickerPosition.top + 'px', left: pickerPosition.left + 'px' }"
-      @mousedown.stop
-    >
-      <ChromePicker
-        :model-value="colorToHex(pickerCat.color || '#6366f1')"
-        @update:model-value="handlePickerChange(pickerCat!.slug, $event, (slug, hex) => {
-          const cat = categories.find(c => c.slug === slug)
-          if (cat) {
-            cat.color = hex
-            updateCatField(cat, 'color', hex)
-          }
-        })"
-      />
-    </div>
-  </Teleport>
+      :model-value="colorToHex(pickerCat.color || '#6366f1')"
+      @update:model-value="handlePickerChange(pickerCat!.slug, $event, (slug, hex) => {
+        const cat = categories.find(c => c.slug === slug)
+        if (cat) {
+          cat.color = hex
+          updateCatField(cat, 'color', hex)
+        }
+      })"
+    />
+  </div>
 
   <!-- Delete category with post picker -->
   <DeleteCategoryModal

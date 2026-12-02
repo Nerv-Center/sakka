@@ -69,21 +69,12 @@ function toggleCensorBlur(checked: boolean) {
 }
 
 // --- Color picker ---
-const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
-const pickerPosition = ref({ top: 0, left: 0 })
+const { openPicker, pickerPanel, togglePicker, handlePickerChange } = useColorPicker()
 const pickerKey = ref<string | null>(null)
 
 function _openColorPickerAt(key: string, event: MouseEvent) {
   pickerKey.value = key
-  const el = event.currentTarget as HTMLElement
-  const rect = el.getBoundingClientRect()
-  const pickerHeight = 230
-  const fitsBelow = rect.bottom + pickerHeight + 8 < window.innerHeight
-  pickerPosition.value = {
-    top: fitsBelow ? rect.bottom + 4 : rect.top - pickerHeight - 4,
-    left: rect.left,
-  }
-  togglePicker(key)
+  togglePicker(key, event.currentTarget as HTMLElement)
 }
 
 // --- Pattern image upload ---
@@ -271,18 +262,11 @@ function clearPatternImage() {
   </template>
 
   <!-- Color picker popover -->
-  <Teleport to="body">
-    <div
+  <div ref="pickerPanel" data-color-picker class="color-picker-panel">
+    <ChromePicker
       v-if="openPicker && pickerKey"
-      data-color-picker
-      class="fixed z-[9999]"
-      :style="{ top: pickerPosition.top + 'px', left: pickerPosition.left + 'px' }"
-      @mousedown.stop
-    >
-      <ChromePicker
-        :model-value="colorToHex(config[pickerKey] ?? '#000000')"
-        @update:model-value="handlePickerChange(pickerKey!, $event, (k, v) => emit('update', k, v))"
-      />
-    </div>
-  </Teleport>
+      :model-value="colorToHex(config[pickerKey] ?? '#000000')"
+      @update:model-value="handlePickerChange(pickerKey!, $event, (k, v) => emit('update', k, v))"
+    />
+  </div>
 </template>

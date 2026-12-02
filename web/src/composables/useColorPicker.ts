@@ -1,39 +1,44 @@
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, watch } from 'vue'
+import { usePopover } from 'mood-web/vue'
+import type { Anchor } from 'mood-web'
 import { classifyValue } from '@/utils/css-vars'
 
+/**
+ * One color picker shared by many swatches: `openPicker` names the value it
+ * edits, or is null while closed. The caller binds `pickerPanel` to the
+ * picker's panel, rendered in place; mood-web shows it next to the swatch
+ * that opened it and closes it on Escape and a press outside, which clears
+ * `openPicker`. Setting `openPicker` to null closes it too.
+ */
 export function useColorPicker() {
   const openPicker = ref<string | null>(null)
-  let closeFn: (() => void) | null = null
-  let rafId: number | null = null
+  const pickerPanel = ref<HTMLElement | null>(null)
+  // Replaced by the pressed swatch before every open.
+  let anchor: Anchor = { x: 0, y: 0 }
 
-  function togglePicker(name: string) {
+  const { controller } = usePopover(pickerPanel, ref(null), {
+    anchor: () => anchor,
+    offset: 4,
+    onToggle: (open) => { if (!open) openPicker.value = null },
+  })
+
+  // After the render, so the panel holds the new picker when it is placed.
+  watch(openPicker, (name) => {
+    const popover = controller.value
+    if (!popover) return
+    if (name === null) popover.close()
+    else if (popover.isOpen) popover.reposition()
+    else popover.open()
+  }, { flush: 'post' })
+
+  /** Opens the picker for `name` next to `swatch`, or closes it when it is already open for `name`. */
+  function togglePicker(name: string, swatch: HTMLElement) {
     if (openPicker.value === name) {
       openPicker.value = null
-      closeFn?.()
-      closeFn = null
       return
     }
-
-    // Clean up any pending RAF or previous handler before opening a new picker
-    if (rafId !== null) cancelAnimationFrame(rafId)
-    closeFn?.()
-    closeFn = null
-
+    anchor = swatch
     openPicker.value = name
-
-    // Defer so the current click doesn't trigger the close handler
-    rafId = requestAnimationFrame(() => {
-      rafId = null
-      const handler = (e: MouseEvent) => {
-        const picker = document.querySelector('[data-color-picker]')
-        if (picker && picker.contains(e.target as Node)) return
-        openPicker.value = null
-        document.removeEventListener('mousedown', handler)
-        closeFn = null
-      }
-      document.addEventListener('mousedown', handler)
-      closeFn = () => document.removeEventListener('mousedown', handler)
-    })
   }
 
   function handlePickerChange(
@@ -51,12 +56,5 @@ export function useColorPicker() {
     }
   }
 
-  function cleanup() {
-    if (rafId !== null) cancelAnimationFrame(rafId)
-    closeFn?.()
-  }
-
-  onBeforeUnmount(cleanup)
-
-  return { openPicker, togglePicker, handlePickerChange, cleanup }
+  return { openPicker, pickerPanel, togglePicker, handlePickerChange }
 }

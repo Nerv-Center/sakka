@@ -14,6 +14,8 @@ import { formatDateTime } from '../../utils/time-format'
 import type { DraftSlotEntry, PostSchedule, PublishedVersion, VersionList } from '../../api/generated'
 import type { SourceSession } from '../../editor/visual/document-types'
 
+// happy-dom has no popover API; the fake toggles AnchoredPanel from its trigger.
+vi.mock('mood-web/vue', async importOriginal => ({ ...await importOriginal<typeof import('mood-web/vue')>(), usePopover: (await import('../../../test/fake-use-popover')).fakeUsePopover() }))
 vi.mock('../../api/post-documents', () => ({ getPostVersions: vi.fn(), getDraftSlotSource: vi.fn(), getPublishedVersionSource: vi.fn(), getRevisionDocument: vi.fn(), downloadDocumentRevision: vi.fn() }))
 vi.mock('../../composables/visual-post/preview', () => ({ createDocumentPreview: vi.fn() }))
 
