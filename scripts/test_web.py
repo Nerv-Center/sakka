@@ -787,17 +787,40 @@ class ForgetWindowsTests(WebRunTestCase):
         self.assertEqual(0, self.forget(''))
         self.assertTrue(self.folder.exists())
 
-    def test_forget_windows_deletes_on_yes_and_prints_freed_space(self):
-        for answer in ('y', 'YES'):
-            with self.subTest(answer=answer):
-                usage = [shutil._ntuple_diskusage(5_000_000_000, 4_000_000_000, 1_000_000_000),
-                         shutil._ntuple_diskusage(5_000_000_000, 2_800_000_000, 2_200_000_000)]
-                self.populate()
-                self.stdout = io.StringIO()
-                self.assertEqual(0, self.forget(answer, usage=usage))
-                self.assertFalse(self.folder.exists())
-                drive = self.folder.drive or self.folder.anchor
-                self.assertEqual(f'Freed 1.2 GB on {drive}\n', self.stdout.getvalue())
+    def assert_deleted_on(self, answer: str) -> None:
+        usage = [shutil._ntuple_diskusage(5_000_000_000, 4_000_000_000, 1_000_000_000),
+                 shutil._ntuple_diskusage(5_000_000_000, 2_800_000_000, 2_200_000_000)]
+        self.populate()
+        self.assertEqual(0, self.forget(answer, usage=usage))
+        self.assertFalse(self.folder.exists())
+        drive = self.folder.drive or self.folder.anchor
+        self.assertEqual(f'Freed 1.2 GB on {drive}\n', self.stdout.getvalue())
+
+    def test_forget_windows_deletes_on_y_and_prints_freed_space(self):
+        self.assert_deleted_on('y')
+
+    def test_forget_windows_deletes_on_yes_in_any_case(self):
+        self.assert_deleted_on('YES')
+
+    def test_end_of_input_keeps_the_folder(self):
+        self.populate()
+
+        def eof(prompt: str) -> str:
+            raise EOFError
+        with contextlib.redirect_stdout(self.stdout):
+            self.assertEqual(0, _web.forget_windows(repo=self.repo, platform='win32', ask=eof))
+        self.assertTrue(self.folder.exists())
+        self.assertEqual('\n', self.stdout.getvalue())
+
+    def test_interrupt_at_the_question_keeps_the_folder(self):
+        self.populate()
+
+        def interrupt(prompt: str) -> str:
+            raise KeyboardInterrupt
+        with contextlib.redirect_stdout(self.stdout):
+            self.assertEqual(130, _web.forget_windows(repo=self.repo, platform='win32', ask=interrupt))
+        self.assertTrue(self.folder.exists())
+        self.assertEqual('\n', self.stdout.getvalue())
 
     def test_absent_folder_exits_zero(self):
         self.assertEqual(0, self.forget())
@@ -822,7 +845,7 @@ class ForgetWindowsTests(WebRunTestCase):
 
     def test_refuses_a_junction(self):
         self.populate()
-        junction = mock.Mock(st_mode=stat.S_IFDIR, st_reparse_tag=stat.IO_REPARSE_TAG_MOUNT_POINT,
+        junction = mock.Mock(st_mode=stat.S_IFDIR, st_reparse_tag=_web.MOUNT_POINT_TAG,
                              spec=['st_mode', 'st_reparse_tag'])
         with mock.patch.object(_web.os, 'lstat', return_value=junction):
             self.assertEqual(1, self.forget())

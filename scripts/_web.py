@@ -326,6 +326,8 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
     return code
 
 
+# stat defines the junction tag on Windows only.
+MOUNT_POINT_TAG = getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', 0xA0000003)
 SIZE_UNITS = ('B', 'kB', 'MB', 'GB', 'TB')
 
 
@@ -365,7 +367,7 @@ def show_volumes(repo: Path = REPO_ROOT, platform: str = sys.platform,
 def is_link(path: Path) -> bool:
     """True when `path` is a symbolic link or a junction; raises FileNotFoundError when it is missing."""
     info = os.lstat(path)
-    return stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+    return stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0) == MOUNT_POINT_TAG
 
 
 def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
@@ -381,7 +383,12 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
         return 0
     if linked:
         return fail(f'{folder} is a symbolic link or junction. Remove the link yourself, then run again.')
-    if ask(f'Delete {folder}? [y/N] ').strip().lower() not in ('y', 'yes'):
+    try:
+        answer = ask(f'Delete {folder}? [y/N] ')
+    except (EOFError, KeyboardInterrupt) as interrupted:
+        print()
+        return 130 if isinstance(interrupted, KeyboardInterrupt) else 0
+    if answer.strip().lower() not in ('y', 'yes'):
         return 0
     before = shutil.disk_usage(folder.parent).free
     try:
