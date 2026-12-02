@@ -367,10 +367,20 @@ impl AppState {
 /// automatically, instead of the field having to be added to ~20 call sites.
 #[cfg(test)]
 pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool) -> AppState {
+    let firewall_pool = sakka_db::test_support::firewall_pool().await;
+    test_app_state_over(project_dir, pool, firewall_pool)
+}
+
+/// [`test_app_state`] over a firewall database the caller already opened.
+#[cfg(test)]
+pub(crate) fn test_app_state_over(
+    project_dir: &std::path::Path,
+    pool: db::Pool,
+    firewall_pool: db::Pool,
+) -> AppState {
     let media_backends =
         media::create_backends(&sakka_content::config::MediaConfig::default(), project_dir)
             .expect("test media backends");
-    let firewall_pool = sakka_db::test_support::firewall_pool().await;
     let output_dir = project_dir.join("public");
     // Bind anything that needs `pool` before the literal moves it.
     let build_queue =

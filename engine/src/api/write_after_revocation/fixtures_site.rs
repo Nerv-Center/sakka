@@ -80,7 +80,8 @@ fn setup_assignment(world: &World) -> SetupFuture<'_> {
 /// A seeded project repository with one commit on `main` and an empty bare
 /// remote inside the project directory, so a push shows in the snapshot. The
 /// remote is written into the site configuration directly because the HTTP
-/// API only accepts network URLs.
+/// API only accepts network URLs. The configuration names the project
+/// directory's path, so it is set up on every run's world.
 fn setup_site_remote(world: &World) -> SetupFuture<'_> {
     Box::pin(async move {
         let project = world.state.project_dir.clone();
@@ -264,13 +265,10 @@ fn git_config_update() -> Fixture {
 }
 
 fn git_sync() -> Fixture {
-    fixture(
-        Method::POST,
-        "/git/sync",
-        Actor::Operator,
-        Some(setup_site_remote),
-        |_| empty("/git/sync"),
-    )
+    fixture(Method::POST, "/git/sync", Actor::Operator, None, |_| {
+        empty("/git/sync")
+    })
+    .each_run(setup_site_remote)
 }
 
 fn git_restore() -> Fixture {

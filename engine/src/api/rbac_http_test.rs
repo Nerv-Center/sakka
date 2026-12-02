@@ -24,6 +24,15 @@ use tower::ServiceExt;
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
 
+/// Argon2 hashes of the global API token [`make_state`] sets and of the
+/// password [`create_test_user`] gives every account, computed once per test
+/// process instead of once per state or account: Argon2 is slow by design,
+/// and every state and account hashes the same two strings.
+static TOKEN_HASH: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| auth::hash_password("rbac-test-token").expect("hash"));
+static PASSWORD_HASH: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| auth::hash_password("test-password-xyz").expect("hash"));
+
 /// An explicitly assigned operator for executable-theme and instance-code tests.
 async fn create_test_operator(pool: &sakka_db::Pool, username: &str) -> (i64, String) {
     let (id, token) = create_test_user(pool, username, sakka_db::users::Role::Admin).await;
@@ -48,15 +57,25 @@ pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppSt
     std::fs::create_dir_all(tmp.join("content")).expect("create content dir");
 
     let pool = sakka_db::test_support::pool().await;
-    let token_hash = auth::hash_password("rbac-test-token").expect("hash");
+    let firewall_pool = sakka_db::test_support::firewall_pool().await;
+    Arc::new(state_over(tmp, pool, firewall_pool, TOKEN_HASH.clone()))
+}
 
-    Arc::new(crate::serve::AppState {
+/// The state [`make_state`] builds, over databases and a project directory
+/// that already exist, with `token_hash` as the global API token's hash.
+pub(super) fn state_over(
+    tmp: &std::path::Path,
+    pool: sakka_db::Pool,
+    firewall_pool: sakka_db::Pool,
+    token_hash: String,
+) -> crate::serve::AppState {
+    crate::serve::AppState {
         api_token_hash: Some(token_hash),
         // No-refill bucket (burst 50) so a test can drain it and assert 429
         // deterministically.
         preview_rate_limiter: TokenBucket::new(50, 0.0),
-        ..crate::serve::test_app_state(tmp, pool.clone()).await
-    })
+        ..crate::serve::test_app_state_over(tmp, pool, firewall_pool)
+    }
 }
 
 /// Create a user with `role` and return `(user_id, raw_session_token)`.
@@ -66,8 +85,7 @@ pub(super) async fn create_test_user(
     username: &str,
     role: sakka_db::users::Role,
 ) -> (i64, String) {
-    let hash = auth::hash_password("test-password-xyz").expect("hash");
-    let id = sakka_db::users::create(pool, username, &hash, role)
+    let id = sakka_db::users::create(pool, username, &PASSWORD_HASH, role)
         .await
         .expect("create user");
     let token = sakka_auth::generate_token();

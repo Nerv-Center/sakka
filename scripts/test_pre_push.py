@@ -178,6 +178,15 @@ steps:
 """
 
 
+def workflow_using(secret):
+    """A workflow whose one tag step uses `secret`."""
+    return WORKFLOW.replace('codeberg_package_token', secret)
+
+
+def in_file(text, path='.woodpecker.yml'):
+    return {path: text}
+
+
 class WorkflowSecretTests(unittest.TestCase):
     def listing(self, secrets=(), error=None):
         calls = []
@@ -191,39 +200,39 @@ class WorkflowSecretTests(unittest.TestCase):
 
     def test_no_workflow_or_no_secret_needs_no_listing(self):
         list_secrets, calls = self.listing(error='must not be called')
-        self.assertEqual([], workflow_secret_problems(None, list_secrets))
-        self.assertEqual([], workflow_secret_problems('steps:\n  a:\n    image: alpine\n', list_secrets))
+        self.assertEqual([], workflow_secret_problems({}, list_secrets))
+        self.assertEqual([], workflow_secret_problems(in_file('steps:\n  a:\n    image: alpine\n'), list_secrets))
         self.assertEqual([], calls)
 
     def test_a_missing_secret_is_named_with_the_settings_page(self):
         list_secrets, _ = self.listing([{'name': 'codeberg_token', 'events': ['tag'], 'images': []}])
-        problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        problems = workflow_secret_problems(in_file(WORKFLOW), list_secrets)
         self.assertEqual(1, len(problems))
         self.assertIn('codeberg_package_token (used by publish-prebuilt)', problems[0])
         self.assertIn('https://ci.codeberg.org/repos/16660/settings/secrets', problems[0])
 
     def test_a_present_secret_passes(self):
         list_secrets, calls = self.listing([{'name': 'codeberg_package_token', 'events': ['tag'], 'images': []}])
-        self.assertEqual([], workflow_secret_problems(WORKFLOW, list_secrets))
+        self.assertEqual([], workflow_secret_problems(in_file(WORKFLOW), list_secrets))
         self.assertEqual([1], calls)
 
     def test_an_unreadable_listing_refuses_with_its_reason(self):
         list_secrets, _ = self.listing(error='! secret run  WOODPECKER_TOKEN not in the store')
-        problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        problems = workflow_secret_problems(in_file(WORKFLOW), list_secrets)
         self.assertEqual(1, len(problems))
         self.assertIn('could not be read', problems[0])
         self.assertIn('WOODPECKER_TOKEN not in the store', problems[0])
 
     def test_a_workflow_that_is_not_yaml_refuses(self):
         list_secrets, _ = self.listing()
-        problems = workflow_secret_problems('steps: [unclosed', list_secrets)
+        problems = workflow_secret_problems(in_file('steps: [unclosed'), list_secrets)
         self.assertEqual(1, len(problems))
         self.assertIn('.woodpecker.yml', problems[0])
 
     def test_without_pyyaml_the_check_refuses_and_says_how_to_install_it(self):
         list_secrets, calls = self.listing()
         with mock.patch.dict(sys.modules, {'yaml': None}):
-            problems = workflow_secret_problems(WORKFLOW, list_secrets)
+            problems = workflow_secret_problems(in_file(WORKFLOW), list_secrets)
         self.assertEqual(1, len(problems))
         self.assertIn('PyYAML is not installed', problems[0])
         self.assertIn('-m pip install pyyaml', problems[0])
@@ -232,7 +241,7 @@ class WorkflowSecretTests(unittest.TestCase):
     def test_a_problem_with_an_organization_secret_names_its_level(self):
         list_secrets, _ = self.listing([{'name': 'codeberg_package_token', 'events': ['push'], 'images': [],
                                          'level': 'organization'}])
-        problems = workflow_secret_problems(WORKFLOW, list_secrets)
+        problems = workflow_secret_problems(in_file(WORKFLOW), list_secrets)
         self.assertEqual(1, len(problems))
         self.assertIn('Woodpecker organization secret codeberg_package_token does not allow the tag event',
                       problems[0])
@@ -343,16 +352,32 @@ class TaggedWorkflowTests(unittest.TestCase):
         self.assertIn('could not be read', problems[0])
         self.assertEqual(0, listed)
 
-    def test_a_workflow_folder_that_woodpecker_reads_first_is_refused(self):
-        problems, listed = self.problems_in({'.woodpecker.yml': WORKFLOW, '.woodpecker/build.yml': WORKFLOW})
-        self.assertEqual(['Woodpecker reads .woodpecker/ before .woodpecker.yml, and this check reads only '
-                          '.woodpecker.yml, so the secrets could not be checked.'], problems)
+    def test_every_workflow_in_the_folder_is_checked_with_one_listing(self):
+        # Woodpecker runs every .yml and .yaml file directly in .woodpecker/
+        # and then reads no .woodpecker.yml.
+        problems, listed = self.problems_in({'.woodpecker/build.yml': WORKFLOW,
+                                             '.woodpecker/sign.yaml': workflow_using('minisign_key'),
+                                             '.woodpecker.yml': workflow_using('unread_token')})
+        self.assertEqual(1, len(problems))
+        self.assertIn('codeberg_package_token (used by publish-prebuilt), minisign_key (used by publish-prebuilt)',
+                      problems[0])
+        self.assertNotIn('unread_token', problems[0])
+        self.assertEqual(1, listed)
+
+    def test_a_folder_workflow_that_is_not_yaml_refuses_and_names_its_file(self):
+        problems, listed = self.problems_in({'.woodpecker/build.yml': WORKFLOW,
+                                             '.woodpecker/broken.yml': 'steps: [unclosed'})
+        self.assertEqual(1, len(problems))
+        self.assertIn('.woodpecker/broken.yml is not valid YAML', problems[0])
         self.assertEqual(0, listed)
 
-    def test_a_yaml_workflow_that_woodpecker_reads_first_is_refused(self):
-        problems, _ = self.problems_in({'.woodpecker.yml': WORKFLOW, '.woodpecker.yaml': WORKFLOW})
+    def test_the_yaml_workflow_is_read_instead_of_the_yml_one(self):
+        problems, listed = self.problems_in({'.woodpecker.yml': workflow_using('unread_token'),
+                                             '.woodpecker.yaml': WORKFLOW})
         self.assertEqual(1, len(problems))
-        self.assertIn('Woodpecker reads .woodpecker.yaml before .woodpecker.yml', problems[0])
+        self.assertIn('codeberg_package_token', problems[0])
+        self.assertNotIn('unread_token', problems[0])
+        self.assertEqual(1, listed)
 
     def test_a_workflow_folder_without_workflows_directly_in_it_is_skipped(self):
         # Woodpecker reads only the .yml and .yaml files directly in .woodpecker/,
