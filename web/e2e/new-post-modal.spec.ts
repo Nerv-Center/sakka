@@ -101,6 +101,19 @@ test.describe('New Post Modal', () => {
     await expect(page.getByRole('heading', { name: 'New post' })).not.toBeVisible()
   })
 
+  test('Escape in the new category field drops the field and keeps the modal', async ({ page }) => {
+    await page.goto('/_kanri/')
+    await page.getByRole('button', { name: 'New post' }).click()
+    const modal = page.getByRole('dialog', { name: 'New post' })
+    await ensureExampleSpace(page, modal)
+    await modal.locator('button[title="New category"]').click()
+    const nameInput = modal.locator('input[placeholder="Category name..."]')
+    await nameInput.fill('typed-then-dropped')
+    await nameInput.press('Escape')
+    await expect(nameInput).toHaveCount(0)
+    await expect(modal).toBeVisible()
+  })
+
   test('inline category creation', async ({ page }) => {
     // Create a test category via the modal's inline creation
     await page.goto('/_kanri/')
