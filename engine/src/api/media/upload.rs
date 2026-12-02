@@ -2,6 +2,11 @@
 
 use crate::api::media::*;
 
+pub(crate) mod limits;
+#[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
+mod limits_upload_tests;
 mod store;
 
 mod cpu;
@@ -31,6 +36,14 @@ pub async fn upload(
         .clone()
         .try_acquire_owned()
         .map_err(|_| ApiError::service_unavailable("Media uploads are busy; retry the upload"))?;
+    let limits = limits::load_limits(&state.pool).await.map_err(|error| {
+        tracing::error!(%error, "could not read upload limits");
+        ApiError::internal("could not read upload limits")
+    })?;
+    let floor = limits::load_floor(&state.pool).await.map_err(|error| {
+        tracing::error!(%error, "could not read upload limits");
+        ApiError::internal("could not read upload limits")
+    })?;
     let mut uploaded = Vec::new();
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
@@ -174,6 +187,10 @@ pub async fn upload(
             drop(permit);
             continue;
         }
+        if floor > 0 {
+            limits::check_floor(media_backend.as_ref(), &file_name, data.len() as u64, floor)
+                .await?;
+        }
         let now = sakka_content::dates::now_seconds();
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
@@ -199,6 +216,7 @@ pub async fn upload(
             permit,
             &auth_user,
             presenting_hash.clone(),
+            limits,
         )
         .await?;
         let scoped_name = media_row.filename.clone();

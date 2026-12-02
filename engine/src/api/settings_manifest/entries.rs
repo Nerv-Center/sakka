@@ -557,6 +557,36 @@ pub static MANIFEST: &[SettingDef] = &[
         legacy_field: Some("media_convert_video_max_height"),
         ..BASE
     },
+    SettingDef {
+        key: "media.upload.site_cap_bytes",
+        section: "media",
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
+        legacy_field: None,
+        ..BASE
+    },
+    SettingDef {
+        key: "media.upload.free_space_floor_bytes",
+        section: "media",
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
+        legacy_field: None,
+        ..BASE
+    },
+    SettingDef {
+        key: "media.upload.default_allowance_bytes",
+        section: "media",
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
+        legacy_field: None,
+        ..BASE
+    },
     // === space scope ===
     // All space settings live on typed `spaces` table columns and are
     // space-admin territory — no infra fields (`git_remote`, `backend_name`,

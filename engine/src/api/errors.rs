@@ -81,6 +81,10 @@ impl ApiError {
     pub fn payload_too_large(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::PAYLOAD_TOO_LARGE, msg.to_string())
     }
+
+    pub fn insufficient_storage(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::INSUFFICIENT_STORAGE, msg.to_string())
+    }
 }
 
 impl IntoResponse for ApiError {

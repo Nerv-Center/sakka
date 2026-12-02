@@ -4,7 +4,7 @@ use crate::api::media::upload::names;
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::body::Bytes;
-use sakka_db::media::{MediaRow, uploads};
+use sakka_db::media::{MediaRow, upload_limits::UploadLimits, uploads};
 use sakka_media::{MediaEntry, UploadNewError};
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
@@ -17,6 +17,7 @@ pub(super) async fn store_upload(
     permit: OwnedSemaphorePermit,
     user: &AuthUser,
     presenting_hash: Option<String>,
+    limits: UploadLimits,
 ) -> Result<
     (
         MediaEntry,
@@ -53,15 +54,17 @@ pub(super) async fn store_upload(
                 &state.pool,
                 &row,
                 actor,
-                sakka_db::media::upload_limits::UploadLimits::default(),
+                limits,
             )
             .await?
             {
                 uploads::AuthorizedReserve::Reserved(claim, previous, row) => (claim, previous, row),
                 uploads::AuthorizedReserve::Conflict => continue,
-                uploads::AuthorizedReserve::OverLimit(_) => {
-                    tracing::error!(filename = %row.filename, "upload limit refused a reservation without limits");
-                    return Err(ApiError::internal("media upload failed"));
+                uploads::AuthorizedReserve::OverLimit(refusal) => {
+                    return Err(super::limits::limit_error(
+                        super::limits::display_name(&original.filename),
+                        &refusal,
+                    ));
                 }
                 uploads::AuthorizedReserve::CredentialRevoked => {
                     return Err(ApiError::from_auth(

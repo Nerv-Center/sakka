@@ -1,0 +1,107 @@
+//! Upload limit settings, refusal messages, and the free-space floor check.
+
+use anyhow::Result;
+use sakka_db::{
+    Pool,
+    media::upload_limits::{LimitKind, LimitRefusal, UploadLimits},
+};
+use sakka_media::MediaBackend;
+
+use crate::api::ApiError;
+
+pub const DEFAULT_FREE_SPACE_FLOOR_BYTES: u64 = 2_147_483_648;
+
+async fn read_u64(pool: &Pool, key: &str, default: u64) -> Result<u64> {
+    let Some(value) = sakka_db::settings::get(pool, key).await? else {
+        return Ok(default);
+    };
+    match value.parse::<u64>() {
+        Ok(value) => Ok(value),
+        Err(_) => {
+            tracing::warn!(key, value, "invalid upload limit setting");
+            Ok(default)
+        }
+    }
+}
+
+pub(crate) async fn load_limits(pool: &Pool) -> Result<UploadLimits> {
+    Ok(UploadLimits {
+        site_cap_bytes: read_u64(pool, sakka_db::settings::MEDIA_UPLOAD_SITE_CAP_BYTES, 0).await?,
+        default_allowance_bytes: read_u64(
+            pool,
+            sakka_db::settings::MEDIA_UPLOAD_DEFAULT_ALLOWANCE_BYTES,
+            0,
+        )
+        .await?,
+    })
+}
+
+pub(crate) async fn load_floor(pool: &Pool) -> Result<u64> {
+    read_u64(
+        pool,
+        sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES,
+        DEFAULT_FREE_SPACE_FLOOR_BYTES,
+    )
+    .await
+}
+
+pub(crate) fn format_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+
+    let (unit_bytes, unit) = if bytes < 1024 * 1024 {
+        (1024_u64, "KB")
+    } else if bytes < 1024 * 1024 * 1024 {
+        (1024_u64 * 1024, "MB")
+    } else {
+        (1024_u64 * 1024 * 1024, "GB")
+    };
+    let value = bytes as f64 / unit_bytes as f64;
+    let rounded = (value * 10.0).round() / 10.0;
+    format!("{rounded:.1} {unit}")
+}
+
+pub(crate) fn display_name(filename: &str) -> &str {
+    filename.rsplit('/').next().unwrap_or(filename)
+}
+
+pub(crate) fn limit_error(file: &str, refusal: &LimitRefusal) -> ApiError {
+    let owner = match refusal.kind {
+        LimitKind::Site => "the site's",
+        LimitKind::Account => "your",
+    };
+    ApiError::insufficient_storage(format!(
+        "Could not upload {file}: {owner} upload limit is reached, {} of {} used. This file is {}.",
+        format_size(refusal.used_bytes),
+        format_size(refusal.limit_bytes),
+        format_size(refusal.file_bytes),
+    ))
+}
+
+pub(crate) async fn check_floor(
+    backend: &dyn MediaBackend,
+    file: &str,
+    file_bytes: u64,
+    floor: u64,
+) -> Result<(), ApiError> {
+    if floor == 0 {
+        return Ok(());
+    }
+    let Some(free) = backend.free_space().await else {
+        return Ok(());
+    };
+    if free.saturating_sub(file_bytes) >= floor {
+        return Ok(());
+    }
+
+    tracing::warn!(
+        free,
+        floor,
+        file_bytes,
+        "upload refused by the free-space floor"
+    );
+    Err(ApiError::insufficient_storage(format!(
+        "Could not upload {file}: the server's disk is too full."
+    )))
+}

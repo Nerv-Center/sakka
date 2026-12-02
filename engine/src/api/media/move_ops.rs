@@ -626,6 +626,12 @@ pub async fn migrate(
     let mut failed = Vec::new();
     let presenting_hash = super::operations::presenting_hash(&state, &auth_user, &headers)?;
     let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
+    let floor = super::upload::limits::load_floor(&state.pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "could not read upload limits");
+            ApiError::internal("could not read upload limits")
+        })?;
 
     for row in &files {
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
@@ -708,6 +714,16 @@ pub async fn migrate(
         }
 
         // Write to destination
+        if super::upload::limits::check_floor(dst.as_ref(), &row.filename, data.len() as u64, floor)
+            .await
+            .is_err()
+        {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: "the server's disk is too full".into(),
+            });
+            continue;
+        }
         if let Err(e) = dst
             .upload_new(&row.filename, &data, &row.content_type)
             .await
