@@ -4,7 +4,7 @@
 //! preparation and restores it before each run (see `restore`).
 
 use super::restore::Pools;
-use super::snapshot::{Source, TableLists};
+use super::snapshot::Source;
 use crate::api::rbac_http_test::{
     create_test_user, grant_space_role, make_state, seed_post_with_file, seed_space,
 };
@@ -202,7 +202,7 @@ impl World {
                 },
             ));
         }
-        let snapshot_source = TableLists::default().source(&Pools::of(&state));
+        let snapshot_source = Source::listing_each_time(Pools::of(&state));
         Self {
             directory,
             state,

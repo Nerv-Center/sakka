@@ -104,7 +104,8 @@ pub(super) struct Worlds {
     /// read through. None on SQLite, where a restore makes new in-memory
     /// databases only the run's own pools reach.
     fixture_pools: Option<Pools>,
-    /// Table lists the snapshots of every restored world share.
+    /// Table lists the snapshots of every restored world share on
+    /// PostgreSQL.
     tables: TableLists,
 }
 
@@ -214,8 +215,9 @@ impl Worlds {
     /// when it is dropped, and the worlds' schemas are left to the cleanup
     /// of abandoned fixture schemas.
     ///
-    /// Fails, after removing everything, when the restored worlds' tables
-    /// are no longer the ones their snapshots listed.
+    /// Fails, after removing everything, when on PostgreSQL the tables of
+    /// the restored worlds' databases are no longer the ones their snapshots
+    /// listed (see [`TableLists`]).
     pub(super) async fn release(mut self) {
         let last = self.previous.get_mut().take();
         let changed = match self.fixture_pools.as_ref().or(last.as_ref()) {
@@ -366,22 +368,98 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     worlds.release().await;
 }
 
-/// A table a run adds after the restored worlds' snapshots listed their
-/// tables is in none of their snapshots, so release fails and names it.
+/// Add table `name`, holding one row, to the database `pool` reaches.
+async fn add_table(pool: &sakka_db::Pool, name: &str) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE TABLE {name} (v integer); INSERT INTO {name} VALUES (1)"
+    )))
+    .execute(pool)
+    .await
+    .expect("add a table");
+}
+
+/// Fail unless `changes` names `table` as changed.
+fn assert_changed(changes: &super::snapshot::Changes, table: &str) {
+    assert!(
+        changes
+            .tables
+            .iter()
+            .any(|change| change.starts_with(&format!("{table}:"))),
+        "{table} is not a change: {changes}"
+    );
+}
+
+/// A table added to a built world after its first snapshot shows, with its
+/// row, in the next one.
+#[tokio::test]
+async fn a_built_world_snapshot_sees_a_table_added_after_an_earlier_one() {
+    use super::snapshot::Snapshot;
+
+    let world = World::build().await;
+    let before = Snapshot::take(&world).await;
+    add_table(&world.state.firewall_pool, "waw_added").await;
+    assert_changed(
+        &before.diff(&Snapshot::take(&world).await),
+        "firewall.waw_added",
+    );
+}
+
+/// On SQLite a table a run adds to its restored world shows, with its row,
+/// in that run's next snapshot. A restore makes new databases, so nothing
+/// a run adds outlives it for release to find.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_restored_world_snapshot_sees_a_table_added_after_an_earlier_one() {
+    use super::snapshot::Snapshot;
+
+    let mut worlds = Worlds::new();
+    let id = worlds.capture(World::build().await).await;
+    let world = worlds.restore(id).await;
+    let before = Snapshot::take(&world).await;
+    add_table(&world.state.firewall_pool, "waw_added").await;
+    assert_changed(
+        &before.diff(&Snapshot::take(&world).await),
+        "firewall.waw_added",
+    );
+    drop(world);
+    worlds.release().await;
+}
+
+/// On PostgreSQL a table the last run adds to the main database after the
+/// snapshots listed its tables fails release, which names it.
+#[cfg(feature = "postgres")]
 #[tokio::test]
 #[should_panic(expected = "waw_added")]
-async fn release_refuses_a_table_added_after_the_listing() {
+async fn release_refuses_a_table_the_last_run_added() {
     use super::snapshot::Snapshot;
 
     let mut worlds = Worlds::new();
     let id = worlds.capture(World::build().await).await;
     let world = worlds.restore(id).await;
     Snapshot::take(&world).await;
-    sqlx::query("CREATE TABLE waw_added (v integer)")
-        .execute(&world.state.pool)
-        .await
-        .expect("add a table");
+    add_table(&world.state.pool, "waw_added").await;
     drop(world);
+    worlds.release().await;
+}
+
+/// On PostgreSQL every restore writes into the same schemas and refills
+/// only the captured tables, so a table an earlier run adds to the firewall
+/// database is still there at release, which fails and names it.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[should_panic(expected = "waw_added")]
+async fn release_refuses_a_table_an_earlier_run_added() {
+    use super::snapshot::Snapshot;
+
+    let mut worlds = Worlds::new();
+    let id = worlds.capture(World::build().await).await;
+    let first = worlds.restore(id).await;
+    Snapshot::take(&first).await;
+    add_table(&first.state.firewall_pool, "waw_added").await;
+    drop(first);
+    let second = worlds.restore(id).await;
+    Snapshot::take(&second).await;
+    drop(second);
     worlds.release().await;
 }
 
