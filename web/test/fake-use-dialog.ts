@@ -1,4 +1,5 @@
-import { onBeforeUnmount, onMounted, shallowRef, toValue, type MaybeRefOrGetter } from 'vue'
+import { onBeforeUnmount, onMounted, shallowRef, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
+import type { Mock } from 'vitest'
 import type { DialogController, DialogOptions } from 'mood-web'
 
 /**
@@ -18,4 +19,10 @@ export function fakeUseDialog(open: () => void) {
     })
     return { controller }
   }
+}
+
+/** The element and the current options of the latest call to a mocked useDialog. */
+export function dialogCall(useDialog: Mock) {
+  const call = useDialog.mock.calls.at(-1) as [Ref<HTMLDialogElement | null>, MaybeRefOrGetter<DialogOptions | undefined>]
+  return { target: call[0], options: (): DialogOptions => toValue(call[1]) ?? {} }
 }

@@ -20,6 +20,7 @@ import { classifyMedia, type MediaCategory } from '@/utils/mediaTypes'
 import { formatSize, isSystemFile } from '@/components/media/media-file'
 import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
+import { isModalDialogOpen } from '@/utils/modal-dialog'
 
 const { t } = useI18n()
 
@@ -543,12 +544,11 @@ async function executeBulkDownload() {
   }
 }
 
-// Escape closes the innermost open thing: the preview, the space menu, then the selection.
+// Escape closes the innermost open thing: the space menu, then the selection.
+// An open modal dialog, such as the preview, handles its own Escape.
 function onKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    if (showPreview.value) {
-      showPreview.value = false
-    } else if (spaceDropdownOpen.value) {
+  if (e.key === 'Escape' && !isModalDialogOpen()) {
+    if (spaceDropdownOpen.value) {
       closeSpaceDropdown()
     } else if (selectMode.value) {
       deselectAll()
@@ -932,7 +932,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       @close="closeEncode"
     />
 
-    <MediaPreviewModal :open="showPreview" :selected="selected" @close="showPreview = false" />
+    <MediaPreviewModal v-if="showPreview && selected" :selected="selected" @close="showPreview = false" />
 
     <MediaPageDialogs
       v-model:show-usage-modal="showUsageModal"

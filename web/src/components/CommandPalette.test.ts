@@ -5,6 +5,12 @@ import { nextTick } from 'vue'
 import en from '@/i18n/locales/en.json'
 import CommandPalette from './CommandPalette.vue'
 import type { SpaceInfo, PostEntry, PostLight } from '@/api/types'
+import { dialogCall, fakeUseDialog } from '../../test/fake-use-dialog'
+
+// Focus, Escape, the backdrop and focus return are mood-web's, tested there
+// in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
@@ -104,6 +110,8 @@ function mountPalette(spaces: SpaceInfo[] = [], posts: PostEntry[] = []) {
 
 describe('CommandPalette', () => {
   beforeEach(() => {
+    useDialog.mockReset()
+    useDialog.mockImplementation(fakeUseDialog(vi.fn()))
     mockPush.mockClear()
     mockListPostsLight.mockClear()
     // Default: return empty for any space unless overridden
@@ -666,5 +674,52 @@ describe('CommandPalette', () => {
     expect(spaceBtn).toBeDefined()
     await spaceBtn!.trigger('mousedown')
     expect(mockPush).toHaveBeenCalledWith('/s/blog')
+  })
+})
+
+describe('CommandPalette as a modal dialog', () => {
+  beforeEach(() => {
+    useDialog.mockReset()
+    useDialog.mockImplementation(fakeUseDialog(vi.fn()))
+    mockListPostsLight.mockResolvedValue([])
+    mockRouteParams.space = undefined
+    vi.stubGlobal('localStorage', makeLocalStorageMock())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('attaches mood-web to its <dialog>, closed by Escape and the backdrop, focus in the search field', () => {
+    const wrapper = mountPalette()
+    const { target, options } = dialogCall(useDialog)
+    expect(wrapper.element.tagName).toBe('DIALOG')
+    expect(target.value).toBe(wrapper.element)
+    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true, initialFocus: wrapper.get('input').element })
+    wrapper.unmount()
+  })
+
+  it('closes from Escape and the backdrop', () => {
+    const wrapper = mountPalette()
+    dialogCall(useDialog).options().onRequestClose?.('escape')
+    dialogCall(useDialog).options().onRequestClose?.('backdrop')
+    expect(wrapper.emitted('close')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('leaves Escape in the search field to the dialog, so it closes once', async () => {
+    const wrapper = mountPalette()
+    await wrapper.get('input').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.emitted('close')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('reports a close the browser made on its own, but not the close of unmounting', () => {
+    const onClose = vi.fn()
+    const wrapper = mount(CommandPalette, { props: { spaces: [], posts: [], onClose }, global: { plugins: [i18n] }, attachTo: document.body })
+    dialogCall(useDialog).options().onClose?.('escape')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

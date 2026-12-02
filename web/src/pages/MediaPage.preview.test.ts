@@ -8,6 +8,13 @@ import type { AdminMediaEntry } from '@/api/types'
 import MediaDetailPanel from '@/components/media/MediaDetailPanel.vue'
 import MediaPreviewModal from '@/components/media/MediaPreviewModal.vue'
 import MediaPage from './MediaPage.vue'
+import { dialogCall, fakeUseDialog } from '../../test/fake-use-dialog'
+
+// Focus, Escape and focus return are mood-web's, tested there in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
+// happy-dom has no :modal; here every rendered <dialog> stands for an open modal one.
+vi.mock('@/utils/modal-dialog', () => ({ isModalDialogOpen: () => document.querySelector('dialog') !== null }))
 
 vi.mock('@/api/client', () => ({
   listSpaces: vi.fn().mockResolvedValue([]),
@@ -33,18 +40,29 @@ async function render() {
   return wrapper
 }
 const escape = async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await flushPromises() }
-const previewOpen = (wrapper: VueWrapper) => wrapper.getComponent(MediaPreviewModal).props('open')
+const previewOpen = (wrapper: VueWrapper) => wrapper.findComponent(MediaPreviewModal).exists()
 const selectedName = (wrapper: VueWrapper) => wrapper.findComponent(MediaDetailPanel).exists() ? wrapper.getComponent(MediaDetailPanel).props('selected')?.filename : undefined
 
-beforeEach(() => { vi.mocked(listAdminMedia).mockResolvedValue([photo]) })
+beforeEach(() => {
+  vi.mocked(listAdminMedia).mockResolvedValue([photo])
+  useDialog.mockReset()
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
+})
+async function openPreview(wrapper: VueWrapper) {
+  await wrapper.get('.media-card').trigger('click')
+  wrapper.getComponent(MediaDetailPanel).vm.$emit('openPreview'); await flushPromises()
+}
 
 it('Escape closes an open preview first and keeps the selection, then clears the selection', async () => {
   const wrapper = await render()
-  await wrapper.get('.media-card').trigger('click')
-  wrapper.getComponent(MediaDetailPanel).vm.$emit('openPreview'); await flushPromises()
+  await openPreview(wrapper)
   expect(previewOpen(wrapper)).toBe(true)
 
+  // The page leaves Escape to the open preview dialog, which asks to close.
   await escape()
+  expect(previewOpen(wrapper)).toBe(true)
+  expect(selectedName(wrapper)).toBe('photo.png')
+  dialogCall(useDialog).options().onRequestClose?.('escape'); await flushPromises()
   expect(previewOpen(wrapper)).toBe(false)
   expect(selectedName(wrapper)).toBe('photo.png')
 
@@ -53,5 +71,36 @@ it('Escape closes an open preview first and keeps the selection, then clears the
   // Selecting the file again does not bring back a preview the author closed.
   await wrapper.get('.media-card').trigger('click')
   expect(previewOpen(wrapper)).toBe(false)
+  wrapper.unmount()
+})
+
+it('shows the preview as a modal <dialog> that Escape closes and a backdrop click does not', async () => {
+  const wrapper = await render()
+  await openPreview(wrapper)
+  const preview = wrapper.getComponent(MediaPreviewModal)
+  const { target, options } = dialogCall(useDialog)
+  expect(target.value).toBe(preview.get('dialog').element)
+  // The preview fills the viewport; a click beside the file closes it instead.
+  expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false })
+  wrapper.unmount()
+})
+
+it('closes the preview from its named close button and from a click beside the file', async () => {
+  const wrapper = await render()
+  await openPreview(wrapper)
+  await wrapper.getComponent(MediaPreviewModal).get('button[aria-label="Close"]').trigger('click')
+  expect(previewOpen(wrapper)).toBe(false)
+  wrapper.getComponent(MediaDetailPanel).vm.$emit('openPreview'); await flushPromises()
+  await wrapper.getComponent(MediaPreviewModal).get('[data-preview-viewport]').trigger('click')
+  expect(previewOpen(wrapper)).toBe(false)
+  wrapper.unmount()
+})
+
+it('closes the preview when the browser closes it on its own', async () => {
+  const wrapper = await render()
+  await openPreview(wrapper)
+  dialogCall(useDialog).options().onClose?.('escape'); await flushPromises()
+  expect(previewOpen(wrapper)).toBe(false)
+  expect(selectedName(wrapper)).toBe('photo.png')
   wrapper.unmount()
 })

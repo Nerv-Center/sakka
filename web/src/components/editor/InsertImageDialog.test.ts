@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import InsertImageDialog from './InsertImageDialog.vue'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaUpload } from '../../editor/visual/editor-host'
+import { dialogCall, fakeUseDialog } from '../../../test/fake-use-dialog'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+// Focus, Escape and focus return are mood-web's, tested there in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
+beforeEach(() => { useDialog.mockReset(); useDialog.mockImplementation(fakeUseDialog(vi.fn())) })
 
 const LONG = 'blog/east-wing-floorplan-revised-final-version-3-with-guard-posts.png'
 const image = (name: string, size = 2048): MediaItem => ({ name, url: `/media/${name}`, size, kind: 'image' })
@@ -204,13 +209,21 @@ describe('insert image dialog', () => {
     expect(input.attributes('multiple')).toBeUndefined()
   })
 
-  it('gives the focus back to the element that had it', async () => {
-    const opener = document.body.appendChild(document.createElement('button'))
-    opener.focus()
+  it('attaches mood-web to its <dialog>, closed by Escape but not the backdrop, focus on the search field', async () => {
     const wrapper = await fixture()
-    expect(document.activeElement).toBe(wrapper.get('input[type="search"]').element)
-    wrapper.unmount(); mounted.splice(0)
-    expect(document.activeElement).toBe(opener)
+    const { target, options } = dialogCall(useDialog)
+    expect(target.value).toBe(wrapper.get('dialog').element)
+    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: wrapper.get('input[type="search"]').element })
+  })
+
+  it('reports a close the browser made on its own, but not the close of unmounting', async () => {
+    const wrapper = await fixture()
+    dialogCall(useDialog).options().onClose?.('escape')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    const onClose = vi.fn()
+    const quiet = mount(InsertImageDialog, { props: { media: operations(), usedNames: [], title: 'Insert image', confirmLabel: 'Insert', onClose }, attachTo: document.body })
+    quiet.unmount()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('aborts the list and a running upload when it closes', async () => {
@@ -238,7 +251,7 @@ describe('insert image dialog', () => {
     const wrapper = await fixture()
     await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
     await wrapper.get('button[aria-label="Close"]').trigger('click')
-    await wrapper.get('dialog').trigger('cancel')
+    dialogCall(useDialog).options().onRequestClose?.('escape')
     expect(wrapper.emitted('close')).toHaveLength(3)
     expect(wrapper.get('dialog').attributes('aria-labelledby')).toBe(wrapper.get('h2').attributes('id'))
     expect(wrapper.get('h2').text()).toBe('Insert image')

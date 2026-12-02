@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
+import { useModalDialog } from '../../composables/useModalDialog'
 import { parseClipboardTable, TABLE_LIMITS, type InlineRun, type ParsedTable } from '../../editor/visual/clipboard'
 import { encodeTableInput } from '../../editor/visual/table-content'
 import type { ImportProvenance } from '../../editor/visual/types'
@@ -9,10 +10,10 @@ const { t } = useWritingEditorI18n()
 defineProps<{ insertionError?: string }>()
 const emit = defineEmits<{ close: []; insert: [value: { input: ParsedTable; provenance?: ImportProvenance }] }>()
 const titleId = useId(), dataId = useId(), fileId = useId()
-const dialog = ref<HTMLDialogElement>(), tab = ref<'new' | 'paste' | 'import'>('new')
+const dialog = ref<HTMLDialogElement | null>(null), rowsInput = ref<HTMLInputElement | null>(null), tab = ref<'new' | 'paste' | 'import'>('new')
 const rows = ref(3), columns = ref(3), header = ref(true), text = ref(''), error = ref(''), loading = ref(false)
 const pasted = shallowRef<ParsedTable>(), fileData = shallowRef<ParsedTable>(), provenance = shallowRef<ImportProvenance>()
-let generation = 0, returnFocus: HTMLElement | undefined
+let generation = 0
 const preview = computed(() => fileData.value?.rows.slice(0, 5).map(row => row.slice(0, 6).map(cell => plain(cell).slice(0, 160))) ?? [])
 function plain(runs: InlineRun[]): string { return runs.map(run => run.kind === 'text' ? run.text : run.kind === 'break' ? '\n' : plain(run.children)).join('') }
 
@@ -66,16 +67,13 @@ function insert() {
   if ('code' in encoded) { error.value = encoded.code === 'limit' ? t('table.tooLarge') : t('table.unsupported'); return }
   emit('insert', { input, ...(tab.value === 'import' && provenance.value ? { provenance: provenance.value } : {}) })
 }
-onMounted(async () => {
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-  dialog.value?.showModal()
-  await nextTick(); dialog.value?.querySelector<HTMLInputElement>('input')?.focus()
-})
-onBeforeUnmount(() => { generation++; dialog.value?.close(); if (returnFocus?.isConnected) returnFocus.focus() })
+// Open while mounted; Escape closes it, a backdrop click does not.
+useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, initialFocus: rowsInput.value ?? undefined }))
+onBeforeUnmount(() => { generation++ })
 </script>
 
 <template>
-  <dialog ref="dialog" class="table-import-dialog" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
+  <dialog ref="dialog" class="table-import-dialog" :aria-labelledby="titleId">
     <form @submit.prevent="insert">
       <div class="modal-heading">
         <h2 :id="titleId">{{ t('table.title') }}</h2>
@@ -88,7 +86,7 @@ onBeforeUnmount(() => { generation++; dialog.value?.close(); if (returnFocus?.is
       </div>
       <div v-if="tab === 'new'">
         <div class="field-pair">
-          <label>{{ t('table.rows') }}<input v-model.number="rows" :aria-label="t('table.rows')" type="number" min="1" :max="TABLE_LIMITS.maxRows" required @input="error = ''"></label>
+          <label>{{ t('table.rows') }}<input ref="rowsInput" v-model.number="rows" :aria-label="t('table.rows')" type="number" min="1" :max="TABLE_LIMITS.maxRows" required @input="error = ''"></label>
           <label>{{ t('table.columns') }}<input v-model.number="columns" :aria-label="t('table.columns')" type="number" min="1" :max="TABLE_LIMITS.maxColumns" required @input="error = ''"></label>
         </div>
         <label class="check-label"><input v-model="header" type="checkbox">{{ t('table.header') }}</label>

@@ -9,6 +9,7 @@ import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
 import { todayDateSlug } from '@/utils/daily-note'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { useModalDialog } from '@/composables/useModalDialog'
 import type { PostEntry, PostLight, SpaceInfo } from '@/api/types'
 
 const props = defineProps<{
@@ -25,6 +26,10 @@ const { isAdmin } = useAuth()
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
+const dialogRef = ref<HTMLDialogElement | null>(null)
+
+// Open while mounted; Escape and a backdrop click close it.
+useModalDialog(dialogRef, () => emit('close'), () => ({ closeOnBackdrop: true, initialFocus: inputRef.value ?? undefined }))
 
 // ── Universal content index ──────────────────────────────────────────────────
 
@@ -480,8 +485,6 @@ function handleKeydown(e: KeyboardEvent) {
     e.preventDefault()
     const item = flatItems.value[selectedIndex.value]
     if (item) { item.action(); emit('close') }
-  } else if (e.key === 'Escape') {
-    emit('close')
   } else if ((e.metaKey || e.ctrlKey) && e.key === 'l') {
     if (currentKind.value !== null) {
       e.preventDefault()
@@ -492,94 +495,90 @@ function handleKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   scopeLocked.value = readScopeLock()
-  inputRef.value?.focus()
   indexAllNotes()
   indexWritableNotesSpaces()
 })
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="fixed inset-0 z-[9999] flex items-start justify-center pt-[15vh]">
-      <!-- Backdrop -->
-      <div class="absolute inset-0 bg-black/50" @mousedown="emit('close')" />
+  <dialog
+    ref="dialogRef"
+    class="mt-[15vh] mx-auto mb-auto w-[calc(100%-2rem)] max-w-2xl max-h-none bg-admin-surface rounded-xl shadow-2xl overflow-hidden backdrop:bg-black/50"
+  >
+    <!-- 15vh from the top, centred across: base.css's margin reset removes
+         the browser's margin:auto, so each side is set. -->
+    <!-- Search input row -->
+    <div class="flex items-center px-4 border-b border-admin-border">
+      <div class="i-carbon-search text-admin-muted text-lg shrink-0" />
+      <input
+        ref="inputRef"
+        v-model="query"
+        type="text"
+        :placeholder="t('palette.searchPlaceholder')"
+        class="flex-1 px-3 py-3.5 text-sm bg-transparent outline-none border-none"
+        @keydown="handleKeydown"
+      />
+      <!-- Scope-lock pill (only when a current kind is active) -->
+      <button
+        v-if="currentKind !== null"
+        class="shrink-0 ml-2 px-2 py-0.5 rounded text-[0.65rem] font-mono uppercase tracking-wide border transition-colors"
+        :class="scopeLocked
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
+          : 'bg-admin-surface border-admin-border text-admin-muted hover:text-admin-muted'"
+        :title="scopeLocked ? 'Search all types (Ctrl+L)' : 'Search only this type (Ctrl+L)'"
+        @mousedown.prevent="toggleScopeLock"
+      >
+        {{ scopeLockLabel }}
+      </button>
+      <div
+        v-if="notesLoading"
+        class="i-carbon-circle-dash text-admin-muted text-base shrink-0 ml-2 animate-spin"
+      />
+    </div>
 
-      <!-- Panel -->
-      <div class="relative w-full max-w-2xl mx-4 bg-admin-surface rounded-xl shadow-2xl overflow-hidden">
-        <!-- Search input row -->
-        <div class="flex items-center px-4 border-b border-admin-border">
-          <div class="i-carbon-search text-admin-muted text-lg shrink-0" />
-          <input
-            ref="inputRef"
-            v-model="query"
-            type="text"
-            :placeholder="t('palette.searchPlaceholder')"
-            class="flex-1 px-3 py-3.5 text-sm bg-transparent outline-none border-none"
-            @keydown="handleKeydown"
-          />
-          <!-- Scope-lock pill (only when a current kind is active) -->
-          <button
-            v-if="currentKind !== null"
-            class="shrink-0 ml-2 px-2 py-0.5 rounded text-[0.65rem] font-mono uppercase tracking-wide border transition-colors"
-            :class="scopeLocked
-              ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-              : 'bg-admin-surface border-admin-border text-admin-muted hover:text-admin-muted'"
-            :title="scopeLocked ? 'Search all types (Ctrl+L)' : 'Search only this type (Ctrl+L)'"
-            @mousedown.prevent="toggleScopeLock"
-          >
-            {{ scopeLockLabel }}
-          </button>
-          <div
-            v-if="notesLoading"
-            class="i-carbon-circle-dash text-admin-muted text-base shrink-0 ml-2 animate-spin"
-          />
-        </div>
-
-        <!-- Results -->
-        <div class="max-h-[60vh] overflow-y-auto">
-          <template v-if="groupedResults.length">
-            <div v-for="group in groupedResults" :key="group.label">
-              <div class="text-[0.65rem] uppercase tracking-widest text-admin-muted px-4 pt-3 pb-1">
-                {{ group.label }}
-              </div>
-              <button
-                v-for="(item, i) in group.items"
-                :id="`palette-item-${group.startIndex + i}`"
-                :key="item.id"
-                :data-testid="`palette-result-${group.startIndex + i}`"
-                class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer border-none transition-colors"
-                :class="group.startIndex + i === selectedIndex
-                  ? 'bg-admin-accent-soft text-admin-accent'
-                  : 'bg-admin-surface text-admin-fg hover:bg-admin-surface'"
-                @mousedown.prevent="item.action(); emit('close')"
-                @mousemove="selectedIndex = group.startIndex + i"
-              >
-                <div
-                  class="text-lg shrink-0"
-                  :class="[item.icon, group.startIndex + i === selectedIndex ? 'text-admin-accent' : 'text-admin-muted op-70']"
-                />
-                <span class="text-sm flex-1 truncate">{{ item.label }}</span>
-                <span v-if="item.description" class="text-xs text-admin-muted shrink-0 ml-2 truncate max-w-[8rem]">
-                  {{ item.description }}
-                </span>
-                <!-- Kind badge: subtle monospace chip on the right edge -->
-                <span
-                  v-if="item.kindBadge"
-                  class="kind-badge shrink-0 ml-1 px-1.5 py-px rounded text-[0.6rem] font-mono tracking-wide"
-                  :class="{
-                    'bg-blue-50 text-blue-400':   item.kind === 'notes', /* theme-token-allow: kind badge palette */
-                    'bg-amber-50 text-amber-500': item.kind === 'blog',
-                    'bg-emerald-50 text-emerald-500': item.kind === 'wiki',
-                  }"
-                >{{ item.kindBadge }}</span>
-              </button>
-            </div>
-          </template>
-          <div v-else class="text-sm text-admin-muted text-center py-8">
-            {{ t('palette.noResults') }}
+    <!-- Results -->
+    <div class="max-h-[60vh] overflow-y-auto">
+      <template v-if="groupedResults.length">
+        <div v-for="group in groupedResults" :key="group.label">
+          <div class="text-[0.65rem] uppercase tracking-widest text-admin-muted px-4 pt-3 pb-1">
+            {{ group.label }}
           </div>
+          <button
+            v-for="(item, i) in group.items"
+            :id="`palette-item-${group.startIndex + i}`"
+            :key="item.id"
+            :data-testid="`palette-result-${group.startIndex + i}`"
+            class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer border-none transition-colors"
+            :class="group.startIndex + i === selectedIndex
+              ? 'bg-admin-accent-soft text-admin-accent'
+              : 'bg-admin-surface text-admin-fg hover:bg-admin-surface'"
+            @mousedown.prevent="item.action(); emit('close')"
+            @mousemove="selectedIndex = group.startIndex + i"
+          >
+            <div
+              class="text-lg shrink-0"
+              :class="[item.icon, group.startIndex + i === selectedIndex ? 'text-admin-accent' : 'text-admin-muted op-70']"
+            />
+            <span class="text-sm flex-1 truncate">{{ item.label }}</span>
+            <span v-if="item.description" class="text-xs text-admin-muted shrink-0 ml-2 truncate max-w-[8rem]">
+              {{ item.description }}
+            </span>
+            <!-- Kind badge: subtle monospace chip on the right edge -->
+            <span
+              v-if="item.kindBadge"
+              class="kind-badge shrink-0 ml-1 px-1.5 py-px rounded text-[0.6rem] font-mono tracking-wide"
+              :class="{
+                'bg-blue-50 text-blue-400':   item.kind === 'notes', /* theme-token-allow: kind badge palette */
+                'bg-amber-50 text-amber-500': item.kind === 'blog',
+                'bg-emerald-50 text-emerald-500': item.kind === 'wiki',
+              }"
+            >{{ item.kindBadge }}</span>
+          </button>
         </div>
+      </template>
+      <div v-else class="text-sm text-admin-muted text-center py-8">
+        {{ t('palette.noResults') }}
       </div>
     </div>
-  </Teleport>
+  </dialog>
 </template>

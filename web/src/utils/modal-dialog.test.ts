@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isModalDialogOpen } from './modal-dialog'
 
 // happy-dom does not implement :modal, so each dialog states whether it
-// matches; browsers answer it from showModal() themselves.
+// matches; browsers answer it from how the dialog was opened.
 function addDialog(state: 'closed' | 'open' | 'modal') {
   const dialog = document.createElement('dialog')
   document.body.append(dialog)

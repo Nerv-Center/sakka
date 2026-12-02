@@ -126,10 +126,16 @@ test('one palette supports keyboard navigation, field highlights and normal typi
   await expect(input).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  // Tab never reaches the page behind the modal. After the last control
+  // Chromium hands focus to the browser chrome, leaving the body active.
   await page.keyboard.press('Tab')
-  await expect(input).toBeFocused()
+  expect(await page.evaluate(() => {
+    const active = document.activeElement
+    return active === document.body || active?.closest('dialog') !== null
+  })).toBe(true)
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).focus()
   await page.keyboard.press('Shift+Tab')
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await expect(input).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(trigger).toBeFocused()

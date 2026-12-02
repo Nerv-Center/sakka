@@ -5,14 +5,18 @@ import en from '@/i18n/locales/en.json'
 import InsertVideoDialog from './InsertVideoDialog.vue'
 import { testMedia } from '../../editor/visual/test-labels'
 import type { EditorMediaOperations } from '../../editor/visual/editor-host'
+import { dialogCall, fakeUseDialog } from '../../../test/fake-use-dialog'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+// Focus, Escape and focus return are mood-web's, tested there in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
 
 const WATCH = 'https://www.youtube.com/watch?v=q8Hn3eWx2Lk'
 const OTHER = 'https://videos.example.org/v/8812'
 const UNSUPPORTED_SITE = 'This site is not supported. Use a YouTube link or upload a video file.'
 const UNSUPPORTED_FILE = 'This file type is not supported. Use an MP4, WebM, MOV or Ogg video.'
 const mounted: VueWrapper[] = []
-beforeEach(() => { vi.useFakeTimers() })
+beforeEach(() => { vi.useFakeTimers(); useDialog.mockReset(); useDialog.mockImplementation(fakeUseDialog(vi.fn())) })
 afterEach(() => { vi.useRealTimers(); for (const wrapper of mounted.splice(0)) wrapper.unmount(); document.body.innerHTML = '' })
 function fixture(media: EditorMediaOperations = testMedia) {
   const wrapper = mount(InsertVideoDialog, { props: { media }, attachTo: document.body })
@@ -171,27 +175,31 @@ describe('insert video dialog', () => {
   it('shows as a modal dialog, closes on Cancel, the close button and Escape, and does not close itself on Insert', async () => {
     const wrapper = fixture()
     const dialog = wrapper.get('dialog')
-    expect(dialog.attributes('aria-labelledby')).toBeDefined()
+    expect(dialog.attributes('aria-labelledby')).toBe(wrapper.get('h2').attributes('id'))
     expect(wrapper.get('h2').text()).toBe('Insert video')
     await button(wrapper, 'Cancel')!.trigger('click')
     await wrapper.get('button[aria-label="Close"]').trigger('click')
-    const cancel = new Event('cancel', { cancelable: true })
-    dialog.element.dispatchEvent(cancel)
-    expect(cancel.defaultPrevented).toBe(true)
+    dialogCall(useDialog).options().onRequestClose?.('escape')
     expect(wrapper.emitted('close')).toHaveLength(3)
     await link(wrapper).setValue(WATCH)
     await insertButton(wrapper).trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(3)
   })
 
-  it('returns focus to the control that opened it', async () => {
-    const opener = document.body.appendChild(document.createElement('button'))
-    opener.focus()
+  it('attaches mood-web to its <dialog>, closed by Escape but not the backdrop, focus on the link field', () => {
     const wrapper = fixture()
-    await flushPromises()
-    expect(document.activeElement).toBe(link(wrapper).element)
-    wrapper.unmount(); mounted.pop()
-    expect(document.activeElement).toBe(opener)
+    const { target, options } = dialogCall(useDialog)
+    expect(target.value).toBe(wrapper.get('dialog').element)
+    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: link(wrapper).element })
+  })
+
+  it('reports a close the browser made on its own, but not the close of unmounting', () => {
+    const onClose = vi.fn()
+    const wrapper = mount(InsertVideoDialog, { props: { media: testMedia, onClose }, attachTo: document.body })
+    dialogCall(useDialog).options().onClose?.('escape')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 

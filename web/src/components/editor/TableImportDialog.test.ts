@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import TableImportDialog from './TableImportDialog.vue'
+import { dialogCall, fakeUseDialog } from '../../../test/fake-use-dialog'
 import { TABLE_LIMITS } from '../../editor/visual/clipboard'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+// Focus, Escape and focus return are mood-web's, tested there in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
+beforeEach(() => { useDialog.mockReset(); useDialog.mockImplementation(fakeUseDialog(vi.fn())) })
 const mounted: VueWrapper[] = []
 function fixture() { const wrapper = mount(TableImportDialog, { attachTo: document.body }); mounted.push(wrapper); return wrapper }
 afterEach(() => { for (const wrapper of mounted.splice(0)) wrapper.unmount(); vi.restoreAllMocks() })
@@ -61,8 +66,7 @@ describe('table import dialog', () => {
     await file(wrapper, { name: 'invalid.csv', size: 1, arrayBuffer: async () => new Uint8Array([0xff]).buffer })
     await flushPromises(); expect(wrapper.get('[role="alert"]').text()).toContain('UTF-8')
   })
-  it('ignores an older file reply and restores focus when the dialog closes', async () => {
-    const launcher = document.createElement('button'); document.body.append(launcher); launcher.focus()
+  it('ignores an older file reply', async () => {
     const wrapper = fixture(); await tab(wrapper, 'import')
     let resolve!: (data: ArrayBuffer) => void
     await file(wrapper, { name: 'old.csv', size: 3, arrayBuffer: () => new Promise(done => { resolve = done }) })
@@ -70,11 +74,6 @@ describe('table import dialog', () => {
     await flushPromises(); resolve(new TextEncoder().encode('old').buffer); await flushPromises()
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('insert')?.[0]?.[0]).toMatchObject({ input: { rows: [[[ { text: 'new' } ]]] } })
-    await wrapper.get('dialog').trigger('cancel')
-    expect(wrapper.emitted('close')).toHaveLength(1)
-    wrapper.unmount(); mounted.splice(mounted.indexOf(wrapper), 1)
-    expect(document.activeElement).toBe(launcher)
-    launcher.remove()
   })
   it('names the table data when a pasted table has no rows', async () => {
     const wrapper = fixture(); await tab(wrapper, 'paste')
@@ -91,5 +90,28 @@ describe('table import dialog', () => {
     Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/html' ? '<table><tr><td>a</td></tr></table>' : '' } })
     wrapper.get('textarea').element.dispatchEvent(event); await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('Table data could not be parsed.')
+  })
+})
+describe('table import dialog as a modal', () => {
+  it('attaches mood-web to its <dialog>, closed by Escape but not the backdrop, focus on the first field', () => {
+    const wrapper = fixture()
+    const { target, options } = dialogCall(useDialog)
+    expect(target.value).toBe(wrapper.get('dialog').element)
+    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: wrapper.get('input[aria-label="Rows"]').element })
+  })
+  it('closes from Escape, the close button and Cancel', async () => {
+    const wrapper = fixture()
+    dialogCall(useDialog).options().onRequestClose?.('escape')
+    await wrapper.get('button[aria-label="Close insert table"]').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(3)
+  })
+  it('reports a close the browser made on its own, but not the close of unmounting', () => {
+    const onClose = vi.fn()
+    const wrapper = mount(TableImportDialog, { attachTo: document.body, props: { onClose } })
+    dialogCall(useDialog).options().onClose?.('escape')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
