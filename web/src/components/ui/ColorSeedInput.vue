@@ -43,12 +43,20 @@ const pickerShown = ref(false)
 
 // The swatch opens and closes the picker; placement, Escape and a press
 // outside are mood-web's.
-usePopover(popoverRef, swatchRef, {
+const { isOpen } = usePopover(popoverRef, swatchRef, {
   onToggle: (open) => { if (!open) finishPicker() },
 })
 
 function showPicker(event: ToggleEvent) {
   if (event.newState === 'open') pickerShown.value = true
+}
+
+// While the picker is open, Escape belongs to it: the browser closes it (the
+// key is not prevented), and a row around it, such as SettingRow cancelling
+// an override, does not see the key. Focus usually stays on the swatch, since
+// dragging in the picker does not move it, so this sits on the root.
+function keepEscape(event: KeyboardEvent) {
+  if (isOpen.value) event.stopPropagation()
 }
 
 function handlePickerChange(c: string | { hex?: string; hex8?: string }) {
@@ -93,7 +101,7 @@ function finishPicker() {
 </script>
 
 <template>
-  <div class="color-seed-input">
+  <div class="color-seed-input" @keydown.esc="keepEscape">
     <button
       ref="swatchRef"
       type="button"
@@ -120,13 +128,11 @@ function finishPicker() {
       @blur="handleTextBlur"
       @keydown.enter="handleTextEnter"
     />
-    <!-- Escape belongs to the picker: the browser closes it, the row around it does not see the key. -->
     <div
       ref="popoverRef"
       class="picker-popover"
       data-color-picker
       @beforetoggle="showPicker"
-      @keydown.esc.stop
     >
       <ChromePicker
         v-if="pickerShown"

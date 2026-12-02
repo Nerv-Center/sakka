@@ -117,6 +117,31 @@ describe('ColorSeedInput', () => {
     expect(escape.defaultPrevented).toBe(false)
   })
 
+  it('keeps Escape on the swatch from the row while the picker is open, where focus stays as the user drags in it', async () => {
+    const w = makeWrapper()
+    const outer = vi.fn()
+    document.body.addEventListener('keydown', outer)
+    const escape = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      w.get('button.swatch').element.dispatchEvent(event)
+      return event
+    }
+    try {
+      popoverCall(usePopover).controller().open()
+      await flushPromises()
+      expect(escape().defaultPrevented).toBe(false)
+      expect(outer).not.toHaveBeenCalled()
+
+      // Closed, the row's own Escape (cancel an override) still gets the key.
+      popoverCall(usePopover).controller().close()
+      await flushPromises()
+      escape()
+      expect(outer).toHaveBeenCalledTimes(1)
+    } finally {
+      document.body.removeEventListener('keydown', outer)
+    }
+  })
+
   it('emits update:modelValue when text input changes to a valid hex', async () => {
     const w = makeWrapper()
     const text = w.find('input[type="text"]')

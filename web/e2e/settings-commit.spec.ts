@@ -76,6 +76,33 @@ test.describe('Settings commit behavior', () => {
     expect(writes).toEqual([{ 'header.show_title': !initial }, { 'security.crowdsec_url': 'https://crowdsec.example.test' }])
   })
 
+  test('Escape in an open colour picker closes the picker and stays out of the settings row', async ({ page }) => {
+    await page.goto('/_kanri/s/example/customize')
+    const field = row(page, 'accent_color')
+    const swatch = field.getByRole('button', { name: 'Base color swatch' })
+    const picker = field.locator('[data-color-picker]:popover-open')
+    // Counts the Escape keys that reach the row, where SettingRow cancels an override.
+    await field.evaluate(el => {
+      const counted = el as HTMLElement & { escapes?: number }
+      counted.escapes = 0
+      el.addEventListener('keydown', event => { if ((event as KeyboardEvent).key === 'Escape') counted.escapes!++ })
+    })
+    const escapes = () => field.evaluate(el => (el as HTMLElement & { escapes?: number }).escapes)
+    await swatch.click()
+    await expect(picker).toBeVisible()
+    // Focus stays on the swatch: dragging in vue-color's areas does not move it either.
+    await expect(swatch).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(picker).toHaveCount(0)
+    await expect(swatch).toBeFocused()
+    expect(await escapes()).toBe(0)
+    // Closed, Escape is the row's again. The input learns of the close from the
+    // toggle event, which also sets aria-expanded.
+    await expect(swatch).toHaveAttribute('aria-expanded', 'false')
+    await page.keyboard.press('Escape')
+    expect(await escapes()).toBe(1)
+  })
+
   test('space overrides reset to the current inherited default', async ({ page, request }) => {
     expect((await request.patch('/api/settings/instance', { data: { 'site.default_visibility': 'unlisted' } })).ok()).toBe(true)
     expect((await request.patch('/api/settings/space/example', { data: { default_visibility: null } })).ok()).toBe(true)
