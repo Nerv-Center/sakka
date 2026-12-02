@@ -13,7 +13,7 @@ import {
   getLoginTheme,
 } from '@/api/client'
 import type { AuthTheme } from '@/api/client'
-import { startAuthentication } from '@simplewebauthn/browser'
+import { signInWithPasskey } from '@/utils/webauthn'
 import { useAuth } from '@/composables/useAuth'
 import { landingForUser } from '@/bundles'
 import { toErrorMessage } from '@/utils/error'
@@ -116,10 +116,7 @@ async function onPasskeyLogin() {
   loading.value = true
   try {
     const { state_id, options } = await startPasskeyAuthentication()
-    // webauthn-rs wraps options in { publicKey: ... }; @simplewebauthn/browser v13
-    // expects the inner object directly.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startAuthentication({ optionsJSON: (options as any).publicKey })
+    const credential = await signInWithPasskey(options)
     await finishPasskeyAuthentication(state_id, credential)
     await loadUser()
     await router.push(landingForUser(user.value))
