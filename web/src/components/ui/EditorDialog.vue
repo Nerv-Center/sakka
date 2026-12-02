@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useDialog } from 'mood-web/vue'
+import { useModalDialog } from '@/composables/useModalDialog'
 
 const props = defineProps<{
   title: string
@@ -36,21 +36,8 @@ const { t } = useI18n()
 const titleId = useId()
 const dialogRef = ref<HTMLDialogElement | null>(null)
 
-// Unmounting closes the dialog too; registered before useDialog so it is
-// set when mood-web reports that close.
-let unmounting = false
-onBeforeUnmount(() => { unmounting = true })
-
-useDialog(dialogRef, () => ({
-  dismissible: true,
-  closeOnBackdrop: true,
-  onRequestClose: () => emit('close'),
-  // A close the browser made on its own (a second Escape with no user
-  // activation in between) is reported, so the parent unmounts the dialog.
-  onClose: () => {
-    if (!unmounting) emit('close')
-  },
-}))
+// Escape and a backdrop click ask the parent to unmount the dialog.
+useModalDialog(dialogRef, () => emit('close'))
 </script>
 
 <template>

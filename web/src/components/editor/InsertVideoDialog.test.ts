@@ -190,16 +190,7 @@ describe('insert video dialog', () => {
     const wrapper = fixture()
     const { target, options } = dialogCall(useDialog)
     expect(target.value).toBe(wrapper.get('dialog').element)
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: link(wrapper).element })
-  })
-
-  it('reports a close the browser made on its own, but not the close of unmounting', () => {
-    const onClose = vi.fn()
-    const wrapper = mount(InsertVideoDialog, { props: { media: testMedia, onClose }, attachTo: document.body })
-    dialogCall(useDialog).options().onClose?.('escape')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(options()).toMatchObject({ closeOnBackdrop: false, initialFocus: link(wrapper).element })
   })
 })
 

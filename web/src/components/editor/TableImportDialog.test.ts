@@ -97,7 +97,7 @@ describe('table import dialog as a modal', () => {
     const wrapper = fixture()
     const { target, options } = dialogCall(useDialog)
     expect(target.value).toBe(wrapper.get('dialog').element)
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: wrapper.get('input[aria-label="Rows"]').element })
+    expect(options()).toMatchObject({ closeOnBackdrop: false, initialFocus: wrapper.get('input[aria-label="Rows"]').element })
   })
   it('closes from Escape, the close button and Cancel', async () => {
     const wrapper = fixture()
@@ -105,13 +105,5 @@ describe('table import dialog as a modal', () => {
     await wrapper.get('button[aria-label="Close insert table"]').trigger('click')
     await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(3)
-  })
-  it('reports a close the browser made on its own, but not the close of unmounting', () => {
-    const onClose = vi.fn()
-    const wrapper = mount(TableImportDialog, { attachTo: document.body, props: { onClose } })
-    dialogCall(useDialog).options().onClose?.('escape')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -69,7 +69,7 @@ describe('ConfirmModal', () => {
 
   it('Escape or a backdrop click on the underlying BaseModal emits cancel', () => {
     const w = mountModal({})
-    expect(dialogOptions()).toMatchObject({ dismissible: true, closeOnBackdrop: true })
+    expect(dialogOptions()).toMatchObject({ dismissible: true })
     dialogOptions().onRequestClose?.('escape')
     dialogOptions().onRequestClose?.('backdrop')
     expect(w.emitted('cancel')).toHaveLength(2)

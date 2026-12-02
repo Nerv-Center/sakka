@@ -695,7 +695,7 @@ describe('CommandPalette as a modal dialog', () => {
     const { target, options } = dialogCall(useDialog)
     expect(wrapper.element.tagName).toBe('DIALOG')
     expect(target.value).toBe(wrapper.element)
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true, initialFocus: wrapper.get('input').element })
+    expect(options()).toMatchObject({ closeOnBackdrop: true, initialFocus: wrapper.get('input').element })
     wrapper.unmount()
   })
 
@@ -712,14 +712,5 @@ describe('CommandPalette as a modal dialog', () => {
     await wrapper.get('input').trigger('keydown', { key: 'Escape' })
     expect(wrapper.emitted('close')).toBeUndefined()
     wrapper.unmount()
-  })
-
-  it('reports a close the browser made on its own, but not the close of unmounting', () => {
-    const onClose = vi.fn()
-    const wrapper = mount(CommandPalette, { props: { spaces: [], posts: [], onClose }, global: { plugins: [i18n] }, attachTo: document.body })
-    dialogCall(useDialog).options().onClose?.('escape')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

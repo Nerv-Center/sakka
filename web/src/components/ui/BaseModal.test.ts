@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect, vi, type Mock } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, config, enableAutoUnmount, DOMWrapper } from '@vue/test-utils'
 import { toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -16,11 +16,9 @@ vi.mock('mood-web/vue', () => ({ useDialog }))
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 enableAutoUnmount(afterEach)
 
-let open: Mock<() => void>
 beforeEach(() => {
   useDialog.mockReset()
-  open = vi.fn<() => void>()
-  useDialog.mockImplementation(fakeUseDialog(open))
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
 })
 
 function dialogCall() {
@@ -70,7 +68,8 @@ describe('BaseModal', () => {
     const { target, options } = dialogCall()
 
     expect(target.value).toBe(document.querySelector('dialog'))
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true, initialFocus: '#address' })
+    expect(options()).toMatchObject({ dismissible: true, initialFocus: '#address' })
+    expect(options().closeOnBackdrop).not.toBe(false)
   })
 
   it('passes no initialFocus when the prop is absent', () => {
@@ -90,66 +89,32 @@ describe('BaseModal', () => {
     expect(w.emitted('close')).toHaveLength(1)
   })
 
-  it('does not dismiss a busy modal through Escape, backdrop, or its close button', async () => {
+  it('tells mood-web a busy modal is not dismissible and disables its close button', async () => {
     const w = mountModal({ dismissible: false })
-    const { options } = dialogCall()
-
-    // mood-web reads these once, when attaching, so they stay open and the
-    // component decides from the current prop.
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true })
-    options().onRequestClose?.('escape')
-    options().onRequestClose?.('backdrop')
+    expect(dialogCall().options().dismissible).toBe(false)
     const close = dialog().get('button[aria-label="Close"]')
     expect(close.attributes('disabled')).toBeDefined()
     await close.trigger('click')
     expect(w.emitted('close')).toBeUndefined()
   })
 
-  it('dismisses through Escape and backdrop once a busy modal turns idle', async () => {
+  // mood-web reads its options through the getter each time it uses one, so
+  // the getter must give the current prop: read it after each change.
+  it('follows dismissible when a busy modal turns idle and back', async () => {
     const w = mountModal({ dismissible: false })
-    await w.setProps({ dismissible: true })
     const { options } = dialogCall()
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true })
-    options().onRequestClose?.('backdrop')
-    options().onRequestClose?.('escape')
-    expect(w.emitted('close')).toHaveLength(2)
-  })
-
-  it('stops dismissing once it turns busy after opening', async () => {
-    // mood-web reads dismissible when attaching, so a modal that turns busy
-    // while open must refuse the close request itself.
-    const w = mountModal()
+    expect(options().dismissible).toBe(false)
+    await w.setProps({ dismissible: true })
+    expect(options().dismissible).toBe(true)
     await w.setProps({ dismissible: false })
-    dialogCall().options().onRequestClose?.('escape')
-    expect(w.emitted('close')).toBeUndefined()
-  })
-})
-
-describe('BaseModal closed by the browser', () => {
-  // Chromium closes even a non-dismissible dialog on a second Escape with no
-  // user activation in between; the component is still mounted then.
-  it('opens a non-dismissible modal again', () => {
-    const w = mountModal({ dismissible: false })
-    dialogCall().options().onClose?.('escape')
-    expect(open).toHaveBeenCalledTimes(1)
-    expect(w.emitted('close')).toBeUndefined()
+    expect(options().dismissible).toBe(false)
   })
 
-  it('reports a dismissible modal as closed', () => {
-    const w = mountModal()
-    dialogCall().options().onClose?.('escape')
-    expect(w.emitted('close')).toHaveLength(1)
-    expect(open).not.toHaveBeenCalled()
-  })
-
-  it('neither reopens nor emits when it closes because it unmounts', () => {
-    // Listeners, since a wrapper forgets its emitted events on unmount.
-    const onClose = vi.fn()
-    const busy = mountModal({ dismissible: false, onClose })
-    const idle = mountModal({ onClose })
-    busy.unmount()
-    idle.unmount()
-    expect(open).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
+  // mood-web keeps a non-dismissible dialog open through the close the
+  // browser forces on a second Escape, and its Vue adapter does not report
+  // the close that unmounting causes.
+  it('leaves forced closes and unmounting to mood-web', () => {
+    mountModal({ dismissible: false })
+    expect(dialogCall().options().onClose).toBeUndefined()
   })
 })

@@ -81,7 +81,7 @@ it('shows the preview as a modal <dialog> that Escape closes and a backdrop clic
   const { target, options } = dialogCall(useDialog)
   expect(target.value).toBe(preview.get('dialog').element)
   // The preview fills the viewport; a click beside the file closes it instead.
-  expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false })
+  expect(options()).toMatchObject({ closeOnBackdrop: false })
   wrapper.unmount()
 })
 
@@ -93,14 +93,5 @@ it('closes the preview from its named close button and from a click beside the f
   wrapper.getComponent(MediaDetailPanel).vm.$emit('openPreview'); await flushPromises()
   await wrapper.getComponent(MediaPreviewModal).get('[data-preview-viewport]').trigger('click')
   expect(previewOpen(wrapper)).toBe(false)
-  wrapper.unmount()
-})
-
-it('closes the preview when the browser closes it on its own', async () => {
-  const wrapper = await render()
-  await openPreview(wrapper)
-  dialogCall(useDialog).options().onClose?.('escape'); await flushPromises()
-  expect(previewOpen(wrapper)).toBe(false)
-  expect(selectedName(wrapper)).toBe('photo.png')
   wrapper.unmount()
 })

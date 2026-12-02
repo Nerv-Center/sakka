@@ -28,7 +28,7 @@ describe('managed editor dialog', () => {
     const wrapper = fixture()
     const { target, options } = dialogCall(useDialog)
     expect(target.value).toBe(wrapper.get('dialog').element)
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: 'input,select,textarea,button' })
+    expect(options()).toMatchObject({ closeOnBackdrop: false, initialFocus: 'input,select,textarea,button' })
   })
 
   it('closes from Escape and its close button', async () => {
@@ -36,14 +36,5 @@ describe('managed editor dialog', () => {
     dialogCall(useDialog).options().onRequestClose?.('escape')
     await wrapper.get('button[aria-label="Close versions"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(2)
-  })
-
-  it('reports a close the browser made on its own, but not the close of unmounting', () => {
-    const onClose = vi.fn()
-    const wrapper = fixture({ onClose })
-    dialogCall(useDialog).options().onClose?.('escape')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

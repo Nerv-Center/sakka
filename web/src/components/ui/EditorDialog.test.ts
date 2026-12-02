@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect, vi, type Mock } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, config, enableAutoUnmount, DOMWrapper } from '@vue/test-utils'
 import { toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -13,11 +13,9 @@ vi.mock('mood-web/vue', () => ({ useDialog }))
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 enableAutoUnmount(afterEach)
 
-let open: Mock<() => void>
 beforeEach(() => {
   useDialog.mockReset()
-  open = vi.fn<() => void>()
-  useDialog.mockImplementation(fakeUseDialog(open))
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
 })
 
 function dialogCall() {
@@ -61,20 +59,10 @@ describe('EditorDialog', () => {
     const { target, options } = dialogCall()
 
     expect(target.value).toBe(document.querySelector('dialog'))
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true })
+    expect(options().dismissible).not.toBe(false)
+    expect(options().closeOnBackdrop).not.toBe(false)
     options().onRequestClose?.('backdrop')
     expect(w.emitted('close')).toHaveLength(1)
-  })
-
-  it('reports a close made by the browser, but not its own unmount', () => {
-    // A listener, since a wrapper forgets its emitted events on unmount.
-    const onClose = vi.fn()
-    const w = mountDialog({ onClose })
-    dialogCall().options().onClose?.('escape')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    w.unmount()
-    expect(onClose).toHaveBeenCalledTimes(1)
-    expect(open).not.toHaveBeenCalled()
   })
 
   it("lets keys reach page-level shortcuts such as the editor's Ctrl+S", () => {

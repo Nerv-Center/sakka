@@ -213,17 +213,7 @@ describe('insert image dialog', () => {
     const wrapper = await fixture()
     const { target, options } = dialogCall(useDialog)
     expect(target.value).toBe(wrapper.get('dialog').element)
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: false, initialFocus: wrapper.get('input[type="search"]').element })
-  })
-
-  it('reports a close the browser made on its own, but not the close of unmounting', async () => {
-    const wrapper = await fixture()
-    dialogCall(useDialog).options().onClose?.('escape')
-    expect(wrapper.emitted('close')).toHaveLength(1)
-    const onClose = vi.fn()
-    const quiet = mount(InsertImageDialog, { props: { media: operations(), usedNames: [], title: 'Insert image', confirmLabel: 'Insert', onClose }, attachTo: document.body })
-    quiet.unmount()
-    expect(onClose).not.toHaveBeenCalled()
+    expect(options()).toMatchObject({ closeOnBackdrop: false, initialFocus: wrapper.get('input[type="search"]').element })
   })
 
   it('aborts the list and a running upload when it closes', async () => {

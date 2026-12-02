@@ -31,7 +31,7 @@ describe.each([
     const wrapper = fixture(props)
     const { target, options } = dialogCall(useDialog)
     expect(target.value).toBe(wrapper.get('dialog').element)
-    expect(options()).toMatchObject({ dismissible: true, closeOnBackdrop: true, initialFocus: wrapper.get('[data-testid="kanri-launcher-input"]').element })
+    expect(options()).toMatchObject({ closeOnBackdrop: true, initialFocus: wrapper.get('[data-testid="kanri-launcher-input"]').element })
   })
 
   it('closes from Escape, the backdrop and its close button', async () => {
@@ -40,15 +40,6 @@ describe.each([
     dialogCall(useDialog).options().onRequestClose?.('backdrop')
     await wrapper.get('button[aria-label="Close"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(3)
-  })
-
-  it('reports a close the browser made on its own, but not the close of unmounting', () => {
-    const onClose = vi.fn()
-    const wrapper = fixture({ ...props, onClose })
-    dialogCall(useDialog).options().onClose?.('escape')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('leaves Tab to the browser', async () => {
