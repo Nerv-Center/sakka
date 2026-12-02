@@ -61,6 +61,7 @@ impl Store {
         ] {
             let schema = schema_of(world_pool);
             let target_schema = schema_of(target_pool);
+            require_plain_tables(&mut snapshot, &schema).await;
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT tablename::text FROM pg_tables WHERE schemaname = $1 ORDER BY 1",
             )
@@ -188,6 +189,58 @@ pub(super) async fn open(target: &Pools) -> Pools {
         main: sakka_db::test_support::reconnect(&target.main).await,
         firewall: sakka_db::test_support::reconnect(&target.firewall).await,
     }
+}
+
+/// Tables in schema `$1` that the restore script cannot bring back as a
+/// built world has them, one line each.
+const UNRESTORABLE_TABLES: &str = "
+    WITH s AS (SELECT oid FROM pg_namespace WHERE nspname = $1)
+    SELECT format('%s is partitioned or a partition', c.relname)
+    FROM pg_class c
+    WHERE c.relnamespace = (SELECT oid FROM s) AND (c.relkind = 'p' OR c.relispartition)
+    UNION ALL
+    SELECT format('%s inherits from or is inherited by another table', c.relname)
+    FROM pg_class c
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r' AND NOT c.relispartition
+      AND EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid OR i.inhparent = c.oid)
+    UNION ALL
+    SELECT format('%s.%s is a generated column', c.relname, a.attname)
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
+      AND a.attnum > 0 AND NOT a.attisdropped
+      AND (a.attidentity = 'a' OR a.attgenerated IN ('s', 'v'))
+    UNION ALL
+    SELECT format('%s.%s has type %s, defined in the world schema',
+                  c.relname, a.attname, t.typname)
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_type t ON t.oid = a.atttypid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
+      AND a.attnum > 0 AND NOT a.attisdropped AND t.typnamespace = (SELECT oid FROM s)
+    UNION ALL
+    SELECT format('%s has trigger %s, which fires in replica mode', c.relname, g.tgname)
+    FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND NOT g.tgisinternal
+      AND g.tgenabled IN ('A', 'R')
+    ORDER BY 1";
+
+/// Fail when `schema` holds a table the restore script cannot bring back
+/// as a built world has it:
+/// - an inherited or partitioned table: DELETE and SELECT * on a parent
+///   also reach its children's rows, which are then refilled twice;
+/// - a generated column: INSERT ... SELECT * cannot write it;
+/// - a column whose type is defined in the world schema: a later world's
+///   copy holds that world's type, which does not cast to the target's;
+/// - a trigger that fires in replica mode, which the refill would run.
+async fn require_plain_tables(connection: &mut PgConnection, schema: &str) {
+    let problems: Vec<String> = sqlx::query_scalar(UNRESTORABLE_TABLES)
+        .bind(schema)
+        .fetch_all(&mut *connection)
+        .await
+        .expect("check the world's tables");
+    assert!(
+        problems.is_empty(),
+        "schema {schema} holds tables a restore cannot bring back as built: {}",
+        problems.join("; ")
+    );
 }
 
 /// Fail at once when the database role may not turn off triggers for a
@@ -363,6 +416,53 @@ mod tests {
             in_main, in_firewall,
             "the copies hold {in_main} of the main row and {in_firewall} of the firewall row"
         );
+    }
+
+    /// A world holding tables the restore script cannot bring back as
+    /// built is refused at capture, each table named. Without the check the
+    /// capture succeeded.
+    #[tokio::test]
+    async fn a_capture_refuses_tables_a_restore_cannot_rebuild() {
+        let pools = world_pools().await;
+        sqlx::raw_sql(
+            "CREATE TABLE waw_parent (v integer);
+             CREATE TABLE waw_child () INHERITS (waw_parent);
+             CREATE TABLE waw_always (id integer GENERATED ALWAYS AS IDENTITY);
+             CREATE TYPE waw_mood AS ENUM ('calm');
+             CREATE TABLE waw_typed (mood waw_mood);
+             CREATE FUNCTION waw_unchanged() RETURNS trigger LANGUAGE plpgsql
+                 AS $$BEGIN RETURN NEW; END$$;
+             CREATE TABLE waw_triggered (v integer);
+             CREATE TRIGGER waw_fires_always BEFORE INSERT ON waw_triggered
+                 FOR EACH ROW EXECUTE FUNCTION waw_unchanged();
+             ALTER TABLE waw_triggered ENABLE ALWAYS TRIGGER waw_fires_always;",
+        )
+        .execute(&pools.main)
+        .await
+        .expect("add tables a restore cannot rebuild");
+        let refused = tokio::spawn({
+            let pools = pools.clone();
+            async move {
+                let mut store = Store::new();
+                store.capture(0, &pools, &pools).await;
+            }
+        })
+        .await;
+        let panic = refused
+            .expect_err("the capture refused the world")
+            .into_panic();
+        let message = panic
+            .downcast_ref::<String>()
+            .expect("the capture panicked with a message");
+        for name in [
+            "waw_parent",
+            "waw_child",
+            "waw_always",
+            "waw_typed",
+            "waw_fires_always",
+        ] {
+            assert!(message.contains(name), "{name} is not named: {message}");
+        }
     }
 
     #[tokio::test]
