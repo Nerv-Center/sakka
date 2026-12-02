@@ -222,11 +222,16 @@ const UNRESTORABLE_TABLES: &str = "
     WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r' AND NOT c.relispartition
       AND EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid OR i.inhparent = c.oid)
     UNION ALL
+    SELECT format('%s.%s is an identity column that always generates its value',
+                  c.relname, a.attname)
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
+      AND a.attnum > 0 AND NOT a.attisdropped AND a.attidentity = 'a'
+    UNION ALL
     SELECT format('%s.%s is a generated column', c.relname, a.attname)
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
     WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
-      AND a.attnum > 0 AND NOT a.attisdropped
-      AND (a.attidentity = 'a' OR a.attgenerated IN ('s', 'v'))
+      AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated IN ('s', 'v')
     UNION ALL
     SELECT format('%s.%s has type %s, defined in the world schema',
                   c.relname, a.attname, t.typname)
@@ -238,16 +243,23 @@ const UNRESTORABLE_TABLES: &str = "
     FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
     WHERE c.relnamespace = (SELECT oid FROM s) AND NOT g.tgisinternal
       AND g.tgenabled IN ('A', 'R')
+    UNION ALL
+    SELECT format('%s has rule %s, which fires in replica mode', c.relname, r.rulename)
+    FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
+      AND r.ev_enabled IN ('A', 'R')
     ORDER BY 1";
 
 /// Fail when `schema` holds a table the restore script cannot bring back
 /// as a built world has it:
 /// - an inherited or partitioned table: DELETE and SELECT * on a parent
 ///   also reach its children's rows, which are then refilled twice;
-/// - a generated column: INSERT ... SELECT * cannot write it;
+/// - an identity column that always generates its value, or a generated
+///   column: INSERT ... SELECT * cannot write it;
 /// - a column whose type is defined in the world schema: a later world's
 ///   copy holds that world's type, which does not cast to the target's;
-/// - a trigger that fires in replica mode, which the refill would run.
+/// - a trigger or rule that fires in replica mode, which the refill would
+///   run.
 async fn require_plain_tables(connection: &mut PgConnection, schema: &str) {
     let problems: Vec<String> = sqlx::query_scalar(UNRESTORABLE_TABLES)
         .bind(schema)
@@ -459,7 +471,12 @@ mod tests {
              CREATE TABLE waw_triggered (v integer);
              CREATE TRIGGER waw_fires_always BEFORE INSERT ON waw_triggered
                  FOR EACH ROW EXECUTE FUNCTION waw_unchanged();
-             ALTER TABLE waw_triggered ENABLE ALWAYS TRIGGER waw_fires_always;",
+             ALTER TABLE waw_triggered ENABLE ALWAYS TRIGGER waw_fires_always;
+             CREATE TABLE waw_ruled (v integer);
+             CREATE TABLE waw_rule_log (v integer);
+             CREATE RULE waw_rule_fires_always AS ON INSERT TO waw_ruled
+                 DO ALSO INSERT INTO waw_rule_log VALUES (NEW.v);
+             ALTER TABLE waw_ruled ENABLE ALWAYS RULE waw_rule_fires_always;",
         )
         .execute(&pools.main)
         .await
@@ -481,9 +498,10 @@ mod tests {
         for name in [
             "waw_parent",
             "waw_child",
-            "waw_always",
+            "waw_always.id is an identity column",
             "waw_typed",
-            "waw_fires_always",
+            "trigger waw_fires_always",
+            "rule waw_rule_fires_always",
         ] {
             assert!(message.contains(name), "{name} is not named: {message}");
         }
