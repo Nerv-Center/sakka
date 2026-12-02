@@ -410,6 +410,19 @@ fn copy_directory(source: &std::path::Path, destination: &std::path::Path, priva
             copy_directory(&entry.path(), &target, private);
         } else if kind.is_file() {
             std::fs::copy(entry.path(), &target).expect("copy file");
+            // `posts.file_mtime` holds each post file's modification time,
+            // and a sync rereads every file whose time differs. Windows
+            // copies keep the time; Unix copies get the current one.
+            let modified = entry
+                .metadata()
+                .expect("file metadata")
+                .modified()
+                .expect("modification time");
+            let copy = std::fs::File::open(&target).expect("open the copy");
+            if copy.metadata().and_then(|meta| meta.modified()).ok() != Some(modified) {
+                copy.set_modified(modified)
+                    .expect("keep the file's modification time");
+            }
         } else {
             panic!(
                 "{} is neither a file nor a directory",

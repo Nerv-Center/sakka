@@ -23,11 +23,17 @@ pub(super) struct Store {
     /// schema named, so the cleanup of abandoned fixture schemas leaves it
     /// alone.
     base: Option<sakka_db::Pool>,
+    /// Main and firewall schemas of every captured world, dropped at
+    /// release.
+    worlds: Vec<String>,
 }
 
 impl Store {
     pub(super) fn new() -> Self {
-        Self { base: None }
+        Self {
+            base: None,
+            worlds: Vec::new(),
+        }
     }
 
     /// Copy every table of `world`'s schemas into the base schema, under
@@ -46,6 +52,8 @@ impl Store {
             }
         };
         let base_schema = schema_of(&base);
+        self.worlds
+            .extend([schema_of(&world.main), schema_of(&world.firewall)]);
         // The first captured world's pools stay open after its capture, so a
         // task it spawned may still be writing while the tables are copied.
         let mut snapshot = base
@@ -61,6 +69,7 @@ impl Store {
         ] {
             let schema = schema_of(world_pool);
             let target_schema = schema_of(target_pool);
+            require_plain_tables(&mut snapshot, &schema).await;
             let tables: Vec<String> = sqlx::query_scalar(
                 "SELECT tablename::text FROM pg_tables WHERE schemaname = $1 ORDER BY 1",
             )
@@ -116,15 +125,19 @@ impl Store {
         Base { script }
     }
 
-    /// Drop the base schema and close its pool.
+    /// Drop every captured world's schemas and the base schema, and close
+    /// the base pool. The worlds' pools are closed by then.
     pub(super) async fn release(&mut self) {
         let Some(base) = self.base.take() else {
             return;
         };
-        sqlx::query(sqlx::AssertSqlSafe(drop_statement(&schema_of(&base))))
-            .execute(&base)
-            .await
-            .expect("drop the base schema");
+        let base_schema = schema_of(&base);
+        for schema in self.worlds.drain(..).chain([base_schema]) {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&schema)))
+                .execute(&base)
+                .await
+                .unwrap_or_else(|error| panic!("drop schema {schema}: {error}"));
+        }
         base.close().await;
     }
 }
@@ -150,7 +163,7 @@ impl Drop for Store {
                 let mut connection = PgConnection::connect_with(&options)
                     .await
                     .map_err(|error| error.to_string())?;
-                sqlx::query(sqlx::AssertSqlSafe(statement))
+                sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
                     .execute(&mut connection)
                     .await
                     .map_err(|error| error.to_string())?;
@@ -190,6 +203,58 @@ pub(super) async fn open(target: &Pools) -> Pools {
     }
 }
 
+/// Tables in schema `$1` that the restore script cannot bring back as a
+/// built world has them, one line each.
+const UNRESTORABLE_TABLES: &str = "
+    WITH s AS (SELECT oid FROM pg_namespace WHERE nspname = $1)
+    SELECT format('%s is partitioned or a partition', c.relname)
+    FROM pg_class c
+    WHERE c.relnamespace = (SELECT oid FROM s) AND (c.relkind = 'p' OR c.relispartition)
+    UNION ALL
+    SELECT format('%s inherits from or is inherited by another table', c.relname)
+    FROM pg_class c
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r' AND NOT c.relispartition
+      AND EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid OR i.inhparent = c.oid)
+    UNION ALL
+    SELECT format('%s.%s is a generated column', c.relname, a.attname)
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
+      AND a.attnum > 0 AND NOT a.attisdropped
+      AND (a.attidentity = 'a' OR a.attgenerated IN ('s', 'v'))
+    UNION ALL
+    SELECT format('%s.%s has type %s, defined in the world schema',
+                  c.relname, a.attname, t.typname)
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_type t ON t.oid = a.atttypid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND c.relkind = 'r'
+      AND a.attnum > 0 AND NOT a.attisdropped AND t.typnamespace = (SELECT oid FROM s)
+    UNION ALL
+    SELECT format('%s has trigger %s, which fires in replica mode', c.relname, g.tgname)
+    FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+    WHERE c.relnamespace = (SELECT oid FROM s) AND NOT g.tgisinternal
+      AND g.tgenabled IN ('A', 'R')
+    ORDER BY 1";
+
+/// Fail when `schema` holds a table the restore script cannot bring back
+/// as a built world has it:
+/// - an inherited or partitioned table: DELETE and SELECT * on a parent
+///   also reach its children's rows, which are then refilled twice;
+/// - a generated column: INSERT ... SELECT * cannot write it;
+/// - a column whose type is defined in the world schema: a later world's
+///   copy holds that world's type, which does not cast to the target's;
+/// - a trigger that fires in replica mode, which the refill would run.
+async fn require_plain_tables(connection: &mut PgConnection, schema: &str) {
+    let problems: Vec<String> = sqlx::query_scalar(UNRESTORABLE_TABLES)
+        .bind(schema)
+        .fetch_all(&mut *connection)
+        .await
+        .expect("check the world's tables");
+    assert!(
+        problems.is_empty(),
+        "schema {schema} holds tables a restore cannot bring back as built: {}",
+        problems.join("; ")
+    );
+}
+
 /// Fail at once when the database role may not turn off triggers for a
 /// transaction, instead of restoring worlds wrongly.
 async fn require_replication_role(connection: &mut PgConnection) {
@@ -208,8 +273,14 @@ async fn require_replication_role(connection: &mut PgConnection) {
     }
 }
 
+/// Drop `schema` and everything in it. A lock another session holds on
+/// one of its tables fails the drop after 10 s instead of making it wait
+/// for ever.
 fn drop_statement(schema: &str) -> String {
-    format!("DROP SCHEMA IF EXISTS {} CASCADE", quote_ident(schema))
+    format!(
+        "SET lock_timeout = '10s'; DROP SCHEMA IF EXISTS {} CASCADE",
+        quote_ident(schema)
+    )
 }
 
 /// The fixture schema a pool's connections are named after and search.
@@ -365,6 +436,105 @@ mod tests {
         );
     }
 
+    /// A world holding tables the restore script cannot bring back as
+    /// built is refused at capture, each table named. Without the check the
+    /// capture succeeded.
+    #[tokio::test]
+    async fn a_capture_refuses_tables_a_restore_cannot_rebuild() {
+        let pools = world_pools().await;
+        sqlx::raw_sql(
+            "CREATE TABLE waw_parent (v integer);
+             CREATE TABLE waw_child () INHERITS (waw_parent);
+             CREATE TABLE waw_always (id integer GENERATED ALWAYS AS IDENTITY);
+             CREATE TYPE waw_mood AS ENUM ('calm');
+             CREATE TABLE waw_typed (mood waw_mood);
+             CREATE FUNCTION waw_unchanged() RETURNS trigger LANGUAGE plpgsql
+                 AS $$BEGIN RETURN NEW; END$$;
+             CREATE TABLE waw_triggered (v integer);
+             CREATE TRIGGER waw_fires_always BEFORE INSERT ON waw_triggered
+                 FOR EACH ROW EXECUTE FUNCTION waw_unchanged();
+             ALTER TABLE waw_triggered ENABLE ALWAYS TRIGGER waw_fires_always;",
+        )
+        .execute(&pools.main)
+        .await
+        .expect("add tables a restore cannot rebuild");
+        let refused = tokio::spawn({
+            let pools = pools.clone();
+            async move {
+                let mut store = Store::new();
+                store.capture(0, &pools, &pools).await;
+            }
+        })
+        .await;
+        let panic = refused
+            .expect_err("the capture refused the world")
+            .into_panic();
+        let message = panic
+            .downcast_ref::<String>()
+            .expect("the capture panicked with a message");
+        for name in [
+            "waw_parent",
+            "waw_child",
+            "waw_always",
+            "waw_typed",
+            "waw_fires_always",
+        ] {
+            assert!(message.contains(name), "{name} is not named: {message}");
+        }
+    }
+
+    /// Dropping an unreleased store gives up when another session holds a
+    /// lock on a base table, instead of hanging the panicking test.
+    #[tokio::test]
+    async fn dropping_a_store_whose_schema_is_locked_gives_up() {
+        let pools = world_pools().await;
+        let mut store = Store::new();
+        store.capture(0, &pools, &pools).await;
+        let base = base_schema(&store);
+        let mut holder = pools.main.begin().await.expect("lock holder");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "LOCK TABLE {} IN ACCESS SHARE MODE",
+            qualified(&base, "m0_users")
+        )))
+        .execute(&mut *holder)
+        .await
+        .expect("lock a base table");
+        let dropped = tokio::task::spawn_blocking(move || drop(store));
+        let finished = tokio::time::timeout(std::time::Duration::from_secs(30), dropped).await;
+        holder.rollback().await.expect("release the lock");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(drop_statement(&base)))
+            .execute(&pools.main)
+            .await
+            .expect("drop the base schema the store left");
+        assert!(
+            finished.is_ok(),
+            "dropping the store still waited on the lock after 30 s"
+        );
+    }
+
+    /// Release drops the schemas of every captured world, as well as the
+    /// base schema, once their pools are closed.
+    #[tokio::test]
+    async fn release_drops_the_captured_world_schemas() {
+        let first = world_pools().await;
+        let second = world_pools().await;
+        let mut store = Store::new();
+        store.capture(0, &first, &first).await;
+        store.capture(1, &second, &first).await;
+        let schemas = [&first.main, &first.firewall, &second.main, &second.firewall].map(schema_of);
+        for pool in [&first.main, &first.firewall, &second.main, &second.firewall] {
+            pool.close().await;
+        }
+        store.release().await;
+        let observer = sakka_db::test_support::empty_pool().await;
+        for schema in &schemas {
+            assert!(
+                !schema_exists(&observer, schema).await,
+                "release left world schema {schema}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_role_that_may_not_turn_off_triggers_is_refused() {
         let pool = sakka_db::test_support::empty_pool().await;
@@ -373,17 +543,24 @@ mod tests {
             .execute(&pool)
             .await
             .expect("create a role");
-        // A connection outside the pool, so no pooled connection keeps the
-        // role.
-        let mut connection = PgConnection::connect_with(&pool.connect_options())
-            .await
-            .expect("database connection");
-        sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE {role}")))
-            .execute(&mut connection)
-            .await
-            .expect("take the role");
-        let checked = tokio::spawn(async move {
-            require_replication_role(&mut connection).await;
+        // Roles belong to the whole cluster and no fixture cleanup removes
+        // them, so every step that can panic after CREATE ROLE runs in this
+        // task, whose panic is caught, and DROP ROLE always runs.
+        let checked = tokio::spawn({
+            let options = pool.connect_options();
+            let role = role.clone();
+            async move {
+                // A connection outside the pool, so no pooled connection
+                // keeps the role.
+                let mut connection = PgConnection::connect_with(&options)
+                    .await
+                    .expect("database connection");
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE {role}")))
+                    .execute(&mut connection)
+                    .await
+                    .expect("take the role");
+                require_replication_role(&mut connection).await;
+            }
         })
         .await;
         sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE {role}")))

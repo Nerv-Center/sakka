@@ -223,46 +223,61 @@ async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     .expect("list tables")
 }
 
-/// Every row of each of `tables`, sorted.
+/// Every row of each of `tables`, sorted, in two queries: the columns of
+/// every table, then the rows of every table. Each query is a round trip to
+/// the connection's worker thread, and two queries per table made the dumps
+/// the largest cost of a SQLite fixture run.
 #[cfg(feature = "sqlite")]
 async fn table_rows(
     pool: &sakka_db::Pool,
     tables: &[String],
     scope: Scope,
 ) -> BTreeMap<String, Vec<String>> {
-    let mut dump = BTreeMap::new();
-    for table in tables {
-        dump.insert(table.clone(), one_table_rows(pool, table, scope).await);
-    }
-    dump
-}
-
-#[cfg(feature = "sqlite")]
-async fn one_table_rows(pool: &sakka_db::Pool, table: &str, scope: Scope) -> Vec<String> {
-    let ignored = ignored_columns(table, scope);
-    let columns: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
-            .bind(table)
-            .fetch_all(pool)
-            .await
-            .expect("list columns");
-    let rendered: Vec<String> = columns
+    let mut dump: BTreeMap<String, Vec<String>> = tables
         .iter()
-        .filter(|column| !ignored.contains(column))
-        .map(|column| format!("quote({})", quote_ident(column)))
+        .map(|table| (table.clone(), Vec::new()))
         .collect();
-    if rendered.is_empty() {
-        return Vec::new();
+    let columns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p \
+         WHERE m.type = 'table' ORDER BY m.name, p.cid",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("list columns");
+    let mut rendered: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (table, column) in &columns {
+        if dump.contains_key(table) && !ignored_columns(table, scope).contains(column) {
+            rendered
+                .entry(table)
+                .or_default()
+                .push(format!("quote({})", quote_ident(column)));
+        }
     }
-    let sql = format!(
-        "SELECT {} AS r FROM {} ORDER BY r",
-        rendered.join(" || ',' || "),
-        quote_ident(table)
-    );
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+    if rendered.is_empty() {
+        return dump;
+    }
+    let selects: Vec<String> = rendered
+        .iter()
+        .map(|(table, columns)| {
+            format!(
+                "SELECT {} AS n, {} AS r FROM {}",
+                quote_literal(table),
+                columns.join(" || ',' || "),
+                quote_ident(table)
+            )
+        })
+        .collect();
+    // Within each table the rows sort by `r` alone, as a query per table
+    // sorts them.
+    let sql = format!("{} ORDER BY n, r", selects.join(" UNION ALL "));
+    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
         .await
-        .expect("dump table")
+        .expect("dump tables");
+    for (table, row) in rows {
+        dump.get_mut(&table).expect("a listed table").push(row);
+    }
+    dump
 }
 
 /// `sqlite_sequence`, which exists once a table with `AUTOINCREMENT` does.
@@ -340,7 +355,6 @@ async fn table_rows(
     dump
 }
 
-#[cfg(feature = "postgres")]
 pub(super) fn quote_literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
