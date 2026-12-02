@@ -11,6 +11,11 @@ CHECKS = ('build-editor-syntax', 'build-post-file', 'build-web', 'check-format',
           'build-tinymist', 'build-arm64', 'test-browser', 'assemble-image')
 PUBLICATION = {'sign', 'release', 'publish-prebuilt', 'publish-image'}
 REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
+# Steps that wait for another workflow of the hosted pipeline. Local checks run
+# the steps of every workflow in one sequence, so they leave these out.
+WAITS = {'wait-for-postgres-tests'}
+# The workflows in .woodpecker/, by the name Woodpecker gives them.
+WORKFLOWS = {'main', 'postgres'}
 # The workflow files Woodpecker looks for when the repository's config path
 # setting is empty, as it is for sakka, in the order it reads them. The
 # trailing slash marks the folder.
@@ -38,6 +43,12 @@ def workflow_files(listing: str) -> list[str]:
     if folder:
         return sorted(folder)
     return [path for path in WORKFLOW_PATHS[1:] if path in files][:1]
+
+
+def workflow_name(path: str) -> str:
+    """The name Woodpecker gives the workflow in a file (its SanitizePath)."""
+    name = path.rsplit('/', 1)[-1]
+    return name.removesuffix('.yml').removesuffix('.yaml').removeprefix('.')
 
 
 def assembly_step(publisher: dict) -> dict:
@@ -72,17 +83,31 @@ def dependency_names(step: dict) -> list:
     return [dep['name'] if isinstance(dep, dict) else dep for dep in step.get('depends_on', [])]
 
 
-def local_pipeline(config: dict) -> dict:
-    steps = config['steps']
-    unknown = set(steps) - set(CHECKS[:-1]) - PUBLICATION - REPAIR
+def local_pipeline(workflows: dict[str, dict]) -> dict:
+    """One pipeline that runs the release checks of every workflow, one after another.
+
+    `workflows` maps each workflow name to its configuration. The checks keep
+    their images, commands and environment; services of all workflows run
+    for the whole pipeline.
+    """
+    if set(workflows) != WORKFLOWS:
+        raise ValueError(f'Unclassified or missing CI workflows: {sorted(workflows)}')
+    steps, services = {}, {}
+    for workflow, config in workflows.items():
+        if set(config) - {'steps', 'when', 'variables', 'services'}:
+            raise ValueError('Unclassified top-level configuration in workflow ' + workflow)
+        for merged, section in ((steps, config['steps']), (services, config.get('services') or {})):
+            for name, item in section.items():
+                if name in merged:
+                    raise ValueError(f'{name} is defined in more than one workflow')
+                merged[name] = item
+    unknown = set(steps) - set(CHECKS[:-1]) - PUBLICATION - REPAIR - WAITS
     missing = set(CHECKS[:-1]) - set(steps)
     if 'publish-image' not in steps:
         missing.add('publish-image')
     if unknown or missing:
         raise ValueError(f'Unclassified or missing CI steps: unknown={sorted(unknown)}, missing={sorted(missing)}')
-    if set(config) - {'steps', 'when', 'variables', 'services'}:
-        raise ValueError('Unclassified top-level workflow configuration')
-    services = deepcopy(config.get('services', {}))
+    services = deepcopy(services)
     if _has_secret(services) or any('settings' in service for service in services.values()):
         raise ValueError('Local checks cannot use secrets or publishing plugins: services')
     selected = {}
