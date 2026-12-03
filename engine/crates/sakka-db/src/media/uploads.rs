@@ -802,21 +802,33 @@ pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &st
     Ok(())
 }
 
+/// The account a `media.upload` audit row names.
+#[derive(Debug, Clone, Copy)]
+pub enum UploadAuditor {
+    /// The account that made the upload request; `None` for the instance
+    /// token. A retry that supersedes another upload's claim keeps that
+    /// claim's owner, so the requester can differ from the owner.
+    Requester(Option<i64>),
+    /// The owner stored on the filename claim, the one the published row
+    /// records.
+    ClaimOwner,
+}
+
 /// Publish matching successful upload metadata, retaining private authority
 /// when a previous request may still complete against the same object key.
 pub async fn publish(claim: Claim, row: &MediaRow) -> Result<MediaRow> {
-    let (row, claim) = publish_held(claim, row, row.uploaded_by).await?;
+    let (row, claim) = publish_held(claim, row, UploadAuditor::ClaimOwner).await?;
     claim.finish().await?;
     Ok(row)
 }
 
 /// Publish verified original metadata while retaining its live operation claim
 /// through all derivative and probe work owned by the upload. The upload's
-/// `media.upload` audit row, by `actor`, commits with the metadata.
+/// `media.upload` audit row, naming `auditor`, commits with the metadata.
 pub async fn publish_held(
     mut claim: Claim,
     row: &MediaRow,
-    actor: Option<i64>,
+    auditor: UploadAuditor,
 ) -> Result<(MediaRow, Claim)> {
     let mut tx = claim.transaction().await?;
     let mut row = row.clone();
@@ -828,6 +840,10 @@ pub async fn publish_held(
     .fetch_one(&mut **tx)
     .await?;
     row.uploaded_by = owner.0;
+    let actor = match auditor {
+        UploadAuditor::Requester(actor) => actor,
+        UploadAuditor::ClaimOwner => row.uploaded_by,
+    };
     row.is_private |= claim.retained();
     crate::media::upsert(&mut **tx, &row).await?;
     sqlx::query(crate::sq(

@@ -56,6 +56,16 @@ pub mod actions {
     pub const SPACE_CUSTOMIZATION_POLICY_UPDATE: &str = "space.customization_policy_update";
 }
 
+/// Record an audit row in a write transaction of its own, for a change that
+/// is not a database write (a file, a git push, a refused sign-in) and so has
+/// no transaction to share.
+///
+/// It waits its turn in the per-process write queue ([`crate::begin_write`]),
+/// so it must not be called while the same task holds a `begin_write`
+/// transaction or a writer that owns one (`Authorized`, `AdminWrite`,
+/// `GitRemoteWrite`, `SpaceWrite`, a media claim transaction): on SQLite it
+/// would wait on itself. A database write records its row inside its own
+/// transaction with [`log_in`] instead.
 pub async fn log(
     pool: &Pool,
     user_id: Option<i64>,
