@@ -141,7 +141,6 @@ pub async fn put_structure(
     }
     writer
         .audit(
-            auth_user.account_id(),
             sakka_db::audit::actions::THEME_UPDATE,
             Some("theme"),
             Some(&format!("{name} structure [{}]", q.scope)),

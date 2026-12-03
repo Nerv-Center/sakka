@@ -127,7 +127,6 @@ pub async fn update(
         operation.write(&path, payload.content.as_bytes()).await?;
         writer
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::LIB_UPDATE,
                 Some("lib"),
                 Some(&name),
@@ -178,7 +177,6 @@ pub async fn delete(
         operation.remove(&path).await?;
         writer
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::LIB_DELETE,
                 Some("lib"),
                 Some(&name),

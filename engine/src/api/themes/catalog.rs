@@ -107,7 +107,6 @@ pub async fn create(
         operation.install_tree(&target, &staging, false).await?;
         authority
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::THEME_CREATE,
                 Some("theme"),
                 Some(&slug),
@@ -243,7 +242,6 @@ pub async fn delete(
         operation.remove(&target).await?;
         authority
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::THEME_DELETE,
                 Some("theme"),
                 Some(&name),

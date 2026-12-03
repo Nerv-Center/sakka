@@ -177,7 +177,7 @@ pub async fn create(
         updated_at: now,
     };
     let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
-    writer.insert(&row, auth_user.account_id()).await?;
+    writer.insert(&row).await?;
     writer.commit().await?;
 
     Ok(Json(GitRemoteInfo {
@@ -223,9 +223,7 @@ pub async fn update(
     row.updated_at = sakka_content::dates::now_seconds();
 
     let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
-    writer
-        .update(&codename, &row, auth_user.account_id())
-        .await?;
+    writer.update(&codename, &row).await?;
     writer.commit().await?;
 
     let count = sakka_db::git_remotes::assigned_space_count(&state.pool, &codename).await?;
@@ -261,9 +259,7 @@ pub async fn delete(
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("git-remote-delete", &auth_user.username).await;
     let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
-    let cleared = writer
-        .delete_and_unassign(&codename, auth_user.account_id())
-        .await?;
+    let cleared = writer.delete_and_unassign(&codename).await?;
     writer.commit().await?;
 
     Ok(Json(RemoteDeleteResponse {

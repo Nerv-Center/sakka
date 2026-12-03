@@ -110,7 +110,6 @@ pub async fn set_invite_policy(
     let detail = format!("role_ceiling set to {}", payload.role_ceiling);
     writer
         .audit(
-            auth_user.account_id(),
             sakka_db::audit::actions::SPACE_CEILING_UPDATE,
             Some("space"),
             Some(&space),

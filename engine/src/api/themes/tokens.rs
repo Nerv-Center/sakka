@@ -249,7 +249,6 @@ pub async fn put_tokens(
     store_or_clear(&mut writer, &name, &q.scope, TOKENS_DARK_KEY, &body.dark).await?;
     writer
         .audit(
-            auth_user.account_id(),
             sakka_db::audit::actions::THEME_UPDATE,
             Some("theme"),
             Some(&format!("{name} tokens [{}]", q.scope)),

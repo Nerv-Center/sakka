@@ -534,7 +534,6 @@ pub async fn update_config(
         crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
         writer
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::GIT_CONFIG,
                 Some("git"),
                 Some("config"),

@@ -454,7 +454,6 @@ async fn put_appearance(
     }
     writer
         .audit(
-            auth.account_id(),
             sakka_db::audit::actions::THEME_UPDATE,
             Some("theme"),
             Some(&format!("{name} {key} [{scope}]")),

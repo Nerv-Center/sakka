@@ -411,7 +411,6 @@ pub async fn import_settings(
         let detail = format!("imported {} settings", result.imported);
         writer
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::SETTINGS_UPDATE,
                 None,
                 None,

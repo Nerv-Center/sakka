@@ -624,7 +624,6 @@ pub async fn import(
         operation.install_tree(&target, &staging, false).await?;
         authority
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::THEME_IMPORT,
                 Some("theme"),
                 Some(&slug),

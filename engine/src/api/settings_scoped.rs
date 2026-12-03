@@ -530,13 +530,7 @@ pub async fn patch_instance_settings(
             .await?;
         let effects = apply_instance_authorized(&state, entries, &mut writer, &operation).await?;
         writer
-            .audit(
-                auth_user.account_id(),
-                sakka_db::audit::actions::SETTINGS_UPDATE,
-                None,
-                None,
-                None,
-            )
+            .audit(sakka_db::audit::actions::SETTINGS_UPDATE, None, None, None)
             .await?;
         operation.finish(writer.commit().await).await?;
         let sources =
@@ -619,7 +613,6 @@ pub async fn put_instance_secret(
     writer.set(&key, &body.value).await?;
     writer
         .audit(
-            auth_user.account_id(),
             sakka_db::audit::actions::SETTINGS_UPDATE,
             Some("setting"),
             Some(&key),
@@ -659,7 +652,6 @@ pub async fn delete_instance_secret(
     writer.delete(&key).await?;
     writer
         .audit(
-            auth_user.account_id(),
             sakka_db::audit::actions::SETTINGS_UPDATE,
             Some("setting"),
             Some(&key),

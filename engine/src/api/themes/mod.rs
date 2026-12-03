@@ -864,7 +864,6 @@ pub async fn update_file(
             .await?;
         authority
             .audit(
-                auth_user.account_id(),
                 sakka_db::audit::actions::THEME_UPDATE,
                 Some("theme"),
                 Some(&format!("{name}/{file_path}")),

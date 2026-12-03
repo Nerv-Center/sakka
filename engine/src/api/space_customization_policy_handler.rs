@@ -100,7 +100,6 @@ pub async fn set_customization_policy(
     let detail = format!("allow_space_admins set to {}", policy.allow_space_admins);
     writer
         .audit(
-            auth_user.account_id(),
             sakka_db::audit::actions::SPACE_CUSTOMIZATION_POLICY_UPDATE,
             Some("space"),
             Some(&space),
