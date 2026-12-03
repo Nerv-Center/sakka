@@ -782,6 +782,11 @@ class Subcommand:
     then_install: bool = False
 
 
+# Exit codes of a container run that are not pnpm failing: success, INT, TERM,
+# and podman's own errors (125: podman failed, 126: the command could not run,
+# 127: the command was not found).
+NOT_PNPM_FAILURES = (0, 130, 143, 125, 126, 127)
+
 SUBCOMMANDS: dict[str, Subcommand] = {
     'install': Subcommand('install web/node_modules from web/pnpm-lock.yaml', 'install',
                           ('pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true')),
@@ -836,19 +841,20 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
     if args.command == 'forget-windows':
         return forget_windows(repo, platform)
     spec = SUBCOMMANDS[args.command]
-    pnpm_codes: list[int] = []
+    ran: list[int] = []
     code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ,
-               **({'ran': pnpm_codes.append} if args.command == 'install' else {}))
+               ran=ran.append)
     # pnpm's own advice for an outdated lockfile is to run it on the host. Not
-    # after a check that stopped the run (its line names the action) or an
-    # interrupt.
-    if pnpm_codes and pnpm_codes[0] not in (0, 130, 143):
+    # after a check that stopped the run before the container (its line names
+    # the action), an interrupt, or a podman error.
+    if args.command == 'install' and ran and ran[0] not in NOT_PNPM_FAILURES:
         print('If you edited web/package.json, run: just web lock', file=sys.stderr)
     if args.command == 'lint-fix':
         show_lint_fix_changes(repo)
     if code == 0 and spec.then_install:
         install = SUBCOMMANDS['install']
-        code = run(install.kind, list(install.command), repo=repo, platform=platform, environ=environ)
+        code = run(install.kind, list(install.command), repo=repo, platform=platform, environ=environ,
+                   ran=ran.append)
     return code
 
 

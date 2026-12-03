@@ -31,8 +31,9 @@ class CliTests(WebRunTestCase):
     def assert_deps_then_install(self, argv: tuple[str, ...], deps: list[str]) -> None:
         code, run = self.main(*argv)
         self.assertEqual(0, code)
-        self.assertEqual([mock.call('deps', deps, repo=self.repo, platform='win32', environ={}),
-                          mock.call('install', self.INSTALL, repo=self.repo, platform='win32', environ={})],
+        self.assertEqual([mock.call('deps', deps, repo=self.repo, platform='win32', environ={}, ran=mock.ANY),
+                          mock.call('install', self.INSTALL, repo=self.repo, platform='win32', environ={},
+                                    ran=mock.ANY)],
                          run.call_args_list)
 
     def test_cli_add_changes_the_lockfile_then_installs(self):
@@ -203,6 +204,19 @@ class CliTests(WebRunTestCase):
         self.assertEqual(1, self.install(None, 1))
         self.assertEqual('', self.stderr.getvalue())
 
+    def test_a_podman_error_does_not_name_just_web_lock(self):
+        for code in (125, 126, 127):
+            with self.subTest(code=code):
+                self.assertEqual(code, self.install(code, code))
+                self.assertEqual('', self.stderr.getvalue())
+
+    def test_every_container_run_gets_a_callback(self):
+        for argv in (('pnpm', 'test'), ('lint-fix',), ('add', 'x')):
+            with self.subTest(argv=argv), mock.patch.object(_web, 'show_lint_fix_changes'):
+                _, run = self.main(*argv)
+                for call in run.call_args_list:
+                    self.assertTrue(callable(call.kwargs.get('ran')), call)
+
     def test_an_interrupted_install_does_not_name_just_web_lock(self):
         for code in (130, 143):
             with self.subTest(code=code):
@@ -214,9 +228,18 @@ class CliTests(WebRunTestCase):
         self.assertEqual('', self.stderr.getvalue())
 
     def test_a_failed_install_after_a_dependency_change_does_not_name_just_web_lock(self):
-        with mock.patch.object(_web, 'run', side_effect=[0, 5]):
-            self.assertEqual(5, _web.main(['add', 'x'], repo=self.repo, platform='win32', environ={}))
-        self.assertEqual('', self.stderr.getvalue())
+        codes = iter((0, 5))
+
+        def fake_run(kind, command, *, ran=None, **kwargs):
+            code = next(codes)
+            if ran is not None:
+                ran(code)
+            return code
+        for argv in (('add', 'x'), ('remove', 'x'), ('update', 'x'), ('lock',)):
+            with self.subTest(argv=argv), mock.patch.object(_web, 'run', side_effect=fake_run):
+                codes = iter((0, 5))
+                self.assertEqual(5, _web.main(list(argv), repo=self.repo, platform='win32', environ={}))
+                self.assertEqual('', self.stderr.getvalue())
 
 
 class FormatSizeTests(unittest.TestCase):
