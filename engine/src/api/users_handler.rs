@@ -80,10 +80,7 @@ pub async fn list(
         sakka_db::media::upload_limits::allowances_for(&state.pool, &user_ids).await?;
     let limits = crate::api::media::load_limits(&state.pool)
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "could not read upload limits");
-            ApiError::internal("could not read upload limits")
-        })?;
+        .map_err(crate::api::media::upload_limits_error)?;
     Ok(Json(UserListResponse {
         users: rows
             .into_iter()

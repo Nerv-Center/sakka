@@ -79,11 +79,17 @@ pub(crate) fn limit_error(file: &str, refusal: &LimitRefusal) -> ApiError {
     ))
 }
 
+pub(crate) fn upload_limits_error(error: anyhow::Error) -> ApiError {
+    tracing::error!(%error, "could not read upload limits");
+    ApiError::internal("could not read upload limits")
+}
+
 pub(crate) async fn check_floor(
     backend: &dyn MediaBackend,
     file: &str,
     file_bytes: u64,
     floor: u64,
+    operation: &str,
 ) -> Result<(), ApiError> {
     if floor == 0 {
         return Ok(());
@@ -99,7 +105,7 @@ pub(crate) async fn check_floor(
         free,
         floor,
         file_bytes,
-        "upload refused by the free-space floor"
+        "{operation} refused by the free-space floor"
     );
     Err(ApiError::insufficient_storage(format!(
         "Could not upload {file}: the server's disk is too full."

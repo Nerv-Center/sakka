@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use sakka_db::media::upload_limits::Allowance;
+use sakka_db::media::upload_limits::effective_allowance;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct UploadUsageResponse {
@@ -17,11 +17,6 @@ pub struct UploadUsageResponse {
     pub site_used_bytes: Option<u64>,
     pub site_cap_bytes: Option<u64>,
     pub free_space_floor_bytes: Option<u64>,
-}
-
-fn upload_limits_error(error: anyhow::Error) -> ApiError {
-    tracing::error!(%error, "could not read upload limits");
-    ApiError::internal("could not read upload limits")
 }
 
 /// `GET /api/media/upload-usage`
@@ -37,14 +32,14 @@ pub async fn upload_usage(
         sakka_db::media::upload_limits::used_by_user(&state.pool, auth_user.id).await?
     };
 
-    if auth_user.id == 0 || auth_user.role == "admin" {
+    if auth_user.id == 0 || auth_user.role == sakka_db::users::Role::Admin.as_str() {
         let site_used_bytes = sakka_db::media::upload_limits::site_used(&state.pool).await?;
         let limits = crate::api::media::load_limits(&state.pool)
             .await
-            .map_err(upload_limits_error)?;
+            .map_err(crate::api::media::upload_limits_error)?;
         let free_space_floor_bytes = crate::api::media::load_floor(&state.pool)
             .await
-            .map_err(upload_limits_error)?;
+            .map_err(crate::api::media::upload_limits_error)?;
         return Ok(Json(UploadUsageResponse {
             used_bytes,
             allowance_bytes: None,
@@ -56,15 +51,9 @@ pub async fn upload_usage(
 
     let limits = crate::api::media::load_limits(&state.pool)
         .await
-        .map_err(upload_limits_error)?;
+        .map_err(crate::api::media::upload_limits_error)?;
     let allowance = sakka_db::media::upload_limits::allowance(&state.pool, auth_user.id).await?;
-    let allowance_bytes = match allowance {
-        Allowance::Default if limits.default_allowance_bytes > 0 => {
-            Some(limits.default_allowance_bytes)
-        }
-        Allowance::Default | Allowance::Unlimited => None,
-        Allowance::Bytes(bytes) => Some(bytes),
-    };
+    let allowance_bytes = effective_allowance(auth_user.role.as_str(), allowance, limits);
 
     Ok(Json(UploadUsageResponse {
         used_bytes,

@@ -814,10 +814,11 @@ use listing::resolve_media_url;
 #[cfg(test)]
 pub use listing::{AdminMediaEntry, AdminMediaQuery, MediaUseSummary, SpaceMediaEntry};
 pub use listing::{list, list_admin, list_for_space};
-pub(crate) use upload::limits::{load_floor, load_limits};
+pub(crate) use upload::limits::{load_floor, load_limits, upload_limits_error};
 pub use upload::upload;
 #[allow(
     unused_imports,
     reason = "the schema exporter consumes this binary-crate re-export in test builds"
 )]
-pub use upload_usage::{UploadUsageResponse, upload_usage};
+pub use upload_usage::UploadUsageResponse;
+pub use upload_usage::upload_usage;

@@ -116,7 +116,7 @@ async fn floor_refuses_when_too_little_space_would_remain() {
     let floor = 2 * 1024 * 1024 * 1024;
     let backend = StubBackend::with_free_space(Some(floor + 10));
 
-    let error = limits::check_floor(&backend, "a.png", 20, floor)
+    let error = limits::check_floor(&backend, "a.png", 20, floor, "upload")
         .await
         .unwrap_err();
     assert_eq!(error.status(), axum::http::StatusCode::INSUFFICIENT_STORAGE);
@@ -124,20 +124,37 @@ async fn floor_refuses_when_too_little_space_would_remain() {
         error_message(error).await,
         "Could not upload a.png: the server's disk is too full."
     );
-    limits::check_floor(&backend, "a.png", 10, floor)
+    limits::check_floor(&backend, "a.png", 10, floor, "upload")
         .await
         .unwrap();
 }
 
 #[tokio::test]
+async fn floor_refuses_when_the_local_media_directory_is_missing() {
+    let root = tempfile::TempDir::new().unwrap();
+    let backend = sakka_media::local::LocalBackend::new(root.path());
+
+    let error = limits::check_floor(&backend, "a.png", 1, u64::MAX, "upload")
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::INSUFFICIENT_STORAGE);
+    assert_eq!(
+        error_message(error).await,
+        "Could not upload a.png: the server's disk is too full."
+    );
+}
+
+#[tokio::test]
 async fn floor_ignores_unreadable_free_space_and_remote_backends() {
     let backend = StubBackend::with_free_space(None);
-    limits::check_floor(&backend, "a.png", 20, 2 * 1024 * 1024 * 1024)
+    limits::check_floor(&backend, "a.png", 20, 2 * 1024 * 1024 * 1024, "upload")
         .await
         .unwrap();
 
     let backend = StubBackend::panicking();
-    limits::check_floor(&backend, "a.png", 20, 0).await.unwrap();
+    limits::check_floor(&backend, "a.png", 20, 0, "upload")
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

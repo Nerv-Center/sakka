@@ -184,18 +184,23 @@ pub async fn upload(
         let (limits, floor) = match upload_limits {
             Some(pair) => pair,
             None => {
-                let limits = limits::load_limits(&state.pool).await.map_err(|error| {
-                    tracing::error!(%error, "could not read upload limits");
-                    ApiError::internal("could not read upload limits")
-                })?;
-                let floor = limits::load_floor(&state.pool).await.map_err(|error| {
-                    tracing::error!(%error, "could not read upload limits");
-                    ApiError::internal("could not read upload limits")
-                })?;
+                let limits = limits::load_limits(&state.pool)
+                    .await
+                    .map_err(limits::upload_limits_error)?;
+                let floor = limits::load_floor(&state.pool)
+                    .await
+                    .map_err(limits::upload_limits_error)?;
                 *upload_limits.insert((limits, floor))
             }
         };
-        limits::check_floor(media_backend.as_ref(), &file_name, data.len() as u64, floor).await?;
+        limits::check_floor(
+            media_backend.as_ref(),
+            &file_name,
+            data.len() as u64,
+            floor,
+            "upload",
+        )
+        .await?;
         let now = sakka_content::dates::now_seconds();
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.

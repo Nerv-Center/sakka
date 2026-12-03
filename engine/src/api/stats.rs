@@ -71,10 +71,7 @@ pub async fn get_stats(
 ) -> Result<Json<StatsResponse>, ApiError> {
     let upload_limits = crate::api::media::load_limits(&state.pool)
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "could not read upload limits");
-            ApiError::internal("could not read upload limits")
-        })?;
+        .map_err(crate::api::media::upload_limits_error)?;
     let upload_bytes = sakka_db::media::upload_limits::site_used(&state.pool).await?;
     let upload_cap_bytes =
         (upload_limits.site_cap_bytes > 0).then_some(upload_limits.site_cap_bytes);

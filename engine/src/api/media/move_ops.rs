@@ -628,10 +628,7 @@ pub async fn migrate(
     let actor = super::operations::actor(&auth_user, presenting_hash.as_deref());
     let floor = super::upload::limits::load_floor(&state.pool)
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "could not read upload limits");
-            ApiError::internal("could not read upload limits")
-        })?;
+        .map_err(super::upload_limits_error)?;
 
     for row in &files {
         if sakka_media::local_identity::validate(dst.as_ref(), &row.filename)
@@ -688,6 +685,24 @@ pub async fn migrate(
             });
             continue;
         }
+        let file_bytes = u64::try_from(row.size)
+            .map_err(|error| ApiError::internal(format!("invalid media size: {error}")))?;
+        if super::upload::limits::check_floor(
+            dst.as_ref(),
+            &row.filename,
+            file_bytes,
+            floor,
+            "migration",
+        )
+        .await
+        .is_err()
+        {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: "the server's disk is too full".into(),
+            });
+            continue;
+        }
         // Read from source
         let data = match src.get(&row.filename).await {
             Ok(d) => d,
@@ -713,17 +728,6 @@ pub async fn migrate(
             continue;
         }
 
-        // Write to destination
-        if super::upload::limits::check_floor(dst.as_ref(), &row.filename, data.len() as u64, floor)
-            .await
-            .is_err()
-        {
-            failed.push(BulkDeleteFailure {
-                filename: row.filename.clone(),
-                error: "the server's disk is too full".into(),
-            });
-            continue;
-        }
         if let Err(e) = dst
             .upload_new(&row.filename, &data, &row.content_type)
             .await
