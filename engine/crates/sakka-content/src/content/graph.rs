@@ -9,10 +9,10 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 
 use crate::config::SiteConfig;
-use crate::dates;
 
 use super::category::CategoryConfig;
 use super::frontmatter::{Frontmatter, parse_frontmatter_file};
+use super::publish_at::{self, InvalidPublishAt, hidden_by_publish_at};
 
 /// Map a space type to its URL prefix segment.
 ///
@@ -25,13 +25,6 @@ pub fn type_prefix(space_type: &str) -> &'static str {
     }
 }
 
-/// Returns true if `publish_at` is set to a future date/time.
-pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
-    match &fm.publish_at {
-        Some(s) => dates::parse_rfc3339(s).is_ok_and(|time| time.is_after(dates::now())),
-        None => false,
-    }
-}
 use super::space::SpaceConfig;
 use super::space_visibility::SpaceVisibility;
 mod owned_pages;
@@ -121,6 +114,8 @@ pub struct ContentGraph {
     /// [`ContentGraph::structure_attrs`] for how it becomes a `<body>` attribute
     /// string.
     structure_by_theme: HashMap<String, BTreeMap<String, String>>,
+    /// Posts a public load left out because their `publish_at` is not a time.
+    invalid_publish_times: Vec<InvalidPublishAt>,
 }
 
 /// Pre-loaded space/category metadata from DB.
@@ -165,6 +160,8 @@ impl ContentGraph {
             .map(|p| p.structure_by_theme.clone())
             .unwrap_or_default();
 
+        let mut invalid_publish_times = Vec::new();
+
         // Path → NodeIndex for ref resolution
         let mut by_path: HashMap<String, NodeIndex> = HashMap::new();
         // Series slug → NodeIndex for deduplication
@@ -181,6 +178,7 @@ impl ContentGraph {
                 slug_index: HashMap::new(),
                 space_slug_index: HashMap::new(),
                 structure_by_theme,
+                invalid_publish_times,
             });
         }
 
@@ -338,7 +336,15 @@ impl ContentGraph {
                         continue;
                     }
 
-                    if !include_drafts && is_future_publish_at(&frontmatter) {
+                    if !include_drafts && hidden_by_publish_at(frontmatter.publish_at.as_deref()) {
+                        if let Some(text) = frontmatter.publish_at.as_deref()
+                            && publish_at::is_invalid(text)
+                        {
+                            invalid_publish_times.push(InvalidPublishAt {
+                                post: format!("{slug}/{cat_slug}/{post_slug}"),
+                                publish_at: text.to_owned(),
+                            });
+                        }
                         continue;
                     }
 
@@ -405,6 +411,7 @@ impl ContentGraph {
             slug_index: HashMap::new(),
             space_slug_index: HashMap::new(),
             structure_by_theme,
+            invalid_publish_times,
         };
         cg.rebuild_slug_indexes();
         if preloaded.is_none() {
@@ -603,6 +610,12 @@ impl ContentGraph {
             NodeKind::Content(data) => data,
             _ => panic!("ContentId does not point to a Content node"),
         }
+    }
+
+    /// Posts this public load left out because their `publish_at` is not a
+    /// time, in load order. A preview load leaves none out.
+    pub fn invalid_publish_times(&self) -> &[InvalidPublishAt] {
+        &self.invalid_publish_times
     }
 
     pub fn all_content(&self) -> Vec<(ContentId, SpaceId, CategoryId)> {

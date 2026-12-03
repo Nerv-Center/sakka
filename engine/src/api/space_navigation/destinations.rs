@@ -70,7 +70,7 @@ pub(super) async fn search(
     for row in rows.into_iter().take(limit) {
         // The query leaves out another space's posts that are not due yet.
         let published = row.published != 0
-            && !crate::api::posts::is_future_publish_at(row.publish_at.as_deref());
+            && !sakka_content::content::publish_at::hidden_by_publish_at(row.publish_at.as_deref());
         let scope = if row.owner_key == owner.key {
             SpaceSelector::ThisSpace {}
         } else {

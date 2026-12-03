@@ -61,17 +61,10 @@ fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
         .filter(|mtime| *mtime > 0)
 }
 
-/// Match the builder's publication-time rule for indexed API reads.
-pub(crate) fn is_future_publish_at(publish_at: Option<&str>) -> bool {
-    publish_at
-        .and_then(|value| sakka_content::dates::parse_rfc3339(value).ok())
-        .is_some_and(|time| time.is_after(sakka_content::dates::now()))
-}
-
 pub(crate) fn is_publicly_listed(fm: &Frontmatter) -> bool {
     !fm.draft
         && fm.visibility.is_listed()
-        && !sakka_content::content::graph::is_future_publish_at(fm)
+        && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref())
 }
 
 /// Default page size for paginated list endpoints.
@@ -520,7 +513,9 @@ pub async fn list_backlinks(
         visibility: target.frontmatter.visibility,
         draft: target.frontmatter.draft,
         scheduled: !target.frontmatter.draft
-            && sakka_content::content::graph::is_future_publish_at(&target.frontmatter),
+            && sakka_content::content::publish_at::hidden_by_publish_at(
+                target.frontmatter.publish_at.as_deref(),
+            ),
     };
     if access_to(&state, Some(&auth_user), &target_facts, None)
         .await?
@@ -556,7 +551,9 @@ pub async fn list_backlinks(
                 src_data.slug.clone(),
                 src_data.frontmatter.visibility,
                 src_data.frontmatter.draft
-                    || sakka_content::content::graph::is_future_publish_at(&src_data.frontmatter),
+                    || sakka_content::content::publish_at::hidden_by_publish_at(
+                        src_data.frontmatter.publish_at.as_deref(),
+                    ),
             )
         })
         .collect();
@@ -692,7 +689,9 @@ pub async fn list_lightweight(
                 cd.slug.clone(),
                 cd.frontmatter.visibility,
                 cd.frontmatter.draft
-                    || sakka_content::content::graph::is_future_publish_at(&cd.frontmatter),
+                    || sakka_content::content::publish_at::hidden_by_publish_at(
+                        cd.frontmatter.publish_at.as_deref(),
+                    ),
             )
         })
         .collect();

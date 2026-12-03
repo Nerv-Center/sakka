@@ -455,14 +455,8 @@ pub(crate) async fn upsert_index_in(conn: &mut Connection, row: &PostRow) -> Res
     let tags: Vec<String> = serde_json::from_str(&row.tags).context("Invalid post tags")?;
     #[cfg(feature = "sqlite")]
     let tags = serde_json::to_string(&tags)?;
-    let scheduled = row
-        .publish_at
-        .as_deref()
-        .filter(|date| !date.is_empty())
-        .is_some_and(|date| {
-            sakka_content::dates::parse_rfc3339(date)
-                .map_or(true, |date| date.is_after(sakka_content::dates::now()))
-        });
+    let scheduled =
+        sakka_content::content::publish_at::hidden_by_publish_at(row.publish_at.as_deref());
     if (row.draft || !row.visibility.is_readable_without_grant() || scheduled)
         && let Some(reference) = references::owned(
             &mut *conn,

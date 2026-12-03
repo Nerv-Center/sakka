@@ -298,6 +298,13 @@ pub fn run(
                 for ex in &report.theme_exclusions {
                     tracing::warn!("Startup build: theme '{}' excluded ({})", ex.theme, ex.reason);
                 }
+                for post in &report.invalid_publish_times {
+                    tracing::warn!(
+                        "Startup build: post {} hidden, publish_at {:?} is not an RFC 3339 time with a timezone",
+                        post.post,
+                        post.publish_at
+                    );
+                }
             }
             Err(e) => tracing::error!("Build failed: {}", e),
         }

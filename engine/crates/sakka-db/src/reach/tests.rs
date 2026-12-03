@@ -1,8 +1,7 @@
 use crate::test_support::{cleanup, pool};
 
 /// Publication times that have passed, in forms the content parser accepts,
-/// and text it refuses, which publishes the post at once. Each refused text
-/// would name a future time if read loosely.
+/// and an empty one, which holds nothing back.
 const DUE: &[(&str, &str)] = &[
     ("utc", "2000-01-01T00:00:00Z"),
     ("east", "2000-01-01T00:00:00+09:00"),
@@ -11,30 +10,15 @@ const DUE: &[(&str, &str)] = &[
     ("minus-sign", "2000-01-01T00:00:00\u{2212}05:00"),
     ("lowercase-fraction", "2000-01-01t00:00:00.5z"),
     ("space-separator", "2000-01-01 00:00:00+00:00"),
-    ("date-only", "9999-12-31"),
-    ("no-offset", "9999-12-31T23:59:59"),
-    ("not-a-time", "not a time"),
     ("leap-day", "2000-02-29T00:00:00Z"),
     ("year-zero", "0000-01-01T00:00:00Z"),
     ("second-60", "2000-01-01T00:00:60Z"),
-    ("space-before-offset", "2099-01-01T00:00:00 +05:00"),
-    ("dot-without-digits", "2099-01-01T00:00:00.Z"),
-    ("text-before-offset", "2099-01-01T00:00:00junkZ"),
-    ("trailing-space", "2099-01-01T00:00:00Z "),
-    ("offset-without-colon", "2099-01-01T00:00:00+0500"),
-    ("february-30", "2099-02-30T00:00:00Z"),
-    ("february-29-in-2100", "2100-02-29T00:00:00Z"),
-    ("month-13", "2099-13-01T00:00:00Z"),
-    ("month-0", "2099-00-10T00:00:00Z"),
-    ("day-0", "2099-01-00T00:00:00Z"),
-    ("hour-24", "2099-01-01T24:00:00Z"),
-    ("minute-60", "2099-01-01T00:60:00Z"),
-    ("second-61", "2099-01-01T00:00:61Z"),
-    ("offset-24-hours", "2099-01-01T00:00:00+24:00"),
-    ("offset-minute-60", "2099-01-01T00:00:00+05:60"),
+    ("empty", ""),
 ];
 
-/// Publication times still ahead.
+/// Publication times still ahead, and text the content parser refuses, which
+/// keeps the post hidden until it is fixed. Each refused text would name a
+/// past time if read loosely.
 const NOT_DUE: &[(&str, &str)] = &[
     ("future", "9999-12-31T23:59:59Z"),
     ("future-far-west", "9999-12-31T23:59:59-23:59"),
@@ -45,6 +29,24 @@ const NOT_DUE: &[(&str, &str)] = &[
     ),
     ("future-leap-day", "2096-02-29T00:00:00Z"),
     ("future-second-60", "9999-12-31T23:59:60Z"),
+    ("date-only", "2000-01-01"),
+    ("no-offset", "2000-01-01T00:00:00"),
+    ("not-a-time", "not a time"),
+    ("space-before-offset", "2000-01-01T00:00:00 +05:00"),
+    ("dot-without-digits", "2000-01-01T00:00:00.Z"),
+    ("text-before-offset", "2000-01-01T00:00:00junkZ"),
+    ("trailing-space", "2000-01-01T00:00:00Z "),
+    ("offset-without-colon", "2000-01-01T00:00:00+0500"),
+    ("february-30", "2001-02-30T00:00:00Z"),
+    ("february-29-in-1900", "1900-02-29T00:00:00Z"),
+    ("month-13", "2000-13-01T00:00:00Z"),
+    ("month-0", "2000-00-10T00:00:00Z"),
+    ("day-0", "2000-01-00T00:00:00Z"),
+    ("hour-24", "2000-01-01T24:00:00Z"),
+    ("minute-60", "2000-01-01T00:60:00Z"),
+    ("second-61", "2000-01-01T00:00:61Z"),
+    ("offset-24-hours", "2000-01-01T00:00:00+24:00"),
+    ("offset-minute-60", "2000-01-01T00:00:00+05:60"),
 ];
 
 /// `seconds` from now as local time text with `offset` appended.
@@ -54,15 +56,17 @@ fn local_from_now(seconds: i64, offset: &str) -> String {
     format!("{}{offset}", utc.trim_end_matches('Z'))
 }
 
-/// The content parser's rule, which the SQL must match.
+/// The content parser's rule, which the SQL must match: a refused text keeps
+/// the post hidden, as a time still ahead does.
 fn parser_due(publish_at: &str) -> bool {
-    !sakka_content::dates::parse_rfc3339(publish_at)
-        .is_ok_and(|time| time.is_after(sakka_content::dates::now()))
+    publish_at.is_empty()
+        || sakka_content::dates::parse_rfc3339(publish_at)
+            .is_ok_and(|time| !time.is_after(sakka_content::dates::now()))
 }
 
 /// Every stored publication time is compared without failing the query, so
 /// one post cannot break a listing of every post, and each post is shown
-/// exactly when the content parser publishes it. The two near-now posts are
+/// exactly when the shared publication rule shows it. The two near-now posts are
 /// due only when the offset is subtracted: 12 hours ahead at +23:00 is 11
 /// hours ago, and 12 hours back at -23:00 is 11 hours ahead.
 #[tokio::test]

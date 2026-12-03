@@ -6,7 +6,7 @@ use crate::publications::{PostAction, SucceededPost};
 use crate::{Db, Pool, begin_write, sq};
 use sakka_content::content::{
     frontmatter::Frontmatter,
-    graph::is_future_publish_at,
+    publish_at::hidden_by_publish_at,
     published_inputs::{PublishedInputOverlay, PublishedPostInput},
     source_envelope::SourceEnvelope,
 };
@@ -111,7 +111,7 @@ pub(crate) async fn authorize(
 pub(crate) fn publicly_readable(frontmatter: &Frontmatter) -> bool {
     !frontmatter.draft
         && frontmatter.visibility.is_readable_without_grant()
-        && !is_future_publish_at(frontmatter)
+        && !hidden_by_publish_at(frontmatter.publish_at.as_deref())
 }
 /// Whether the source readers get for this post today needs no grant.
 pub(crate) async fn currently_public(tx: &mut Tx<'_>, post: &str) -> Result<bool, DocumentError> {

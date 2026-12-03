@@ -8,4 +8,4 @@ pub mod source_envelope;
 pub mod space;
 pub mod space_visibility;
 
-pub use sakka_source::content::{frontmatter, post_visibility, table_sources};
+pub use sakka_source::content::{frontmatter, post_visibility, publish_at, table_sources};

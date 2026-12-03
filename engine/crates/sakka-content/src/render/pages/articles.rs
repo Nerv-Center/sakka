@@ -306,7 +306,7 @@ pub(super) fn public_navigation_entry(data: &ContentData) -> bool {
     !data.frontmatter.draft
         && data.frontmatter.visibility.is_listed()
         && data.frontmatter.deleted_at.is_none()
-        && !crate::content::graph::is_future_publish_at(&data.frontmatter)
+        && !crate::content::publish_at::hidden_by_publish_at(data.frontmatter.publish_at.as_deref())
 }
 
 #[derive(Serialize)]

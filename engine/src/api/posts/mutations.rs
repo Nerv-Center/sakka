@@ -361,7 +361,7 @@ pub async fn update(
         };
         let was_publicly_readable = !fm.draft
             && fm.visibility.is_readable_without_grant()
-            && !sakka_content::content::graph::is_future_publish_at(&fm);
+            && !sakka_content::content::publish_at::hidden_by_publish_at(fm.publish_at.as_deref());
 
         let mut changes = apply_update(&mut fm, &mut body, &payload)?;
         let new_slug = requested_slug(&payload, &slug)?;
@@ -395,7 +395,9 @@ pub async fn update(
         let loses_public_readability = was_publicly_readable
             && (fm.draft
                 || !fm.visibility.is_readable_without_grant()
-                || sakka_content::content::graph::is_future_publish_at(&fm));
+                || sakka_content::content::publish_at::hidden_by_publish_at(
+                    fm.publish_at.as_deref(),
+                ));
 
         // Use proper TOML serialization (prevents injection)
         let codename = sakka_db::spaces::get(&state.pool, &space)

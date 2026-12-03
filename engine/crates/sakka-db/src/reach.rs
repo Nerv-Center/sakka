@@ -16,11 +16,12 @@ const ANY_ROLE: &str = "'reader','author','editor','space-admin','admin'";
 /// Per-space roles that may write, the legacy `admin` value included.
 const WRITE_ROLE: &str = "'author','editor','space-admin','admin'";
 
-/// A publication time that is absent, already past, or not a time.
+/// A publication time that is absent, empty or already past.
 ///
-/// This is the content parser's rule (`sakka_content::dates::parse_rfc3339`):
-/// only an RFC 3339 time with a `Z` or `+HH:MM`/`-HH:MM` offset under 24 hours
-/// holds a post back, and text the parser refuses publishes the post at once.
+/// This is the rule of `sakka_content::content::publish_at`: an RFC 3339 time
+/// with a `Z` or `+HH:MM`/`-HH:MM` offset under 24 hours, as
+/// `sakka_content::dates::parse_rfc3339` reads it, holds a post back until
+/// then, and text the parser refuses holds it back until the text is fixed.
 /// The SQL accepts exactly the texts the parser accepts and computes the
 /// instant from the digits rather than with the database's own time parser:
 /// SQLite reads no offset past 14:59, and a PostgreSQL cast fails the whole
@@ -76,7 +77,9 @@ fn due_at(at: &str, now: &str) -> String {
          + (CASE WHEN {second} < 60 AND {fraction} GLOB '*[1-9]*' THEN 1 ELSE 0 END) \
          - {offset_seconds})"
     );
-    format!("({at} IS NULL OR CASE WHEN {accepted} THEN {instant} <= {now} ELSE TRUE END)")
+    format!(
+        "({at} IS NULL OR {at} = '' OR CASE WHEN {accepted} THEN {instant} <= {now} ELSE FALSE END)"
+    )
 }
 
 /// [`due`] at the time `now`, an SQL expression of the same type as [`NOW`].
@@ -102,7 +105,9 @@ fn due_at(at: &str, now: &str) -> String {
          ELSE (CASE left(right({at}, 6), 1) WHEN '+' THEN 1 ELSE -1 END) \
          * make_interval(hours => left(right({at}, 5), 2)::int, mins => right({at}, 2)::int) END)"
     );
-    format!("({at} IS NULL OR CASE WHEN {accepted} THEN {instant} <= {now} ELSE TRUE END)")
+    format!(
+        "({at} IS NULL OR {at} = '' OR CASE WHEN {accepted} THEN {instant} <= {now} ELSE FALSE END)"
+    )
 }
 /// The text forms the content parser accepts, but for the day of the month.
 #[cfg(feature = "postgres")]

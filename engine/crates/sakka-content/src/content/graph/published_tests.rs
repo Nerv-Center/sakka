@@ -180,6 +180,8 @@ fn managed_graph_filters_frozen_visibility_drafts_and_schedules() {
         "draft = true",
         "visibility = \"private\"",
         "publish_at = \"2999-01-01T00:00:00Z\"",
+        "publish_at = \"2000-01-01\"",
+        "publish_at = \"soon\"",
     ] {
         replace_source(
             &mut pre,

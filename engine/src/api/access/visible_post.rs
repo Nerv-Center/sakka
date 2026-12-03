@@ -194,15 +194,20 @@ async fn locate(
         Ok((frontmatter, _)) => (
             frontmatter.visibility,
             frontmatter.draft,
-            !frontmatter.draft && sakka_content::content::graph::is_future_publish_at(frontmatter),
+            !frontmatter.draft
+                && sakka_content::content::publish_at::hidden_by_publish_at(
+                    frontmatter.publish_at.as_deref(),
+                ),
         ),
         Err(_) => {
             let row = sakka_db::posts::find_post_metadata(&state.pool, space, category, slug)
                 .await
                 .map_err(|e| ApiError::internal_fault(format!("post lookup failed: {e}")))?
                 .ok_or_else(post_hidden)?;
-            let scheduled =
-                !row.draft && crate::api::posts::is_future_publish_at(row.publish_at.as_deref());
+            let scheduled = !row.draft
+                && sakka_content::content::publish_at::hidden_by_publish_at(
+                    row.publish_at.as_deref(),
+                );
             (row.visibility, row.draft, scheduled)
         }
     };

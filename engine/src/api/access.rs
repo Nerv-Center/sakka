@@ -491,6 +491,46 @@ mod tests {
         );
     }
 
+    /// Text the content parser refuses as a publication time keeps the post
+    /// hidden from everyone but its author until it is fixed, as a time still
+    /// ahead does. Each text would name a past time if read loosely.
+    #[tokio::test]
+    async fn unreadable_publication_time_hides_the_post() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        let author = author(&state, "unreadable-author").await;
+        for (slug, publish_at) in [
+            ("date-only", "2000-01-01"),
+            ("no-offset", "2000-01-01T00:00:00"),
+            ("not-a-time", "not a time"),
+        ] {
+            seed(
+                &state,
+                tmp.path(),
+                slug,
+                author,
+                &format!("publish_at = \"{publish_at}\"\n"),
+            )
+            .await;
+            let hidden = read(&state, &user(999, "user"), slug)
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("{publish_at}: shown to a reader"));
+            assert_eq!(hidden.0, axum::http::StatusCode::NOT_FOUND, "{publish_at}");
+            assert!(
+                VisiblePost::resolve(&state, None, "docs", "general", slug, None)
+                    .await
+                    .is_err(),
+                "{publish_at}: shown to a visitor"
+            );
+            assert!(
+                read(&state, &user(author, "user"), slug).await.is_ok(),
+                "{publish_at}: hidden from its author"
+            );
+        }
+    }
+
     /// A public post is readable by anyone who can read the space.
     #[tokio::test]
     async fn public_post_is_readable_by_anyone() {
