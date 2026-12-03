@@ -331,6 +331,11 @@ MOUNT_POINT_TAG = getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', 0xA0000003)
 SIZE_UNITS = ('B', 'kB', 'MB', 'GB', 'TB')
 
 
+def shown_figure(value: float) -> str:
+    """The figure of `value` as format_size shows it: one decimal below 10, whole above."""
+    return f'{value:.1f}' if round(value, 1) < 10 else str(round(value))
+
+
 def format_size(size: int) -> str:
     """Show `size` in decimal units, like podman does."""
     if size < 1000:
@@ -338,12 +343,17 @@ def format_size(size: int) -> str:
     value = size / 1000
     unit = 1
     # Round first: 999.9 kB is shown as 1.0 MB, never as 1000 kB.
-    while unit < len(SIZE_UNITS) - 1 and round(value if round(value, 1) >= 10 else round(value, 1)) >= 1000:
+    while unit < len(SIZE_UNITS) - 1 and float(shown_figure(value)) >= 1000:
         value /= 1000
         unit += 1
-    if round(value, 1) < 10:
-        return f'{value:.1f} {SIZE_UNITS[unit]}'
-    return f'{round(value)} {SIZE_UNITS[unit]}'
+    return f'{shown_figure(value)} {SIZE_UNITS[unit]}'
+
+
+def failure_line(stderr: str) -> str:
+    """The `Error:` line of podman's stderr, else its last non-empty line."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    return next((line for line in lines if line.startswith('Error:')),
+                lines[-1] if lines else 'podman volume inspect failed')
 
 
 def show_volumes(repo: Path = REPO_ROOT, platform: str = sys.platform,
@@ -359,11 +369,10 @@ def show_volumes(repo: Path = REPO_ROOT, platform: str = sys.platform,
         inspect = subprocess.run([*setup.prefix, 'podman', 'volume', 'inspect', '--format', '{{.Mountpoint}}', name],
                                  capture_output=True, **DECODE)
         if inspect.returncode != 0:
-            reason = (inspect.stderr.strip().splitlines() or ['podman volume inspect failed'])[0]
-            if 'no such volume' in reason.lower():
+            if 'no such volume' in inspect.stderr.lower():
                 print(f'{name}  not created')
             else:
-                code = fail(f'{name}: {reason}')
+                code = fail(f'{name}: {failure_line(inspect.stderr)}')
             continue
         du = subprocess.run([*setup.prefix, 'du', '-sb', inspect.stdout.strip()], capture_output=True, **DECODE)
         fields = du.stdout.split()
@@ -404,7 +413,7 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
     try:
         shutil.rmtree(folder)
     except OSError as error:
-        return fail(f'Could not delete {folder}: {error}. Close programs that use files in it, '
+        return fail(f'Could not delete {folder}: {str(error).removesuffix('.')}. Close programs that use files in it, '
                     'such as just dev, then run again.')
     freed = shutil.disk_usage(folder.parent).free - before
     # Other programs write to the drive too, so a gain of zero or less is not a measurement.

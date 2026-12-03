@@ -719,7 +719,8 @@ class FormatSizeTests(unittest.TestCase):
 class VolumesTests(WebRunTestCase):
     SIZES = {'sakka-pnpm-store': 1_100_000_000, 'sakka-corepack': 318_000_000}
 
-    def fake(self, missing: tuple[str, ...] = (), du_fails: bool = False, denied: tuple[str, ...] = ()):
+    def fake(self, missing: tuple[str, ...] = (), du_fails: bool = False, denied: tuple[str, ...] = (),
+             warned_missing: tuple[str, ...] = (), warned_denied: tuple[str, ...] = ()):
         outer = self
 
         class Fake(FakeSubprocess):
@@ -731,6 +732,11 @@ class VolumesTests(WebRunTestCase):
                     name = tail[-1]
                     if name in missing:
                         return subprocess.CompletedProcess(argv, 1, '', 'Error: no such volume ' + name)
+                    if name in warned_missing:
+                        return subprocess.CompletedProcess(argv, 1, '', 'WARN: cgroups v1\nError: no such volume ' + name)
+                    if name in warned_denied:
+                        return subprocess.CompletedProcess(argv, 125, '',
+                                                           'WARN: cgroups v1\nError: permission denied\nmore')
                     if name in denied:
                         return subprocess.CompletedProcess(argv, 125, '', 'Error: permission denied\nmore')
                     return subprocess.CompletedProcess(argv, 0, f'/vol/{name}/_data\n', '')
@@ -775,6 +781,18 @@ class VolumesTests(WebRunTestCase):
         self.assertIn('sakka-corepack: Error: permission denied', self.stderr.getvalue())
         self.assertNotIn('more', self.stderr.getvalue())
         self.assertIn('1.1 GB', out)
+
+    def test_missing_volume_after_a_warning_line_says_not_created(self):
+        code, out = self.volumes(self.fake(warned_missing=('sakka-corepack',)))
+        self.assertEqual(0, code)
+        self.assertIn('not created', out.splitlines()[2])
+
+    def test_inspect_failure_after_a_warning_line_shows_the_error_line(self):
+        code, out = self.volumes(self.fake(warned_denied=('sakka-corepack',)))
+        self.assertEqual(1, code)
+        self.assertNotIn('not created', out)
+        self.assertIn('sakka-corepack: Error: permission denied', self.stderr.getvalue())
+        self.assertNotIn('WARN', self.stderr.getvalue())
 
     def test_unreadable_size_is_not_shown_as_zero(self):
         _, out = self.volumes(self.fake(du_fails=True))
@@ -921,6 +939,13 @@ class ForgetWindowsTests(WebRunTestCase):
             self.assertEqual(1, self.forget())
         self.assertIn(f'Could not delete {self.folder}: denied. Close programs that use files in it, '
                       'such as just dev, then run again.', self.stderr.getvalue())
+
+    def test_delete_error_ending_in_a_period_is_not_doubled(self):
+        self.populate()
+        with mock.patch.object(_web.shutil, 'rmtree', side_effect=PermissionError('denied.')):
+            self.assertEqual(1, self.forget())
+        self.assertIn('denied. Close programs', self.stderr.getvalue())
+        self.assertNotIn('..', self.stderr.getvalue())
 
     @unittest.skipUnless(sys.platform == 'win32', 'junctions are created with mklink on Windows')
     def test_forget_windows_keeps_what_a_junction_inside_points_to(self):
