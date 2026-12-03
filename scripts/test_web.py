@@ -27,12 +27,14 @@ SCRATCH_SCRIPT = ('src=$1; shift; '
                   '"$@" || exit $?; '
                   'for f in pnpm-workspace.yaml .npmrc; do '
                   'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
-                  "{ printf 'pnpm changed %s, which just web does not write back; nothing was written. "
-                  "Make that change by hand, then run: just web lock\\n' \"$f\" >&2; exit 1; }; done; "
-                  'for f in package.json pnpm-lock.yaml; do '
-                  '[ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || '
-                  "{ printf 'pnpm left no readable %s in the scratch copy; nothing was written.\\n' \"$f\" >&2; "
+                  '{ diff -u -- "$src/$f" "$f" >&2; '
+                  "printf 'pnpm changed %s, which just web does not write back; nothing was written. "
+                  "Make that change in web/%s, then run the same command again.\\n' \"$f\" \"$f\" >&2; "
                   'exit 1; }; done; '
+                  'for f in package.json pnpm-lock.yaml; do '
+                  '[ -f "$f" ] && [ ! -L "$f" ] && true < "$f" || '
+                  "{ printf 'pnpm left no readable %s in the scratch copy; nothing was written. "
+                  "Run the command again.\\n' \"$f\" >&2; exit 1; }; done; "
                   'for f in package.json pnpm-lock.yaml; do '
                   'cmp -s -- "$f" "$src/$f" || cat -- "$f" > "$src/$f" || exit 1; done')
 

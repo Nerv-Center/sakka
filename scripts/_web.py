@@ -59,22 +59,27 @@ SCRATCH_COPIED_IN = ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.
 SCRATCH_COPIED_BACK = ('package.json', 'pnpm-lock.yaml')
 # Copied in but never written back; a change to one stops the write-back.
 SCRATCH_NOT_COPIED_BACK = tuple(name for name in SCRATCH_COPIED_IN if name not in SCRATCH_COPIED_BACK)
-# Takes web/'s path ($1) and the command. Nothing is written back unless every
-# file to copy back is a readable regular file and no file in
-# SCRATCH_NOT_COPIED_BACK changed, appeared or disappeared. `cat >` writes in
-# place, which the single-file binds allow; an unchanged file is not rewritten.
+# Takes web/'s path ($1) and the command. Nothing is written back unless no
+# file in SCRATCH_NOT_COPIED_BACK changed, appeared or disappeared (the diff
+# goes to stderr, since the scratch copy goes with the container), and every
+# file to copy back is a regular file, not a link, that the shell can open for
+# reading. `true <` opens it; the special builtin `:` would end the shell on a
+# failed redirection before the message. `cat >` writes in place, which the
+# single-file binds allow; an unchanged file is not rewritten.
 SCRATCH_SCRIPT = ('src=$1; shift; '
                   f'for f in {" ".join(SCRATCH_COPIED_IN)}; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
                   '"$@" || exit $?; '
                   f'for f in {" ".join(SCRATCH_NOT_COPIED_BACK)}; do '
                   'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
-                  "{ printf 'pnpm changed %s, which just web does not write back; nothing was written. "
-                  "Make that change by hand, then run: just web lock\\n' \"$f\" >&2; exit 1; }; done; "
-                  f'for f in {" ".join(SCRATCH_COPIED_BACK)}; do '
-                  '[ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || '
-                  "{ printf 'pnpm left no readable %s in the scratch copy; nothing was written.\\n' \"$f\" >&2; "
+                  '{ diff -u -- "$src/$f" "$f" >&2; '
+                  "printf 'pnpm changed %s, which just web does not write back; nothing was written. "
+                  "Make that change in web/%s, then run the same command again.\\n' \"$f\" \"$f\" >&2; "
                   'exit 1; }; done; '
+                  f'for f in {" ".join(SCRATCH_COPIED_BACK)}; do '
+                  '[ -f "$f" ] && [ ! -L "$f" ] && true < "$f" || '
+                  "{ printf 'pnpm left no readable %s in the scratch copy; nothing was written. "
+                  "Run the command again.\\n' \"$f\" >&2; exit 1; }; done; "
                   f'for f in {" ".join(SCRATCH_COPIED_BACK)}; do '
                   'cmp -s -- "$f" "$src/$f" || cat -- "$f" > "$src/$f" || exit 1; done')
 # Where corepack puts the `pnpm` launcher that package scripts call; /tmp is

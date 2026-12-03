@@ -138,20 +138,68 @@ class ScratchScriptTests(unittest.TestCase):
     def test_a_missing_scratch_file_writes_nothing_back(self):
         code, stderr = self.run_with_stderr('echo changed > pnpm-lock.yaml; rm package.json')
         self.assertEqual(1, code)
-        self.assertEqual('pnpm left no readable package.json in the scratch copy; nothing was written.\n', stderr)
+        self.assertEqual('pnpm left no readable package.json in the scratch copy; nothing was written. '
+                         'Run the command again.\n', stderr)
         self.assert_nothing_written()
 
     def test_a_scratch_file_that_is_not_a_regular_file_writes_nothing_back(self):
         code, stderr = self.run_with_stderr('echo changed > package.json; rm pnpm-lock.yaml; mkdir pnpm-lock.yaml')
         self.assertEqual(1, code)
-        self.assertEqual('pnpm left no readable pnpm-lock.yaml in the scratch copy; nothing was written.\n', stderr)
+        self.assertEqual('pnpm left no readable pnpm-lock.yaml in the scratch copy; nothing was written. '
+                         'Run the command again.\n', stderr)
         self.assert_nothing_written()
 
     def test_a_changed_workspace_file_writes_nothing_back(self):
         code, stderr = self.run_with_stderr('echo changed > package.json; echo "catalog: {}" >> pnpm-workspace.yaml')
         self.assertEqual(1, code)
-        self.assertEqual('pnpm changed pnpm-workspace.yaml, which just web does not write back; nothing was '
-                         'written. Make that change by hand, then run: just web lock\n', stderr)
+        self.assertIn('\n+catalog: {}\n', stderr)
+        self.assertTrue(stderr.endswith('pnpm changed pnpm-workspace.yaml, which just web does not write back; '
+                                        'nothing was written. Make that change in web/pnpm-workspace.yaml, then '
+                                        'run the same command again.\n'), stderr)
+        self.assert_nothing_written()
+
+    def test_a_deleted_workspace_file_writes_nothing_back(self):
+        code, stderr = self.run_with_stderr('echo changed > package.json; rm pnpm-workspace.yaml')
+        self.assertEqual(1, code)
+        self.assertIn('pnpm changed pnpm-workspace.yaml,', stderr)
+        self.assert_nothing_written()
+
+    def test_a_linked_scratch_file_writes_nothing_back(self):
+        probe = self.scratch.parent / 'probe'
+        try:
+            os.symlink(self.web / 'package.json', probe)
+        except OSError:
+            self.skipTest('symbolic links cannot be created here')
+        probe.unlink()
+        # Git Bash's ln -s copies the file unless told to make a native link.
+        env = {**os.environ, 'MSYS': 'winsymlinks:nativestrict'}
+        for name in ('package.json', 'pnpm-lock.yaml'):
+            with self.subTest(name=name):
+                for left in self.scratch.iterdir():
+                    left.unlink()
+                command = f'echo changed > ../elsewhere; rm {name}; ln -s ../elsewhere {name}'
+                result = subprocess.run([self.sh, '-c', _web.SCRATCH_SCRIPT, 'sh', self.sh_web, 'sh', '-c', command],
+                                        cwd=self.scratch, capture_output=True, encoding='utf-8', env=env)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn(f'pnpm left no readable {name} in the scratch copy;', result.stderr)
+                self.assert_nothing_written()
+
+    def test_an_unreadable_scratch_file_writes_nothing_back(self):
+        probe = self.scratch.parent / 'probe'
+        probe.write_text('x', encoding='utf-8')
+        probe.chmod(0)
+        try:
+            probe.read_bytes()
+        except PermissionError:
+            pass
+        else:
+            self.skipTest('this user reads mode-000 files (Windows, or root with CAP_DAC_OVERRIDE)')
+        finally:
+            probe.chmod(0o600)
+        self.addCleanup((self.scratch / 'package.json').chmod, 0o600)
+        code, stderr = self.run_with_stderr('echo changed > package.json; chmod 000 package.json')
+        self.assertEqual(1, code, stderr)
+        self.assertIn('pnpm left no readable package.json in the scratch copy;', stderr)
         self.assert_nothing_written()
 
     def test_a_new_npmrc_writes_nothing_back(self):
