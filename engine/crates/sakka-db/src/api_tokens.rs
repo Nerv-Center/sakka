@@ -97,8 +97,11 @@ pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option
     Ok(ts)
 }
 
-/// Delete a token by id. The owner's row is locked first, so the delete
-/// waits for a write admitted on this token, as a session delete does.
+/// Delete a token by id, for tests. The owner's row is locked first, so the
+/// delete waits for a write admitted on this token, as a session delete
+/// does. Requests delete through [`delete_owned`], under their credential
+/// write.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
     let owner: Option<i64> =

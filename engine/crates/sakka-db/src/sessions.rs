@@ -10,6 +10,9 @@ pub use crate::test_support::create_session as create;
 
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.
+/// Requests authenticate sessions through [`crate::admission::access`];
+/// this lookup is for tests.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
     Ok(find_active_for_user(pool, token)
         .await?
@@ -17,6 +20,7 @@ pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
 }
 
 /// A valid user-bound session and its database expiration time.
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, PartialEq, Eq)]
 pub struct ActiveSession {
     /// The authenticated user's ID.
@@ -27,6 +31,7 @@ pub struct ActiveSession {
 
 /// Return identity and expiry together so caches cannot extend session lifetime.
 /// Requests authenticate sessions through [`crate::admission::access`].
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) async fn find_active_for_user(
     pool: &Pool,
     token: &str,
@@ -49,7 +54,9 @@ pub(crate) async fn find_active_for_user(
     }))
 }
 
-/// Delete a specific session by raw token.
+/// Delete a specific session by raw token, for tests. Requests sign out
+/// through [`logout`], which writes the audit row in the same transaction.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
     delete_in(&mut tx, &sha256_hex(token)).await?;

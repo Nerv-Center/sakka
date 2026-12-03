@@ -26,17 +26,20 @@ pub async fn get_all(pool: &Pool, user_id: i64) -> Result<HashMap<String, String
     Ok(rows.into_iter().collect())
 }
 
-/// Set a single preference value for a user (upsert).
+/// Insert a preference or replace its value.
+const UPSERT: &str = "INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value";
+
+/// Set a single preference value for a user (upsert), for tests. Requests
+/// set preferences through [`set_batch`], under their credential write.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn set(pool: &Pool, user_id: i64, key: &str, value: &str) -> Result<()> {
-    sqlx::query(crate::sq(
-        "INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
-         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
-    ))
-    .bind(user_id)
-    .bind(key)
-    .bind(value)
-    .execute(pool)
-    .await?;
+    sqlx::query(crate::sq(UPSERT))
+        .bind(user_id)
+        .bind(key)
+        .bind(value)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -50,15 +53,12 @@ pub async fn set_batch(
         anyhow::bail!("preferences belong to a user account");
     };
     for (key, value) in prefs {
-        sqlx::query(crate::sq(
-            "INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
-             ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
-        ))
-        .bind(user_id)
-        .bind(key)
-        .bind(value)
-        .execute(&mut ***write.tx())
-        .await?;
+        sqlx::query(crate::sq(UPSERT))
+            .bind(user_id)
+            .bind(key)
+            .bind(value)
+            .execute(&mut ***write.tx())
+            .await?;
     }
     Ok(())
 }
