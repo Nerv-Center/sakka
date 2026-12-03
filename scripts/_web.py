@@ -1,7 +1,6 @@
 """Run commands for web/ (pnpm, Vitest, Vite) in a podman container.
 
-This module never runs code from web/node_modules on the host; `just dev`'s
-Vite still does until the dev server moves into the container. On Windows the
+This module never runs code from web/node_modules on the host. On Windows the
 container runs under podman in the WSL distribution named in
 sakka-local-ci.json; on Linux under local podman; in CI, whose steps already
 run inside the node image, the command runs directly in web/.
@@ -25,6 +24,13 @@ tmpfs, and only the two files are written back when it changed them.
 The e2e kind runs in a Playwright image built from the node image by
 `just web image`, tagged with the @playwright/test version in
 web/pnpm-lock.yaml.
+
+The dev kind runs the Vite dev server (scripts/_web_dev.py starts and stops
+it). Its container has no network but loopback: pasta forwards the host's
+127.0.0.1:5173 to it and its 127.0.0.1:4444 to the host's backend.
+
+On Windows every kind refuses to start while web/node_modules holds a
+Windows install; `just web forget-windows` deletes it.
 
 This module never runs pnpm on the host and never falls back to it when WSL
 or podman is missing. It does not set up WSL or podman.
@@ -158,6 +164,17 @@ LEFT_LINKS_SCRIPT = ('for p; do if [ -L "$p" ] || [ -p "$p" ]; then printf "%s\\
                      'elif [ -d "$p" ]; then find "$p" \\( -type l -o -type p \\) -print0 || exit 1; fi; done')
 SHOWN_LINKS = 10
 NODE_MODULES = 'web/node_modules'
+# A Windows install of web/node_modules has this entry; the volume mount hides
+# the folder's content from the container, so only the host would use it.
+WINDOWS_INSTALL_ENTRY = 'vite'
+# The dev server's port on the host's loopback, and the backend's, which the
+# dev server's proxy reaches on its own loopback.
+DEV_PORT = 5173
+BACKEND_PORT = 4444
+# pasta options both dev server routes share: forward loopback only (no
+# network device), no UDP, and the container's loopback BACKEND_PORT to the
+# host's.
+PASTA_OPTIONS = ('--splice-only', '-u', 'none', '-T', str(BACKEND_PORT), '-U', 'none')
 INSTALL_HINT = 'Run: just web install'
 # Tagged with the @playwright/test version at run time; see playwright_image.
 PLAYWRIGHT_IMAGE = 'localhost/sakka-web-playwright'
@@ -185,7 +202,9 @@ class Kind:
     gets its tag when the kind runs. A `scratch` kind runs in a tmpfs copy of
     web/ (SCRATCH_SCRIPT) and writes back only its single-file outputs. A kind
     without `node_modules` mounts no node_modules volume and runs whether or
-    not one was installed.
+    not one was installed. A kind with a `port` serves it on the host's
+    loopback through pasta (see podman_args). `variables` are `NAME=value`
+    pairs set in the container.
     """
     name: str
     writable: tuple[str, ...]
@@ -194,6 +213,8 @@ class Kind:
     image: str = NODE_IMAGE
     scratch: bool = False
     node_modules: bool = True
+    port: int = 0
+    variables: tuple[str, ...] = ()
 
 
 KINDS: dict[str, Kind] = {kind.name: kind for kind in (
@@ -210,6 +231,8 @@ KINDS: dict[str, Kind] = {kind.name: kind for kind in (
     Kind('lint-fix', ('web/src/',), False, ()),
     Kind('e2e', ('web/test-results/', 'web/playwright-report/', 'target/web/'), False,
          ('SAKKA_E2E_BINARY', *EDITOR_FIXTURE_ENV, 'PLAYWRIGHT_JSON_OUTPUT_FILE'), PLAYWRIGHT_IMAGE),
+    # Vite polls for changes: inotify in WSL sees no edits made on Windows.
+    Kind('dev', (), False, (), port=DEV_PORT, variables=('SAKKA_VITE_POLL=1',)),
 )}
 
 
@@ -263,15 +286,22 @@ def volumes(linux_checkout: str) -> dict[str, str]:
 
 
 def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
-                env: Mapping[str, str], installed: InstallState | None = None) -> list[str]:
+                env: Mapping[str, str], installed: InstallState | None = None, *,
+                own_pasta: bool = False) -> list[str]:
     """Build everything after `podman` for running `command` in web/.
 
-    An installing kind needs `installed`, the state its marker records.
+    An installing kind needs `installed`, the state its marker records. A kind
+    with a `port` gets podman's own pasta network and publishes the port when
+    `own_pasta` is set (rootless podman); otherwise it gets no network, and
+    the caller attaches pasta to the running container, as rootful podman
+    refuses its pasta mode.
     """
     root = linux_checkout
     named = volumes(root)
     args = ['run', '--rm', '--name', name, '--pull=missing' if kind.name == 'install' else '--pull=never']
-    if not kind.network:
+    if kind.port and own_pasta:
+        args += [f'--network=pasta:{",".join(PASTA_OPTIONS)}', '-p', f'127.0.0.1:{kind.port}:{kind.port}']
+    elif not kind.network:
         args.append('--network=none')
     args += ['--http-proxy=false', '--cap-drop=all']
     if kind.writable and not kind.scratch:
@@ -303,7 +333,7 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     # Other kinds have no store volume; pnpm keeps what it needs under HOME.
     if runs_pnpm and kind.name in INSTALLING_KINDS:
         variables += ['npm_config_store_dir=/pnpm-store', 'npm_config_package_import_method=copy']
-    variables += [f'{key}={env[key]}' for key in kind.env if key in env]
+    variables += [*kind.variables, *(f'{key}={env[key]}' for key in kind.env if key in env)]
     for variable in variables:
         args += ['-e', variable]
     if kind.name in INSTALLING_KINDS:
@@ -567,6 +597,69 @@ def checkout_relative(repo: Path, env: Mapping[str, str | Path]) -> dict[str, st
     return result
 
 
+@dataclass(frozen=True)
+class Ready:
+    """A kind that passed container_checks: `spec` with its image tag, and the install state it checked."""
+    spec: Kind
+    installed: InstallState | None
+
+
+def windows_install_error(repo: Path, setup: Setup) -> str | None:
+    folder = repo / NODE_MODULES
+    if setup.mode == 'wsl' and os.path.lexists(folder / WINDOWS_INSTALL_ENTRY):
+        return f'{folder} holds packages installed on Windows. Delete them: just web forget-windows'
+    return None
+
+
+def container_checks(spec: Kind, repo: Path, setup: Setup) -> Ready | str:
+    """Check what a container of `spec` needs before it starts, or return the line saying what is wrong.
+
+    The Windows install, the image, the install marker and the checkout paths
+    it mounts; creates the output directories and the node_modules mount point.
+    """
+    error = windows_install_error(repo, setup)
+    if error:
+        return error
+    mode, prefix, checkout = setup.mode, setup.prefix, setup.checkout
+    if spec.image == PLAYWRIGHT_IMAGE:
+        try:
+            spec = replace(spec, image=playwright_image(playwright_version(repo)))
+        except ValueError as error:
+            return str(error)
+    if spec.name != 'install':
+        error = image_error(prefix, spec.image)
+        if error:
+            return error
+    checks_install = spec.name not in INSTALLING_KINDS and spec.node_modules
+    installed = None
+    if spec.name in INSTALLING_KINDS or checks_install:
+        try:
+            installed = install_state(repo)
+        except ValueError as error:
+            return str(error)
+    if checks_install:
+        error = installed_lockfile_error(prefix, volumes(checkout)['node_modules'], installed)
+        if error:
+            return error
+
+    # Checked right before the mkdirs, which follow links, and again right
+    # before podman mounts the paths.
+    paths = relative_paths(spec)
+    error = link_error(prefix, mode, checkout, paths)
+    if error:
+        return error
+    # After the link check, so a dangling link is reported as a link.
+    for path in spec.writable:
+        if not path.endswith('/') and not (repo / path).exists():
+            return f'{path} is missing. Restore it: git checkout -- {path}'
+    for path in (*(p for p in spec.writable if p.endswith('/')), *((NODE_MODULES,) if spec.node_modules else ())):
+        (repo / path).mkdir(parents=True, exist_ok=True)
+    error = link_error(prefix, mode, checkout, paths)
+    if error:
+        return error
+    return Ready(spec, installed)
+
+
 def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[str, str | Path] | None = None,
         platform: str = sys.platform, environ: Mapping[str, str] = os.environ,
         ran: Callable[[int], None] | None = None) -> int:
@@ -591,49 +684,16 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         if ran:
             ran(code)
         return code
-    mode, prefix, checkout = setup.mode, setup.prefix, setup.checkout
+    prefix, checkout = setup.prefix, setup.checkout
     passed = {key: '/'.join([checkout, *value.parts]) if isinstance(value, Path) else value
               for key, value in named.items()}
-
-    if spec.image == PLAYWRIGHT_IMAGE:
-        try:
-            spec = replace(spec, image=playwright_image(playwright_version(repo)))
-        except ValueError as error:
-            return fail(str(error))
-    if kind != 'install':
-        error = image_error(prefix, spec.image)
-        if error:
-            return fail(error)
-    checks_install = kind not in INSTALLING_KINDS and spec.node_modules
-    installed = None
-    if kind in INSTALLING_KINDS or checks_install:
-        try:
-            installed = install_state(repo)
-        except ValueError as error:
-            return fail(str(error))
-    if checks_install:
-        error = installed_lockfile_error(prefix, volumes(checkout)['node_modules'], installed)
-        if error:
-            return fail(error)
-
-    # Checked right before the mkdirs, which follow links, and again right
-    # before podman mounts the paths.
-    paths = relative_paths(spec)
-    error = link_error(prefix, mode, checkout, paths)
-    if error:
-        return fail(error)
-    # After the link check, so a dangling link is reported as a link.
-    for path in spec.writable:
-        if not path.endswith('/') and not (repo / path).exists():
-            return fail(f'{path} is missing. Restore it: git checkout -- {path}')
-    for path in (*(p for p in spec.writable if p.endswith('/')), *((NODE_MODULES,) if spec.node_modules else ())):
-        (repo / path).mkdir(parents=True, exist_ok=True)
-    error = link_error(prefix, mode, checkout, paths)
-    if error:
-        return fail(error)
+    ready = container_checks(spec, repo, setup)
+    if isinstance(ready, str):
+        return fail(ready)
+    spec = ready.spec
 
     name = f'sakka-web-{kind}-{checkout_hash(checkout)}-{os.getpid()}'
-    args = podman_args(spec, checkout, command, name, passed, installed)
+    args = podman_args(spec, checkout, command, name, passed, ready.installed)
     try:
         code = subprocess.run([*prefix, 'podman', *args]).returncode
     except KeyboardInterrupt:
@@ -740,7 +800,7 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
     except OSError as error:
         reason = str(error).removesuffix('.')
         return fail(f'Could not delete {folder}: {reason}. Close programs that use files in it, '
-                    'such as just dev, then run again.')
+                    'then run again.')
     freed = shutil.disk_usage(folder.parent).free - before
     # Other programs write to the drive too, so a gain of zero or less is not a measurement.
     if freed > 0:
@@ -805,6 +865,7 @@ SUBCOMMANDS: dict[str, Subcommand] = {
     'image': Subcommand('build the Playwright image for just test editor-browser'),
     'volumes': Subcommand('show the volumes and their sizes'),
     'forget-windows': Subcommand('delete the Windows web/node_modules'),
+    'dev': Subcommand('run the Vite dev server'),
 }
 
 
@@ -840,6 +901,10 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
         return show_volumes(repo, platform, environ)
     if args.command == 'forget-windows':
         return forget_windows(repo, platform)
+    if args.command == 'dev':
+        # Imported here because _web_dev imports this module.
+        import _web_dev
+        return _web_dev.serve(repo, platform, environ)
     spec = SUBCOMMANDS[args.command]
     ran: list[int] = []
     code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ,

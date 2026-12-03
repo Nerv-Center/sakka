@@ -97,6 +97,7 @@ EXPECTED_MOUNTS = {
     'vendor': OFFLINE_MOUNTS + [bind(f'{THEME_STATIC}/highlight.min.js'), bind(f'{THEME_STATIC}/highlight.min.css')],
     'lint-fix': OFFLINE_MOUNTS + [bind('web/src')],
     'e2e': OFFLINE_MOUNTS + [bind('web/test-results'), bind('web/playwright-report'), bind('target/web')],
+    'dev': OFFLINE_MOUNTS,
 }
 
 
@@ -658,11 +659,17 @@ class SymlinkTests(WebRunTestCase):
 
 
 class RunTests(WebRunTestCase):
-    def test_populated_windows_node_modules_does_not_block_runs(self):
+    def test_populated_windows_node_modules_stops_with_forget_windows(self):
         (self.repo / 'web' / 'node_modules' / 'vite').mkdir(parents=True)
-        fake = FakeSubprocess(marker=good_marker())
-        self.assertEqual(0, self.run_web(fake))
-        self.assertEqual(1, len(fake.container_runs()))
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                self.stderr.truncate(0)
+                self.stderr.seek(0)
+                fake = FakeSubprocess(marker=good_marker())
+                self.assertEqual(1, self.run_web(fake, kind=kind))
+                self.assertEqual(f'{self.repo / "web" / "node_modules"} holds packages installed on Windows. '
+                                 'Delete them: just web forget-windows\n', self.stderr.getvalue())
+                self.assertEqual([], fake.container_runs())
 
     def test_missing_volume_names_just_web_install(self):
         fake = FakeSubprocess(volume=False)

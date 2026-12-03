@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import IO
 
 import _web
+import _web_dev
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -111,14 +112,30 @@ def start_server(binary: Path, port: str) -> tuple[subprocess.Popen[bytes], Path
 
 
 def start_vite() -> subprocess.Popen[bytes]:
-    """Start Vite dev server in the same terminal."""
-    vite_bin = WEB_DIR / "node_modules" / ".bin" / "vite"
-    if sys.platform == "win32":
-        vite_bin = vite_bin.with_suffix(".cmd")
+    """Start the Vite dev server container; Vite's output shows in this terminal."""
+    return _web_dev.start_dev()
 
-    proc: subprocess.Popen[bytes] = subprocess.Popen([str(vite_bin)], cwd=WEB_DIR)
-    time.sleep(2)
-    return proc
+
+def serve_vite(vite_proc: subprocess.Popen[bytes]) -> None:
+    """Wait for Vite; on Ctrl+C remove its container and stop the backend."""
+    try:
+        vite_proc.wait()
+    except KeyboardInterrupt:
+        print("\n\nShutting down...")
+        # Ending wsl.exe does not reliably stop the container in WSL.
+        try:
+            _web_dev.stop_dev()
+        except _web_dev.DevServerError as error:
+            print(error, file=sys.stderr)
+        stop_server()
+        print("Done.")
+
+
+def stop_server() -> None:
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "_processes.py"), "kill", "server"],
+        check=False,
+    )
 
 
 def main() -> None:
@@ -167,20 +184,16 @@ def main() -> None:
         print("\nStop: just kill")
     else:
         print("\n--- Starting Vite HMR ---")
-        print(f"  CMS will be at http://localhost:{VITE_PORT}/_kanri/")
+        print(f"  CMS will be at http://127.0.0.1:{VITE_PORT}/_kanri/")
         print("  Press Ctrl+C to stop everything\n")
 
-        vite_proc = start_vite()
         try:
-            vite_proc.wait()
-        except KeyboardInterrupt:
-            print("\n\nShutting down...")
-            vite_proc.terminate()
-            subprocess.run(
-                [sys.executable, str(SCRIPT_DIR / "_processes.py"), "kill", "server"],
-                check=False,
-            )
-            print("Done.")
+            vite_proc = start_vite()
+        except _web_dev.DevServerError as error:
+            print(f"ERROR: {error}")
+            stop_server()
+            sys.exit(1)
+        serve_vite(vite_proc)
 
 
 if __name__ == "__main__":

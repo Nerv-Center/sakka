@@ -8,6 +8,7 @@ import { strictBuildLogger } from './build/strict-warnings'
 import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
 import { lspHoverBelow } from './build/lsp-hover-patch'
 import { thirdPartyLicenses } from './build/third-party-licenses'
+import { devWatch } from './build/dev-watch'
 
 const licenses = thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url)))
 
@@ -83,6 +84,10 @@ export default defineConfig(({ command }) => ({
       // (the Rust backend serves the built assets, not this dev server).
       allow: ['..'],
     },
+    // Polling in the WSL dev container: inotify there sees no edits made on
+    // Windows, and each polled file costs a stat over WSL's /mnt mount per
+    // round, so tests and unserved directories are not watched.
+    watch: devWatch(fileURLToPath(new URL('.', import.meta.url))),
     // 127.0.0.1, not 'localhost': the backend binds IPv4 loopback only, and
     // on Windows 'localhost' resolves to ::1 (IPv6) first — a localhost target
     // intermittently ECONNREFUSEs (empty /static, /api), which surfaces as the

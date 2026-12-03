@@ -55,7 +55,7 @@ test scope="all":
 # `just web add -D vitest`, `just web remove vitest`, `just web update vitest`, `just web lock`,
 # `just web pnpm exec vitest --version`,
 # `just web lint-fix`, `just web grammar`, `just web vendor`, `just web image`,
-# `just web volumes`, `just web forget-windows`.
+# `just web volumes`, `just web forget-windows`, `just web dev`.
 
 # Run web commands (pnpm, lint fixes, generated files) in a podman container.
 web *args:

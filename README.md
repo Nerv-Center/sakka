@@ -202,10 +202,12 @@ Run `just web install` after a clone and after each change to
 - `just web image`: build the Playwright image that `just test editor-browser` uses
 - `just web volumes`: list the volumes and their sizes
 - `just web forget-windows`: delete the Windows `web/node_modules`
+- `just web dev`: run the Vite dev server without the backend
 
-`just dev` still runs Vite on Windows and needs its own install: run
-`pnpm install` in `web/`. `just dev` needs that folder: do not run
-`just web forget-windows` while you use `just dev`, because it deletes the folder.
+`just dev` runs Vite in the same container; the CMS is at
+http://127.0.0.1:5173/_kanri/. On Windows, `just web` commands stop while
+`web/node_modules` holds packages installed on Windows; delete them with
+`just web forget-windows`.
 
 ### Repair an existing release image
 

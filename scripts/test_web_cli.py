@@ -479,7 +479,7 @@ class ForgetWindowsTests(WebRunTestCase):
         with mock.patch.object(_web.shutil, 'rmtree', side_effect=PermissionError('denied')):
             self.assertEqual(1, self.forget())
         self.assertIn(f'Could not delete {self.folder}: denied. Close programs that use files in it, '
-                      'such as just dev, then run again.', self.stderr.getvalue())
+                      'then run again.', self.stderr.getvalue())
 
     def test_delete_error_ending_in_a_period_is_not_doubled(self):
         self.populate()
