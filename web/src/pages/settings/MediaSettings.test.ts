@@ -186,6 +186,54 @@ describe('MediaSettings', () => {
       expect(row(w, 'media.upload.site_cap_bytes').get('input').attributes('aria-invalid')).toBe('true')
     })
 
+    describe('default allowance minimum', () => {
+      const KEY = 'media.upload.default_allowance_bytes'
+      async function inMB(w: ReturnType<typeof mount>) {
+        await row(w, KEY).findComponent(OptionSelect).vm.$emit('update:modelValue', 'MB')
+        await flushPromises()
+      }
+
+      it('does not save a size below 1 MB and says so under the input', async () => {
+        const w = mount(MediaSettings); await flushPromises()
+        await inMB(w)
+        await type(w, KEY, '0.5')
+        expect(patchInstanceSettings).not.toHaveBeenCalled()
+        const alert = row(w, KEY).get('[role="alert"]')
+        expect(alert.text()).toBe('Enter at least 1 MB.')
+        const input = row(w, KEY).get('input')
+        expect(input.attributes('aria-invalid')).toBe('true')
+        expect(input.attributes('aria-describedby')).toContain(alert.attributes('id'))
+        expect(shown(w, KEY).value).toBe('0.5')
+      })
+
+      it('saves 1 MB and clears the message', async () => {
+        const w = mount(MediaSettings); await flushPromises()
+        await inMB(w)
+        await type(w, KEY, '0.5')
+        await type(w, KEY, '1')
+        expect(patchInstanceSettings).toHaveBeenCalledWith({ [KEY]: 1048576 })
+        expect(row(w, KEY).find('[role="alert"]').exists()).toBe(false)
+      })
+
+      it('saves an emptied allowance as no limit', async () => {
+        vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, [KEY]: 500 * 1048576 }, secrets_set: {} })
+        const w = mount(MediaSettings); await flushPromises()
+        await type(w, KEY, '')
+        expect(patchInstanceSettings).toHaveBeenCalledWith({ [KEY]: 0 })
+      })
+
+      it('keeps the site cap and the floor free of the minimum', async () => {
+        const w = mount(MediaSettings); await flushPromises()
+        for (const key of ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes']) {
+          await row(w, key).findComponent(OptionSelect).vm.$emit('update:modelValue', 'MB')
+          await flushPromises()
+          await type(w, key, '0.5')
+          expect(patchInstanceSettings).toHaveBeenLastCalledWith({ [key]: 524288 })
+          expect(row(w, key).find('[role="alert"]').exists()).toBe(false)
+        }
+      })
+    })
+
     it('does not render while loading or after a load error', async () => {
       vi.mocked(getMediaConfig).mockReturnValue(new Promise(() => {}))
       const loading = mount(MediaSettings); await flushPromises()

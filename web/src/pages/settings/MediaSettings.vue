@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getMediaConfig, getUploadUsage, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
 import { getInstanceSettings } from '@/api/client'
@@ -30,6 +30,22 @@ const uploadUsage = ref<UploadUsage | null>(null)
 const FREE_SPACE_FLOOR_DEFAULT = 2 * 1073741824
 /** Upload limits are stored in bytes; 0 means no limit. */
 const UPLOAD_LIMIT_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes'] as const
+
+/** The server refuses a default allowance between 0 and 1 MB; 0 means no limit. */
+const MIN_DEFAULT_ALLOWANCE_BYTES = 1048576
+const DEFAULT_ALLOWANCE_KEY = 'media.upload.default_allowance_bytes'
+/** The typed default allowance is above 0 and below the minimum; nothing was saved for it. */
+const allowanceTooSmall = ref(false)
+const allowanceErrorId = useId()
+
+/** Saves a typed limit, except a default allowance below the minimum. An emptied input saves 0. */
+function commitUploadLimit(key: typeof UPLOAD_LIMIT_KEYS[number], bytes: number | null, commit: (next: unknown) => unknown) {
+  if (key === DEFAULT_ALLOWANCE_KEY) {
+    allowanceTooSmall.value = bytes !== null && bytes > 0 && bytes < MIN_DEFAULT_ALLOWANCE_BYTES
+    if (allowanceTooSmall.value) return
+  }
+  commit(bytes ?? 0)
+}
 
 function uploadLimitValue(key: typeof UPLOAD_LIMIT_KEYS[number]): unknown {
   const v = values.value[key]
@@ -468,14 +484,18 @@ async function runMigration() {
             <div class="flex flex-col items-end gap-1">
               <ByteSizeInput
                 :model-value="typeof value === 'number' ? value : null"
+                :min="key === DEFAULT_ALLOWANCE_KEY ? MIN_DEFAULT_ALLOWANCE_BYTES : 0"
                 :placeholder="t('settings.mediaSettings.uploadLimits.noLimit')"
                 :disabled="disabled"
-                :invalid="controlAttrs['aria-invalid'] === 'true'"
+                :invalid="controlAttrs['aria-invalid'] === 'true' || (key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall)"
                 :aria-label="controlAttrs['aria-label']"
-                :aria-describedby="controlAttrs['aria-describedby']"
+                :aria-describedby="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall ? `${controlAttrs['aria-describedby']} ${allowanceErrorId}` : controlAttrs['aria-describedby']"
                 :aria-busy="controlAttrs['aria-busy']"
-                @update:model-value="commit($event ?? 0)"
+                @update:model-value="commitUploadLimit(key, $event, commit)"
               />
+              <p v-if="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall" :id="allowanceErrorId" role="alert" class="m-0 text-xs text-admin-danger">
+                {{ t('pages.usersPage.allowanceDialog.minimum') }}
+              </p>
               <p v-if="key === 'media.upload.site_cap_bytes' && uploadUsage?.site_used_bytes != null" class="text-xs text-admin-muted">
                 {{ t('settings.mediaSettings.uploadLimits.uploadsNow', { size: formatSize(uploadUsage.site_used_bytes) }) }}
               </p>
