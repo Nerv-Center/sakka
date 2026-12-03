@@ -323,6 +323,83 @@ class ScratchSignalTests(SignalForwardingCase):
                     self.assertEqual('original\n', (web / name).read_text(encoding='utf-8'))
 
 
+# Stands in for pnpm that is not ready for SIGINT yet: ignores it for 0.3 s,
+# as dash's background fork and node before it sets its handlers do, then
+# records the next one and exits 0.
+LATE_HANDLER_CHILD = r"""
+import signal, sys, time
+from pathlib import Path
+record = Path(sys.argv[1])
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+time.sleep(0.3)
+def stop(number, frame):
+    record.write_text(signal.Signals(number).name)
+    sys.exit(0)
+signal.signal(signal.SIGINT, stop)
+time.sleep(30)
+"""
+
+
+class EarlySignalTests(SignalForwardingCase):
+    """A signal that arrives before pnpm handles it is sent again until pnpm stops."""
+
+    def interrupt_early(self, script: str, args: list[str], cwd: Path) -> int:
+        child = [sys.executable, '-c', LATE_HANDLER_CHILD, str(self.record)]
+        process = subprocess.Popen([self.sh, '-c', script, 'sh', *args, *child], cwd=cwd,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        time.sleep(0.05)
+        process.send_signal(signal.SIGINT)
+        code = process.wait(timeout=1)
+        self.assertEqual('SIGINT', self.record.read_text())
+        return code
+
+    def test_an_early_signal_reaches_pnpm_in_the_marker_script(self):
+        web = self.base / 'web'
+        (web / 'node_modules').mkdir(parents=True)
+        self.assertNotEqual(0, self.interrupt_early(_web.MARKER_SCRIPT, ['a' * 64, 'b' * 64], web))
+        self.assertFalse((web / 'node_modules' / _web.MARKER).exists())
+
+    def test_an_early_signal_reaches_pnpm_in_the_scratch_script(self):
+        web = self.base / 'web'
+        scratch = self.base / 'scratch'
+        web.mkdir()
+        scratch.mkdir()
+        (web / 'package.json').write_text('original\n', encoding='utf-8')
+        (web / 'pnpm-lock.yaml').write_text('original\n', encoding='utf-8')
+        # The child changes nothing; a changed copy shows any write-back.
+        self.assertNotEqual(0, self.interrupt_early(
+            _web.SCRATCH_SCRIPT.replace('"$@" &', 'echo changed > package.json; "$@" &'), [str(web)], scratch))
+        self.assertEqual('original\n', (web / 'package.json').read_text(encoding='utf-8'))
+
+
+class PnpmOnPathSignalTests(SignalForwardingCase):
+    """A signal during the wrapper's corepack step ends it before the next script starts."""
+
+    def test_a_signal_during_corepack_ends_the_wrapper(self):
+        bin_dir = self.base / 'bin'
+        bin_dir.mkdir()
+        corepack = bin_dir / 'corepack'
+        corepack.write_text(f'#!/bin/sh\n: > "{self.ready}"\nsleep 0.5\n', encoding='utf-8')
+        corepack.chmod(0o755)
+        ran = self.base / 'ran'
+        script = _web.PNPM_ON_PATH_SCRIPT.replace(_web.PNPM_BIN, str(self.base / 'pnpm-bin'))
+        for number, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=number.name):
+                self.ready.unlink(missing_ok=True)
+                process = subprocess.Popen([self.sh, '-c', script, 'sh', 'sh', '-c', f': > "{ran}"'],
+                                           env={**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}'},
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.addCleanup(process.kill)
+                deadline = time.monotonic() + 5
+                while not self.ready.exists():
+                    self.assertLess(time.monotonic(), deadline, 'the stand-in corepack did not start')
+                    time.sleep(0.01)
+                process.send_signal(number)
+                self.assertEqual(expected, process.wait(timeout=2))
+                self.assertFalse(ran.exists())
+
+
 class MarkerScriptTests(unittest.TestCase):
     """Run the install kind's marker script with the real sh: the marker appears only after success."""
 

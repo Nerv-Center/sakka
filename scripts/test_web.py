@@ -17,17 +17,23 @@ from web_test_support import (CHECKOUT, MOUNTPOINT, PLAYWRIGHT_VERSION, PREFIX, 
 
 NETWORK_KINDS = {'install', 'deps', 'audit'}
 STATE = _web.InstallState('a' * 64, 'b' * 64, ('cards/', 'effects/'))
-# Puts a `pnpm` that package scripts can call first on PATH, then runs the command.
-PNPM_ON_PATH = ('mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
+# Puts a `pnpm` that package scripts can call first on PATH, then runs the
+# command; ends on INT or TERM before running it.
+PNPM_ON_PATH = ("trap 'exit 130' INT; trap 'exit 143' TERM; "
+                'mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
                 'export PATH="/tmp/pnpm-bin:$PATH" && exec "$@"')
-# Runs the command as a child, passes INT and TERM on to it and sets its
-# exit code in `status`; exits after a signal.
-RUN_CHILD = ("sig=; child=; "
-             "trap 'sig=INT; [ -z \"$child\" ] || kill -INT \"$child\" 2>/dev/null' INT; "
-             "trap 'sig=TERM; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM; "
+# Runs the command as a child, passes INT and TERM on to it (again every
+# 0.1 s until it is gone) and sets its exit code in `status`; exits after a
+# signal.
+RUN_CHILD = ("sig=; child=; resender=; "
+             "resend() { [ -n \"$child\" ] && [ -z \"$resender\" ] || return 0; "
+             "while kill -\"$sig\" \"$child\" 2>/dev/null; do sleep 0.1; done & resender=$!; }; "
+             "trap 'sig=INT; resend' INT; "
+             "trap 'sig=TERM; resend' TERM; "
              '"$@" & child=$!; '
-             '[ -z "$sig" ] || kill -"$sig" "$child" 2>/dev/null; '
+             '[ -z "$sig" ] || resend; '
              'while :; do wait "$child"; status=$?; kill -0 "$child" 2>/dev/null || break; done; '
+             '[ -z "$resender" ] || kill "$resender" 2>/dev/null; '
              'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || { [ "$sig" = INT ] && status=130 || status=143; }; '
              'exit "$status"; fi; ')
 # Copies web/'s package files into the scratch web/, runs the command and

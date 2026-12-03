@@ -71,14 +71,21 @@ SCRATCH_DIFFED = ('pnpm-workspace.yaml',)
 # scripts below run as the container's first process, which the kernel never
 # stops for a signal it has no handler for, so they pass INT and TERM on to the
 # child, wait for it to end and exit with its code (128 + the signal's number
-# when the child exited 0). `wait` returns early when a trapped signal arrives,
-# so it repeats until the child is gone.
-RUN_CHILD = ("sig=; child=; "
-             "trap 'sig=INT; [ -z \"$child\" ] || kill -INT \"$child\" 2>/dev/null' INT; "
-             "trap 'sig=TERM; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM; "
+# when the child exited 0). A signal that arrives before the child handles it
+# is lost (sh starts a background child with SIGINT ignored, and node sets its
+# handlers only after it starts), so a background loop sends the recorded
+# signal again every RESEND_SECONDS until the child is gone. `wait` returns
+# early when a trapped signal arrives, so it repeats until the child is gone.
+RESEND_SECONDS = '0.1'
+RUN_CHILD = ("sig=; child=; resender=; "
+             "resend() { [ -n \"$child\" ] && [ -z \"$resender\" ] || return 0; "
+             f"while kill -\"$sig\" \"$child\" 2>/dev/null; do sleep {RESEND_SECONDS}; done & resender=$!; }}; "
+             "trap 'sig=INT; resend' INT; "
+             "trap 'sig=TERM; resend' TERM; "
              '"$@" & child=$!; '
-             '[ -z "$sig" ] || kill -"$sig" "$child" 2>/dev/null; '
+             '[ -z "$sig" ] || resend; '
              'while :; do wait "$child"; status=$?; kill -0 "$child" 2>/dev/null || break; done; '
+             '[ -z "$resender" ] || kill "$resender" 2>/dev/null; '
              'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || { [ "$sig" = INT ] && status=130 || status=143; }; '
              'exit "$status"; fi; ')
 # Takes web/'s path ($1) and the command. Nothing is written back after a
@@ -109,8 +116,11 @@ SCRATCH_SCRIPT = ('src=$1; shift; '
 # the container's only writable place outside the mounts.
 PNPM_BIN = '/tmp/pnpm-bin'
 # Runs the command with that `pnpm` first on PATH. Only pnpm: corepack's shims
-# directory also holds npm, npx and yarn.
-PNPM_ON_PATH_SCRIPT = (f'mkdir -p {PNPM_BIN} && corepack enable --install-directory {PNPM_BIN} pnpm && '
+# directory also holds npm, npx and yarn. As the container's first process it
+# traps INT and TERM, so a signal during `corepack enable` ends it once that
+# returns, without starting the command.
+PNPM_ON_PATH_SCRIPT = ("trap 'exit 130' INT; trap 'exit 143' TERM; "
+                       f'mkdir -p {PNPM_BIN} && corepack enable --install-directory {PNPM_BIN} pnpm && '
                        f'export PATH="{PNPM_BIN}:$PATH" && exec "$@"')
 # Takes the lockfile hash ($1) and the local packages hash ($2), then the
 # command; writes both to the marker only after the command succeeded and
