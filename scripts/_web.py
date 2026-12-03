@@ -1,21 +1,22 @@
 """Run commands for web/ (pnpm, Vitest, Vite) in a podman container.
 
-Code from web/node_modules never runs on the host. On Windows the container
-runs under podman in the WSL distribution named in sakka-local-ci.json; on
-Linux under local podman; in CI, whose steps already run inside the node
-image, the command runs directly in web/.
+This module never runs code from web/node_modules on the host; `just dev`'s
+Vite still does until the dev server moves into the container. On Windows the
+container runs under podman in the WSL distribution named in
+sakka-local-ci.json; on Linux under local podman; in CI, whose steps already
+run inside the node image, the command runs directly in web/.
 
-Every container drops all capabilities (a kind that writes the checkout gets
-CAP_FOWNER), cannot gain privileges, has a read-only root and sees the
-checkout read-only at its own Linux path. A kind
-writes only the checkout paths it names, gets network only when it names it,
-and receives only the caller variables it names. Kinds without network see
-the shared corepack volume read-only. node_modules lives in a volume per
-checkout; kinds other than install and deps refuse to start when
-that volume was not installed from the current web/pnpm-lock.yaml and the
-current files of the local packages that web/package.json names with file:
-(pnpm copies those into the volume, and the lockfile records nothing of their
-content).
+Every container drops all capabilities (a kind that writes the checkout,
+other than through the deps kind's scratch copy, gets CAP_FOWNER), cannot gain
+privileges, has a read-only root and sees the checkout read-only at its own
+Linux path. A kind writes only the checkout paths it names, gets network only
+when it names it, and receives only the caller variables it names. Kinds
+without network see the shared corepack volume read-only. node_modules lives
+in a volume per checkout; kinds that mount it, other than install, refuse to
+start when that volume was not installed from the current web/pnpm-lock.yaml
+and the current files of the local packages that web/package.json names with
+file: (pnpm copies those into the volume, and the lockfile records nothing of
+their content).
 
 The deps kind changes web/package.json and web/pnpm-lock.yaml without
 writing anywhere else in web/: pnpm runs in a scratch copy of web/ on a
@@ -63,6 +64,9 @@ SCRATCH_COPIED_IN = ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.
 SCRATCH_COPIED_BACK = ('package.json', 'pnpm-lock.yaml')
 # Copied in but never written back; a change to one stops the write-back.
 SCRATCH_NOT_COPIED_BACK = tuple(name for name in SCRATCH_COPIED_IN if name not in SCRATCH_COPIED_BACK)
+# Of those, the files whose change is shown as a diff. .npmrc is only named:
+# it can hold a registry token.
+SCRATCH_DIFFED = ('pnpm-workspace.yaml',)
 # Runs the command ("$@") as a child and sets `status` to its exit code. The
 # scripts below run as the container's first process, which the kernel never
 # stops for a signal it has no handler for, so they pass INT and TERM on to the
@@ -79,8 +83,8 @@ RUN_CHILD = ("sig=; child=; "
              'exit "$status"; fi; ')
 # Takes web/'s path ($1) and the command. Nothing is written back after a
 # failed or interrupted command, nor unless no file in SCRATCH_NOT_COPIED_BACK
-# changed, appeared or disappeared (the diff goes to stderr, since the scratch
-# copy goes with the container), and every
+# changed, appeared or disappeared (the diff of a SCRATCH_DIFFED file goes to
+# stderr, since the scratch copy goes with the container), and every
 # file to copy back is a regular file, not a link, that the shell can open for
 # reading. `true <` opens it; the special builtin `:` would end the shell on a
 # failed redirection before the message. `cat >` writes in place, which the
@@ -91,7 +95,7 @@ SCRATCH_SCRIPT = ('src=$1; shift; '
                   f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                   f'for f in {" ".join(SCRATCH_NOT_COPIED_BACK)}; do '
                   'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
-                  '{ diff -u -- "$src/$f" "$f" >&2; '
+                  f'{{ case $f in {"|".join(SCRATCH_DIFFED)}) diff -u -- "$src/$f" "$f" >&2;; esac; '
                   "printf 'pnpm changed %s, which just web does not write back; nothing was written. "
                   "Make that change in web/%s, then run the same command again.\\n' \"$f\" \"$f\" >&2; "
                   'exit 1; }; done; '
@@ -161,8 +165,9 @@ class Kind:
     `writable` paths are repo-relative; a trailing `/` marks a directory,
     anything else is mounted as a single file. An `image` of PLAYWRIGHT_IMAGE
     gets its tag when the kind runs. A `scratch` kind runs in a tmpfs copy of
-    web/ (SCRATCH_SCRIPT) with no node_modules volume, and writes back only
-    its single-file outputs.
+    web/ (SCRATCH_SCRIPT) and writes back only its single-file outputs. A kind
+    without `node_modules` mounts no node_modules volume and runs whether or
+    not one was installed.
     """
     name: str
     writable: tuple[str, ...]
@@ -170,12 +175,14 @@ class Kind:
     env: tuple[str, ...]
     image: str = NODE_IMAGE
     scratch: bool = False
+    node_modules: bool = True
 
 
 KINDS: dict[str, Kind] = {kind.name: kind for kind in (
     Kind('install', (), True, ()),
-    Kind('deps', ('web/package.json', 'web/pnpm-lock.yaml'), True, (), scratch=True),
-    Kind('audit', (), True, ()),
+    Kind('deps', ('web/package.json', 'web/pnpm-lock.yaml'), True, (), scratch=True, node_modules=False),
+    # pnpm audit reads only web/pnpm-lock.yaml.
+    Kind('audit', (), True, (), node_modules=False),
     Kind('check', ('web/test-results/',), False, ()),
     Kind('build', ('web/dist/', 'target/web/'), False, EDITOR_FIXTURE_ENV),
     Kind('contracts', ('web/src/api/generated/',), False, ()),
@@ -249,14 +256,15 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     if not kind.network:
         args.append('--network=none')
     args += ['--http-proxy=false', '--cap-drop=all']
-    if kind.writable:
+    if kind.writable and not kind.scratch:
         # On a WSL drvfs checkout every file belongs to uid 1000, and copying a
         # file (fs.copyFileSync) sets the copy's mode, which needs CAP_FOWNER.
+        # The scratch write-back (`cat >` into existing files) sets no mode.
         args.append('--cap-add=FOWNER')
     args += ['--security-opt=no-new-privileges',
              '--read-only', '--tmpfs', '/tmp:rw,exec,size=4g',
              '-v', f'{root}:{root}:ro']
-    if not kind.scratch:
+    if kind.node_modules:
         args += ['-v', f'{named["node_modules"]}:{root}/{NODE_MODULES}']
     # Read-only without network, so a package script cannot replace the pnpm
     # that the next install, deps or audit run executes with network.
@@ -274,8 +282,8 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
                  for arg in ('-v', f'{root}/web/{directory}:{workdir}/{directory}:ro')]
     variables = ['HOME=/tmp', 'CI=1', 'COREPACK_HOME=/corepack', 'COREPACK_ENABLE_DOWNLOAD_PROMPT=0']
     runs_pnpm = command[:1] == ['pnpm']
-    # A scratch kind has no store volume; pnpm keeps what it needs under HOME.
-    if runs_pnpm and not kind.scratch:
+    # Other kinds have no store volume; pnpm keeps what it needs under HOME.
+    if runs_pnpm and kind.name in INSTALLING_KINDS:
         variables += ['npm_config_store_dir=/pnpm-store', 'npm_config_package_import_method=copy']
     variables += [f'{key}={env[key]}' for key in kind.env if key in env]
     for variable in variables:
@@ -328,14 +336,11 @@ def setup_error(prefix: list[str], config: dict | None) -> str | None:
 def relative_paths(spec: Kind) -> list[str]:
     """The checkout paths a container of `spec` mounts besides the root.
 
-    Its outputs, then the web/ directories a scratch kind binds in, or the
+    Its outputs, then the web/ directories a scratch kind binds in and the
     node_modules mount point.
     """
-    if spec.scratch:
-        mounted = [f'web/{directory}' for directory in SCRATCH_BOUND]
-    else:
-        mounted = [NODE_MODULES]
-    return [*(path.rstrip('/') for path in spec.writable), *mounted]
+    bound = [f'web/{directory}' for directory in SCRATCH_BOUND] if spec.scratch else []
+    return [*(path.rstrip('/') for path in spec.writable), *bound, *([NODE_MODULES] if spec.node_modules else [])]
 
 
 def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str | None:
@@ -574,7 +579,7 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         error = image_error(prefix, spec.image)
         if error:
             return fail(error)
-    checks_install = kind not in INSTALLING_KINDS and not spec.scratch
+    checks_install = kind not in INSTALLING_KINDS and spec.node_modules
     installed = None
     if kind in INSTALLING_KINDS or checks_install:
         try:
@@ -596,7 +601,7 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
     for path in spec.writable:
         if not path.endswith('/') and not (repo / path).exists():
             return fail(f'{path} is missing. Restore it: git checkout -- {path}')
-    for path in (*(p for p in spec.writable if p.endswith('/')), *(() if spec.scratch else (NODE_MODULES,))):
+    for path in (*(p for p in spec.writable if p.endswith('/')), *((NODE_MODULES,) if spec.node_modules else ())):
         (repo / path).mkdir(parents=True, exist_ok=True)
     error = link_error(prefix, mode, checkout, paths)
     if error:
@@ -619,11 +624,13 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
 # stat defines the junction tag on Windows only.
 MOUNT_POINT_TAG = getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', 0xA0000003)
 SIZE_UNITS = ('B', 'kB', 'MB', 'GB', 'TB')
+# Sizes below this figure are shown with one decimal, others whole.
+ONE_DECIMAL_BELOW = 10
 
 
 def rounded_figure(value: float) -> float:
-    """`value` rounded as it is shown: one decimal below 10, whole above."""
-    return round(value, 1) if round(value, 1) < 10 else round(value)
+    """`value` rounded as it is shown: one decimal below ONE_DECIMAL_BELOW, whole above."""
+    return round(value, 1) if round(value, 1) < ONE_DECIMAL_BELOW else round(value)
 
 
 def format_size(size: int) -> str:
@@ -637,7 +644,7 @@ def format_size(size: int) -> str:
         value /= 1000
         unit += 1
     figure = rounded_figure(value)
-    return f'{figure:.1f} {SIZE_UNITS[unit]}' if figure < 10 else f'{figure} {SIZE_UNITS[unit]}'
+    return f'{figure:.1f} {SIZE_UNITS[unit]}' if figure < ONE_DECIMAL_BELOW else f'{figure} {SIZE_UNITS[unit]}'
 
 
 def failure_line(stderr: str) -> str:
@@ -769,6 +776,18 @@ SUBCOMMANDS: dict[str, Subcommand] = {
 }
 
 
+def show_lint_fix_changes(repo: Path) -> None:
+    """Print the changed files under web/src, then the new ones, when there are any."""
+    subprocess.run(['git', '-C', str(repo), 'diff', '--stat', '--', 'web/src'])
+    listed = subprocess.run(['git', '-C', str(repo), 'ls-files', '--others', '--exclude-standard', '-z',
+                             '--', 'web/src'], capture_output=True, **DECODE)
+    new = [name for name in listed.stdout.split('\0') if name]
+    if new:
+        print('New files:')
+        for name in new:
+            print(f' {name}')
+
+
 def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str = sys.platform,
          environ: Mapping[str, str] = os.environ) -> int:
     parser = argparse.ArgumentParser(prog='just web', description='Run web/ commands in a podman container.')
@@ -787,8 +806,11 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
         return forget_windows(repo, platform)
     spec = SUBCOMMANDS[args.command]
     code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ)
+    if args.command == 'install' and code != 0:
+        # pnpm's own advice for an outdated lockfile is to run it on the host.
+        print('If you edited web/package.json, run: just web lock', file=sys.stderr)
     if args.command == 'lint-fix':
-        subprocess.run(['git', '-C', str(repo), 'diff', '--stat', '--', 'web/src'])
+        show_lint_fix_changes(repo)
     if code == 0 and spec.then_install:
         install = SUBCOMMANDS['install']
         code = run(install.kind, list(install.command), repo=repo, platform=platform, environ=environ)

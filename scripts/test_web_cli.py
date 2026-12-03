@@ -92,17 +92,32 @@ class CliTests(WebRunTestCase):
 
         def record(argv, **kwargs):
             events.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0)
+            return subprocess.CompletedProcess(argv, 0, '', '')
 
         def lint(kind, command, **kwargs):
             events.append((kind, command))
             return 0
         with mock.patch.object(_web.subprocess, 'run', side_effect=record), \
-                mock.patch.object(_web, 'run', side_effect=lint):
+                mock.patch.object(_web, 'run', side_effect=lint), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
             code = _web.main(['lint-fix'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(0, code)
         self.assertEqual([('lint-fix', ['pnpm', 'run', 'lint:fix']),
-                          ['git', '-C', str(self.repo), 'diff', '--stat', '--', 'web/src']], events)
+                          ['git', '-C', str(self.repo), 'diff', '--stat', '--', 'web/src'],
+                          ['git', '-C', str(self.repo), 'ls-files', '--others', '--exclude-standard', '-z',
+                           '--', 'web/src']], events)
+        self.assertEqual('', out.getvalue())
+
+    def test_lint_fix_lists_new_files_after_the_diff(self):
+        def record(argv, **kwargs):
+            if 'ls-files' in argv:
+                return subprocess.CompletedProcess(argv, 0, 'web/src/a.ts\0web/src/new dir/b.ts\0', '')
+            return subprocess.CompletedProcess(argv, 0)
+        with mock.patch.object(_web.subprocess, 'run', side_effect=record), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code, _ = self.main('lint-fix')
+        self.assertEqual(0, code)
+        self.assertEqual('New files:\n web/src/a.ts\n web/src/new dir/b.ts\n', out.getvalue())
 
     def test_unknown_subcommand_is_rejected(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
@@ -165,11 +180,25 @@ class CliTests(WebRunTestCase):
 
         def record(argv, **kwargs):
             git_calls.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0)
+            return subprocess.CompletedProcess(argv, 0, '', '')
         with mock.patch.object(_web.subprocess, 'run', side_effect=record):
             code, _ = self.main('lint-fix', run_code=1)
         self.assertEqual(1, code)
-        self.assertEqual(1, len(git_calls))
+        self.assertEqual(2, len(git_calls))
+
+    def test_a_failed_install_names_just_web_lock(self):
+        code, _ = self.main('install', run_code=1)
+        self.assertEqual(1, code)
+        self.assertEqual('If you edited web/package.json, run: just web lock\n', self.stderr.getvalue())
+
+    def test_a_successful_install_prints_nothing_more(self):
+        self.assertEqual(0, self.main('install')[0])
+        self.assertEqual('', self.stderr.getvalue())
+
+    def test_a_failed_install_after_a_dependency_change_does_not_name_just_web_lock(self):
+        with mock.patch.object(_web, 'run', side_effect=[0, 5]):
+            self.assertEqual(5, _web.main(['add', 'x'], repo=self.repo, platform='win32', environ={}))
+        self.assertEqual('', self.stderr.getvalue())
 
 
 class FormatSizeTests(unittest.TestCase):

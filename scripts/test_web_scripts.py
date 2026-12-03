@@ -205,9 +205,18 @@ class ScratchScriptTests(unittest.TestCase):
         self.assertIn('pnpm left no readable package.json in the scratch copy;', stderr)
         self.assert_nothing_written()
 
-    def test_a_new_npmrc_writes_nothing_back(self):
-        code, stderr = self.run_with_stderr('echo changed > package.json; echo x=1 > .npmrc')
+    def test_a_new_npmrc_writes_nothing_back_and_its_content_is_not_shown(self):
+        code, stderr = self.run_with_stderr('echo changed > package.json; echo _authToken=secret-value > .npmrc')
         self.assertEqual(1, code)
+        self.assertEqual('pnpm changed .npmrc, which just web does not write back; nothing was written. '
+                         'Make that change in web/.npmrc, then run the same command again.\n', stderr)
+        self.assert_nothing_written()
+
+    def test_a_changed_npmrc_is_named_without_its_content(self):
+        (self.web / '.npmrc').write_text('_authToken=old-value\n', encoding='utf-8')
+        code, stderr = self.run_with_stderr('echo changed > package.json; echo _authToken=new-value > .npmrc')
+        self.assertEqual(1, code)
+        self.assertNotIn('value', stderr)
         self.assertIn('pnpm changed .npmrc,', stderr)
         self.assert_nothing_written()
 

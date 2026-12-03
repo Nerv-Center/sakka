@@ -38,7 +38,7 @@ SCRATCH_SCRIPT = ('src=$1; shift; '
                   f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                   'for f in pnpm-workspace.yaml .npmrc; do '
                   'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
-                  '{ diff -u -- "$src/$f" "$f" >&2; '
+                  '{ case $f in pnpm-workspace.yaml) diff -u -- "$src/$f" "$f" >&2;; esac; '
                   "printf 'pnpm changed %s, which just web does not write back; nothing was written. "
                   "Make that change in web/%s, then run the same command again.\\n' \"$f\" \"$f\" >&2; "
                   'exit 1; }; done; '
@@ -79,7 +79,7 @@ EXPECTED_MOUNTS = {
     'install': BASE_MOUNTS + STORE_MOUNT,
     'deps': [f'{CHECKOUT}:{CHECKOUT}:ro', 'sakka-corepack:/corepack', bind('web/package.json'),
              bind('web/pnpm-lock.yaml'), f'{CHECKOUT}:/work:ro', f'{CHECKOUT}/web/vendor:/work/web/vendor:ro'],
-    'audit': BASE_MOUNTS,
+    'audit': [f'{CHECKOUT}:{CHECKOUT}:ro', 'sakka-corepack:/corepack'],
     'check': OFFLINE_MOUNTS + [bind('web/test-results')],
     'build': OFFLINE_MOUNTS + [bind('web/dist'), bind('target/web')],
     'contracts': OFFLINE_MOUNTS + [bind('web/src/api/generated')],
@@ -109,10 +109,11 @@ class PodmanArgsTests(unittest.TestCase):
             with self.subTest(kind=kind.name):
                 args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
                 added = [a for a in args if a.startswith('--cap-add')]
-                self.assertEqual(['--cap-add=FOWNER'] if kind.writable else [], added)
+                self.assertEqual(['--cap-add=FOWNER'] if kind.writable and not kind.scratch else [], added)
                 if added:
                     self.assertEqual('--cap-add=FOWNER', args[args.index('--cap-drop=all') + 1])
-        for name in ('install', 'audit'):
+        # The deps kind writes back with `cat >` into existing files, which sets no mode.
+        for name in ('install', 'audit', 'deps'):
             self.assertNotIn('--cap-add=FOWNER', podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE))
 
     def test_only_kinds_with_network_may_write_the_corepack_volume(self):
@@ -178,13 +179,20 @@ class PodmanArgsTests(unittest.TestCase):
                 for key, value in {**fixtures, **report}.items():
                     self.assertEqual(key in passed, f'{key}={value}' in values, key)
 
-    def test_pnpm_runs_with_a_pnpm_command_on_path_and_the_shared_store(self):
+    def test_pnpm_runs_with_a_pnpm_command_on_path(self):
         args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
         image = args.index(NODE_IMAGE)
         self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'pnpm', 'test'], args[image + 1:])
-        self.assertIn('npm_config_store_dir=/pnpm-store', env_values(args))
-        self.assertIn('npm_config_package_import_method=copy', env_values(args))
-        self.assertNotIn('sakka-pnpm-store:/pnpm-store', mounts(args))
+
+    def test_only_kinds_with_the_store_are_told_where_it_is(self):
+        store = ['npm_config_store_dir=/pnpm-store', 'npm_config_package_import_method=copy']
+        for kind in KINDS.values():
+            with self.subTest(kind=kind.name):
+                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
+                has_store = 'sakka-pnpm-store:/pnpm-store' in mounts(args)
+                self.assertEqual(kind.name == 'install', has_store)
+                self.assertEqual(store if has_store else [],
+                                 [v for v in env_values(args) if v.startswith('npm_config_')])
 
     def test_other_commands_run_without_the_pnpm_wrapper(self):
         args = podman_args(KINDS['check'], CHECKOUT, ['node', '--version'], 'n', {}, STATE)
@@ -701,6 +709,14 @@ class RunTests(WebRunTestCase):
         self.assertEqual(1, len(fake.container_runs()))
         self.assertFalse(any(c[len(PREFIX):len(PREFIX) + 2] == ['podman', 'volume'] for c in fake.calls))
         self.assertFalse((self.repo / 'web' / 'node_modules').exists())
+
+    def test_audit_skips_the_volume_check_and_creates_no_node_modules(self):
+        fake = FakeSubprocess(volume=False)
+        self.assertEqual(0, self.run_web(fake, kind='audit', command=['pnpm', 'audit']))
+        self.assertEqual(1, len(fake.container_runs()))
+        self.assertFalse(any(c[len(PREFIX):len(PREFIX) + 2] == ['podman', 'volume'] for c in fake.calls))
+        self.assertFalse((self.repo / 'web' / 'node_modules').exists())
+        self.assertEqual([], fake.scripts('realpath')[0][5:])
 
     def test_deps_link_checks_its_files_and_the_bound_in_web_directories(self):
         self.write_package_files()
