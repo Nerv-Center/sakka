@@ -46,7 +46,7 @@ async fn current_space_admin_commits_row_and_theme_together() {
     let mut row = writer.row().clone();
     row.name = "Changed".into();
     writer
-        .save(&row, ThemeChange::Set("new-theme".into()))
+        .save(&row, ThemeChange::Set("new-theme".into()), None)
         .await
         .unwrap();
     assert_eq!(
@@ -239,7 +239,10 @@ async fn space_writer_waits_for_publication_queue_before_locking_space() {
     };
     let mut row = writer.row().clone();
     row.name = "After publication".into();
-    writer.save(&row, ThemeChange::Unchanged).await.unwrap();
+    writer
+        .save(&row, ThemeChange::Unchanged, None)
+        .await
+        .unwrap();
     assert_eq!(
         crate::spaces::get(&pool, "queue-order")
             .await

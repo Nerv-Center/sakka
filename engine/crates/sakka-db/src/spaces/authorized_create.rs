@@ -38,6 +38,7 @@ impl SpaceCreate<'_> {
     }
 
     /// Returns false if this slug already exists, before changing any record.
+    /// Writes the `SPACE_CREATE` audit row naming `creator_id`.
     pub async fn insert(
         &mut self,
         row: &SpaceRow,
@@ -69,6 +70,16 @@ impl SpaceCreate<'_> {
                 color: None,
                 sort_order: 0,
             },
+        )
+        .await?;
+        crate::audit::log_in(
+            &mut self.tx,
+            Some(creator_id),
+            crate::audit::actions::SPACE_CREATE,
+            Some("space"),
+            Some(&row.slug),
+            None,
+            None,
         )
         .await?;
         Ok(true)

@@ -251,8 +251,14 @@ impl SpaceWrite {
         Ok(operation)
     }
 
-    /// Persist the current-row edit and optional theme assignment atomically.
-    pub async fn save(mut self, row: &SpaceRow, theme: ThemeChange) -> Result<()> {
+    /// Persist the current-row edit and optional theme assignment atomically,
+    /// with the `SPACE_UPDATE` audit row naming `actor`.
+    pub async fn save(
+        mut self,
+        row: &SpaceRow,
+        theme: ThemeChange,
+        actor: Option<i64>,
+    ) -> Result<()> {
         super::update_in(&mut self.tx, &self.row.slug, row).await?;
         let scope = format!("space.{}", self.row.slug);
         match theme {
@@ -277,6 +283,16 @@ impl SpaceWrite {
                     .await?;
             }
         }
+        crate::audit::log_in(
+            &mut self.tx,
+            actor,
+            crate::audit::actions::SPACE_UPDATE,
+            Some("space"),
+            Some(&self.row.slug),
+            None,
+            None,
+        )
+        .await?;
         self.tx.commit().await?;
         Ok(())
     }
