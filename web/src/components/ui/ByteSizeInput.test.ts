@@ -41,6 +41,15 @@ describe('ByteSizeInput', () => {
     }
   })
 
+  it('starts an empty input in the given empty unit', async () => {
+    const w = mount(ByteSizeInput, { props: { modelValue: null, emptyUnit: 'MB' } })
+    expect(unitOf(w)).toBe('MB')
+    await type(w, '5')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([5 * MB])
+    const set = mount(ByteSizeInput, { props: { modelValue: 2 * GB, emptyUnit: 'MB' } })
+    expect(unitOf(set)).toBe('GB')
+  })
+
   it('emits bytes for a number in GB', async () => {
     const w = mount(ByteSizeInput, { props: { modelValue: null } })
     w.findComponent(OptionSelect).vm.$emit('update:modelValue', 'GB')

@@ -2495,7 +2495,23 @@
       }
     },
     "usersPage": {
-      "count": "{n} user | {n} users"
+      "count": "{n} user | {n} users",
+      "uploads": {
+        "column": "Uploads",
+        "usedOf": "{used} of {allowance}",
+        "noLimit": "No limit",
+        "admin": "Admin",
+        "action": "Upload allowance"
+      },
+      "allowanceDialog": {
+        "title": "Upload allowance for {username}",
+        "uses": "Uses {size}",
+        "default": "Default ({size})",
+        "custom": "Custom",
+        "customSize": "Custom size",
+        "minimum": "Enter at least 1 MB.",
+        "saveFailed": "Could not save the upload allowance. Try again."
+      }
     },
     "spacesPage": {
       "title": "Spaces",

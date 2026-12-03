@@ -29,13 +29,18 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   invalid?: boolean
   placeholder?: string
-}>(), { min: 0, disabled: false, invalid: false, placeholder: '' })
+  /** Unit shown while the value is unset. */
+  emptyUnit?: Unit
+}>(), { min: 0, disabled: false, invalid: false, placeholder: '', emptyUnit: 'GB' })
 
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
 const { t } = useI18n()
 
 const isSet = (bytes: number | null): bytes is number => bytes !== null && bytes > 0
-const unitFor = (bytes: number | null): Unit => (!isSet(bytes) || bytes % UNIT_BYTES.GB === 0 ? 'GB' : 'MB')
+const unitFor = (bytes: number | null): Unit => {
+  if (!isSet(bytes)) return props.emptyUnit
+  return bytes % UNIT_BYTES.GB === 0 ? 'GB' : 'MB'
+}
 const textFor = (bytes: number | null, u: Unit) => (isSet(bytes) ? String(Number((bytes / UNIT_BYTES[u]).toFixed(2))) : '')
 
 const unit = ref<Unit>(unitFor(props.modelValue))
