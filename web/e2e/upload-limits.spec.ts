@@ -5,10 +5,8 @@
  * stores the image. Separately, the site upload cap set in Settings > Media
  * persists and shows as the site line in the media library's upload panel.
  */
-import { deflateSync, crc32 } from 'zlib'
-import { randomBytes } from 'crypto'
 import { test, expect, workerServer, type Locator, type Page } from './fixtures'
-import { apiFetch, deleteMedia, seedSpaceRole } from './_helpers'
+import { apiFetch, deleteMedia, dropPng, noisePng, seedSpaceRole } from './_helpers'
 import { isContractViolation } from '../src/api/contract-console'
 
 const SPACE = 'example'
@@ -18,30 +16,6 @@ const WRITER = `limits-writer-${SUFFIX}`
 const PASSWORD = 'limits-writer-password-123'
 const FILE = `limits-${SUFFIX}.png`
 const SITE_CAP_KEY = 'media.upload.site_cap_bytes'
-
-/**
- * A PNG of random pixels, about 2 MB. The server re-encodes image uploads,
- * and random pixels do not compress, so the stored file stays about 2 MB.
- */
-function noisePng(side: number): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const name = Buffer.from(type, 'ascii')
-    const length = Buffer.alloc(4); length.writeUInt32BE(data.length)
-    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([name, data])))
-    return Buffer.concat([length, name, data, crc])
-  }
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(side, 0); header.writeUInt32BE(side, 4)
-  header[8] = 8; header[9] = 2 // 8-bit RGB
-  const rows = randomBytes((1 + side * 3) * side)
-  for (let y = 0; y < side; y++) rows[y * (1 + side * 3)] = 0 // filter byte: none
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(rows)),
-    chunk('IEND', Buffer.alloc(0)),
-  ])
-}
 
 /** The writer's row on the Users page. */
 const userRow = (page: Page) => page.getByRole('row').filter({ hasText: WRITER })
@@ -63,21 +37,6 @@ async function setAllowance(page: Page, choice: 'No limit' | { customMb: number 
   await dialog.getByRole('button', { name: 'Save' }).click()
   expect((await saved).ok()).toBe(true)
   await expect(dialog).toBeHidden()
-}
-
-/** Drop a PNG with the given bytes onto the top of `target`, as a file dragged from the desktop. */
-async function dropPng(page: Page, target: Locator, name: string, bytes: Buffer) {
-  const dataTransfer = await page.evaluateHandle(({ base64, name }) => {
-    const binary = atob(base64), data = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i)
-    const transfer = new DataTransfer()
-    transfer.items.add(new File([data], name, { type: 'image/png' }))
-    return transfer
-  }, { base64: bytes.toString('base64'), name })
-  const box = (await target.boundingBox())!, at = { clientX: box.x + 10, clientY: box.y + 3 }
-  await target.dispatchEvent('dragenter', { dataTransfer, ...at })
-  await target.dispatchEvent('dragover', { dataTransfer, ...at })
-  await target.dispatchEvent('drop', { dataTransfer, ...at })
 }
 
 /** The site cap row in Settings > Media and its size input. */

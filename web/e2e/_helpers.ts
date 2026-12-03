@@ -5,6 +5,7 @@
 // and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
+import { randomBytes } from 'crypto'
 import { writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { deflateSync } from 'zlib'
@@ -239,6 +240,40 @@ export function png(width: number, height: number): Buffer<ArrayBuffer> {
     pngChunk('IDAT', deflateSync(Buffer.alloc((1 + width * 3) * height))),
     pngChunk('IEND', Buffer.alloc(0)),
   ])
+}
+
+/**
+ * An 8-bit RGB PNG of random pixels, `side` pixels square (840 gives about
+ * 2 MB). The server re-encodes image uploads, and random pixels do not
+ * compress, so the stored file stays about as large as this one.
+ */
+export function noisePng(side: number): Buffer {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(side, 0); header.writeUInt32BE(side, 4)
+  header[8] = 8; header[9] = 2 // 8-bit RGB
+  const rows = randomBytes((1 + side * 3) * side)
+  for (let y = 0; y < side; y++) rows[y * (1 + side * 3)] = 0 // filter byte: none
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(rows)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+/** Drop a PNG with the given bytes onto the top of `target`, as a file dragged from the desktop. */
+export async function dropPng(page: Page, target: Locator, name: string, bytes: Buffer) {
+  const dataTransfer = await page.evaluateHandle(({ base64, name }) => {
+    const binary = atob(base64), data = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i)
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([data], name, { type: 'image/png' }))
+    return transfer
+  }, { base64: bytes.toString('base64'), name })
+  const box = (await target.boundingBox())!, at = { clientX: box.x + 10, clientY: box.y + 3 }
+  await target.dispatchEvent('dragenter', { dataTransfer, ...at })
+  await target.dispatchEvent('dragover', { dataTransfer, ...at })
+  await target.dispatchEvent('drop', { dataTransfer, ...at })
 }
 
 // ── Baitai (media encoder queue) seed helpers ─────────────────────────────────
