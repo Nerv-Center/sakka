@@ -139,6 +139,17 @@ describe('MediaSettings', () => {
       expect(patchInstanceSettings).toHaveBeenCalledWith({ 'media.upload.free_space_floor_bytes': 0 })
     })
 
+    it.each(UPLOAD_KEYS)('offers Undo after a unit change on %s', async (key) => {
+      vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, [key]: 2 * GB }, secrets_set: {} })
+      const w = mount(MediaSettings); await flushPromises()
+      await row(w, key).findComponent(OptionSelect).vm.$emit('update:modelValue', 'MB')
+      await flushPromises()
+      expect(patchInstanceSettings).toHaveBeenLastCalledWith({ [key]: 2 * 1048576 })
+      await row(w, key).get('[data-action="undo"]').trigger('click')
+      await flushPromises()
+      expect(patchInstanceSettings).toHaveBeenLastCalledWith({ [key]: 2 * GB })
+    })
+
     it('does not save unreadable text and keeps it marked invalid', async () => {
       vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, 'media.upload.site_cap_bytes': 50 * GB }, secrets_set: {} })
       const w = mount(MediaSettings); await flushPromises()

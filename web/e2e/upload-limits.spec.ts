@@ -86,14 +86,15 @@ function siteCapRow(page: Page) {
   return { row, input: row.getByRole('spinbutton', { name: 'Site upload cap' }) }
 }
 
-/** Type a size into the site cap input, press Enter and wait for the stored write. */
+/** Type a size into the site cap input, press Enter and wait for the stored write and its Undo. */
 async function saveSiteCap(page: Page, text: string) {
   const { row, input } = siteCapRow(page)
   await input.fill(text)
   const written = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/api/settings/instance'))
   await input.press('Enter')
   expect((await written).ok()).toBe(true)
-  await expect(row).toHaveAttribute('data-state', 'idle')
+  await expect(row).toHaveAttribute('data-state', 'saved')
+  await expect(row.getByRole('button', { name: 'Undo' })).toBeVisible()
 }
 
 /**

@@ -456,6 +456,7 @@ async function runMigration() {
           :key-name="key"
           :scope="INSTANCE_SCOPE"
           :initial-value="uploadLimitValue(key)"
+          undoable
         >
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="flex flex-col items-end gap-1">
