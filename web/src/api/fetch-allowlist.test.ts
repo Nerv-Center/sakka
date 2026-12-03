@@ -45,7 +45,7 @@ describe('direct fetch() allowlist', () => {
     const texts = await readAll(files)
     files.forEach((file, i) => {
       const rel = relative(SRC, file).replaceAll('\\', '/')
-      if (!/\bfetch\s*\(/.test(texts[i])) return
+      if (!/\bfetch\s*\(/.test(texts[i]!)) return
       if (!(rel in ALLOWED)) offenders.push(rel)
     })
     expect(offenders, 'new direct fetch() call sites — route through request() or allowlist with a reason').toEqual([])
