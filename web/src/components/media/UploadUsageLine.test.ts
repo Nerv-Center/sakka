@@ -40,6 +40,11 @@ describe('UploadUsageLine', () => {
     expect(bar.find('.bg-admin-warning').exists()).toBe(false)
   })
 
+  it('rounds the used figure down and the limit as usual', async () => {
+    const w = await render(usage({ used_bytes: 2093796557, allowance_bytes: 2 * GB }))
+    expect(w.text()).toBe('Your uploads: 1.9 GB of 2.0 GB')
+  })
+
   it('shows the site usage against the cap for an admin', async () => {
     const w = await render(usage({ used_bytes: 3 * GB, site_used_bytes: 18.4 * GB, site_cap_bytes: 50 * GB }))
     expect(w.text()).toBe('Site uploads: 18.4 GB of 50.0 GB')

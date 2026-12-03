@@ -35,6 +35,11 @@ describe('UploadUsageCell', () => {
     expect(bar.find('.bg-admin-accent').exists()).toBe(true)
   })
 
+  it('rounds the used figure down in used of allowance, and a size alone as usual', () => {
+    expect(cell(2093796557, { kind: 'bytes', bytes: 2 * GB }).text()).toContain('1.9 GB of 2.0 GB')
+    expect(lines(cell(2093796557, { kind: 'none', bytes: null }))).toEqual(['2.0 GB', 'No limit'])
+  })
+
   it('uses the site default allowance when the account has none of its own', () => {
     const w = cell(1.2 * GB, { kind: 'default', bytes: null }, { defaultBytes: 2 * GB })
     expect(w.text()).toContain('1.2 GB of 2.0 GB')

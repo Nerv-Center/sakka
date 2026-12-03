@@ -11,7 +11,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getUploadUsage } from '@/api/media'
 import type { UploadUsage } from '@/api/types'
-import { formatSize } from '@/components/media/media-file'
+import { formatSize, formatSizeDown } from '@/components/media/media-file'
 import UploadUsageMeter from '@/components/media/UploadUsageMeter.vue'
 import { usageFigure } from '@/components/media/upload-usage'
 
@@ -37,7 +37,7 @@ const line = computed(() => (usage.value ? usageFigure(usage.value) : null))
 
 const text = computed(() =>
   line.value
-    ? t(line.value.scope === 'account' ? 'media.uploadUsage.yours' : 'media.uploadUsage.site', { used: formatSize(line.value.used), limit: formatSize(line.value.limit) })
+    ? t(line.value.scope === 'account' ? 'media.uploadUsage.yours' : 'media.uploadUsage.site', { used: formatSizeDown(line.value.used), limit: formatSize(line.value.limit) })
     : '',
 )
 </script>

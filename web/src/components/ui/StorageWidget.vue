@@ -4,7 +4,7 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { StatsResponse } from '@/api/types'
-import { formatSize as formatUploadSize } from '@/components/media/media-file'
+import { formatSize as formatUploadSize, formatSizeDown } from '@/components/media/media-file'
 
 const { t } = useI18n()
 
@@ -142,7 +142,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
 /** The size in the header: the picked row, else uploads under a cap, else the used total. */
 const headlineSize = computed(() => {
   if (filteredSeg.value) return sizeLabel(filteredSeg.value.bytes)
-  if (uploadCap.value !== null) return formatUploadSize(props.stats.disk.upload_bytes)
+  if (uploadCap.value !== null) return formatSizeDown(props.stats.disk.upload_bytes)
   return formatSize(usedBytes.value)
 })
 </script>

@@ -8,6 +8,14 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+/** As `formatSize`, with the figure cut to one decimal rather than rounded, so a total just under a limit never reads as the limit. */
+export function formatSizeDown(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const unit = bytes < 1024 * 1024 ? 1024 : bytes >= 1024 ** 3 ? 1024 ** 3 : 1024 * 1024
+  const name = unit === 1024 ? 'KB' : unit === 1024 ** 3 ? 'GB' : 'MB'
+  return `${(Math.floor((bytes * 10) / unit) / 10).toFixed(1)} ${name}`
+}
+
 export function isImage(name: string): boolean {
   return classifyMedia(name) === 'image'
 }

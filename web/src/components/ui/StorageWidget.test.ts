@@ -95,6 +95,11 @@ describe('StorageWidget site upload cap', () => {
     expect(bar.findAll('div')).toHaveLength(1)
   })
 
+  it('rounds the used figure down against the cap', () => {
+    const w = render({ upload_bytes: 2093796557, upload_cap_bytes: 2 * GB })
+    expect(header(w).find('.font-bold').text()).toBe('1.9 GB of 2.0 GB')
+  })
+
   it('states the real percent over the cap and stops the bar at 100', () => {
     const w = render({ upload_bytes: 52 * GB, upload_cap_bytes: 50 * GB })
     expect(header(w).text()).toContain('104% used')

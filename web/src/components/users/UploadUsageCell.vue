@@ -7,7 +7,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UploadAllowance } from '@/api/types'
-import { formatSize } from '@/components/media/media-file'
+import { formatSize, formatSizeDown } from '@/components/media/media-file'
 import UploadUsageMeter from '@/components/media/UploadUsageMeter.vue'
 
 const props = defineProps<{
@@ -40,7 +40,7 @@ const used = computed(() => formatSize(props.usedBytes))
 
 <template>
   <div class="min-w-[130px] text-[13px]">
-    <div v-if="limit">{{ t('pages.usersPage.uploads.usedOf', { used, allowance: formatSize(limit) }) }}</div>
+    <div v-if="limit">{{ t('pages.usersPage.uploads.usedOf', { used: formatSizeDown(usedBytes), allowance: formatSize(limit) }) }}</div>
     <div v-else>{{ used }}</div>
     <div v-if="note" class="text-xs text-admin-muted">{{ note }}</div>
     <UploadUsageMeter
