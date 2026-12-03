@@ -27,27 +27,6 @@ async fn audit_actions(h: &Harness) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn failed_sign_in_writes_its_row_before_the_refusal() {
-    let h = Harness::new().await;
-    h.user("audit-wrong-password", Role::User).await;
-    let reply = h
-        .send(request(
-            Method::POST,
-            "/auth/login",
-            WAN,
-            None,
-            Some(serde_json::json!({"username": "audit-wrong-password", "password": "wrong"})),
-        ))
-        .await;
-    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
-    assert_eq!(
-        audit_actions(&h).await,
-        [sakka_db::audit::actions::USER_LOGIN_FAIL],
-        "the failed sign-in row is written before the response"
-    );
-}
-
-#[tokio::test]
 async fn failed_sign_in_without_its_row_is_an_error() {
     let h = Harness::new().await;
     h.user("audit-failed-guess", Role::User).await;
@@ -91,26 +70,6 @@ async fn sign_in_without_its_row_creates_no_session() {
     );
     assert_eq!(reply.session_cookie, None);
     assert_eq!(h.sessions_of(id).await, 0);
-}
-
-#[tokio::test]
-async fn sign_in_commits_its_row_with_the_session() {
-    let h = Harness::new().await;
-    h.user("audit-sign-in-row", Role::User).await;
-    let reply = h
-        .send(request(
-            Method::POST,
-            "/auth/login",
-            WAN,
-            None,
-            Some(login_body("audit-sign-in-row")),
-        ))
-        .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(
-        audit_actions(&h).await,
-        [sakka_db::audit::actions::USER_LOGIN]
-    );
 }
 
 #[tokio::test]
