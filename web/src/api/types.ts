@@ -10,7 +10,9 @@ export type {
   UserListResponse, UserProfileResponse, InvitationListResponse,
   CrawlerObservation, CrawlerObservationStatus,
   EncodingCatalog, EncodingPreset, EncodingBatchResponse,
+  UploadAllowance,
 } from './generated'
+export type UploadUsage = import('./generated').UploadUsageResponse
 export type EncodingRecipe = import('./generated').EncodingCatalog['templates'][number]['recipe']
 export type PostVisibility = import('./generated').PostInfo['visibility']
 import type {

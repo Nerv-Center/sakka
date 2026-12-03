@@ -3,7 +3,9 @@ import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
-import { getMediaConfig } from '@/api/media'
+import { getMediaConfig, getUploadUsage } from '@/api/media'
+import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import MediaSettings from './MediaSettings.vue'
@@ -14,16 +16,20 @@ vi.mock('@/api/client', () => ({
   getEncodingCatalog: vi.fn(), updateEncodingDefault: vi.fn(),
 }))
 vi.mock('@/api/media', () => ({
-  getMediaConfig: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
+  getMediaConfig: vi.fn(), getUploadUsage: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
 }))
 const VALUES = { 'media.convert.webp': true, 'media.convert.avif': false, 'media.convert.jxl': false, 'media.convert.quality': 80, 'media.convert.video_thumbnails': true, 'media.convert.video.normalize': true, 'media.convert.video.optimize': true, 'media.convert.video.crf': 23, 'media.convert.video.av1': false, 'media.convert.video.max_height': 0 }
 const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false }], default_backend: 'local', s3_available: false }
+const GB = 1073741824
+const UPLOAD_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes']
+const USAGE = { used_bytes: 0, allowance_bytes: null, site_used_bytes: 19756849562, site_cap_bytes: null, free_space_floor_bytes: null }
 const ENCODING = { presets: [{ id: 7, name: 'Web video', revision: 1, recipe: { version: 1, kind: 'video', quality: 80, video: { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 }, blender: null }, created_at: 1, updated_at: 1 }], templates: [], defaults: {}, limits: { image_quality_min: 1, image_quality_max: 100, video_crf_min: 0, video_crf_max: 51, video_max_height: 8192, blender_max_frame: 10000, batch_max_files: 25 }, input_extensions: { avif: ['jpg'], jxl: ['jpg'], video: ['mp4'], blender: ['blend'] } }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'warn')
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
   vi.mocked(getMediaConfig).mockResolvedValue(MEDIA as never)
+  vi.mocked(getUploadUsage).mockResolvedValue(USAGE)
   vi.mocked(getEncodingCatalog).mockResolvedValue(ENCODING as never)
   vi.mocked(patchInstanceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
 })
@@ -76,5 +82,70 @@ describe('MediaSettings', () => {
     expect(w.find('[data-setting-id="media.convert.quality"]').exists()).toBe(true)
     expect(w.text()).toContain('WebP quality')
     expect(w.text()).toContain('AVIF uses the selected encoding preset')
+  })
+  describe('upload limits', () => {
+    const row = (w: ReturnType<typeof mount>, key: string) => w.get(`[data-setting-id="${key}"]`)
+    const shown = (w: ReturnType<typeof mount>, key: string) => ({
+      value: (row(w, key).get('input').element as HTMLInputElement).value,
+      unit: row(w, key).findComponent(OptionSelect).props('modelValue'),
+    })
+    async function type(w: ReturnType<typeof mount>, key: string, text: string) {
+      const input = row(w, key).get('input')
+      ;(input.element as HTMLInputElement).value = text
+      await input.trigger('input')
+      await input.trigger('change')
+      await flushPromises()
+    }
+
+    it('renders one row per limit in an Upload limits card', async () => {
+      const w = mount(MediaSettings); await flushPromises()
+      expect(w.text()).toContain('Upload limits')
+      for (const key of UPLOAD_KEYS) expect(row(w, key).findComponent(ByteSizeInput).exists(), key).toBe(true)
+      expect(row(w, 'media.upload.site_cap_bytes').text()).toContain('Site upload cap')
+      expect(row(w, 'media.upload.free_space_floor_bytes').text()).toContain('Free disk space to keep')
+      expect(row(w, 'media.upload.default_allowance_bytes').text()).toContain('Default allowance per account')
+    })
+
+    it('shows unset limits as No limit and the floor as 2 GB when absent', async () => {
+      const w = mount(MediaSettings); await flushPromises()
+      expect(shown(w, 'media.upload.free_space_floor_bytes')).toEqual({ value: '2', unit: 'GB' })
+      expect(shown(w, 'media.upload.site_cap_bytes')).toEqual({ value: '', unit: 'GB' })
+      expect(row(w, 'media.upload.site_cap_bytes').get('input').attributes('placeholder')).toBe('No limit')
+    })
+
+    it('shows stored limits', async () => {
+      vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, 'media.upload.site_cap_bytes': 50 * GB, 'media.upload.free_space_floor_bytes': 5 * GB, 'media.upload.default_allowance_bytes': 500 * 1048576 }, secrets_set: {} })
+      const w = mount(MediaSettings); await flushPromises()
+      expect(shown(w, 'media.upload.site_cap_bytes')).toEqual({ value: '50', unit: 'GB' })
+      expect(shown(w, 'media.upload.free_space_floor_bytes')).toEqual({ value: '5', unit: 'GB' })
+      expect(shown(w, 'media.upload.default_allowance_bytes')).toEqual({ value: '500', unit: 'MB' })
+    })
+
+    it('shows the site upload total under the cap', async () => {
+      const w = mount(MediaSettings); await flushPromises()
+      expect(row(w, 'media.upload.site_cap_bytes').text()).toContain('Uploads now: 18.4 GB')
+      expect(row(w, 'media.upload.free_space_floor_bytes').text()).not.toContain('Uploads now')
+    })
+
+    it('saves an edited limit in bytes', async () => {
+      const w = mount(MediaSettings); await flushPromises()
+      await type(w, 'media.upload.site_cap_bytes', '50')
+      expect(patchInstanceSettings).toHaveBeenCalledWith({ 'media.upload.site_cap_bytes': 50 * GB })
+    })
+
+    it('saves 0 for a cleared limit', async () => {
+      const w = mount(MediaSettings); await flushPromises()
+      await type(w, 'media.upload.free_space_floor_bytes', '')
+      expect(patchInstanceSettings).toHaveBeenCalledWith({ 'media.upload.free_space_floor_bytes': 0 })
+    })
+
+    it('does not render while loading or after a load error', async () => {
+      vi.mocked(getMediaConfig).mockReturnValue(new Promise(() => {}))
+      const loading = mount(MediaSettings); await flushPromises()
+      expect(loading.find('[data-setting-id="media.upload.site_cap_bytes"]').exists()).toBe(false)
+      vi.mocked(getMediaConfig).mockRejectedValue(new Error('down'))
+      const failed = mount(MediaSettings); await flushPromises()
+      expect(failed.find('[data-setting-id="media.upload.site_cap_bytes"]').exists()).toBe(false)
+    })
   })
 })

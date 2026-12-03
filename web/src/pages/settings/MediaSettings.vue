@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
+import { getMediaConfig, getUploadUsage, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
 import { getInstanceSettings } from '@/api/client'
-import type { MediaConfigResponse } from '@/api/types'
+import type { MediaConfigResponse, UploadUsage } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { INSTANCE_SCOPE } from '@/settings/scope'
@@ -18,10 +18,23 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EncodingDefaults from '@/components/encoding/EncodingDefaults.vue'
+import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
+import { formatSize } from '@/components/media/media-file'
 
 const { t } = useI18n()
 
 const config = ref<MediaConfigResponse | null>(null)
+const uploadUsage = ref<UploadUsage | null>(null)
+
+/** The engine keeps 2 GiB free when the floor setting was never saved. */
+const FREE_SPACE_FLOOR_DEFAULT = 2 * 1073741824
+/** Upload limits are stored in bytes; 0 means no limit. */
+const UPLOAD_LIMIT_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes'] as const
+
+function uploadLimitValue(key: typeof UPLOAD_LIMIT_KEYS[number]): unknown {
+  const v = values.value[key]
+  return v === undefined && key === 'media.upload.free_space_floor_bytes' ? FREE_SPACE_FLOOR_DEFAULT : v
+}
 const error = ref('')
 const saving = ref(false)
 
@@ -59,8 +72,9 @@ const newName = ref('')
 const newType = ref('s3')
 
 async function loadConfig() {
-  const [c] = await Promise.all([getMediaConfig(), loadConversionSettings()])
+  const [c, usage] = await Promise.all([getMediaConfig(), getUploadUsage(), loadConversionSettings()])
   config.value = c
+  uploadUsage.value = usage
   // Init editing state per backend
   const ed: typeof editing.value = {}
   for (const b of c.backends) {
@@ -432,6 +446,35 @@ async function runMigration() {
             </button>
           </div>
         </div>
+      </SectionCard>
+
+      <!-- Upload limits -->
+      <SectionCard :title="t('settings.mediaSettings.uploadLimits.title')">
+        <SettingRow
+          v-for="key in UPLOAD_LIMIT_KEYS"
+          :key="key"
+          :key-name="key"
+          :scope="INSTANCE_SCOPE"
+          :initial-value="uploadLimitValue(key)"
+        >
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="flex flex-col items-end gap-1">
+              <ByteSizeInput
+                :model-value="typeof value === 'number' ? value : null"
+                :placeholder="t('settings.mediaSettings.uploadLimits.noLimit')"
+                :disabled="disabled"
+                :invalid="controlAttrs['aria-invalid'] === 'true'"
+                :aria-label="controlAttrs['aria-label']"
+                :aria-describedby="controlAttrs['aria-describedby']"
+                :aria-busy="controlAttrs['aria-busy']"
+                @update:model-value="commit($event ?? 0)"
+              />
+              <p v-if="key === 'media.upload.site_cap_bytes' && uploadUsage?.site_used_bytes != null" class="text-xs text-admin-muted">
+                {{ t('settings.mediaSettings.uploadLimits.uploadsNow', { size: formatSize(uploadUsage.site_used_bytes) }) }}
+              </p>
+            </div>
+          </template>
+        </SettingRow>
       </SectionCard>
 
       <!-- Migration -->

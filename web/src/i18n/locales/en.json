@@ -1581,6 +1581,11 @@
         "title": "Video transcoding",
         "hint": "Requires ffmpeg on the worker."
       },
+      "uploadLimits": {
+        "title": "Upload limits",
+        "noLimit": "No limit",
+        "uploadsNow": "Uploads now: {size}"
+      },
       "backends": {
         "defaultLabel": "default",
         "typeLabel": "Type",
@@ -1836,6 +1841,17 @@
               "label": "Max height (px)",
               "description": "0 = no downscale."
             }
+          }
+        },
+        "upload": {
+          "site_cap_bytes": {
+            "label": "Site upload cap"
+          },
+          "free_space_floor_bytes": {
+            "label": "Free disk space to keep"
+          },
+          "default_allowance_bytes": {
+            "label": "Default allowance per account"
           }
         }
       },
@@ -3432,6 +3448,9 @@
     },
     "optionSelect": {
       "clear": "Clear"
+    },
+    "byteSizeInput": {
+      "unit": "Unit"
     },
     "rangeSlider": {
       "resetToDefault": "Reset to default",
