@@ -805,14 +805,19 @@ pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &st
 /// Publish matching successful upload metadata, retaining private authority
 /// when a previous request may still complete against the same object key.
 pub async fn publish(claim: Claim, row: &MediaRow) -> Result<MediaRow> {
-    let (row, claim) = publish_held(claim, row).await?;
+    let (row, claim) = publish_held(claim, row, row.uploaded_by).await?;
     claim.finish().await?;
     Ok(row)
 }
 
 /// Publish verified original metadata while retaining its live operation claim
-/// through all derivative and probe work owned by the upload.
-pub async fn publish_held(mut claim: Claim, row: &MediaRow) -> Result<(MediaRow, Claim)> {
+/// through all derivative and probe work owned by the upload. The upload's
+/// `media.upload` audit row, by `actor`, commits with the metadata.
+pub async fn publish_held(
+    mut claim: Claim,
+    row: &MediaRow,
+    actor: Option<i64>,
+) -> Result<(MediaRow, Claim)> {
     let mut tx = claim.transaction().await?;
     let mut row = row.clone();
     let owner: (Option<i64>,) = sqlx::query_as(crate::sq(
@@ -837,6 +842,16 @@ pub async fn publish_held(mut claim: Claim, row: &MediaRow) -> Result<(MediaRow,
     ))
     .bind(&claim.token)
     .execute(&mut **tx)
+    .await?;
+    crate::audit::log_in(
+        &mut tx,
+        actor,
+        crate::audit::actions::MEDIA_UPLOAD,
+        Some("media"),
+        Some(&row.filename),
+        None,
+        None,
+    )
     .await?;
     tx.commit().await?;
     claim.storage_confirmed();

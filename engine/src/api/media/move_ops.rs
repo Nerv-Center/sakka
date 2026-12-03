@@ -835,16 +835,19 @@ pub async fn migrate(
             ""
         },
     );
-    let _ = sakka_db::audit::log(
+    // One row describes the whole batch, whose files commit one by one, so
+    // it cannot share their transactions. It is written before the response,
+    // and a failed insert answers 500.
+    sakka_db::audit::log(
         &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
+        auth_user.account_id(),
         sakka_db::audit::actions::SETTINGS_UPDATE,
         Some("media"),
         None,
         Some(&detail),
         None,
     )
-    .await;
+    .await?;
 
     Ok(Json(MigrateResponse {
         migrated,

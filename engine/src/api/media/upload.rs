@@ -203,17 +203,6 @@ pub async fn upload(
         .await?;
         let scoped_name = media_row.filename.clone();
 
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            sakka_db::audit::actions::MEDIA_UPLOAD,
-            Some("media"),
-            Some(&scoped_name),
-            None,
-            None,
-        )
-        .await;
-
         // Follow-up encodes act under the uploader's authority, rechecked when
         // they are queued and whenever they act. The global token has no
         // account, so its uploads queue as system work.

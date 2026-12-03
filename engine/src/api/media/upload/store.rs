@@ -68,7 +68,7 @@ pub(super) async fn store_upload(
             };
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
-                    let (row, claim) = uploads::publish_held(claim, &row).await?;
+                    let (row, claim) = uploads::publish_held(claim, &row, Some(user_id).filter(|id| *id != 0)).await?;
                     return Ok((entry, row, data, permit, claim));
                 }
                 Err(UploadNewError::Conflict) => {

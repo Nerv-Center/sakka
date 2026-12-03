@@ -415,20 +415,19 @@ pub async fn delete(
 
     let mut tx = claim.transaction().await?;
     sakka_db::media::delete(&mut **tx, &filename).await?;
-    claim.release(&mut tx, true).await?;
-    tx.commit().await?;
-    claim.committed();
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
+    sakka_db::audit::log_in(
+        &mut tx,
+        auth_user.account_id(),
         sakka_db::audit::actions::MEDIA_DELETE,
         Some("media"),
         Some(&filename),
         None,
         None,
     )
-    .await;
+    .await?;
+    claim.release(&mut tx, true).await?;
+    tx.commit().await?;
+    claim.committed();
 
     Ok(Json(DeletedName { deleted: filename }))
 }
@@ -504,15 +503,32 @@ pub async fn bulk_delete(
                     });
                     continue;
                 }
+                // A failed audit insert is a server fault, not a fault of this
+                // file: it stops the batch instead of being listed.
+                let mut audit_failed = false;
                 let result: anyhow::Result<()> = async {
                     let mut tx = claim.transaction().await?;
                     sakka_db::media::delete(&mut **tx, filename).await?;
+                    sakka_db::audit::log_in(
+                        &mut tx,
+                        auth_user.account_id(),
+                        sakka_db::audit::actions::MEDIA_DELETE,
+                        Some("media"),
+                        Some(filename),
+                        None,
+                        None,
+                    )
+                    .await
+                    .inspect_err(|_| audit_failed = true)?;
                     claim.release(&mut tx, true).await?;
                     tx.commit().await?;
                     Ok(())
                 }
                 .await;
                 if let Err(error) = result {
+                    if audit_failed {
+                        return Err(error.into());
+                    }
                     failed.push(BulkDeleteFailure {
                         filename: filename.clone(),
                         error: error.to_string(),
@@ -520,16 +536,6 @@ pub async fn bulk_delete(
                     continue;
                 }
                 claim.committed();
-                let _ = sakka_db::audit::log(
-                    &state.pool,
-                    Some(auth_user.id).filter(|&id| id != 0),
-                    sakka_db::audit::actions::MEDIA_DELETE,
-                    Some("media"),
-                    Some(filename),
-                    None,
-                    None,
-                )
-                .await;
                 deleted.push(filename.clone());
             }
             Err(e) => {

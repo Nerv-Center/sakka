@@ -406,7 +406,7 @@ async fn completed_normal_delete_allows_a_new_public_owner() {
         .await
         .unwrap()
         .unwrap();
-    let (_, claim) = publish_held(claim, &original).await.unwrap();
+    let (_, claim) = publish_held(claim, &original, None).await.unwrap();
     assert!(
         !read_blocked(&pool, &original.filename).await.unwrap(),
         "verified original is readable during its follow-up"
