@@ -85,10 +85,16 @@ describe('UsersPage on a phone', () => {
     expect(names.nextElementSibling!.classList).toContain('shrink-0')
   })
 
-  it('wraps the card actions instead of pushing Delete out of a 320 px card', async () => {
+  it('puts the role select on its own line, with Upload allowance and Delete on the next', async () => {
     const wrapper = await mountOnPhone()
     const card = wrapper.get('.data-card')
-    const actions = card.findAll('button').find(b => b.text() === 'Delete')!.element.parentElement!
+    const select = card.get('select').element
+    const buttons = card.findAll('button').filter(b => ['Upload allowance', 'Delete'].includes(b.text()))
+    const actions = buttons[0]!.element.parentElement!
+    expect(buttons[1]!.element.parentElement).toBe(actions)
+    expect(select.parentElement).not.toBe(actions)
+    expect(select.classList).toContain('w-full')
+    expect(select.nextElementSibling).toBe(actions)
     expect(actions.classList).toContain('flex-wrap')
   })
 })

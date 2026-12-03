@@ -296,23 +296,25 @@ function formatDate(ts: number): string {
             <span class="data-card-label">Created</span>
             <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
           </div>
-          <div class="flex flex-wrap gap-2 mt-2.5 pt-2 border-t border-admin-border">
+          <div class="mt-2.5 pt-2 border-t border-admin-border">
             <select
               :value="row.role"
-              class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
+              class="w-full text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
               @click.stop
               @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
             >
               <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
             </select>
-            <button
-              class="px-2.5 py-1 text-xs rounded-md bg-admin-accent-soft text-admin-fg border border-admin-border cursor-pointer"
-              @click.stop="allowanceFor = row"
-            >{{ t('pages.usersPage.uploads.action') }}</button>
-            <button
-              class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
-              @click.stop="pendingDelete = row"
-            >Delete</button>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-admin-accent-soft text-admin-fg border border-admin-border cursor-pointer"
+                @click.stop="allowanceFor = row"
+              >{{ t('pages.usersPage.uploads.action') }}</button>
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+                @click.stop="pendingDelete = row"
+              >Delete</button>
+            </div>
           </div>
         </template>
 
