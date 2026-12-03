@@ -14,4 +14,10 @@ minimumReleaseAge: 10080
 # ("name@1.2.3 || 1.2.4" for several). Add them only for a security fix
 # whose release is younger than 7 days, one entry for each young package
 # the fix pulls in, and remove them once those releases are 7 days old.
-minimumReleaseAgeExclude: []
+minimumReleaseAgeExclude:
+  # Advisory fixes forced by the overrides in package.json. All four are
+  # 7 days old by 2026-12-08; remove them then.
+  - ws@8.23.1
+  - cross-spawn@7.1.2
+  - glob@14.0.7
+  - minimatch@11.0.10
