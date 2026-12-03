@@ -238,7 +238,7 @@ fn picture(blue: bool) -> Vec<u8> {
     png.extend_from_slice(&[
         0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
     ]);
-    sakka_media::convert::sanitize_image(&png, "photo.png")
+    baitai_media::sanitize_image(&png, "photo.png")
         .unwrap()
         .unwrap()
 }

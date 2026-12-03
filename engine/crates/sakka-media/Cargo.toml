@@ -16,38 +16,21 @@ path = "src/lib.rs"
 sakka-content = { path = "../sakka-content" }
 
 sha2          = { workspace = true }
-image         = { workspace = true, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }
-webp          = "0.3"
-zune-jpegxl   = "0.5"
-zune-core     = "0.5"
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 schemars    = { workspace = true }
 anyhow      = { workspace = true }
-rand        = { workspace = true }
-wait-timeout = "0.2"
 async-trait = "0.1"
 tokio       = { workspace = true, features = ["fs", "rt", "sync"] }
 tempfile    = { workspace = true }
 
 rust-s3 = { version = "0.37", optional = true, default-features = false, features = ["tokio-rustls-tls"] }
 
-# Per-subprocess confinement for the render/transcode tools (Linux only).
-# landlock matches the version the `sakka` binary already links; libc provides
-# setrlimit(2) and the non-destructive landlock-availability probe syscall.
-# Always present on Linux (not feature-gated) — confinement is a security floor.
-[target.'cfg(target_os = "linux")'.dependencies]
-landlock = { workspace = true }
-libc     = "0.2"
-
 [dev-dependencies]
+rand     = { workspace = true }
 tokio    = { workspace = true, features = ["rt", "macros", "sync"] }
 proptest = { workspace = true }
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
-
-[[bench]]
-name = "image_sanitize"
-harness = false
 
 [[bench]]
 name = "local_upload"

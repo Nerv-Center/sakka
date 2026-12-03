@@ -226,11 +226,11 @@ pub async fn upload(
         // WebP runs locally in admitted blocking work. AVIF/JXL go to the
         // standalone baitai worker via the job queue — the main process
         // never spends CPU on them. No worker connected → those jobs simply wait.
-        if media::convert::is_image_convertible(&scoped_name) {
+        if baitai_media::is_image_convertible(&scoped_name) {
             let full_config = load_convert_config(&state.pool).await;
 
             if full_config.webp_enabled {
-                followup.webp = Some(media::convert::ConvertConfig {
+                followup.webp = Some(baitai_media::ConvertConfig {
                     avif_enabled: false,
                     jxl_enabled: false,
                     ..full_config.clone()
@@ -255,7 +255,7 @@ pub async fn upload(
         }
 
         // Generate video thumbnail in the background (same semaphore).
-        if media::convert::is_video_convertible(&scoped_name) {
+        if baitai_media::is_video_convertible(&scoped_name) {
             let config = load_convert_config(&state.pool).await;
             followup.thumbnail = config.generate_video_thumbnails;
             followup.probe = true;

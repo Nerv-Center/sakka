@@ -11,9 +11,6 @@ members = [
     "engine/crates/sakka-post-file",
     "engine/crates/sakka-git",
     "engine/crates/sakka-media",
-    "engine/crates/baitai-types",
-    "engine/crates/baitai",
-    "engine/crates/baitai-hub",
     "engine/crates/sakka-analytics",
 ]
 exclude = ["spikes/dioxus-editor", "engine/fuzz", "engine/vendor/lightningcss"]
@@ -30,6 +27,9 @@ license = "AGPL-3.0-or-later"
 kiban = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
 mamori = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d" }
 banpei = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
+baitai-types = { git = "https://codeberg.org/0xdev/baitai", rev = "887ddfbec99fc459a1cdd03e8de1d228dc2d2960" }
+baitai-media = { git = "https://codeberg.org/0xdev/baitai", rev = "887ddfbec99fc459a1cdd03e8de1d228dc2d2960" }
+baitai-hub = { git = "https://codeberg.org/0xdev/baitai", rev = "887ddfbec99fc459a1cdd03e8de1d228dc2d2960" }
 # Serde + schema
 serde        = { version = "1", features = ["derive"] }
 serde_json   = { version = "1", features = ["raw_value"] }
@@ -37,7 +37,7 @@ schemars     = "1"
 # Async runtime + streams
 tokio        = "1"
 tokio-stream = { version = "0.1", features = ["sync"] }
-# HTTP stack (engine + baitai-hub)
+# HTTP stack
 axum           = "0.8"
 tower          = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
@@ -62,7 +62,7 @@ mime_guess = "2"
 clap       = { version = "4", features = ["derive"] }
 image      = { version = "0.25", default-features = false }
 regex      = "1"
-# Linux-only sandbox primitive (engine + sakka-media)
+# Linux-only sandbox primitive (engine)
 landlock = "0.4"
 # Shared dev-dependencies
 tempfile = "3"

@@ -17,7 +17,7 @@ mamori = { workspace = true }
 sakka-auth    = { path = "../sakka-auth" }
 sakka-content = { path = "../sakka-content" }
 sakka-git     = { path = "../sakka-git" }
-baitai-types  = { path = "../baitai-types" }
+baitai-types  = { workspace = true }
 
 schemars = { workspace = true }
 sqlx    = { workspace = true }

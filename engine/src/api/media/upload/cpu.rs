@@ -44,7 +44,7 @@ pub(super) async fn prepare(
                 Err(error) => return Err(svg_refusal(&filename, data.len(), error)),
             }
         }
-        let data = match sakka_media::convert::sanitize_image(&data, &filename) {
+        let data = match baitai_media::sanitize_image(&data, &filename) {
             Ok(Some(clean)) => {
                 tracing::debug!(
                     "sanitized image: {} ({} → {} bytes)",

@@ -1,4 +1,3 @@
-pub mod convert;
 pub mod local;
 pub mod local_identity;
 #[cfg(feature = "s3")]

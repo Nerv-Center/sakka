@@ -23,11 +23,11 @@ pub(super) async fn copy_variants(
     filename: &str,
 ) -> anyhow::Result<()> {
     let mut paths = Vec::new();
-    if sakka_media::convert::is_image_convertible(filename) {
+    if baitai_media::is_image_convertible(filename) {
         let variants = sakka_media::variants::image_variant_paths(filename);
         paths.extend(variants.all().into_iter().map(str::to_owned));
     }
-    if sakka_media::convert::is_video_convertible(filename) {
+    if baitai_media::is_video_convertible(filename) {
         paths.push(sakka_media::variants::thumbnail_path(filename));
     }
     for path in paths {
