@@ -1,7 +1,8 @@
 use crate::test_support::{cleanup, pool};
 
 /// Publication times that have passed, in forms the content parser accepts,
-/// and text it cannot read, which publishes the post at once.
+/// and text it refuses, which publishes the post at once. Each refused text
+/// would name a future time if read loosely.
 const DUE: &[(&str, &str)] = &[
     ("utc", "2000-01-01T00:00:00Z"),
     ("east", "2000-01-01T00:00:00+09:00"),
@@ -13,6 +14,24 @@ const DUE: &[(&str, &str)] = &[
     ("date-only", "9999-12-31"),
     ("no-offset", "9999-12-31T23:59:59"),
     ("not-a-time", "not a time"),
+    ("leap-day", "2000-02-29T00:00:00Z"),
+    ("year-zero", "0000-01-01T00:00:00Z"),
+    ("second-60", "2000-01-01T00:00:60Z"),
+    ("space-before-offset", "2099-01-01T00:00:00 +05:00"),
+    ("dot-without-digits", "2099-01-01T00:00:00.Z"),
+    ("text-before-offset", "2099-01-01T00:00:00junkZ"),
+    ("trailing-space", "2099-01-01T00:00:00Z "),
+    ("offset-without-colon", "2099-01-01T00:00:00+0500"),
+    ("february-30", "2099-02-30T00:00:00Z"),
+    ("february-29-in-2100", "2100-02-29T00:00:00Z"),
+    ("month-13", "2099-13-01T00:00:00Z"),
+    ("month-0", "2099-00-10T00:00:00Z"),
+    ("day-0", "2099-01-00T00:00:00Z"),
+    ("hour-24", "2099-01-01T24:00:00Z"),
+    ("minute-60", "2099-01-01T00:60:00Z"),
+    ("second-61", "2099-01-01T00:00:61Z"),
+    ("offset-24-hours", "2099-01-01T00:00:00+24:00"),
+    ("offset-minute-60", "2099-01-01T00:00:00+05:60"),
 ];
 
 /// Publication times still ahead.
@@ -24,6 +43,8 @@ const NOT_DUE: &[(&str, &str)] = &[
         "future-fraction",
         "9999-12-31T23:59:59.999999999\u{2212}00:30",
     ),
+    ("future-leap-day", "2096-02-29T00:00:00Z"),
+    ("future-second-60", "9999-12-31T23:59:60Z"),
 ];
 
 /// `seconds` from now as local time text with `offset` appended.
@@ -185,5 +206,59 @@ async fn the_management_list_shows_others_posts_by_their_publication_time() {
             .collect();
     listed.sort_unstable();
     assert_eq!(listed, due);
+    cleanup(pool).await;
+}
+
+/// 2030-01-01T00:00:00.5Z, as [`super::due_at`] takes the current time.
+#[cfg(feature = "sqlite")]
+const HALF_PAST: &str = "CAST(strftime('%s', '2030-01-01 00:00:00.500') AS INTEGER)";
+#[cfg(feature = "postgres")]
+const HALF_PAST: &str = "timestamp '2030-01-01 00:00:00.5'";
+/// [`HALF_PAST`] as the parser's Unix seconds and nanoseconds.
+const HALF_PAST_PARTS: (i64, u32) = (1_893_456_000, 500_000_000);
+
+/// Whether `publish_at` is due at [`HALF_PAST`] by the SQL rule.
+async fn sql_due_at_half_past(pool: &crate::Pool, publish_at: &str) -> bool {
+    let sql = format!("SELECT {}", super::due_at("CAST($1 AS TEXT)", HALF_PAST));
+    sqlx::query_scalar(crate::sq(&sql))
+        .bind(publish_at)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A time later in the current second is not due yet. The SQL compares whole
+/// seconds and rounds a fraction up, so it never counts a post due before the
+/// parser does; within the second it can count one due later.
+#[tokio::test]
+async fn a_fraction_of_a_second_never_makes_a_post_due_early() {
+    let pool = pool().await;
+    for (publish_at, due) in [
+        ("2030-01-01T00:00:00.900Z", false),
+        ("2030-01-01T05:30:00.900+05:30", false),
+        ("2030-01-01T00:00:01Z", false),
+        ("2030-01-01T00:00:00.000Z", true),
+        ("2030-01-01T00:00:00Z", true),
+        ("2029-12-31T23:59:59.999Z", true),
+        ("2029-12-31T23:59:60.9Z", true),
+    ] {
+        let parser_due = !sakka_content::dates::parse_rfc3339(publish_at)
+            .unwrap()
+            .unix_parts()
+            .gt(&HALF_PAST_PARTS);
+        assert_eq!(parser_due, due, "{publish_at}");
+        assert_eq!(
+            sql_due_at_half_past(&pool, publish_at).await,
+            due,
+            "{publish_at}"
+        );
+    }
+    // Due by the parser at .5; the SQL holds them until the next second.
+    for publish_at in ["2030-01-01T00:00:00.400Z", "2030-01-01T00:00:00.000000001Z"] {
+        assert!(
+            !sql_due_at_half_past(&pool, publish_at).await,
+            "{publish_at}"
+        );
+    }
     cleanup(pool).await;
 }

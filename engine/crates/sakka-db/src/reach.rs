@@ -18,53 +18,104 @@ const WRITE_ROLE: &str = "'author','editor','space-admin','admin'";
 
 /// A publication time that is absent, already past, or not a time.
 ///
-/// This is the content parser's rule: only an RFC 3339 time with a `Z` or
-/// `+HH:MM`/`-HH:MM` offset, any offset under 24 hours, holds a post back, and
-/// text the parser cannot read publishes the post at once. The instant is
-/// computed from the digits rather than by the database's own time parser:
+/// This is the content parser's rule (`sakka_content::dates::parse_rfc3339`):
+/// only an RFC 3339 time with a `Z` or `+HH:MM`/`-HH:MM` offset under 24 hours
+/// holds a post back, and text the parser refuses publishes the post at once.
+/// The SQL accepts exactly the texts the parser accepts and computes the
+/// instant from the digits rather than with the database's own time parser:
 /// SQLite reads no offset past 14:59, and a PostgreSQL cast fails the whole
 /// query on an offset past 15:59 or on text that is not a time.
 ///
-/// The SQL matches every form the parser accepts and some it refuses. It must
-/// never be stricter: a scheduled time it failed to match would count as due
-/// before its time. A form the parser refuses but the SQL matches, such as an
-/// offset of 24:00 or a 30 February, is compared as a time, so such a post may
-/// stay hidden although the parser publishes it.
-#[cfg(feature = "sqlite")]
+/// The instant is compared in whole seconds, a fraction other than zero
+/// rounding it up, so the SQL never counts a post due before the parser does.
+/// A post can count as due up to a second after the parser publishes it.
+/// Second 60 counts as the next minute's first second, its fraction ignored,
+/// as the parser compares it.
 pub(crate) fn due(at: &str) -> String {
-    let offset_minutes = format!(
-        "CASE WHEN substr({at}, -1) IN ('Z','z') THEN 0 \
-         WHEN substr({at}, -6, 1) IN ('+','-','\u{2212}') \
-         AND substr({at}, -5) GLOB '[0-9][0-9]:[0-9][0-9]' \
-         THEN (CASE substr({at}, -6, 1) WHEN '+' THEN 1 ELSE -1 END) \
-         * (CAST(substr({at}, -5, 2) AS INTEGER) * 60 + CAST(substr({at}, -2) AS INTEGER)) END"
-    );
-    format!(
-        "({at} IS NULL OR NOT COALESCE(({at} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][Tt ][0-9][0-9]:[0-9][0-9]:[0-9][0-9]*') \
-         AND (julianday(substr({at}, 1, 10) || ' ' || substr({at}, 12, 5)) \
-         + CAST(substr({at}, 18, 2) AS INTEGER) / 86400.0 - ({offset_minutes}) / 1440.0 \
-         > julianday('now')), FALSE))"
-    )
+    due_at(at, NOW)
 }
+
+/// The current time, as [`due_at`] compares it: Unix seconds, rounded down.
+#[cfg(feature = "sqlite")]
+const NOW: &str = "CAST(strftime('%s', 'now') AS INTEGER)";
+/// The current time, as [`due_at`] compares it.
 #[cfg(feature = "postgres")]
-pub(crate) fn due(at: &str) -> String {
+const NOW: &str = "(NOW() AT TIME ZONE 'UTC')";
+
+/// [`due`] at the time `now`, an SQL expression of the same type as [`NOW`].
+#[cfg(feature = "sqlite")]
+fn due_at(at: &str, now: &str) -> String {
+    let number = |from: u8, len: u8| format!("CAST(substr({at}, {from}, {len}) AS INTEGER)");
+    let (year, month, day) = (number(1, 4), number(6, 2), number(9, 2));
+    let (hour, minute, second) = (number(12, 2), number(15, 2), number(18, 2));
+    // The offset's length: 1 for `Z`, 6 for a sign and `HH:MM`, 0 for none.
+    let offset_len = format!(
+        "(CASE WHEN substr({at}, -1) IN ('Z','z') THEN 1 \
+         WHEN substr({at}, -6, 1) IN ('+','-','\u{2212}') THEN 6 ELSE 0 END)"
+    );
+    // Between the seconds and the offset: nothing, or `.` and digits.
+    let fraction = format!("substr({at}, 20, length({at}) - 19 - {offset_len})");
+    let accepted = format!(
+        "({at} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][Tt ][0-9][0-9]:[0-9][0-9]:[0-9][0-9]*' \
+         AND {offset_len} > 0 AND length({at}) >= 19 + {offset_len} \
+         AND ({offset_len} = 1 OR (substr({at}, -5) GLOB '[0-9][0-9]:[0-5][0-9]' \
+         AND CAST(substr({at}, -5, 2) AS INTEGER) <= 23)) \
+         AND ({fraction} = '' OR ({fraction} GLOB '.[0-9]*' AND substr({fraction}, 2) NOT GLOB '*[^0-9]*')) \
+         AND {month} BETWEEN 1 AND 12 AND {day} BETWEEN 1 AND {days} \
+         AND {hour} <= 23 AND {minute} <= 59 AND {second} <= 60)",
+        days = days_in_month(&year, &month),
+    );
+    let offset_seconds = format!(
+        "(CASE WHEN {offset_len} = 6 THEN (CASE substr({at}, -6, 1) WHEN '+' THEN 1 ELSE -1 END) \
+         * (CAST(substr({at}, -5, 2) AS INTEGER) * 3600 + CAST(substr({at}, -2) AS INTEGER) * 60) \
+         ELSE 0 END)"
+    );
+    let instant = format!(
+        "(CAST(strftime('%s', substr({at}, 1, 10)) AS INTEGER) \
+         + {hour} * 3600 + {minute} * 60 + {second} \
+         + (CASE WHEN {second} < 60 AND {fraction} GLOB '*[1-9]*' THEN 1 ELSE 0 END) \
+         - {offset_seconds})"
+    );
+    format!("({at} IS NULL OR CASE WHEN {accepted} THEN {instant} <= {now} ELSE TRUE END)")
+}
+
+/// [`due`] at the time `now`, an SQL expression of the same type as [`NOW`].
+#[cfg(feature = "postgres")]
+fn due_at(at: &str, now: &str) -> String {
+    let number = |from: u8, len: u8| format!("substr({at}, {from}, {len})::int");
+    let (year, month, day) = (number(1, 4), number(6, 2), number(9, 2));
+    let (hour, minute, second) = (number(12, 2), number(15, 2), number(18, 2));
+    // The pattern leaves only the day of the month to check. Every cast sits
+    // in a branch the pattern guards, so no stored text fails the query.
+    let accepted = format!(
+        "(CASE WHEN {at} ~ '{RFC3339}' THEN {day} BETWEEN 1 AND {days} ELSE FALSE END)",
+        days = days_in_month(&year, &month),
+    );
     // `timestamp + interval` never fails, whatever the digits are; a UTC
     // `timestamp` keeps day arithmetic out of the session time zone.
-    format!(
-        "({at} IS NULL OR NOT COALESCE(CASE WHEN {at} ~ '{RFC3339}' THEN \
-         timestamp '2000-01-01' + make_interval(years => substr({at}, 1, 4)::int - 2000, \
-         months => substr({at}, 6, 2)::int - 1, days => substr({at}, 9, 2)::int - 1, \
-         hours => substr({at}, 12, 2)::int, mins => substr({at}, 15, 2)::int, \
-         secs => substr({at}, 18, 2)::int) \
+    let instant = format!(
+        "(timestamp '2000-01-01' + make_interval(years => {year} - 2000, months => {month} - 1, \
+         days => {day} - 1, hours => {hour}, mins => {minute}, \
+         secs => {second} + CASE WHEN {second} < 60 AND {at} ~ '^.{{19}}\\.[0-9]*[1-9]' \
+         THEN 1 ELSE 0 END) \
          - CASE WHEN right({at}, 1) IN ('Z','z') THEN interval '0' \
          ELSE (CASE left(right({at}, 6), 1) WHEN '+' THEN 1 ELSE -1 END) \
-         * make_interval(hours => left(right({at}, 5), 2)::int, mins => right({at}, 2)::int) END \
-         > NOW() AT TIME ZONE 'UTC' END, FALSE))"
+         * make_interval(hours => left(right({at}, 5), 2)::int, mins => right({at}, 2)::int) END)"
+    );
+    format!("({at} IS NULL OR CASE WHEN {accepted} THEN {instant} <= {now} ELSE TRUE END)")
+}
+/// The text forms the content parser accepts, but for the day of the month.
+#[cfg(feature = "postgres")]
+const RFC3339: &str = "^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}[Tt ]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[-+\u{2212}]([01][0-9]|2[0-3]):[0-5][0-9])$";
+
+/// The number of days in month `month` of year `year`, both SQL integers, in
+/// the proleptic Gregorian calendar the parser uses.
+fn days_in_month(year: &str, month: &str) -> String {
+    format!(
+        "(CASE WHEN {month} = 2 THEN (CASE WHEN ({year} % 4 = 0 AND {year} % 100 <> 0) \
+         OR {year} % 400 = 0 THEN 29 ELSE 28 END) WHEN {month} IN (4, 6, 9, 11) THEN 30 ELSE 31 END)"
     )
 }
-/// The text form [`due`] computes an instant from on PostgreSQL.
-#[cfg(feature = "postgres")]
-const RFC3339: &str = "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[-+\u{2212}][0-9]{2}:[0-9]{2})$";
 
 fn role_in(uid: &str, space: &str, roles: &str) -> String {
     format!(
