@@ -205,7 +205,7 @@ fn builder(
         .header(name, value)
 }
 
-fn build_request(
+pub(super) fn build_request(
     fixture: &Fixture,
     world: &World,
     credential: Credential,
@@ -298,7 +298,7 @@ async fn capture(fixture: &Fixture, preparation: Preparation, worlds: &mut World
 
 /// Where a run of a fixture gets its world.
 #[derive(Clone, Copy)]
-enum RunWorld {
+pub(super) enum RunWorld {
     /// Restored from a captured world.
     Restored(WorldId),
     /// Built from scratch under a preparation, for a fixture with
@@ -307,7 +307,7 @@ enum RunWorld {
 }
 
 /// A world for one run of `fixture`.
-async fn run_world(fixture: &Fixture, worlds: &Worlds, run: RunWorld) -> World {
+pub(super) async fn run_world(fixture: &Fixture, worlds: &Worlds, run: RunWorld) -> World {
     match run {
         RunWorld::Restored(id) => {
             let mut world = worlds.restore(id).await;
@@ -333,14 +333,14 @@ fn add_router_layer(fixture: &Fixture, world: &mut World) {
 
 /// The captured worlds of one fixture, one per preparation, each built when
 /// a run first needs it. A fixture with `fresh_worlds` captures none.
-struct PreparedWorlds<'a> {
+pub(super) struct PreparedWorlds<'a> {
     fixture: &'a Fixture,
-    worlds: Worlds,
+    pub(super) worlds: Worlds,
     captured: Vec<(Preparation, WorldId)>,
 }
 
 impl<'a> PreparedWorlds<'a> {
-    fn new(fixture: &'a Fixture) -> Self {
+    pub(super) fn new(fixture: &'a Fixture) -> Self {
         Self {
             fixture,
             worlds: Worlds::new(),
@@ -348,7 +348,7 @@ impl<'a> PreparedWorlds<'a> {
         }
     }
 
-    async fn get(&mut self, preparation: Preparation) -> RunWorld {
+    pub(super) async fn get(&mut self, preparation: Preparation) -> RunWorld {
         if self.fixture.fresh_worlds {
             return RunWorld::Fresh(preparation);
         }
