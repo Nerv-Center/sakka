@@ -192,10 +192,10 @@ class DevKindTests(unittest.TestCase):
     def test_external_pasta_route_waits_for_the_backend_forward_before_vite(self):
         args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {})
         image = args.index(_web.NODE_IMAGE)
-        self.assertEqual(['sh', '-c', _web.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'], args[image + 1:image + 8])
+        self.assertEqual(['sh', '-c', _web_dev.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'], args[image + 1:image + 8])
         self.assertEqual(VITE, args[-len(VITE):])
         rootless = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}, own_pasta=True)
-        self.assertNotIn(_web.BACKEND_FORWARD_SCRIPT, rootless)
+        self.assertNotIn(_web_dev.BACKEND_FORWARD_SCRIPT, rootless)
 
 
 class StartDevTests(DevTestCase):
@@ -408,14 +408,14 @@ class ProcessGroupTests(unittest.TestCase):
     def test_container_removal_runs_in_its_own_process_group_on_windows(self):
         removed = subprocess.CompletedProcess([], 0, f'{NAME}\n', '')
         kwargs = self.run_with('win32', lambda: _web_dev.remove(PREFIX, NAME), removed)
-        self.assertEqual(_web.NEW_PROCESS_GROUP, kwargs['creationflags'])
-        self.assertEqual(0x200, _web.NEW_PROCESS_GROUP)
+        self.assertEqual(_web_dev.NEW_PROCESS_GROUP, kwargs['creationflags'])
+        self.assertEqual(0x200, _web_dev.NEW_PROCESS_GROUP)
         self.assertNotIn('creationflags', self.run_with('linux', lambda: _web_dev.remove(PREFIX, NAME), removed))
 
     def test_backend_stop_runs_in_its_own_process_group_on_windows(self):
         stopped = subprocess.CompletedProcess([], 0, '', '')
         kwargs = self.run_with('win32', _processes.kill_sakka, stopped)
-        self.assertEqual(_web.NEW_PROCESS_GROUP, kwargs['creationflags'])
+        self.assertEqual(_web_dev.NEW_PROCESS_GROUP, kwargs['creationflags'])
         self.assertNotIn('creationflags', self.run_with('linux', _processes.kill_sakka, stopped))
 
 
@@ -670,8 +670,8 @@ class BackendForwardScriptTests(unittest.TestCase):
         self.dir = Path(tmp.name)
         (self.dir / 'tcp').write_text('  sl  local_address rem_address   st\n', encoding='utf-8')
         (self.dir / 'tcp6').write_text('  sl  local_address rem_address   st\n', encoding='utf-8')
-        self.assertIn('/proc/net/tcp /proc/net/tcp6', _web.BACKEND_FORWARD_SCRIPT)
-        self.script = _web.BACKEND_FORWARD_SCRIPT.replace('/proc/net/tcp /proc/net/tcp6',
+        self.assertIn('/proc/net/tcp /proc/net/tcp6', _web_dev.BACKEND_FORWARD_SCRIPT)
+        self.script = _web_dev.BACKEND_FORWARD_SCRIPT.replace('/proc/net/tcp /proc/net/tcp6',
                                                           f'{self.dir}/tcp {self.dir}/tcp6')
 
     def run_script(self, tenths: str) -> subprocess.CompletedProcess:

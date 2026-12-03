@@ -34,8 +34,33 @@ from typing import Mapping
 import uuid
 
 import _web
-from _web import CHECKOUT_LABEL, DECODE, DEV_PORT, KINDS, PASTA_OPTIONS, REPO_ROOT, START_LABEL
+from _web import DECODE, DEV_PORT, KINDS, REPO_ROOT
 
+# The backend's port, which the dev server's proxy reaches on its own loopback.
+BACKEND_PORT = 4444
+# pasta options both dev server routes share: forward loopback only (no
+# network device), no UDP, and the container's loopback BACKEND_PORT to the
+# host's.
+PASTA_OPTIONS = ('--splice-only', '-u', 'none', '-T', str(BACKEND_PORT), '-U', 'none')
+# Labels a container serving a port with its checkout's path, so a second
+# checkout can name the one holding the port.
+CHECKOUT_LABEL = 'sakka.checkout'
+# Labels a container with a value unique to one start, so a script left over
+# from an earlier start never finds a later container of the same name.
+START_LABEL = 'sakka.start'
+# Takes a limit in tenths of a second ($1) and the command. Runs the command
+# once pasta listens on BACKEND_PORT in the container's own network namespace
+# (pasta attaches after the container starts), so Vite never prints its
+# address before the port is forwarded. /proc/net/tcp lists the port in hex;
+# 0A is LISTEN.
+BACKEND_FORWARD_SCRIPT = ("limit=$1; shift; i=0; "
+                          f"until grep -Eqs ':{BACKEND_PORT:04X} [0-9A-F]+:0000 0A' /proc/net/tcp /proc/net/tcp6; do "
+                          '[ "$i" -lt "$limit" ] || { '
+                          f'echo "pasta did not forward port {BACKEND_PORT} within $((limit / 10)) s." >&2; '
+                          'exit 1; }; i=$((i+1)); sleep 0.1; done; exec "$@"')
+BACKEND_FORWARD_TENTHS = 300
+# subprocess.CREATE_NEW_PROCESS_GROUP, which exists only on Windows.
+NEW_PROCESS_GROUP = 0x00000200
 VITE_COMMAND = ['pnpm', 'exec', 'vite', '--host', '127.0.0.1', '--port', str(DEV_PORT), '--strictPort']
 # localhost, not 127.0.0.1: browsers refuse passkeys on an IP address. The
 # browser falls back to 127.0.0.1, where pasta listens.
@@ -78,6 +103,15 @@ class DevServerError(RuntimeError):
     """The dev server could not start or stop; the message is the line to show."""
 
 
+def own_process_group() -> dict[str, int]:
+    """subprocess keyword arguments that keep a child out of reach of a console Ctrl+C on Windows.
+
+    Windows sends a console Ctrl+C to every process on the console; a child
+    in a new process group does not get it and still writes to the console.
+    """
+    return {'creationflags': NEW_PROCESS_GROUP} if sys.platform == 'win32' else {}
+
+
 def container_name(checkout: str) -> str:
     return f'sakka-web-dev-{_web.checkout_hash(checkout)}'
 
@@ -103,7 +137,7 @@ def remove(prefix: list[str], name: str) -> bool:
     """Remove the container `name` at once; True when there was one."""
     # Runs when stopping, also after a Ctrl+C; a further one must not end it.
     result = subprocess.run([*prefix, 'podman', 'rm', '-f', '-t', '0', name], capture_output=True, **DECODE,
-                            **_web.own_process_group())
+                            **own_process_group())
     if result.returncode != 0:
         raise DevServerError(f'Could not remove {name}: {_web.failure_line(result.stderr)}')
     return name in result.stdout.split()
