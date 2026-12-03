@@ -16,15 +16,55 @@ const ANY_ROLE: &str = "'reader','author','editor','space-admin','admin'";
 /// Per-space roles that may write, the legacy `admin` value included.
 const WRITE_ROLE: &str = "'author','editor','space-admin','admin'";
 
-/// A publication time that is absent or already past.
+/// A publication time that is absent, already past, or not a time.
+///
+/// This is the content parser's rule: only an RFC 3339 time with a `Z` or
+/// `+HH:MM`/`-HH:MM` offset, any offset under 24 hours, holds a post back, and
+/// text the parser cannot read publishes the post at once. The instant is
+/// computed from the digits rather than by the database's own time parser:
+/// SQLite reads no offset past 14:59, and a PostgreSQL cast fails the whole
+/// query on an offset past 15:59 or on text that is not a time.
+///
+/// The SQL matches every form the parser accepts and some it refuses. It must
+/// never be stricter: a scheduled time it failed to match would count as due
+/// before its time. A form the parser refuses but the SQL matches, such as an
+/// offset of 24:00 or a 30 February, is compared as a time, so such a post may
+/// stay hidden although the parser publishes it.
 #[cfg(feature = "sqlite")]
-fn due(publish_at: &str) -> String {
-    format!("({publish_at} IS NULL OR julianday({publish_at}) <= julianday('now'))")
+fn due(at: &str) -> String {
+    let offset_minutes = format!(
+        "CASE WHEN substr({at}, -1) IN ('Z','z') THEN 0 \
+         WHEN substr({at}, -6, 1) IN ('+','-','\u{2212}') \
+         AND substr({at}, -5) GLOB '[0-9][0-9]:[0-9][0-9]' \
+         THEN (CASE substr({at}, -6, 1) WHEN '+' THEN 1 ELSE -1 END) \
+         * (CAST(substr({at}, -5, 2) AS INTEGER) * 60 + CAST(substr({at}, -2) AS INTEGER)) END"
+    );
+    format!(
+        "({at} IS NULL OR NOT COALESCE(({at} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][Tt ][0-9][0-9]:[0-9][0-9]:[0-9][0-9]*') \
+         AND (julianday(substr({at}, 1, 10) || ' ' || substr({at}, 12, 5)) \
+         + CAST(substr({at}, 18, 2) AS INTEGER) / 86400.0 - ({offset_minutes}) / 1440.0 \
+         > julianday('now')), FALSE))"
+    )
 }
 #[cfg(feature = "postgres")]
-fn due(publish_at: &str) -> String {
-    format!("({publish_at} IS NULL OR {publish_at}::timestamptz <= NOW())")
+fn due(at: &str) -> String {
+    // `timestamp + interval` never fails, whatever the digits are; a UTC
+    // `timestamp` keeps day arithmetic out of the session time zone.
+    format!(
+        "({at} IS NULL OR NOT COALESCE(CASE WHEN {at} ~ '{RFC3339}' THEN \
+         timestamp '2000-01-01' + make_interval(years => substr({at}, 1, 4)::int - 2000, \
+         months => substr({at}, 6, 2)::int - 1, days => substr({at}, 9, 2)::int - 1, \
+         hours => substr({at}, 12, 2)::int, mins => substr({at}, 15, 2)::int, \
+         secs => substr({at}, 18, 2)::int) \
+         - CASE WHEN right({at}, 1) IN ('Z','z') THEN interval '0' \
+         ELSE (CASE left(right({at}, 6), 1) WHEN '+' THEN 1 ELSE -1 END) \
+         * make_interval(hours => left(right({at}, 5), 2)::int, mins => right({at}, 2)::int) END \
+         > NOW() AT TIME ZONE 'UTC' END, FALSE))"
+    )
 }
+/// The text form [`due`] computes an instant from on PostgreSQL.
+#[cfg(feature = "postgres")]
+const RFC3339: &str = "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[-+\u{2212}][0-9]{2}:[0-9]{2})$";
 
 fn role_in(uid: &str, space: &str, roles: &str) -> String {
     format!(
@@ -98,3 +138,6 @@ pub fn media(uid: &str, m: &str, space: &str) -> String {
         space_ok = self::space(uid, space),
     )
 }
+
+#[cfg(test)]
+mod tests;
