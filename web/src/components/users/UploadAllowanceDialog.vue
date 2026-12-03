@@ -86,6 +86,7 @@ async function handleSave() {
   <BaseModal
     :title="t('pages.usersPage.allowanceDialog.title', { username: user.username })"
     width="440px"
+    :dismissible="!saving"
     @close="emit('close')"
   >
     <div class="px-5 py-4 text-sm">

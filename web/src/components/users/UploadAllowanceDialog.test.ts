@@ -161,6 +161,21 @@ describe('UploadAllowanceDialog', () => {
     expect(wrapper.emitted('saved')).toBeUndefined()
   })
 
+  it('stays open on Escape while a save is in flight', async () => {
+    let resolve!: (a: UploadAllowance) => void
+    update.mockReturnValue(new Promise<UploadAllowance>(r => { resolve = r }))
+    const wrapper = open()
+    await choose('No limit')
+    button('Save').click()
+    await flushPromises()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    resolve({ kind: 'none', bytes: null })
+    await flushPromises()
+    expect(wrapper.emitted('saved')).toEqual([[{ kind: 'none', bytes: null }]])
+  })
+
   it('closes on Cancel without saving', async () => {
     const wrapper = open()
     button('Cancel').click()
