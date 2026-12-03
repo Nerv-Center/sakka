@@ -138,6 +138,71 @@ async fn upload_over_allowance_returns_507_and_stores_nothing() {
 }
 
 #[tokio::test]
+async fn writer_site_cap_refusal_omits_totals() {
+    let (_tmp, state, session, _user_id) = writer_fixture("site-cap-writer").await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_SITE_CAP_BYTES,
+        "1",
+    )
+    .await
+    .unwrap();
+    let filename = "site-cap-refused.png";
+    let response = crate::api::router(state)
+        .oneshot(upload_request(&session, filename, &tiny_png()))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let body = body_text(response).await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        json["error"],
+        "Could not upload site-cap-refused.png: the site's upload limit is reached."
+    );
+    assert!(!body.contains(" of "));
+}
+
+#[tokio::test]
+async fn admin_site_cap_refusal_includes_totals() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "limits", "public").await;
+    let (admin_id, session) = crate::api::rbac_http_test::create_test_user(
+        &state.pool,
+        "site-cap-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    crate::api::rbac_http_test::grant_space_role(&state.pool, admin_id, "limits", "author").await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES,
+        "0",
+    )
+    .await
+    .unwrap();
+    sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
+        .await
+        .unwrap();
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_SITE_CAP_BYTES,
+        "1",
+    )
+    .await
+    .unwrap();
+
+    let response = crate::api::router(state)
+        .oneshot(upload_request(&session, "admin-site-cap.png", &tiny_png()))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let body = body_text(response).await;
+    assert!(body.contains("the site's upload limit is reached, "));
+    assert!(body.contains(" used. This file is "));
+}
+
+#[tokio::test]
 async fn identical_file_reuse_is_not_refused_at_the_limit() {
     let (_tmp, state, session, _user_id) = writer_fixture("upload-reuse-writer").await;
     let filename = "reused.png";

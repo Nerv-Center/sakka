@@ -7,7 +7,7 @@ use sakka_db::{
 };
 use sakka_media::MediaBackend;
 
-use crate::api::ApiError;
+use crate::api::{ApiError, auth::AuthUser};
 
 pub const DEFAULT_FREE_SPACE_FLOOR_BYTES: u64 = 2_147_483_648;
 
@@ -43,6 +43,10 @@ pub(crate) async fn load_floor(pool: &Pool) -> Result<u64> {
         DEFAULT_FREE_SPACE_FLOOR_BYTES,
     )
     .await
+}
+
+pub(crate) fn sees_site_totals(user: &AuthUser) -> bool {
+    user.id == 0 || user.role == sakka_db::users::Role::Admin.as_str()
 }
 
 pub(crate) fn format_size(bytes: u64) -> String {
@@ -82,7 +86,12 @@ pub(crate) fn display_name(filename: &str) -> &str {
     filename.rsplit('/').next().unwrap_or(filename)
 }
 
-pub(crate) fn limit_error(file: &str, refusal: &LimitRefusal) -> ApiError {
+pub(crate) fn limit_error(file: &str, refusal: &LimitRefusal, site_totals: bool) -> ApiError {
+    if matches!(refusal.kind, LimitKind::Site) && !site_totals {
+        return ApiError::insufficient_storage(format!(
+            "Could not upload {file}: the site's upload limit is reached."
+        ));
+    }
     let owner = match refusal.kind {
         LimitKind::Site => "the site's",
         LimitKind::Account => "your",

@@ -29,6 +29,7 @@ pub(super) async fn store_upload(
     ApiError,
 > {
     let user_id = user.id;
+    let site_totals = super::limits::sees_site_totals(user);
     tokio::spawn(async move {
         let backend = state.backend(&original.backend).cloned()
             .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
@@ -64,6 +65,7 @@ pub(super) async fn store_upload(
                     return Err(super::limits::limit_error(
                         super::limits::display_name(&original.filename),
                         &refusal,
+                        site_totals,
                     ));
                 }
                 uploads::AuthorizedReserve::CredentialRevoked => {

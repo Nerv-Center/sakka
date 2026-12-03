@@ -814,7 +814,7 @@ use listing::resolve_media_url;
 #[cfg(test)]
 pub use listing::{AdminMediaEntry, AdminMediaQuery, MediaUseSummary, SpaceMediaEntry};
 pub use listing::{list, list_admin, list_for_space};
-pub(crate) use upload::limits::{load_floor, load_limits, upload_limits_error};
+pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
 pub use upload::upload;
 #[allow(
     unused_imports,

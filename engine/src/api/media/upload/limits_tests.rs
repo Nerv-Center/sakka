@@ -101,7 +101,7 @@ async fn limit_errors_read_as_specified() {
         file_bytes: 125_829_120,
     };
     let file = limits::display_name("space/holiday-video.mp4");
-    let error = limits::limit_error(file, &refusal);
+    let error = limits::limit_error(file, &refusal, false);
     assert_eq!(error.status(), axum::http::StatusCode::INSUFFICIENT_STORAGE);
     assert_eq!(
         error_message(error).await,
@@ -114,10 +114,24 @@ async fn limit_errors_read_as_specified() {
             kind: LimitKind::Site,
             ..refusal
         },
+        true,
     );
     assert_eq!(
         error_message(site_error).await,
         "Could not upload holiday-video.mp4: the site's upload limit is reached, 1.9 GB of 2.0 GB used. This file is 120.0 MB."
+    );
+
+    let site_error_without_totals = limits::limit_error(
+        file,
+        &LimitRefusal {
+            kind: LimitKind::Site,
+            ..refusal
+        },
+        false,
+    );
+    assert_eq!(
+        error_message(site_error_without_totals).await,
+        "Could not upload holiday-video.mp4: the site's upload limit is reached."
     );
 }
 

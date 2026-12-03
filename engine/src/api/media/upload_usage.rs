@@ -32,7 +32,7 @@ pub async fn upload_usage(
         sakka_db::media::upload_limits::used_by_user(&state.pool, auth_user.id).await?
     };
 
-    if auth_user.id == 0 || auth_user.role == sakka_db::users::Role::Admin.as_str() {
+    if crate::api::media::sees_site_totals(&auth_user) {
         let site_used_bytes = sakka_db::media::upload_limits::site_used(&state.pool).await?;
         let limits = crate::api::media::load_limits(&state.pool)
             .await
