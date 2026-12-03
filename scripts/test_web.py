@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -18,6 +19,14 @@ NETWORK_KINDS = {'install', 'deps', 'audit'}
 # Puts a `pnpm` that package scripts can call first on PATH, then runs the command.
 PNPM_ON_PATH = ('mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
                 'export PATH="/tmp/pnpm-bin:$PATH" && exec "$@"')
+# Copies web/'s package files into the scratch web/, runs the command and
+# writes back the files it changed.
+SCRATCH_SCRIPT = ('src=$1; shift; '
+                  'for f in package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc; do '
+                  'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
+                  '"$@" || exit $?; '
+                  'for f in package.json pnpm-lock.yaml; do '
+                  'cmp -s -- "$f" "$src/$f" || cat -- "$f" > "$src/$f" || exit 1; done')
 
 
 def mounts(args: list[str]) -> list[str]:
@@ -45,7 +54,8 @@ STORE_MOUNT = ['sakka-pnpm-store:/pnpm-store']
 THEME_STATIC = 'engine/scaffold/themes/vanilla-base/static'
 EXPECTED_MOUNTS = {
     'install': BASE_MOUNTS + STORE_MOUNT,
-    'deps': BASE_MOUNTS + STORE_MOUNT + [bind('web/package.json'), bind('web/pnpm-lock.yaml')],
+    'deps': [f'{CHECKOUT}:{CHECKOUT}:ro', 'sakka-corepack:/corepack', bind('web/package.json'),
+             bind('web/pnpm-lock.yaml'), f'{CHECKOUT}:/work:ro', f'{CHECKOUT}/web/vendor:/work/web/vendor:ro'],
     'audit': BASE_MOUNTS,
     'check': BASE_MOUNTS + [bind('web/test-results')],
     'build': BASE_MOUNTS + [bind('web/dist'), bind('target/web')],
@@ -144,13 +154,29 @@ class PodmanArgsTests(unittest.TestCase):
         self.assertNotIn('shims', PNPM_ON_PATH)
         self.assertIn('corepack enable --install-directory /tmp/pnpm-bin pnpm', PNPM_ON_PATH)
 
-    def test_install_and_deps_replace_the_lockfile_marker_with_separate_arguments(self):
-        args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'a b'], 'n', {})
+    def test_install_replaces_the_lockfile_marker_with_separate_arguments(self):
+        args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install', 'a b'], 'n', {})
         image = args.index(NODE_IMAGE)
         script = ('rm -f node_modules/.sakka-lockfile && "$@" && '
                   'sha256sum pnpm-lock.yaml > node_modules/.sakka-lockfile')
-        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', 'pnpm', 'add', 'a b'],
+        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', 'pnpm', 'install', 'a b'],
                          args[image + 1:])
+
+    def test_deps_kind_runs_in_a_scratch_copy_of_web(self):
+        args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'a b'], 'n', {})
+        self.assertIn(f'{CHECKOUT}:/work:ro', mounts(args))
+        self.assertIn(f'{CHECKOUT}/web/vendor:/work/web/vendor:ro', mounts(args))
+        tmpfs = [args[i + 1] for i, arg in enumerate(args) if arg == '--tmpfs']
+        self.assertEqual(['/tmp:rw,exec,size=4g', '/work/web:rw,size=64m,notmpcopyup'], tmpfs)
+        image = args.index(NODE_IMAGE)
+        self.assertEqual(['-w', '/work/web'], args[image - 2:image])
+        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', SCRATCH_SCRIPT, 'sh', f'{CHECKOUT}/web',
+                          'pnpm', 'add', 'a b'], args[image + 1:])
+        self.assertFalse(any('node_modules' in m or 'pnpm-store' in m for m in mounts(args)))
+        self.assertFalse(any(v.startswith('npm_config_store_dir') for v in env_values(args)))
+
+    def test_only_deps_runs_in_a_scratch_copy(self):
+        self.assertEqual({'deps'}, {kind.name for kind in KINDS.values() if kind.scratch})
 
     def test_node_modules_volume_differs_between_checkouts_and_is_stable(self):
         first = volumes('/mnt/d/a')['node_modules']
@@ -610,6 +636,29 @@ class RunTests(WebRunTestCase):
         self.assertFalse(any('head -c' in a for c in fake.calls for a in c))
         self.assertFalse(any(c[len(PREFIX):len(PREFIX) + 2] == ['podman', 'image'] for c in fake.calls))
 
+    def write_package_files(self) -> None:
+        for name in ('package.json', 'pnpm-lock.yaml'):
+            if not (self.repo / 'web' / name).exists():
+                (self.repo / 'web' / name).write_text('{}\n', encoding='utf-8')
+
+    def test_deps_skips_the_volume_check_and_creates_no_node_modules(self):
+        self.write_package_files()
+        fake = FakeSubprocess(volume=False)
+        self.assertEqual(0, self.run_web(fake, kind='deps', command=['pnpm', 'add', 'x']))
+        self.assertEqual(1, len(fake.container_runs()))
+        self.assertFalse(any(c[len(PREFIX):len(PREFIX) + 2] == ['podman', 'volume'] for c in fake.calls))
+        self.assertFalse((self.repo / 'web' / 'node_modules').exists())
+
+    def test_deps_link_checks_its_files_and_the_bound_in_web_directories(self):
+        self.write_package_files()
+        fake = FakeSubprocess()
+        self.assertEqual(0, self.run_web(fake, kind='deps', command=['pnpm', 'add', 'x']))
+        checks = fake.scripts('realpath')
+        self.assertEqual(2, len(checks))
+        for check in checks:
+            self.assertEqual([CHECKOUT, f'{CHECKOUT}/web/package.json', f'{CHECKOUT}/web/pnpm-lock.yaml',
+                              f'{CHECKOUT}/web/vendor'], check[4:])
+
     def test_run_goes_through_the_wsl_prefix_and_names_the_container(self):
         fake = FakeSubprocess(marker=good_marker())
         self.run_web(fake)
@@ -678,6 +727,26 @@ class RunTests(WebRunTestCase):
         self.assertEqual([(['pnpm', 'e2e'], self.repo / 'web',
                            {'CI': 'woodpecker', 'PATH': '/usr/bin', 'SAKKA_E2E_BINARY': 'b'})], calls)
 
+
+
+class ScratchCopyTests(unittest.TestCase):
+    def test_local_dependencies_of_web_are_visible_in_the_scratch_copy(self):
+        """Every file: or link: spec resolves inside the checkout; one inside web/ lies in a bound-in directory."""
+        web = (_web.REPO_ROOT / 'web').resolve()
+        package = json.loads((web / 'package.json').read_text(encoding='utf-8'))
+        specs = {name: spec
+                 for field in ('dependencies', 'devDependencies', 'optionalDependencies')
+                 for name, spec in package.get(field, {}).items()}
+        specs.update(package.get('pnpm', {}).get('overrides', {}))
+        local = {name: spec.split(':', 1)[1] for name, spec in specs.items()
+                 if spec.startswith(('file:', 'link:'))}
+        self.assertTrue(local)
+        for name, target in local.items():
+            with self.subTest(dependency=name):
+                path = (web / target).resolve()
+                self.assertTrue(path.is_relative_to(_web.REPO_ROOT), target)
+                if path.is_relative_to(web):
+                    self.assertIn(path.relative_to(web).parts[0], _web.SCRATCH_BOUND, target)
 
 
 if __name__ == '__main__':

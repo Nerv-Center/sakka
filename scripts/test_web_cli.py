@@ -26,19 +26,48 @@ class CliTests(WebRunTestCase):
             code = _web.main(list(argv), repo=self.repo, platform=platform, environ={})
         return code, run
 
-    def test_cli_add_runs_the_deps_kind(self):
-        code, run = self.main('add', 'left-pad')
+    INSTALL = ['pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true']
+
+    def assert_deps_then_install(self, argv: tuple[str, ...], deps: list[str]) -> None:
+        code, run = self.main(*argv)
         self.assertEqual(0, code)
-        self.assertEqual([mock.call('deps', ['pnpm', 'add', 'left-pad'], repo=self.repo, platform='win32',
-                                    environ={})], run.call_args_list)
+        self.assertEqual([mock.call('deps', deps, repo=self.repo, platform='win32', environ={}),
+                          mock.call('install', self.INSTALL, repo=self.repo, platform='win32', environ={})],
+                         run.call_args_list)
+
+    def test_cli_add_changes_the_lockfile_then_installs(self):
+        self.assert_deps_then_install(('add', 'left-pad'), ['pnpm', 'add', '--lockfile-only', 'left-pad'])
 
     def test_cli_add_passes_flags_through(self):
-        _, run = self.main('add', '-D', 'vitest')
-        self.assertEqual(('deps', ['pnpm', 'add', '-D', 'vitest']), run.call_args.args)
+        self.assert_deps_then_install(('add', '-D', 'vitest'), ['pnpm', 'add', '--lockfile-only', '-D', 'vitest'])
 
-    def test_cli_remove_runs_the_deps_kind(self):
-        _, run = self.main('remove', '-D', 'vitest')
-        self.assertEqual(('deps', ['pnpm', 'remove', '-D', 'vitest']), run.call_args.args)
+    def test_cli_remove_changes_the_lockfile_then_installs(self):
+        self.assert_deps_then_install(('remove', '-D', 'vitest'),
+                                      ['pnpm', 'remove', '--lockfile-only', '-D', 'vitest'])
+
+    def test_cli_update_changes_the_lockfile_then_installs(self):
+        self.assert_deps_then_install(('update', 'vitest'), ['pnpm', 'update', '--lockfile-only', 'vitest'])
+
+    def test_cli_lock_updates_the_lockfile_then_installs(self):
+        self.assert_deps_then_install(('lock',), ['pnpm', 'install', '--lockfile-only'])
+
+    def test_cli_lock_takes_no_arguments(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.main('lock', 'vitest')
+        self.assertEqual(2, raised.exception.code)
+
+    def test_a_failed_dependency_change_returns_its_code_and_installs_nothing(self):
+        for argv in (('add', 'x'), ('remove', 'x'), ('update', 'x'), ('lock',)):
+            with self.subTest(argv=argv):
+                code, run = self.main(*argv, run_code=4)
+                self.assertEqual(4, code)
+                self.assertEqual(['deps'], [call.args[0] for call in run.call_args_list])
+
+    def test_a_failed_install_after_a_dependency_change_returns_its_code(self):
+        with mock.patch.object(_web, 'run', side_effect=[0, 5]) as run:
+            code = _web.main(['add', 'x'], repo=self.repo, platform='win32', environ={})
+        self.assertEqual(5, code)
+        self.assertEqual(['deps', 'install'], [call.args[0] for call in run.call_args_list])
 
     def test_cli_pnpm_runs_the_check_kind(self):
         _, run = self.main('pnpm', 'exec', 'vitest', '--version')

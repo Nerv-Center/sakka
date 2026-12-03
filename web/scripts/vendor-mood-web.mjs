@@ -9,7 +9,7 @@
 // the tag v<version>, so the vendored tarball is exactly that release. It then
 // packs the checkout (`just pack`), copies dist/pack/mood-web-<version>.tgz to
 // web/vendor, removes older mood-web-*.tgz files there and rewrites the
-// "mood-web" dependency. Run `pnpm install` afterwards to refresh the lockfile.
+// "mood-web" dependency. Run `just web lock` afterwards to refresh the lockfile.
 
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -52,4 +52,4 @@ pkg.dependencies = Object.fromEntries(
   Object.entries({ ...pkg.dependencies, 'mood-web': `file:vendor/${name}` }).sort(([a], [b]) => (a < b ? -1 : 1)),
 )
 writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n')
-console.log(`Vendored mood-web ${version} into vendor/${name}. Run pnpm install to update the lockfile.`)
+console.log(`Vendored mood-web ${version} into vendor/${name}. Run just web lock to update the lockfile.`)

@@ -99,5 +99,55 @@ class ShellScriptTests(unittest.TestCase):
                          self.run_script(_web.LEFT_LINKS_SCRIPT, self.sh_path('repo/web/out.js')))
 
 
+class ScratchScriptTests(unittest.TestCase):
+    """Run the deps kind's scratch script with the real sh: copy in, run, write back changed files."""
+
+    def setUp(self):
+        self.sh = shutil.which('sh')
+        if self.sh is None:
+            self.skipTest('sh is not available')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.web = base / 'web'
+        self.scratch = base / 'scratch'
+        self.web.mkdir()
+        self.scratch.mkdir()
+        (self.web / 'package.json').write_text('{"name": "web"}\n', encoding='utf-8')
+        (self.web / 'pnpm-lock.yaml').write_text("lockfileVersion: '9.0'\n", encoding='utf-8')
+        (self.web / 'pnpm-workspace.yaml').write_text('minimumReleaseAge: 10080\n', encoding='utf-8')
+        # An old timestamp, so a rewrite of an unchanged file shows.
+        for name in ('package.json', 'pnpm-lock.yaml'):
+            os.utime(self.web / name, (1_000_000_000, 1_000_000_000))
+        # The path sh sees for web/ (differs from the Python path under Git Bash).
+        self.sh_web = subprocess.run([self.sh, '-c', 'cd "$1" && pwd -P', 'sh', str(self.web)],
+                                     capture_output=True, text=True, check=True).stdout.strip()
+
+    def run_script(self, command: str) -> int:
+        return subprocess.run([self.sh, '-c', _web.SCRATCH_SCRIPT, 'sh', self.sh_web, 'sh', '-c', command],
+                              cwd=self.scratch, capture_output=True).returncode
+
+    def test_a_changed_package_json_is_written_back_and_an_unchanged_lockfile_is_left_alone(self):
+        lock = self.web / 'pnpm-lock.yaml'
+        before = (lock.read_bytes(), lock.stat().st_mtime)
+        self.assertEqual(0, self.run_script('printf \'{"name": "web", "x": 1}\\n\' > package.json'))
+        self.assertEqual('{"name": "web", "x": 1}\n', (self.web / 'package.json').read_text(encoding='utf-8'))
+        self.assertEqual(before, (lock.read_bytes(), lock.stat().st_mtime))
+
+    def test_a_failed_command_writes_nothing_back_and_keeps_its_exit_code(self):
+        self.assertEqual(3, self.run_script('echo changed > package.json; echo changed > pnpm-lock.yaml; exit 3'))
+        self.assertEqual('{"name": "web"}\n', (self.web / 'package.json').read_text(encoding='utf-8'))
+        self.assertEqual("lockfileVersion: '9.0'\n", (self.web / 'pnpm-lock.yaml').read_text(encoding='utf-8'))
+
+    def test_the_package_files_are_copied_in_and_npmrc_may_be_missing(self):
+        command = ('test -f package.json && test -f pnpm-lock.yaml && test -f pnpm-workspace.yaml '
+                   '&& test ! -e .npmrc')
+        self.assertEqual(0, self.run_script(command))
+
+    def test_npmrc_is_copied_in_when_present(self):
+        (self.web / '.npmrc').write_text('engine-strict=true\n', encoding='utf-8')
+        self.assertEqual(0, self.run_script('grep -q engine-strict .npmrc'))
+
+
 if __name__ == '__main__':
     unittest.main()

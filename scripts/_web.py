@@ -12,6 +12,10 @@ and receives only the caller variables it names. node_modules lives in a
 volume per checkout; kinds other than install and deps refuse to start when
 that volume was not installed from the current web/pnpm-lock.yaml.
 
+The deps kind changes web/package.json and web/pnpm-lock.yaml without
+writing anywhere else in web/: pnpm runs in a scratch copy of web/ on a
+tmpfs, and only the two files are written back when it changed them.
+
 The e2e kind runs in a Playwright image built from the node image by
 `just web image`, tagged with the @playwright/test version in
 web/pnpm-lock.yaml.
@@ -38,7 +42,27 @@ from _wsl import linux_path, local_ci_config, wsl_prefix
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NODE_IMAGE = 'docker.io/library/node@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e'
 MARKER = '.sakka-lockfile'
-INSTALLING_KINDS = ('install', 'deps')
+INSTALLING_KINDS = ('install',)
+# Where a scratch kind sees its second, read-only copy of the checkout.
+SCRATCH = '/work'
+# The tmpfs over the copy's web/; notmpcopyup keeps podman from copying all of
+# web/ into it first.
+SCRATCH_TMPFS = 'rw,size=64m,notmpcopyup'
+# web/ directories bound back into the scratch web/: the targets of file: specs
+# in web/package.json that lie inside web/.
+SCRATCH_BOUND = ('vendor',)
+# Copied from web/ into the scratch web/ when present.
+SCRATCH_COPIED_IN = ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc')
+# Written back to web/ when the command succeeded and changed them.
+SCRATCH_COPIED_BACK = ('package.json', 'pnpm-lock.yaml')
+# Takes web/'s path ($1) and the command; `cat >` writes in place, which the
+# single-file binds allow, and an unchanged file is not rewritten.
+SCRATCH_SCRIPT = ('src=$1; shift; '
+                  f'for f in {" ".join(SCRATCH_COPIED_IN)}; do '
+                  'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
+                  '"$@" || exit $?; '
+                  f'for f in {" ".join(SCRATCH_COPIED_BACK)}; do '
+                  'cmp -s -- "$f" "$src/$f" || cat -- "$f" > "$src/$f" || exit 1; done')
 # Where corepack puts the `pnpm` launcher that package scripts call; /tmp is
 # the container's only writable place outside the mounts.
 PNPM_BIN = '/tmp/pnpm-bin'
@@ -90,18 +114,21 @@ class Kind:
 
     `writable` paths are repo-relative; a trailing `/` marks a directory,
     anything else is mounted as a single file. An `image` of PLAYWRIGHT_IMAGE
-    gets its tag when the kind runs.
+    gets its tag when the kind runs. A `scratch` kind runs in a tmpfs copy of
+    web/ (SCRATCH_SCRIPT) with no node_modules volume, and writes back only
+    its single-file outputs.
     """
     name: str
     writable: tuple[str, ...]
     network: bool
     env: tuple[str, ...]
     image: str = NODE_IMAGE
+    scratch: bool = False
 
 
 KINDS: dict[str, Kind] = {kind.name: kind for kind in (
     Kind('install', (), True, ()),
-    Kind('deps', ('web/package.json', 'web/pnpm-lock.yaml'), True, ()),
+    Kind('deps', ('web/package.json', 'web/pnpm-lock.yaml'), True, (), scratch=True),
     Kind('audit', (), True, ()),
     Kind('check', ('web/test-results/',), False, ()),
     Kind('build', ('web/dist/', 'target/web/'), False, EDITOR_FIXTURE_ENV),
@@ -174,26 +201,36 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
         args.append('--network=none')
     args += ['--http-proxy=false', '--cap-drop=all', '--security-opt=no-new-privileges',
              '--read-only', '--tmpfs', '/tmp:rw,exec,size=4g',
-             '-v', f'{root}:{root}:ro',
-             '-v', f'{named["node_modules"]}:{root}/{NODE_MODULES}',
-             '-v', f'{named["corepack"]}:/corepack']
+             '-v', f'{root}:{root}:ro']
+    if not kind.scratch:
+        args += ['-v', f'{named["node_modules"]}:{root}/{NODE_MODULES}']
+    args += ['-v', f'{named["corepack"]}:/corepack']
     if kind.name in INSTALLING_KINDS:
         args += ['-v', f'{named["store"]}:/pnpm-store']
     for path in kind.writable:
         target = f'{root}/{path.rstrip("/")}'
         args += ['-v', f'{target}:{target}']
+    workdir = f'{root}/web'
+    if kind.scratch:
+        workdir = f'{SCRATCH}/web'
+        args += ['-v', f'{root}:{SCRATCH}:ro', '--tmpfs', f'{workdir}:{SCRATCH_TMPFS}']
+        args += [arg for directory in SCRATCH_BOUND
+                 for arg in ('-v', f'{root}/web/{directory}:{workdir}/{directory}:ro')]
     variables = ['HOME=/tmp', 'CI=1', 'COREPACK_HOME=/corepack', 'COREPACK_ENABLE_DOWNLOAD_PROMPT=0']
     runs_pnpm = command[:1] == ['pnpm']
-    if runs_pnpm:
+    # A scratch kind has no store volume; pnpm keeps what it needs under HOME.
+    if runs_pnpm and not kind.scratch:
         variables += ['npm_config_store_dir=/pnpm-store', 'npm_config_package_import_method=copy']
     variables += [f'{key}={env[key]}' for key in kind.env if key in env]
     for variable in variables:
         args += ['-e', variable]
     if kind.name in INSTALLING_KINDS:
         command = ['sh', '-c', MARKER_SCRIPT, 'sh', *command]
+    if kind.scratch:
+        command = ['sh', '-c', SCRATCH_SCRIPT, 'sh', f'{root}/web', *command]
     if runs_pnpm:
         command = ['sh', '-c', PNPM_ON_PATH_SCRIPT, 'sh', *command]
-    return [*args, '-w', f'{root}/web', kind.image, *command]
+    return [*args, '-w', workdir, kind.image, *command]
 
 
 def runner(platform: str, environ: Mapping[str, str]) -> str:
@@ -231,8 +268,16 @@ def setup_error(prefix: list[str], config: dict | None) -> str | None:
 
 
 def relative_paths(spec: Kind) -> list[str]:
-    """The checkout paths a container of `spec` writes, plus the node_modules mount point."""
-    return [*(path.rstrip('/') for path in spec.writable), NODE_MODULES]
+    """The checkout paths a container of `spec` mounts besides the root.
+
+    Its outputs, then the web/ directories a scratch kind binds in, or the
+    node_modules mount point.
+    """
+    if spec.scratch:
+        mounted = [f'web/{directory}' for directory in SCRATCH_BOUND]
+    else:
+        mounted = [NODE_MODULES]
+    return [*(path.rstrip('/') for path in spec.writable), *mounted]
 
 
 def link_error(prefix: list[str], mode: str, root: str, paths: list[str]) -> str | None:
@@ -388,7 +433,7 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         error = image_error(prefix, spec.image)
         if error:
             return fail(error)
-    if kind not in INSTALLING_KINDS:
+    if kind not in INSTALLING_KINDS and not spec.scratch:
         error = installed_lockfile_error(prefix, volumes(checkout)['node_modules'], repo / 'web' / 'pnpm-lock.yaml')
         if error:
             return fail(error)
@@ -403,7 +448,7 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
     for path in spec.writable:
         if not path.endswith('/') and not (repo / path).exists():
             return fail(f'{path} is missing. Restore it: git checkout -- {path}')
-    for path in (*(p for p in spec.writable if p.endswith('/')), NODE_MODULES):
+    for path in (*(p for p in spec.writable if p.endswith('/')), *(() if spec.scratch else (NODE_MODULES,))):
         (repo / path).mkdir(parents=True, exist_ok=True)
     error = link_error(prefix, mode, checkout, paths)
     if error:
@@ -551,13 +596,20 @@ class Subcommand:
     command: tuple[str, ...] = ()
     # Everything after the name goes to pnpm untouched, flags included.
     passthrough: bool = False
+    # When the command succeeds, `install` runs next.
+    then_install: bool = False
 
 
 SUBCOMMANDS: dict[str, Subcommand] = {
     'install': Subcommand('install web/node_modules from web/pnpm-lock.yaml', 'install',
                           ('pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true')),
-    'add': Subcommand('add packages: pnpm add ...', 'deps', ('pnpm', 'add'), True),
-    'remove': Subcommand('remove packages: pnpm remove ...', 'deps', ('pnpm', 'remove'), True),
+    'add': Subcommand('add packages: pnpm add ...', 'deps', ('pnpm', 'add', '--lockfile-only'), True, True),
+    'remove': Subcommand('remove packages: pnpm remove ...', 'deps', ('pnpm', 'remove', '--lockfile-only'),
+                         True, True),
+    'update': Subcommand('update packages: pnpm update ...', 'deps', ('pnpm', 'update', '--lockfile-only'),
+                         True, True),
+    'lock': Subcommand('update web/pnpm-lock.yaml after an edit to web/package.json', 'deps',
+                       ('pnpm', 'install', '--lockfile-only'), then_install=True),
     'pnpm': Subcommand('run any pnpm command', 'check', ('pnpm',), True),
     'lint-fix': Subcommand('fix lint errors in web/src and show the changes', 'lint-fix',
                            ('pnpm', 'run', 'lint:fix')),
@@ -589,6 +641,9 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
     code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ)
     if args.command == 'lint-fix':
         subprocess.run(['git', '-C', str(repo), 'diff', '--stat', '--', 'web/src'])
+    if code == 0 and spec.then_install:
+        install = SUBCOMMANDS['install']
+        code = run(install.kind, list(install.command), repo=repo, platform=platform, environ=environ)
     return code
 
 

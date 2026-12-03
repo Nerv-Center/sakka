@@ -191,7 +191,10 @@ Run `just web install` after a clone and after each change to
 `web/pnpm-lock.yaml`.
 
 - `just web install`: install `web/node_modules` from the lockfile
-- `just web add <package>` and `just web remove <package>`: change dependencies
+- `just web add <package>`, `just web remove <package>` and
+  `just web update <package>`: change dependencies, then install
+- `just web lock`: update `web/pnpm-lock.yaml` after an edit to `web/package.json`,
+  then install
 - `just web pnpm <arguments>`: run any other pnpm command
 - `just web lint-fix`: fix lint errors in `web/src`, then list the changed files
 - `just web grammar`: build the Typst parser

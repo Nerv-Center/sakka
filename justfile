@@ -52,7 +52,8 @@ test scope="all":
     {{python}} scripts/_tests.py {{scope}}
 
 # `just web install` (after a clone and after each change to web/pnpm-lock.yaml),
-# `just web add -D vitest`, `just web remove vitest`, `just web pnpm exec vitest --version`,
+# `just web add -D vitest`, `just web remove vitest`, `just web update vitest`, `just web lock`,
+# `just web pnpm exec vitest --version`,
 # `just web lint-fix`, `just web grammar`, `just web vendor`, `just web image`,
 # `just web volumes`, `just web forget-windows`.
 
