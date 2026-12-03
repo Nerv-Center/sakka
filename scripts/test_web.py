@@ -22,23 +22,27 @@ STATE = _web.InstallState('a' * 64, 'b' * 64, ('cards/', 'effects/'))
 PNPM_ON_PATH = ("trap 'exit 130' INT; trap 'exit 143' TERM; "
                 'mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
                 'export PATH="/tmp/pnpm-bin:$PATH" && exec "$@"')
-# Runs the command as a child, passes INT and TERM on to it (again every
-# 0.1 s until it is gone) and sets its exit code in `status`; exits after a
-# signal.
-RUN_CHILD = ("sig=; child=; resender=; "
-             "resend() { [ -n \"$child\" ] && [ -z \"$resender\" ] || return 0; "
-             "while kill -\"$sig\" \"$child\" 2>/dev/null; do sleep 0.1; done & resender=$!; }; "
-             "trap 'sig=INT; resend' INT; "
-             "trap 'sig=TERM; resend' TERM; "
+# First statement of both scripts: trap INT and TERM, send the latest one to
+# the child at once and again every 0.1 s until it is gone.
+TRAP_SIGNALS = ("sig=; child=; resender=; "
+                "resend() { [ -n \"$child\" ] || return 0; kill -\"$sig\" \"$child\" 2>/dev/null; "
+                "[ -z \"$resender\" ] || kill \"$resender\" 2>/dev/null; "
+                "while sleep 0.1 && kill -\"$sig\" \"$child\" 2>/dev/null; do :; done & "
+                "resender=$!; }; "
+                "signal_exit() { [ \"$sig\" = INT ] && exit 130; exit 143; }; "
+                "trap 'sig=INT; resend' INT; "
+                "trap 'sig=TERM; resend' TERM; ")
+# Runs the command as a child unless a signal came first, and sets its exit
+# code in `status`; exits after a signal.
+RUN_CHILD = ('[ -z "$sig" ] || signal_exit; '
              '"$@" & child=$!; '
              '[ -z "$sig" ] || resend; '
              'while :; do wait "$child"; status=$?; kill -0 "$child" 2>/dev/null || break; done; '
              '[ -z "$resender" ] || kill "$resender" 2>/dev/null; '
-             'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || { [ "$sig" = INT ] && status=130 || status=143; }; '
-             'exit "$status"; fi; ')
+             'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || signal_exit; exit "$status"; fi; ')
 # Copies web/'s package files into the scratch web/, runs the command and
 # writes back the files it changed.
-SCRATCH_SCRIPT = ('src=$1; shift; '
+SCRATCH_SCRIPT = (f'{TRAP_SIGNALS}src=$1; shift; '
                   'for f in package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
                   f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
@@ -213,7 +217,8 @@ class PodmanArgsTests(unittest.TestCase):
     def test_install_replaces_the_lockfile_marker_with_separate_arguments(self):
         args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install', 'a b'], 'n', {}, STATE)
         image = args.index(NODE_IMAGE)
-        script = ('lockfile_hash=$1 local_hash=$2; shift 2; rm -f node_modules/.sakka-lockfile || exit 1; '
+        script = (f'{TRAP_SIGNALS}lockfile_hash=$1 local_hash=$2; shift 2; '
+                  'rm -f node_modules/.sakka-lockfile || exit 1; '
                   f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                   'printf \'%s %s\\n\' "$lockfile_hash" "$local_hash" > node_modules/.sakka-lockfile')
         self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', STATE.lockfile, STATE.local,

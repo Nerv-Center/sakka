@@ -67,27 +67,35 @@ SCRATCH_NOT_COPIED_BACK = tuple(name for name in SCRATCH_COPIED_IN if name not i
 # Of those, the files whose change is shown as a diff. .npmrc is only named:
 # it can hold a registry token.
 SCRATCH_DIFFED = ('pnpm-workspace.yaml',)
-# Runs the command ("$@") as a child and sets `status` to its exit code. The
-# scripts below run as the container's first process, which the kernel never
-# stops for a signal it has no handler for, so they pass INT and TERM on to the
-# child, wait for it to end and exit with its code (128 + the signal's number
-# when the child exited 0). A signal that arrives before the child handles it
-# is lost (sh starts a background child with SIGINT ignored, and node sets its
-# handlers only after it starts), so a background loop sends the recorded
-# signal again every RESEND_SECONDS until the child is gone. `wait` returns
-# early when a trapped signal arrives, so it repeats until the child is gone.
+# The scripts below run as the container's first process, which the kernel
+# never stops for a signal it has no handler for, so they trap INT and TERM as
+# their first statement and pass them on to the child pnpm (RUN_CHILD).
+# A signal that arrives before the child handles it is lost (sh starts a
+# background child with SIGINT ignored, and node sets its handlers only after
+# it starts), so each trap sends its signal to the child at once and restarts
+# a background loop that sends that signal, the latest, again every
+# RESEND_SECONDS until the child is gone. `signal_exit` exits 130 for INT and
+# 143 for TERM.
 RESEND_SECONDS = '0.1'
-RUN_CHILD = ("sig=; child=; resender=; "
-             "resend() { [ -n \"$child\" ] && [ -z \"$resender\" ] || return 0; "
-             f"while kill -\"$sig\" \"$child\" 2>/dev/null; do sleep {RESEND_SECONDS}; done & resender=$!; }}; "
-             "trap 'sig=INT; resend' INT; "
-             "trap 'sig=TERM; resend' TERM; "
+TRAP_SIGNALS = ("sig=; child=; resender=; "
+                "resend() { [ -n \"$child\" ] || return 0; kill -\"$sig\" \"$child\" 2>/dev/null; "
+                "[ -z \"$resender\" ] || kill \"$resender\" 2>/dev/null; "
+                f"while sleep {RESEND_SECONDS} && kill -\"$sig\" \"$child\" 2>/dev/null; do :; done & "
+                "resender=$!; }; "
+                "signal_exit() { [ \"$sig\" = INT ] && exit 130; exit 143; }; "
+                "trap 'sig=INT; resend' INT; "
+                "trap 'sig=TERM; resend' TERM; ")
+# Runs the command ("$@") as a child, after TRAP_SIGNALS, and sets `status` to
+# its exit code. After a signal it starts no child, or waits for the child to
+# end and exits with its code (signal_exit's when the child exited 0). `wait`
+# returns early when a trapped signal arrives, so it repeats until the child
+# is gone.
+RUN_CHILD = ('[ -z "$sig" ] || signal_exit; '
              '"$@" & child=$!; '
              '[ -z "$sig" ] || resend; '
              'while :; do wait "$child"; status=$?; kill -0 "$child" 2>/dev/null || break; done; '
              '[ -z "$resender" ] || kill "$resender" 2>/dev/null; '
-             'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || { [ "$sig" = INT ] && status=130 || status=143; }; '
-             'exit "$status"; fi; ')
+             'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || signal_exit; exit "$status"; fi; ')
 # Takes web/'s path ($1) and the command. Nothing is written back after a
 # failed or interrupted command, nor unless no file in SCRATCH_NOT_COPIED_BACK
 # changed, appeared or disappeared (the diff of a SCRATCH_DIFFED file goes to
@@ -96,7 +104,7 @@ RUN_CHILD = ("sig=; child=; resender=; "
 # reading. `true <` opens it; the special builtin `:` would end the shell on a
 # failed redirection before the message. `cat >` writes in place, which the
 # single-file binds allow; an unchanged file is not rewritten.
-SCRATCH_SCRIPT = ('src=$1; shift; '
+SCRATCH_SCRIPT = (f'{TRAP_SIGNALS}src=$1; shift; '
                   f'for f in {" ".join(SCRATCH_COPIED_IN)}; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
                   f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
@@ -125,7 +133,7 @@ PNPM_ON_PATH_SCRIPT = ("trap 'exit 130' INT; trap 'exit 143' TERM; "
 # Takes the lockfile hash ($1) and the local packages hash ($2), then the
 # command; writes both to the marker only after the command succeeded and
 # was not interrupted.
-MARKER_SCRIPT = ('lockfile_hash=$1 local_hash=$2; shift 2; '
+MARKER_SCRIPT = (f'{TRAP_SIGNALS}lockfile_hash=$1 local_hash=$2; shift 2; '
                  f'rm -f node_modules/{MARKER} || exit 1; '
                  f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                  f'printf \'%s %s\\n\' "$lockfile_hash" "$local_hash" > node_modules/{MARKER}')

@@ -276,17 +276,20 @@ class SignalForwardingCase(unittest.TestCase):
         self.record = self.base / 'signal'
         self.ready = self.base / 'ready'
 
+    def wait_for_ready(self, process: subprocess.Popen) -> None:
+        deadline = time.monotonic() + 10
+        while not self.ready.exists():
+            self.assertIsNone(process.poll(), 'the script ended before its child started')
+            self.assertLess(time.monotonic(), deadline, 'the child did not start')
+            time.sleep(0.01)
+
     def interrupt(self, script: str, args: list[str], cwd: Path, number: int, *changed: str) -> int:
         """Run `script` with the stand-in child, send `number` once the child runs, and return the exit code."""
         child = [sys.executable, '-c', SIGNALLED_CHILD, str(self.record), str(self.ready), *changed]
         process = subprocess.Popen([self.sh, '-c', script, 'sh', *args, *child], cwd=cwd,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(process.kill)
-        deadline = time.monotonic() + 10
-        while not self.ready.exists():
-            self.assertIsNone(process.poll(), 'the script ended before its child started')
-            self.assertLess(time.monotonic(), deadline, 'the child did not start')
-            time.sleep(0.02)
+        self.wait_for_ready(process)
         process.send_signal(number)
         code = process.wait(timeout=5)
         self.assertEqual(signal.Signals(number).name, self.record.read_text())
@@ -325,12 +328,13 @@ class ScratchSignalTests(SignalForwardingCase):
 
 # Stands in for pnpm that is not ready for SIGINT yet: ignores it for 0.3 s,
 # as dash's background fork and node before it sets its handlers do, then
-# records the next one and exits 0.
+# records the next one and exits 0. Writes the ready file once it ignores INT.
 LATE_HANDLER_CHILD = r"""
 import signal, sys, time
 from pathlib import Path
-record = Path(sys.argv[1])
+record, ready = Path(sys.argv[1]), Path(sys.argv[2])
 signal.signal(signal.SIGINT, signal.SIG_IGN)
+ready.write_text('')
 time.sleep(0.3)
 def stop(number, frame):
     record.write_text(signal.Signals(number).name)
@@ -344,11 +348,11 @@ class EarlySignalTests(SignalForwardingCase):
     """A signal that arrives before pnpm handles it is sent again until pnpm stops."""
 
     def interrupt_early(self, script: str, args: list[str], cwd: Path) -> int:
-        child = [sys.executable, '-c', LATE_HANDLER_CHILD, str(self.record)]
+        child = [sys.executable, '-c', LATE_HANDLER_CHILD, str(self.record), str(self.ready)]
         process = subprocess.Popen([self.sh, '-c', script, 'sh', *args, *child], cwd=cwd,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(process.kill)
-        time.sleep(0.05)
+        self.wait_for_ready(process)
         process.send_signal(signal.SIGINT)
         code = process.wait(timeout=1)
         self.assertEqual('SIGINT', self.record.read_text())
@@ -371,6 +375,85 @@ class EarlySignalTests(SignalForwardingCase):
         self.assertNotEqual(0, self.interrupt_early(
             _web.SCRATCH_SCRIPT.replace('"$@" &', 'echo changed > package.json; "$@" &'), [str(web)], scratch))
         self.assertEqual('original\n', (web / 'package.json').read_text(encoding='utf-8'))
+
+
+# Stands in for pnpm that ignores INT for good and records TERM.
+INT_IGNORING_CHILD = r"""
+import signal, sys, time
+from pathlib import Path
+record, ready = Path(sys.argv[1]), Path(sys.argv[2])
+def stop(number, frame):
+    record.write_text(signal.Signals(number).name)
+    sys.exit(0)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGTERM, stop)
+ready.write_text('')
+time.sleep(30)
+"""
+
+
+class SignalChangeTests(SignalForwardingCase):
+    """TERM after INT (Ctrl+C, then podman rm -f) reaches a child that ignores INT."""
+
+    def test_term_after_int_reaches_the_child(self):
+        web = self.base / 'web'
+        (web / 'node_modules').mkdir(parents=True)
+        child = [sys.executable, '-c', INT_IGNORING_CHILD, str(self.record), str(self.ready)]
+        process = subprocess.Popen([self.sh, '-c', _web.MARKER_SCRIPT, 'sh', 'a' * 64, 'b' * 64, *child], cwd=web,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        self.wait_for_ready(process)
+        time.sleep(0.3)
+        process.send_signal(signal.SIGINT)
+        time.sleep(0.3)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(143, process.wait(timeout=1))
+        self.assertEqual('SIGTERM', self.record.read_text())
+        self.assertFalse((web / 'node_modules' / _web.MARKER).exists())
+
+
+class PrologueSignalTests(SignalForwardingCase):
+    """A signal while a script prepares (rm, cp) ends it before the child starts."""
+
+    def slow_stand_in(self, name: str) -> dict[str, str]:
+        """PATH with a `name` that writes the ready file, waits 0.5 s, then runs the real one."""
+        real = shutil.which(name)
+        bin_dir = self.base / 'bin'
+        bin_dir.mkdir(exist_ok=True)
+        stand_in = bin_dir / name
+        stand_in.write_text(f'#!/bin/sh\n: > "{self.ready}"\nsleep 0.5\nexec "{real}" "$@"\n', encoding='utf-8')
+        stand_in.chmod(0o755)
+        return {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}'}
+
+    def run_interrupted(self, script: str, args: list[str], cwd: Path, env: dict[str, str]) -> int:
+        ran = self.base / 'ran'
+        process = subprocess.Popen([self.sh, '-c', script, 'sh', *args, 'sh', '-c', f': > "{ran}"'], cwd=cwd,
+                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        self.wait_for_ready(process)
+        process.send_signal(signal.SIGINT)
+        code = process.wait(timeout=2)
+        self.assertFalse(ran.exists(), 'the child ran')
+        return code
+
+    def test_a_signal_during_rm_ends_the_marker_script(self):
+        web = self.base / 'web'
+        (web / 'node_modules').mkdir(parents=True)
+        env = self.slow_stand_in('rm')
+        self.assertEqual(130, self.run_interrupted(_web.MARKER_SCRIPT, ['a' * 64, 'b' * 64], web, env))
+        self.assertFalse((web / 'node_modules' / _web.MARKER).exists())
+
+    def test_a_signal_during_cp_ends_the_scratch_script(self):
+        web = self.base / 'web'
+        scratch = self.base / 'scratch'
+        web.mkdir()
+        scratch.mkdir()
+        for name in ('package.json', 'pnpm-lock.yaml'):
+            (web / name).write_text('original\n', encoding='utf-8')
+        env = self.slow_stand_in('cp')
+        self.assertEqual(130, self.run_interrupted(_web.SCRATCH_SCRIPT, [str(web)], scratch, env))
+        for name in ('package.json', 'pnpm-lock.yaml'):
+            self.assertEqual('original\n', (web / name).read_text(encoding='utf-8'))
 
 
 class PnpmOnPathSignalTests(SignalForwardingCase):
