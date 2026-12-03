@@ -40,31 +40,8 @@ from typing import Mapping
 import uuid
 
 import _web
-from _web import DECODE, DEV_PORT, KINDS, REPO_ROOT
+from _web import CHECKOUT_LABEL, DECODE, DEV_PORT, KINDS, PASTA_OPTIONS, REPO_ROOT, START_LABEL
 
-# The backend's port, which the dev server's proxy reaches on its own loopback.
-BACKEND_PORT = 4444
-# pasta options both dev server routes share: forward loopback only (no
-# network device), no UDP, and the container's loopback BACKEND_PORT to the
-# host's.
-PASTA_OPTIONS = ('--splice-only', '-u', 'none', '-T', str(BACKEND_PORT), '-U', 'none')
-# Labels a container serving a port with its checkout's path, so a second
-# checkout can name the one holding the port.
-CHECKOUT_LABEL = 'sakka.checkout'
-# Labels a container with a value unique to one start, so a script left over
-# from an earlier start never finds a later container of the same name.
-START_LABEL = 'sakka.start'
-# Takes a limit in tenths of a second ($1) and the command. Runs the command
-# once pasta listens on BACKEND_PORT in the container's own network namespace
-# (pasta attaches after the container starts), so Vite never prints its
-# address before the port is forwarded. /proc/net/tcp lists the port in hex;
-# 0A is LISTEN.
-BACKEND_FORWARD_SCRIPT = ("limit=$1; shift; i=0; "
-                          f"until grep -Eqs ':{BACKEND_PORT:04X} [0-9A-F]+:0000 0A' /proc/net/tcp /proc/net/tcp6; do "
-                          '[ "$i" -lt "$limit" ] || { '
-                          f'echo "pasta did not forward port {BACKEND_PORT} within $((limit / 10)) s." >&2; '
-                          'exit 1; }; i=$((i+1)); sleep 0.1; done; exec "$@"')
-BACKEND_FORWARD_TENTHS = 300
 # subprocess.CREATE_NEW_PROCESS_GROUP, which exists only on Windows.
 NEW_PROCESS_GROUP = 0x00000200
 # Vite binds and prints localhost: the dev kind makes node resolve it to

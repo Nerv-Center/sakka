@@ -229,11 +229,11 @@ class DevKindTests(unittest.TestCase):
     def test_external_pasta_route_waits_for_the_backend_forward_before_vite(self):
         args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {})
         image = args.index(_web.NODE_IMAGE)
-        self.assertEqual(['sh', '-c', _web_dev.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'],
+        self.assertEqual(['sh', '-c', _web.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'],
                          args[image + 1:image + 8])
         self.assertEqual(VITE, args[-len(VITE):])
         rootless = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}, own_pasta=True)
-        self.assertNotIn(_web_dev.BACKEND_FORWARD_SCRIPT, rootless)
+        self.assertNotIn(_web.BACKEND_FORWARD_SCRIPT, rootless)
 
 
 class StartDevTests(DevTestCase):
@@ -796,8 +796,8 @@ class BackendForwardScriptTests(unittest.TestCase):
         self.dir = Path(tmp.name)
         (self.dir / 'tcp').write_text('  sl  local_address rem_address   st\n', encoding='utf-8')
         (self.dir / 'tcp6').write_text('  sl  local_address rem_address   st\n', encoding='utf-8')
-        self.assertIn('/proc/net/tcp /proc/net/tcp6', _web_dev.BACKEND_FORWARD_SCRIPT)
-        self.script = _web_dev.BACKEND_FORWARD_SCRIPT.replace('/proc/net/tcp /proc/net/tcp6',
+        self.assertIn('/proc/net/tcp /proc/net/tcp6', _web.BACKEND_FORWARD_SCRIPT)
+        self.script = _web.BACKEND_FORWARD_SCRIPT.replace('/proc/net/tcp /proc/net/tcp6',
                                                           f'{self.dir}/tcp {self.dir}/tcp6')
 
     def run_script(self, tenths: str) -> subprocess.CompletedProcess:

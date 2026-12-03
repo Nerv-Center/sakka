@@ -175,9 +175,9 @@ def main() -> None:
         help="Bake frontend into binary, no Vite",
     )
     args = parser.parse_args()
-    if not args.static and args.port != str(_web_dev.BACKEND_PORT):
+    if not args.static and args.port != str(_web.BACKEND_PORT):
         # The dev server container reaches the backend on this port only.
-        print(f"The Vite dev server proxies to port {_web_dev.BACKEND_PORT}. "
+        print(f"The Vite dev server proxies to port {_web.BACKEND_PORT}. "
               f"For port {args.port}, add --static: just static port={args.port}")
         sys.exit(1)
 
