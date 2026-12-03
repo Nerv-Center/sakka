@@ -113,10 +113,15 @@ class PodmanArgsTests(unittest.TestCase):
         self.assertFalse(any(v.startswith('SAKKA_E2E_BINARY') for v in env_values(check)))
 
     def test_build_and_e2e_kinds_pass_the_editor_fixture_variables(self):
-        fixtures = ('SAKKA_EDITOR_SYNTAX_ASSETS', 'SAKKA_POST_FILE_ASSETS',
-                    'SAKKA_MANAGED_EDITOR_FIXTURE', 'SAKKA_EDITOR_SYNTAX_FIXTURE')
-        self.assertEqual(fixtures, KINDS['build'].env)
-        self.assertEqual(('SAKKA_E2E_BINARY', *fixtures, 'PLAYWRIGHT_JSON_OUTPUT_FILE'), KINDS['e2e'].env)
+        fixtures = {'SAKKA_EDITOR_SYNTAX_ASSETS': '/a', 'SAKKA_POST_FILE_ASSETS': '/b',
+                    'SAKKA_MANAGED_EDITOR_FIXTURE': '/c', 'SAKKA_EDITOR_SYNTAX_FIXTURE': '/d'}
+        report = {'PLAYWRIGHT_JSON_OUTPUT_FILE': '/r.json'}
+        expected = {'build': fixtures, 'e2e': {**fixtures, **report}, 'check': {}}
+        for name, passed in expected.items():
+            with self.subTest(kind=name):
+                values = env_values(podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {**fixtures, **report}))
+                for key, value in {**fixtures, **report}.items():
+                    self.assertEqual(key in passed, f'{key}={value}' in values, key)
 
     def test_pnpm_runs_through_corepack_with_the_shared_store(self):
         args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {})
@@ -278,6 +283,16 @@ class PlaywrightImageTests(WebRunTestCase):
                          'which is not a release number.\n', self.stderr.getvalue())
         self.assertEqual([], fake.container_runs())
 
+    def test_a_version_in_other_digits_is_refused(self):
+        version = '\u0661.\u0662.\u0663'
+        self.write_lockfile("importers:\n  .:\n    devDependencies:\n      '@playwright/test':\n"
+                            f"        version: {version}\n")
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(1, self.run_web(fake, kind='e2e'))
+        self.assertEqual(f'web/pnpm-lock.yaml names @playwright/test version {version}, '
+                         'which is not a release number.\n', self.stderr.getvalue())
+        self.assertEqual([], fake.container_runs())
+
     def test_e2e_kind_runs_in_the_playwright_image(self):
         fake = FakeSubprocess(marker=good_marker())
         self.assertEqual(0, self.run_web(fake, kind='e2e', command=['pnpm', 'exec', 'playwright', 'test']))
@@ -321,6 +336,35 @@ class EnvPathTests(WebRunTestCase):
                                               environ={'CI': 'woodpecker'}))
         [env] = calls
         self.assertEqual(str(path), env['SAKKA_EDITOR_SYNTAX_FIXTURE'])
+
+    def test_a_relative_path_is_relative_to_the_checkout(self):
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_with_env(fake, {'SAKKA_EDITOR_SYNTAX_FIXTURE': Path('target/web/run')}))
+        [call] = fake.container_runs()
+        self.assertIn(f'SAKKA_EDITOR_SYNTAX_FIXTURE={CHECKOUT}/target/web/run', env_values(call))
+
+    def assert_refused(self, value: Path) -> None:
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(1, self.run_with_env(fake, {'SAKKA_EDITOR_SYNTAX_FIXTURE': value}))
+        self.assertEqual(f'SAKKA_EDITOR_SYNTAX_FIXTURE points outside the checkout: {value}\n',
+                         self.stderr.getvalue())
+        self.assertEqual([], fake.calls)
+
+    def test_a_path_that_leaves_the_checkout_through_dot_dot_is_refused(self):
+        self.assert_refused(self.repo / 'target' / '..' / '..' / 'outside')
+
+    def test_a_path_through_a_link_inside_the_checkout_is_refused(self):
+        outside = self.tmp / 'outside'
+        outside.mkdir()
+        (self.repo / 'target').mkdir()
+        try:
+            os.symlink(outside, self.repo / 'target' / 'web', target_is_directory=True)
+        except OSError:
+            self.skipTest('symbolic links cannot be created here')
+        self.assert_refused(self.repo / 'target' / 'web' / 'run')
 
     def test_a_path_outside_the_checkout_is_refused_before_podman(self):
         outside = self.tmp / 'outside' / 'syntax'

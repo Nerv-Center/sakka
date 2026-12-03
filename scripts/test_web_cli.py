@@ -121,8 +121,15 @@ class CliTests(WebRunTestCase):
                          self.stderr.getvalue())
         self.assertEqual([], fake.calls)
 
-    def test_the_containerfile_exists(self):
-        self.assertTrue((_web.REPO_ROOT / 'scripts' / 'web-playwright.Containerfile').is_file())
+    def test_the_containerfile_pins_the_playwright_version_and_cleans_up(self):
+        text = (_web.REPO_ROOT / 'scripts' / 'web-playwright.Containerfile').read_text(encoding='utf-8')
+        lines = [line.strip() for line in text.splitlines()]
+        self.assertIn('ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright', lines)
+        [run] = [line for line in lines if line.startswith('RUN ')]
+        # Built without the version argument, the build fails instead of installing the latest Playwright.
+        self.assertTrue(run.startswith('RUN : "${PLAYWRIGHT_VERSION:?}" &&'), run)
+        self.assertIn('&& npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \\', lines)
+        self.assertEqual('&& rm -rf /root/.npm', lines[-1])
 
     def test_lint_fix_returns_the_lint_exit_code(self):
         git_calls = []

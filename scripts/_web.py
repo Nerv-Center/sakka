@@ -67,7 +67,8 @@ PLAYWRIGHT_CONTAINERFILE = 'web-playwright.Containerfile'
 PLAYWRIGHT_LOCK_PATH = ['importers', '.', 'devDependencies', '@playwright/test', 'version']
 # A key at the start of a YAML mapping line, quoted or plain, and its value.
 LOCK_KEY = re.compile(r"""^('[^']*'|"[^"]*"|[^'"\s][^:]*?):(?:\s+(.*))?$""")
-RELEASE_VERSION = re.compile(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')
+# ASCII digits only: \d would also take other scripts' digits.
+RELEASE_VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?')
 # Variables the editor's fixture builds and browser specs read.
 EDITOR_FIXTURE_ENV = ('SAKKA_EDITOR_SYNTAX_ASSETS', 'SAKKA_POST_FILE_ASSETS',
                       'SAKKA_MANAGED_EDITOR_FIXTURE', 'SAKKA_EDITOR_SYNTAX_FIXTURE')
@@ -132,7 +133,7 @@ def playwright_version(repo: Path) -> str:
         if [*(name for _, name in parents), key] == PLAYWRIGHT_LOCK_PATH and match[2]:
             # A peer suffix such as 1.64.0(typescript@5.9.3) is not part of the version.
             version = match[2].strip('\'"').split('(')[0]
-            if not RELEASE_VERSION.match(version):
+            if not RELEASE_VERSION.fullmatch(version):
                 raise ValueError(f'web/pnpm-lock.yaml names @playwright/test version {version}, '
                                  'which is not a release number.')
             return version
@@ -332,11 +333,14 @@ def prepare(repo: Path, platform: str, environ: Mapping[str, str]) -> Setup | st
 
 
 def checkout_relative(repo: Path, env: Mapping[str, str | Path]) -> dict[str, str | Path] | str:
-    """`env` with each Path made relative to `repo`, or the line naming a Path outside it."""
+    """`env` with each Path made relative to `repo`, or the line naming a Path outside it.
+
+    A relative Path counts from `repo`, not from the current directory.
+    """
     result: dict[str, str | Path] = {}
     for key, value in env.items():
         if isinstance(value, Path):
-            absolute = value.resolve()
+            absolute = (repo / value).resolve()
             if not absolute.is_relative_to(repo):
                 return f'{key} points outside the checkout: {value}'
             value = absolute.relative_to(repo)

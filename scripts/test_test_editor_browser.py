@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +22,13 @@ def report(expected=1, flaky=0, skipped=0, unexpected=0, files=SPECS, errors=())
 
 
 class EditorBrowserRun(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        # The run's work directory goes under this repository's target/web, not the real checkout's.
+        self.repo = Path(tmp.name).resolve()
+        self.work = self.repo / "target" / "web" / f"editor-browser-{os.getpid()}"
+
     def run_scope(self, reports=None, parser_current=True, failing=None, timing=True, observe=None):
         """Run the scope with every command recorded as (kind, argv, env); Playwright writes the given reports in order.
 
@@ -47,7 +53,8 @@ class EditorBrowserRun(unittest.TestCase):
         def host_run(command, cwd=None, env=None, **_):
             return subprocess.CompletedProcess(command, record("host", command, env))
 
-        with mock.patch.object(_editor_browser.subprocess, "run", side_effect=host_run), \
+        with mock.patch.object(_editor_browser, "REPO_ROOT", self.repo), \
+                mock.patch.object(_editor_browser.subprocess, "run", side_effect=host_run), \
                 mock.patch.object(_editor_browser._web, "run", side_effect=web_run), \
                 mock.patch.object(_editor_browser, "fixture_specs", return_value=SPECS), \
                 mock.patch.object(_editor_browser._editor_syntax, "assets_current",
@@ -86,8 +93,7 @@ class EditorBrowserRun(unittest.TestCase):
             self.assertIn(f"--output=test-results/{name}", command)
 
     def test_fixtures_go_to_a_fresh_directory_under_target_web_that_is_removed(self):
-        work = _editor_browser.REPO_ROOT / "target" / "web" / f"editor-browser-{os.getpid()}"
-        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        work = self.work
         stale = work / "managed" / "stale.html"
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("")
@@ -100,12 +106,20 @@ class EditorBrowserRun(unittest.TestCase):
         self.assertEqual(work / "syntax", env["SAKKA_EDITOR_SYNTAX_FIXTURE"])
         self.assertEqual(work / "editor-browser-timing.json", env["PLAYWRIGHT_JSON_OUTPUT_FILE"])
         self.assertFalse(work.exists())
-        self.assertEqual(_editor_browser.REPO_ROOT / "target" / "editor-syntax", env["SAKKA_EDITOR_SYNTAX_ASSETS"])
-        self.assertEqual(_editor_browser.REPO_ROOT / "target" / "post-file", env["SAKKA_POST_FILE_ASSETS"])
+        self.assertEqual(_editor_browser.PARSER_ASSETS, env["SAKKA_EDITOR_SYNTAX_ASSETS"])
+        self.assertEqual(_editor_browser.POST_FILE_ASSETS, env["SAKKA_POST_FILE_ASSETS"])
         # Each Vite build gets the variable its config reads.
         for _, command, build_env in calls[:3]:
             variable = dict(_editor_browser.FIXTURE_BUILDS)[command[command.index("-c") + 1]]
             self.assertTrue(Path(build_env[variable]).is_relative_to(work))
+
+    def test_old_fixtures_that_cannot_be_removed_stop_the_run(self):
+        (self.work / "managed").mkdir(parents=True)
+        with mock.patch.object(_editor_browser.shutil, "rmtree", side_effect=PermissionError("in use")):
+            code, calls, output = self.run_scope()
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        self.assertIn(f"Could not remove the old fixtures in {self.work}: in use", output)
 
     def test_builds_the_parser_worker_only_when_it_is_missing_or_stale(self):
         _, calls, _ = self.run_scope(parser_current=False)
