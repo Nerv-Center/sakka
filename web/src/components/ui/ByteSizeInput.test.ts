@@ -20,6 +20,17 @@ async function type(w: ReturnType<typeof mount>, text: string) {
   await input.trigger('change')
 }
 
+/** What a browser reports for text a number input cannot read ("abc"):
+ *  an empty value with `validity.badInput` set. */
+async function typeUnreadable(w: ReturnType<typeof mount>) {
+  const input = w.get('input')
+  Object.defineProperty(input.element, 'validity', { value: { badInput: true }, configurable: true })
+  ;(input.element as HTMLInputElement).value = ''
+  await input.trigger('input')
+  await input.trigger('change')
+  Object.defineProperty(input.element, 'validity', { value: { badInput: false }, configurable: true })
+}
+
 describe('ByteSizeInput', () => {
   it('shows whole GiB values in GB', () => {
     const w = mount(ByteSizeInput, { props: { modelValue: 2 * GB } })
@@ -101,5 +112,61 @@ describe('ByteSizeInput', () => {
     const name = ids.map(id => document.getElementById(id)?.textContent?.trim()).join(' ')
     expect(name).toBe('Unit GB')
     w.unmount()
+  })
+
+  describe('invalid text', () => {
+    it('keeps a number that is too small for its unit in the box', async () => {
+      const w = mount(ByteSizeInput, { props: { modelValue: null, emptyUnit: 'MB' } })
+      await type(w, '0.0000001')
+      expect((w.get('input').element as HTMLInputElement).value).toBe('0.0000001')
+    })
+
+    it('marks unreadable text invalid and emits no value', async () => {
+      const w = mount(ByteSizeInput, { props: { modelValue: 5 * MB } })
+      await typeUnreadable(w)
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+      expect(w.emitted('update:invalid')).toEqual([[true]])
+      expect(w.get('input').attributes('aria-invalid')).toBe('true')
+      expect(w.get('input').classes()).toContain('ring-admin-danger')
+    })
+
+    it('marks a positive number that rounds to 0 bytes invalid', async () => {
+      const w = mount(ByteSizeInput, { props: { modelValue: null, emptyUnit: 'MB' } })
+      await type(w, '0.0000001')
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+      expect(w.emitted('update:invalid')).toEqual([[true]])
+      expect(w.get('input').attributes('aria-invalid')).toBe('true')
+    })
+
+    it('marks a negative number invalid', async () => {
+      const w = mount(ByteSizeInput, { props: { modelValue: null } })
+      await type(w, '-3')
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+      expect(w.get('input').attributes('aria-invalid')).toBe('true')
+    })
+
+    it('keeps the text and the mark until the text is fixed', async () => {
+      const w = mount(ByteSizeInput, { props: { modelValue: 5 * MB } })
+      await typeUnreadable(w)
+      w.findComponent(OptionSelect).vm.$emit('update:modelValue', 'GB')
+      await w.vm.$nextTick()
+      expect(w.get('input').attributes('aria-invalid')).toBe('true')
+      expect(w.emitted('update:modelValue')).toBeUndefined()
+      await type(w, '5')
+      expect(w.emitted('update:modelValue')?.at(-1)).toEqual([5 * GB])
+      expect(w.emitted('update:invalid')?.at(-1)).toEqual([false])
+      expect(w.get('input').attributes('aria-invalid')).toBeUndefined()
+    })
+
+    it('marks the text invalid when a unit change rounds it to 0 bytes', async () => {
+      const w = mount(ByteSizeInput, { props: { modelValue: null } })
+      await type(w, '0.0000001')
+      expect(w.emitted('update:modelValue')?.at(-1)).toEqual([107])
+      w.findComponent(OptionSelect).vm.$emit('update:modelValue', 'MB')
+      await w.vm.$nextTick()
+      expect(w.emitted('update:modelValue')).toHaveLength(1)
+      expect(w.emitted('update:invalid')).toEqual([[true]])
+      expect(w.get('input').attributes('aria-invalid')).toBe('true')
+    })
   })
 })

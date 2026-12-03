@@ -139,6 +139,26 @@ describe('MediaSettings', () => {
       expect(patchInstanceSettings).toHaveBeenCalledWith({ 'media.upload.free_space_floor_bytes': 0 })
     })
 
+    it('does not save unreadable text and keeps it marked invalid', async () => {
+      vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, 'media.upload.site_cap_bytes': 50 * GB }, secrets_set: {} })
+      const w = mount(MediaSettings); await flushPromises()
+      const input = row(w, 'media.upload.site_cap_bytes').get('input')
+      Object.defineProperty(input.element, 'validity', { value: { badInput: true }, configurable: true })
+      await type(w, 'media.upload.site_cap_bytes', '')
+      expect(patchInstanceSettings).not.toHaveBeenCalled()
+      expect(input.attributes('aria-invalid')).toBe('true')
+    })
+
+    it('does not save a positive size that rounds to 0 bytes', async () => {
+      const w = mount(MediaSettings); await flushPromises()
+      await row(w, 'media.upload.site_cap_bytes').findComponent(OptionSelect).vm.$emit('update:modelValue', 'MB')
+      await flushPromises()
+      await type(w, 'media.upload.site_cap_bytes', '0.0000001')
+      expect(patchInstanceSettings).not.toHaveBeenCalled()
+      expect(shown(w, 'media.upload.site_cap_bytes').value).toBe('0.0000001')
+      expect(row(w, 'media.upload.site_cap_bytes').get('input').attributes('aria-invalid')).toBe('true')
+    })
+
     it('does not render while loading or after a load error', async () => {
       vi.mocked(getMediaConfig).mockReturnValue(new Promise(() => {}))
       const loading = mount(MediaSettings); await flushPromises()

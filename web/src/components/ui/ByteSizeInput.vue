@@ -5,8 +5,12 @@
  *
  * The value is emitted on change (Enter or blur) and when the unit
  * changes, not on every keystroke, so a caller that saves each emitted
- * value saves once per edit. A cleared input emits `null`; text the
- * browser cannot read as a number emits nothing.
+ * value saves once per edit. A cleared input emits `null`.
+ *
+ * Text that is not a size (unreadable, negative, or a positive number
+ * below one byte) emits no value: the input keeps the text, is marked
+ * invalid, and `update:invalid` tells the caller until the text is fixed
+ * or the value changes from outside.
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -33,7 +37,7 @@ const props = withDefaults(defineProps<{
   emptyUnit?: Unit
 }>(), { min: 0, disabled: false, invalid: false, placeholder: '', emptyUnit: 'GB' })
 
-const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: number | null], 'update:invalid': [invalid: boolean] }>()
 const { t } = useI18n()
 
 const isSet = (bytes: number | null): bytes is number => bytes !== null && bytes > 0
@@ -46,22 +50,41 @@ const textFor = (bytes: number | null, u: Unit) => (isSet(bytes) ? String(Number
 const unit = ref<Unit>(unitFor(props.modelValue))
 const text = ref(textFor(props.modelValue, unit.value))
 
+/** The typed text is not a size; nothing was emitted for it. */
+const textInvalid = ref(false)
+
+function setTextInvalid(next: boolean) {
+  if (textInvalid.value === next) return
+  textInvalid.value = next
+  emit('update:invalid', next)
+}
+
 watch(() => props.modelValue, (bytes) => {
   // An unset value keeps the unit picked for the next number.
   if (isSet(bytes)) unit.value = unitFor(bytes)
   text.value = textFor(bytes, unit.value)
+  setTextInvalid(false)
 })
 
 const minInUnit = computed(() => props.min / UNIT_BYTES[unit.value])
 
 /** The typed number in bytes, `null` for an empty input, `undefined` for
- *  text that is not a number. */
+ *  text that is not a size: not a number, negative, or a positive number
+ *  that rounds to 0 bytes. */
 function typedBytes(raw: string, u: Unit): number | null | undefined {
   const trimmed = raw.trim()
   if (trimmed === '') return null
   const n = Number(trimmed)
   if (!Number.isFinite(n) || n < 0) return undefined
-  return Math.round(n * UNIT_BYTES[u])
+  const bytes = Math.round(n * UNIT_BYTES[u])
+  return n > 0 && bytes === 0 ? undefined : bytes
+}
+
+/** Emits the bytes for `raw`, or marks the input invalid and emits none. */
+function emitTyped(raw: string, u: Unit, unreadable = false) {
+  const bytes = unreadable ? undefined : typedBytes(raw, u)
+  setTextInvalid(bytes === undefined)
+  if (bytes !== undefined) emit('update:modelValue', bytes)
 }
 
 function onInput(e: Event) {
@@ -71,16 +94,15 @@ function onInput(e: Event) {
 function onChange(e: Event) {
   if (props.disabled) return
   const input = e.target as HTMLInputElement
-  if (input.validity?.badInput) return
-  const bytes = typedBytes(input.value, unit.value)
-  if (bytes !== undefined) emit('update:modelValue', bytes)
+  emitTyped(input.value, unit.value, input.validity?.badInput === true)
 }
 
 function onUnit(next: string) {
   if (props.disabled || (next !== 'MB' && next !== 'GB') || next === unit.value) return
   unit.value = next
-  const bytes = typedBytes(text.value, next)
-  if (typeof bytes === 'number') emit('update:modelValue', bytes)
+  // Empty or unreadable text (the browser reports both as '') has
+  // nothing to convert; an unreadable text stays marked.
+  if (text.value.trim() !== '') emitTyped(text.value, next)
 }
 </script>
 
@@ -95,9 +117,9 @@ function onUnit(next: string) {
       :value="text"
       :placeholder="placeholder"
       :disabled="disabled"
-      :aria-invalid="invalid ? 'true' : undefined"
+      :aria-invalid="invalid || textInvalid ? 'true' : undefined"
       class="byte-size-input input-base w-30 disabled:opacity-60 disabled:cursor-not-allowed"
-      :class="invalid ? 'ring-admin-danger' : 'hover:ring-admin-muted'"
+      :class="invalid || textInvalid ? 'ring-admin-danger' : 'hover:ring-admin-muted'"
       @input="onInput"
       @change="onChange"
     >

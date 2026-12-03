@@ -34,6 +34,8 @@ const group = useId()
 
 const choice = ref<Choice>(props.user.upload_allowance.kind)
 const customBytes = ref<number | null>(props.user.upload_allowance.kind === 'bytes' ? props.user.upload_allowance.bytes ?? null : null)
+/** The size input holds text that is not a size; `customBytes` is stale. */
+const customInvalid = ref(false)
 const error = ref('')
 const saving = ref(false)
 
@@ -62,7 +64,7 @@ function onCustomBytes(value: number | null) {
 async function handleSave() {
   let allowance: 'default' | 'none' | number
   if (choice.value === 'bytes') {
-    if (customBytes.value === null || customBytes.value < MIN_BYTES) {
+    if (customInvalid.value || customBytes.value === null || customBytes.value < MIN_BYTES) {
       error.value = t('pages.usersPage.allowanceDialog.minimum')
       return
     }
@@ -110,6 +112,7 @@ async function handleSave() {
           :invalid="choice === 'bytes' && !!error"
           :aria-label="t('pages.usersPage.allowanceDialog.customSize')"
           @update:model-value="onCustomBytes"
+          @update:invalid="customInvalid = $event"
         />
       </div>
       <div v-if="error" role="alert" class="ml-6 mt-1 text-xs text-admin-danger">{{ error }}</div>

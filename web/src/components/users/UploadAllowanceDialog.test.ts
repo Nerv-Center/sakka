@@ -120,6 +120,26 @@ describe('UploadAllowanceDialog', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
   })
 
+  it('type abc, Save does not send the previous value', async () => {
+    const wrapper = open(user({ kind: 'bytes', bytes: 5 * MB }))
+    const input = sizeInput()
+    Object.defineProperty(input, 'validity', { value: { badInput: true }, configurable: true })
+    await type('')
+    await save()
+    expect(update).not.toHaveBeenCalled()
+    expect(dialog().textContent).toContain('Enter at least 1 MB.')
+    expect(sizeInput().getAttribute('aria-invalid')).toBe('true')
+    expect(wrapper.emitted('saved')).toBeUndefined()
+  })
+
+  it('does not send a positive size that rounds to 0 bytes', async () => {
+    open(user({ kind: 'bytes', bytes: 5 * MB }))
+    await type('0.0000001')
+    await save()
+    expect(update).not.toHaveBeenCalled()
+    expect(dialog().textContent).toContain('Enter at least 1 MB.')
+  })
+
   it('asks for at least 1 MB when Custom is saved empty', async () => {
     open()
     await choose('Custom')
