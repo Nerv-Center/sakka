@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import _web
@@ -54,12 +53,8 @@ def run_pnpm_audit() -> bool:
 
 
 def main() -> None:
-    checks: list[tuple[str, Callable[[], bool]]] = [
-        (label, lambda label=label, argv=argv: run_cargo(label, argv))
-        for label, argv in CARGO_CHECKS
-    ]
-    checks.append(("pnpm audit", run_pnpm_audit))
-    results = [(label, check()) for label, check in checks]
+    results = [(label, run_cargo(label, argv)) for label, argv in CARGO_CHECKS]
+    results.append(("pnpm audit", run_pnpm_audit()))
 
     print(f"\n{'=' * 72}\n  SUMMARY\n{'=' * 72}")
     for label, ok in results:

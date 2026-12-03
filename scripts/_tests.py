@@ -5,7 +5,7 @@ Usage:
     python scripts/_tests.py            # all (Rust + Vue/Vitest)
     python scripts/_tests.py all
     python scripts/_tests.py engine     # cargo test --workspace
-    python scripts/_tests.py web        # pnpm test (Vitest)
+    python scripts/_tests.py web        # Vitest in the container
     python scripts/_tests.py postgres   # database and engine tests on PostgreSQL
     python scripts/_tests.py editor-browser  # editor browser specs on fixture pages
     python scripts/_tests.py editor-browser --no-timing  # without the @timing tests

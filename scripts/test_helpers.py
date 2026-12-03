@@ -6,13 +6,16 @@ Run:
     (or:  just test-scripts)
 
 The sakka helpers are mostly subprocess orchestration (build, kill,
-serve), so this focuses on the bit of pure logic worth locking — the
-binary-path construction in find_binary — plus import + justfile smoke
-tests that catch syntax / wiring breakage.
+serve). These tests lock the binary-path construction in find_binary,
+the commands the test, audit, contract and frontend-build helpers send
+to the web container (with subprocess mocked), and import + justfile
+smoke tests that catch syntax / wiring breakage.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import json
 import os
 import shutil
@@ -134,17 +137,19 @@ class TestTestsRunner(unittest.TestCase):
              "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::"],
         ])
 
-
     def test_web_suite_runs_vitest_through_the_check_kind(self):
-        import contextlib, io
         for code, expected in ((0, "Frontend tests passed."), (1, "FAILED: web")):
             out = io.StringIO()
             with mock.patch.object(_tests._web, "run", return_value=code) as web_run, \
                  mock.patch.object(_tests.subprocess, "run") as sub_run, \
                  mock.patch.object(_tests.sys, "argv", ["_tests.py", "web"]), \
-                 contextlib.redirect_stdout(out), \
-                 contextlib.suppress(SystemExit):
-                _tests.main()
+                 contextlib.redirect_stdout(out):
+                if code == 0:
+                    _tests.main()
+                else:
+                    with self.assertRaises(SystemExit) as stopped:
+                        _tests.main()
+                    self.assertEqual(1, stopped.exception.code)
             web_run.assert_called_once_with("check", ["pnpm", "test"])
             sub_run.assert_not_called()
             self.assertIn(expected, out.getvalue())
@@ -152,7 +157,6 @@ class TestTestsRunner(unittest.TestCase):
 
 class TestWebContainerCallers(unittest.TestCase):
     def test_audit_runs_pnpm_audit_through_the_audit_kind(self):
-        import contextlib, io
         out = io.StringIO()
         with mock.patch.object(_audit.subprocess, "run", return_value=mock.Mock(returncode=0)) as sub_run, \
              mock.patch.object(_audit._web, "run", return_value=1) as web_run, \
@@ -168,7 +172,6 @@ class TestWebContainerCallers(unittest.TestCase):
             self.assertFalse(call.kwargs.get("shell"))
 
     def test_audit_runs_every_check_when_the_first_fails(self):
-        import contextlib, io
         with mock.patch.object(_audit.subprocess, "run", return_value=mock.Mock(returncode=1)) as sub_run, \
              mock.patch.object(_audit._web, "run", return_value=0) as web_run, \
              contextlib.redirect_stdout(io.StringIO()), \
@@ -178,7 +181,6 @@ class TestWebContainerCallers(unittest.TestCase):
         web_run.assert_called_once()
 
     def test_contracts_run_through_the_contracts_kind(self):
-        import contextlib, io
         out = io.StringIO()
         with mock.patch.object(_gen_api_schema.subprocess, "run",
                                return_value=mock.Mock(returncode=0, stdout="")) as sub_run, \
@@ -192,7 +194,6 @@ class TestWebContainerCallers(unittest.TestCase):
         self.assertEqual("cargo", sub_run.call_args.args[0][0])
 
     def test_contracts_failure_exits_nonzero(self):
-        import contextlib, io
         with mock.patch.object(_gen_api_schema.subprocess, "run",
                                return_value=mock.Mock(returncode=0, stdout="")), \
              mock.patch.object(_gen_api_schema._web, "run", return_value=3), \
@@ -203,7 +204,6 @@ class TestWebContainerCallers(unittest.TestCase):
         self.assertEqual(3, raised.exception.code)
 
     def test_build_frontend_runs_the_build_kind(self):
-        import contextlib, io
         with mock.patch.object(_dev.subprocess, "run") as sub_run, \
              mock.patch.object(_dev._web, "run", return_value=0) as web_run, \
              contextlib.redirect_stdout(io.StringIO()):
@@ -212,7 +212,6 @@ class TestWebContainerCallers(unittest.TestCase):
         self.assertEqual("_editor_syntax.py", Path(sub_run.call_args.args[0][1]).name)
 
     def test_build_frontend_exits_when_the_build_fails(self):
-        import contextlib, io
         out = io.StringIO()
         with mock.patch.object(_dev.subprocess, "run"), \
              mock.patch.object(_dev._web, "run", return_value=2), \

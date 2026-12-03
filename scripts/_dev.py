@@ -9,7 +9,7 @@ Usage:
 Workflow:
     1. Kill any existing sakka backend and Vite processes (stale state).
     2. Ensure tinymist is installed (pinned version).
-    3. Build the web frontend (pnpm run build).
+    3. Build the web frontend (pnpm run build in the container).
     4. Build the backend (cargo build [--release]).
     5. Start the backend as a detached process, logging to sakka.log.
     6. Either start Vite HMR (default) or report static mode (--static).

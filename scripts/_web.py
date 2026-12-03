@@ -331,9 +331,9 @@ MOUNT_POINT_TAG = getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', 0xA0000003)
 SIZE_UNITS = ('B', 'kB', 'MB', 'GB', 'TB')
 
 
-def shown_figure(value: float) -> str:
-    """The figure of `value` as format_size shows it: one decimal below 10, whole above."""
-    return f'{value:.1f}' if round(value, 1) < 10 else str(round(value))
+def rounded_figure(value: float) -> float:
+    """`value` rounded as it is shown: one decimal below 10, whole above."""
+    return round(value, 1) if round(value, 1) < 10 else round(value)
 
 
 def format_size(size: int) -> str:
@@ -343,10 +343,11 @@ def format_size(size: int) -> str:
     value = size / 1000
     unit = 1
     # Round first: 999.9 kB is shown as 1.0 MB, never as 1000 kB.
-    while unit < len(SIZE_UNITS) - 1 and float(shown_figure(value)) >= 1000:
+    while unit < len(SIZE_UNITS) - 1 and rounded_figure(value) >= 1000:
         value /= 1000
         unit += 1
-    return f'{shown_figure(value)} {SIZE_UNITS[unit]}'
+    figure = rounded_figure(value)
+    return f'{figure:.1f} {SIZE_UNITS[unit]}' if figure < 10 else f'{figure} {SIZE_UNITS[unit]}'
 
 
 def failure_line(stderr: str) -> str:
@@ -413,7 +414,8 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
     try:
         shutil.rmtree(folder)
     except OSError as error:
-        return fail(f'Could not delete {folder}: {str(error).removesuffix('.')}. Close programs that use files in it, '
+        reason = str(error).removesuffix('.')
+        return fail(f'Could not delete {folder}: {reason}. Close programs that use files in it, '
                     'such as just dev, then run again.')
     freed = shutil.disk_usage(folder.parent).free - before
     # Other programs write to the drive too, so a gain of zero or less is not a measurement.
