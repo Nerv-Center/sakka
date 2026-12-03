@@ -427,6 +427,8 @@ async fn import_names_the_rebuild_it_started_without_waiting_for_it() {
 
 async fn export_archive(state: &Arc<AppState>, theme: &str) -> Vec<u8> {
     use crate::api::settings::tests_support::admin_auth;
+    // The export's audit row names its account, which must exist.
+    crate::api::settings_scoped::test_headers_for(state, admin_auth().id).await;
     let response = export(
         State(state.clone()),
         Extension(admin_auth()),

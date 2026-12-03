@@ -139,23 +139,16 @@ pub async fn put_structure(
             .set_theme_config(&name, &q.scope, STRUCTURE_KEY, &value)
             .await?;
     }
-    writer.commit().await?;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let detail = format!("{name} structure [{}]", q.scope);
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
+    writer
+        .audit(
+            auth_user.account_id(),
             sakka_db::audit::actions::THEME_UPDATE,
             Some("theme"),
-            Some(&detail),
-            None,
+            Some(&format!("{name} structure [{}]", q.scope)),
             None,
         )
-        .await;
-    });
+        .await?;
+    writer.commit().await?;
 
     // Structure overrides bake into `<body data-*>` at render time, so a saved
     // change only reaches the public site after a rebuild — unlike token

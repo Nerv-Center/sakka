@@ -247,23 +247,16 @@ pub async fn put_tokens(
             .await?;
     store_or_clear(&mut writer, &name, &q.scope, TOKENS_KEY, &body.light).await?;
     store_or_clear(&mut writer, &name, &q.scope, TOKENS_DARK_KEY, &body.dark).await?;
-    writer.commit().await?;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let detail = format!("{name} tokens [{}]", q.scope);
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
+    writer
+        .audit(
+            auth_user.account_id(),
             sakka_db::audit::actions::THEME_UPDATE,
             Some("theme"),
-            Some(&detail),
-            None,
+            Some(&format!("{name} tokens [{}]", q.scope)),
             None,
         )
-        .await;
-    });
+        .await?;
+    writer.commit().await?;
 
     Ok(Json(SavedCountScope {
         saved: (body.light.len() + body.dark.len()) as i64,

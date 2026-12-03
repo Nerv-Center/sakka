@@ -862,28 +862,21 @@ pub async fn update_file(
         operation
             .write(&resolved, payload.content.as_bytes())
             .await?;
+        authority
+            .audit(
+                auth_user.account_id(),
+                sakka_db::audit::actions::THEME_UPDATE,
+                Some("theme"),
+                Some(&format!("{name}/{file_path}")),
+                None,
+            )
+            .await?;
         operation.finish(authority.commit().await).await?;
 
         state
             .commit_queue
             .commit(format!("Update theme {}: {}", name, file_path))
             .await;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let detail = format!("{}/{}", name, file_path);
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::THEME_UPDATE,
-                Some("theme"),
-                Some(&detail),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(SavedPath { saved: file_path }))
     })

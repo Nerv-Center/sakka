@@ -524,21 +524,18 @@ pub async fn export(
     .await?
     .map_err(ApiError::from)?;
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::THEME_EXPORT,
-            Some("theme"),
-            Some(&name_audit),
-            None,
-            None,
-        )
-        .await;
-    });
+    // The row is written before the archive leaves; a failed insert answers
+    // 500 instead of an export with no trace.
+    sakka_db::audit::log(
+        &state.pool,
+        auth_user.account_id(),
+        sakka_db::audit::actions::THEME_EXPORT,
+        Some("theme"),
+        Some(&name),
+        None,
+        None,
+    )
+    .await?;
 
     let disposition = format!("attachment; filename=\"{name}.zip\"");
     Ok((
@@ -625,6 +622,15 @@ pub async fn import(
             .replace_theme_configs(&slug, &installed.settings)
             .await?;
         operation.install_tree(&target, &staging, false).await?;
+        authority
+            .audit(
+                auth_user.account_id(),
+                sakka_db::audit::actions::THEME_IMPORT,
+                Some("theme"),
+                Some(&slug),
+                None,
+            )
+            .await?;
         operation.finish(authority.commit().await).await?;
 
         state
@@ -632,22 +638,6 @@ pub async fn import(
             .commit(format!("Import theme {slug}"))
             .await;
         let build_id = super::catalog::start_site_rebuild(&state);
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let slug_audit = slug.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::THEME_IMPORT,
-                Some("theme"),
-                Some(&slug_audit),
-                None,
-                None,
-            )
-            .await;
-        });
 
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
