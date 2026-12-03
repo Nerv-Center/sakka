@@ -1,0 +1,89 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
+import { defineComponent, h, ref, type Ref } from 'vue'
+import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
+import EditorDocument from './EditorDocument.vue'
+
+// usePostEditor owns the whole editor; the page template only needs the values
+// it reads. Unlisted names resolve to empty refs so the template renders.
+const state = vi.hoisted(() => ({ overrides: {} as Record<string, unknown> }))
+
+vi.mock('./usePostEditor', () => ({
+  usePostEditor: () =>
+    new Proxy(state.overrides, {
+      get: (target, key: string) => (key in target ? target[key] : ref(null)),
+    }),
+}))
+
+// Renders its slot only while open, so exactly the visible layout's rail mounts.
+const SidebarStub = defineComponent({
+  name: 'EditorSidebar',
+  props: { open: Boolean },
+  setup: (props, { slots }) => () => (props.open ? h('div', slots.default?.()) : null),
+})
+
+let openDialog: Ref<string | null>
+let handleRenameSlugFromRail: ReturnType<typeof vi.fn>
+let confirmDelete: ReturnType<typeof vi.fn>
+
+function mountLayout(placement: 'pinned' | 'inline' | 'floating', side: 'left' | 'right') {
+  state.overrides = {
+    isLiveMode: ref(true),
+    showRightRail: ref(true),
+    focusMode: ref(false),
+    hasLeftNavigator: ref(false),
+    loading: ref(false),
+    activeTab: ref('editor'),
+    outlinePlacement: ref(placement),
+    outlineSide: ref(side),
+    body: ref(''),
+    license: ref(null),
+    es: { siteConfig: ref(null) },
+    slugInfoMap: ref(new Map()),
+    cursorLine: ref(0),
+    selectedSpace: ref('s'),
+    effectiveSlug: ref('p'),
+    openDialog,
+    handleRenameSlugFromRail,
+    confirmDelete,
+    historyEntries: ref([]),
+    t: (k: string) => k,
+  }
+  return shallowMount(EditorDocument, {
+    global: { stubs: { EditorSidebar: SidebarStub, Teleport: true } },
+  })
+}
+
+describe('EditorDocument meta rail actions', () => {
+  beforeEach(() => {
+    // Unlisted state is null, which trips prop-type warnings on unrelated children.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    openDialog = ref(null)
+    handleRenameSlugFromRail = vi.fn()
+    confirmDelete = vi.fn()
+  })
+
+  const layouts: Array<['pinned' | 'inline' | 'floating', 'left' | 'right']> = [
+    ['pinned', 'left'],
+    ['pinned', 'right'],
+    ['inline', 'left'],
+    ['inline', 'right'],
+    ['floating', 'right'],
+  ]
+
+  it.each(layouts)('wires rename, licence and delete in the %s/%s layout', (placement, side) => {
+    const wrapper = mountLayout(placement, side)
+    const rails = wrapper.findAllComponents(EditorMetaRail)
+    expect(rails).toHaveLength(1)
+    const rail = rails[0]!
+
+    rail.vm.$emit('rename-slug', 'new-slug')
+    expect(handleRenameSlugFromRail).toHaveBeenCalledTimes(1)
+
+    rail.vm.$emit('change-license')
+    expect(openDialog.value).toBe('license')
+
+    rail.vm.$emit('delete')
+    expect(confirmDelete).toHaveBeenCalledTimes(1)
+  })
+})
