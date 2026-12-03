@@ -31,12 +31,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _web
 from _editor_browser import run_editor_browser_tests
 from _test_workers import select_test_workers
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEB_DIR = REPO_ROOT / "web"
 
 # These tests observe process-wide handles/recovery or require free slots in
 # the shared compiler admission budget. Builders can occupy both slots, so
@@ -217,12 +217,7 @@ def main() -> None:
 
     if scope in ("all", "web"):
         print("Running frontend tests (pnpm test)...")
-        # String form + shell=True works on BOTH platforms. A list with
-        # shell=True is broken on POSIX: sh -c receives only "pnpm" and the
-        # rest become the shell's positional params, so pnpm runs bare,
-        # exits 0, and the suite false-greens without testing anything.
-        result = subprocess.run("pnpm test", cwd=WEB_DIR, shell=True)
-        if result.returncode != 0:
+        if _web.run("check", ["pnpm", "test"]) != 0:
             failed.append("web")
         else:
             print("Frontend tests passed.")

@@ -264,7 +264,7 @@ just kill
 # Run tests (engine, web, or both)
 just test            # all
 just test engine     # cargo test --workspace
-just test web        # pnpm test
+just test web        # Vitest in the container
 just test editor-browser  # editor browser specs on fixture pages (Chromium)
 
 # Lint with each feature set CI builds (code for this OS only)

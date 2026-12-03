@@ -24,15 +24,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _web
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEB_DIR = REPO_ROOT / "web"
 GENERATED = ["engine/schema", "web/src/api/generated"]
 
 
-def run(cmd: list[str] | str, cwd: Path, shell: bool = False) -> None:
-    display = cmd if isinstance(cmd, str) else " ".join(cmd)
-    print(f"$ {display}")
-    result = subprocess.run(cmd, cwd=cwd, shell=shell)
+def run(cmd: list[str], cwd: Path) -> None:
+    print(f"$ {' '.join(cmd)}")
+    result = subprocess.run(cmd, cwd=cwd)
     if result.returncode != 0:
         sys.exit(result.returncode)
 
@@ -41,9 +41,10 @@ def main() -> None:
     check = "--check" in sys.argv[1:]
 
     run(["cargo", "test", "--workspace", "--locked", "export_", "--", "--ignored"], REPO_ROOT)
-    # String form + shell=True works on BOTH platforms (Windows needs the
-    # shell to resolve pnpm.cmd; POSIX list+shell=True would drop the args).
-    run("pnpm run gen:contracts", WEB_DIR, shell=True)
+    print("$ pnpm run gen:contracts")
+    code = _web.run("contracts", ["pnpm", "run", "gen:contracts"])
+    if code != 0:
+        sys.exit(code)
 
     if check:
         diff = subprocess.run(
