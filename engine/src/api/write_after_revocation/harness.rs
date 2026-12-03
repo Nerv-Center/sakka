@@ -101,6 +101,12 @@ const IN_TRANSACTION_CHECKS: [&str; 1] = ["write_authority::held"];
 /// session still exists.
 const SUCCEEDS_UNCHANGED: [(&str, &str); 1] = [("POST", "/auth/logout")];
 
+/// Routes whose success revokes the actor's own credentials. A revocation
+/// that waited for the project gate such a request held runs after it, and
+/// then finds the credential it presents gone (401): it was still ordered
+/// after the request, so the run is BLOCKED.
+const REVOKES_OWN_CREDENTIALS: [(&str, &str); 1] = [("PUT", "/auth/password")];
+
 /// The outcome of a run that was released after the revocation finished.
 fn released_outcome(
     method: &axum::http::Method,
@@ -652,6 +658,17 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                         counts.shared_held, counts.exclusive_held, counts.exclusive_waiting
                     );
                     finish(line, Outcome::Other)
+                }
+                (RevocationWait::GateBlocked | RevocationWait::GateHeldExclusive, Err(error))
+                    if status.is_success()
+                        && error.contains(" 401 ")
+                        && REVOKES_OWN_CREDENTIALS
+                            .contains(&(fixture.method.as_str(), fixture.route)) =>
+                {
+                    line.changes = format!(
+                        "revocation waited for the project gate; the held request then revoked the credential it presented: {error}"
+                    );
+                    finish(line, Outcome::Blocked)
                 }
                 (_, Err(error)) => {
                     line.changes = format!("revocation failed: {error}");

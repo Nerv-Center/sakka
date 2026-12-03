@@ -6,12 +6,14 @@ mod authorized_role;
 #[cfg(test)]
 mod content_delete_tests;
 mod delete_row;
+mod password;
 mod profile;
 mod registration;
 pub use authorized_delete::{AuthorizedDelete, delete_preserving_admin_authorized};
 pub use authorized_role::{AuthorizedRoleUpdate, update_role, update_role_authorized};
 pub(crate) use delete_row::delete_user_row;
 pub use delete_row::{PreservingDelete, RevokedSubmitKey, delete, delete_preserving_admin};
+pub use password::update_password_if_current;
 pub use profile::update_profile_with_credential;
 pub(crate) use registration::{admission_policy_shared_in, registration_policy_row_in};
 
@@ -152,91 +154,23 @@ pub async fn update_password(pool: &Pool, username: &str, new_hash: &str) -> Res
     let Some(user) = find_by_username(pool, username).await? else {
         return Ok(false);
     };
-    replace_password(pool, user.id, None, new_hash).await
+    replace_password(pool, user.id, new_hash).await
 }
 
 /// Replace a user's password and revoke sessions and API tokens atomically.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be an argon2id hash — never pass plaintext.
 pub async fn update_password_by_id(pool: &Pool, id: i64, new_hash: &str) -> Result<bool> {
-    replace_password(pool, id, None, new_hash).await
+    replace_password(pool, id, new_hash).await
 }
 
-/// Replace a verified password only if another credential change has not won,
-/// and write its audit row in the same transaction.
-/// A stale verification never replaces the new password or revokes its credentials.
-pub async fn update_password_if_current(
-    pool: &Pool,
-    id: i64,
-    expected_hash: &str,
-    new_hash: &str,
-) -> Result<bool> {
+async fn replace_password(pool: &Pool, id: i64, new_hash: &str) -> Result<bool> {
     let mut tx = pool.begin().await?;
-    if !replace_password_in(&mut tx, id, Some(expected_hash), new_hash).await? {
-        tx.rollback().await?;
-        return Ok(false);
-    }
-    let user = id.to_string();
-    crate::audit::log_in(
-        &mut tx,
-        Some(id),
-        crate::audit::actions::PASSWORD_CHANGE,
-        Some("user"),
-        Some(&user),
-        None,
-        None,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(true)
-}
-
-async fn replace_password(
-    pool: &Pool,
-    id: i64,
-    expected_hash: Option<&str>,
-    new_hash: &str,
-) -> Result<bool> {
-    let mut tx = pool.begin().await?;
-    if !replace_password_in(&mut tx, id, expected_hash, new_hash).await? {
+    if !password::replace_password_in(&mut tx, id, None, new_hash).await? {
         tx.rollback().await?;
         return Ok(false);
     }
     tx.commit().await?;
-    Ok(true)
-}
-
-/// Replace the password and delete the user's sessions and API tokens in
-/// `tx`. False when no row matched; the caller rolls back.
-async fn replace_password_in(
-    tx: &mut sqlx::Transaction<'_, crate::Db>,
-    id: i64,
-    expected_hash: Option<&str>,
-    new_hash: &str,
-) -> Result<bool> {
-    let now = sakka_content::dates::now_seconds();
-    let rows = sqlx::query(crate::sq(
-        "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3
-         AND (password_hash = $4 OR $5 = FALSE)",
-    ))
-    .bind(new_hash)
-    .bind(now)
-    .bind(id)
-    .bind(expected_hash.unwrap_or(""))
-    .bind(expected_hash.is_some())
-    .execute(&mut **tx)
-    .await?;
-    if rows.rows_affected() == 0 {
-        return Ok(false);
-    }
-    sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE user_id = $1"))
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
     Ok(true)
 }
 

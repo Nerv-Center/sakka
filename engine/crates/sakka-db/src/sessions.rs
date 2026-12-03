@@ -10,6 +10,9 @@ pub use crate::test_support::create_session as create;
 
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.
+/// Requests authenticate sessions through [`crate::admission::access`];
+/// this lookup is for tests.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
     Ok(find_active_for_user(pool, token)
         .await?
@@ -17,6 +20,7 @@ pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
 }
 
 /// A valid user-bound session and its database expiration time.
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, PartialEq, Eq)]
 pub struct ActiveSession {
     /// The authenticated user's ID.
@@ -27,6 +31,7 @@ pub struct ActiveSession {
 
 /// Return identity and expiry together so caches cannot extend session lifetime.
 /// Requests authenticate sessions through [`crate::admission::access`].
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) async fn find_active_for_user(
     pool: &Pool,
     token: &str,
@@ -49,24 +54,55 @@ pub(crate) async fn find_active_for_user(
     }))
 }
 
-/// Delete a specific session by raw token (for logout).
+/// Delete a specific session by raw token, for tests. Requests sign out
+/// through [`logout`], which writes the audit row in the same transaction.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
-    let hash = sha256_hex(token);
     let mut tx = crate::begin_write(pool).await?;
-    let user: Option<i64> =
-        sqlx::query_scalar(crate::sq("SELECT user_id FROM sessions WHERE token=$1"))
-            .bind(&hash)
-            .fetch_optional(&mut **tx)
-            .await?;
-    if let Some(user) = user {
-        crate::grant_authority::lock_user(&mut tx, user).await?;
-    }
-    sqlx::query(crate::sq("DELETE FROM sessions WHERE token = $1"))
-        .bind(&hash)
-        .execute(&mut **tx)
-        .await?;
+    delete_in(&mut tx, &sha256_hex(token)).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Sign out: delete the session and, only when a row was removed, record
+/// the logout audit row in the same transaction. False when no session had
+/// this token, so nothing was written.
+pub async fn logout(pool: &Pool, token: &str) -> Result<bool> {
+    let mut tx = crate::begin_write(pool).await?;
+    let Some(user) = delete_in(&mut tx, &sha256_hex(token)).await? else {
+        return Ok(false);
+    };
+    crate::audit::log_in(
+        &mut tx,
+        user,
+        crate::audit::actions::USER_LOGOUT,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Delete the session with token hash `hash`, after locking its user's row
+/// so the delete waits for a write admitted on it. `Some(user)` when a row
+/// was removed.
+async fn delete_in(tx: &mut crate::WriteTransaction, hash: &str) -> Result<Option<Option<i64>>> {
+    let user: Option<Option<i64>> =
+        sqlx::query_scalar(crate::sq("SELECT user_id FROM sessions WHERE token=$1"))
+            .bind(hash)
+            .fetch_optional(&mut ***tx)
+            .await?;
+    if let Some(Some(user)) = user {
+        crate::grant_authority::lock_user(tx, user).await?;
+    }
+    let removed = sqlx::query(crate::sq("DELETE FROM sessions WHERE token = $1"))
+        .bind(hash)
+        .execute(&mut ***tx)
+        .await?;
+    Ok((removed.rows_affected() > 0).then_some(user.flatten()))
 }
 
 /// Delete ALL sessions for a specific user (password change, account lockout).

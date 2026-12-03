@@ -844,13 +844,16 @@ pub async fn publish_held(mut claim: Claim, row: &MediaRow) -> Result<(MediaRow,
 }
 
 /// Deny unverified bytes and orphaned objects protected by a tombstone.
-pub async fn read_blocked(pool: &Pool, filename: &str) -> Result<bool> {
+pub async fn read_blocked<'e>(
+    executor: impl sqlx::Executor<'e, Database = crate::Db>,
+    filename: &str,
+) -> Result<bool> {
     let row: Option<(bool,)> = sqlx::query_as(crate::sq(
         "SELECT NOT u.verified OR NOT EXISTS(SELECT 1 FROM media m WHERE m.filename = u.filename)
          FROM media_uploads u WHERE u.filename = $1",
     ))
     .bind(filename)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(row.is_some_and(|row| row.0))
 }

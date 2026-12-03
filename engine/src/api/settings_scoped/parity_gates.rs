@@ -299,13 +299,10 @@ async fn every_writable_key_round_trips_through_its_scope() {
     }
 
     // --- user ---
-    let _ = patch_user_settings(
-        State(state.clone()),
-        Extension(auth_user.clone()),
-        Json(user_patch.clone()),
-    )
-    .await
-    .unwrap();
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user.clone()).await;
+    let _ = patch_user_settings(State(state.clone()), authority, Json(user_patch.clone()))
+        .await
+        .unwrap();
     let read = get_user_settings(State(state), Extension(auth_user))
         .await
         .unwrap();
@@ -551,7 +548,8 @@ async fn user_scope_wire_shape_omits_secrets_set_key_entirely() {
 
     let mut patch = serde_json::Map::new();
     patch.insert("vim-mode".to_string(), serde_json::json!(true));
-    let patch_resp = patch_user_settings(State(state), Extension(auth_user), Json(patch))
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user).await;
+    let patch_resp = patch_user_settings(State(state), authority, Json(patch))
         .await
         .unwrap();
     let patch_json = serde_json::to_value(&patch_resp.0).unwrap();

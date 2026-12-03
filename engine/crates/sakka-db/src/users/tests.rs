@@ -247,6 +247,34 @@ async fn password_change_rows(pool: &Pool, user_id: i64) -> i64 {
     .unwrap()
 }
 
+/// Change `id`'s own password under the credential write of a fresh token
+/// of its own, committing when the change wins.
+async fn change_own_password(pool: &Pool, id: i64, expected: &str, new: &str) -> bool {
+    let hash = sakka_auth::sha256_hex(&sakka_auth::generate_token());
+    crate::api_tokens::create(pool, id, "password", &hash, "user", None)
+        .await
+        .unwrap();
+    let crate::authorized::Begin::Granted(mut write) = crate::authorized::begin(
+        pool,
+        crate::grant_authority::GrantActor::Personal {
+            user_id: id,
+            presenting_hash: &hash,
+        },
+        crate::authorized::Scope::Credential,
+    )
+    .await
+    .unwrap() else {
+        panic!("the user's own token opens a credential write");
+    };
+    let replaced = update_password_if_current(&mut write, expected, new)
+        .await
+        .unwrap();
+    if replaced {
+        write.commit().await.unwrap();
+    }
+    replaced
+}
+
 /// A verified password change writes its audit row in its own transaction:
 /// the row exists when the change returns, and a change that lost to
 /// another credential change writes none.
@@ -255,18 +283,10 @@ async fn password_change_writes_its_audit_row_in_the_same_transaction() {
     let pool = test_database().await;
     let id = make_user(&pool, "heidi").await;
 
-    assert!(
-        update_password_if_current(&pool, id, "$2b$hash", "$2b$second")
-            .await
-            .unwrap()
-    );
+    assert!(change_own_password(&pool, id, "$2b$hash", "$2b$second").await);
     assert_eq!(password_change_rows(&pool, id).await, 1);
 
-    assert!(
-        !update_password_if_current(&pool, id, "$2b$hash", "$2b$third")
-            .await
-            .unwrap()
-    );
+    assert!(!change_own_password(&pool, id, "$2b$hash", "$2b$third").await);
     assert_eq!(password_change_rows(&pool, id).await, 1);
 }
 
