@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -171,10 +172,14 @@ class DevKindTests(unittest.TestCase):
             self.assertEqual([f'sakka.checkout={CHECKOUT}'], values(args, '--label'))
         self.assertEqual([], values(podman_args(KINDS['check'], CHECKOUT, ['pnpm'], 'n', {}), '--label'))
 
+    def test_start_token_labels_the_container(self):
+        args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}, start_token='t0k')
+        self.assertEqual([f'sakka.checkout={CHECKOUT}', 'sakka.start=t0k'], values(args, '--label'))
+
     def test_external_pasta_route_waits_for_the_backend_forward_before_vite(self):
         args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {})
         image = args.index(_web.NODE_IMAGE)
-        self.assertEqual(['sh', '-c', _web.BACKEND_FORWARD_SCRIPT, 'sh', 'sh', '-c'], args[image + 1:image + 7])
+        self.assertEqual(['sh', '-c', _web.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'], args[image + 1:image + 8])
         self.assertEqual(VITE, args[-len(VITE):])
         rootless = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}, own_pasta=True)
         self.assertNotIn(_web.BACKEND_FORWARD_SCRIPT, rootless)
@@ -190,9 +195,21 @@ class StartDevTests(DevTestCase):
         self.assertEqual(VITE, started[-len(VITE):])
         self.assertEqual([], values(started, '-p'))
         [pasta] = fake.pasta_calls()
-        self.assertEqual(['sh', '-c', _web_dev.PASTA_SCRIPT, 'sh', NAME, '5173', *PASTA], pasta)
+        [token] = [label.split('=', 1)[1] for label in values(started, '--label') if label.startswith('sakka.start=')]
+        self.assertEqual(['sh', '-c', _web_dev.PASTA_SCRIPT, 'sh', token, '5173', '600', *PASTA], pasta)
         self.assertEqual(['127.0.0.1/5173'], values(pasta, '-t'))
         self.assertLess(fake.calls.index(started), fake.calls.index([*PREFIX, *pasta]))
+
+    def test_each_start_gets_its_own_token(self):
+        tokens = []
+        for _ in range(2):
+            fake = FakeDev()
+            self.start(fake)
+            [pasta] = fake.pasta_calls()
+            tokens.append(pasta[4])
+            self.assertIn(f'sakka.start={pasta[4]}', values(fake.started[0], '--label'))
+        self.assertNotEqual(tokens[0], tokens[1])
+        self.assertGreaterEqual(len(tokens[0]), 32)
 
     def test_a_leftover_container_is_removed_first_in_the_call_that_asks_for_rootless(self):
         fake = FakeDev()
@@ -225,7 +242,7 @@ class StartDevTests(DevTestCase):
             self.start(fake)
         self.assertEqual('Port 5173 is used by the dev server of D:\\Programming\\other. '
                          'Stop it there: just kill ui', str(raised.exception))
-        [lookup] = [tail_of(c) for c in fake.calls if 'label=' in ' '.join(c)]
+        [lookup] = [tail_of(c) for c in fake.calls if _web_dev.OTHER_DEV_SERVERS_SCRIPT in c]
         self.assertIn('--filter label=sakka.checkout', lookup[2])
         self.assertIn('wslpath -w', lookup[2])
         self.assertEqual(['podman', 'rm', '-f', '-t', '0', NAME], fake.removals()[-1])
@@ -251,7 +268,7 @@ class StartDevTests(DevTestCase):
             self.start(fake)
         self.assertEqual("Couldn't open network namespace /proc/4242/ns/net: Permission denied",
                          str(raised.exception))
-        self.assertEqual([], [c for c in fake.calls if 'label=' in ' '.join(c)])
+        self.assertEqual([], [c for c in fake.calls if _web_dev.OTHER_DEV_SERVERS_SCRIPT in c])
 
     def test_container_that_never_runs_times_out(self):
         fake = FakeDev(pasta=(_web_dev.START_TIMEOUT, ''))
@@ -351,6 +368,13 @@ class StopDevTests(DevTestCase):
         with mock.patch.object(_web.subprocess, 'run', side_effect=no_wsl):
             self.assertFalse(_web_dev.stop_dev(self.repo, platform='win32', environ={}))
 
+    def test_missing_local_ci_config_means_nothing_to_stop(self):
+        fake = FakeDev(removed=True)
+        self.patched(fake)
+        with mock.patch.object(_web, 'local_ci_config', side_effect=RuntimeError('Missing x; see README')):
+            self.assertFalse(_web_dev.stop_dev(self.repo, platform='win32', environ={}))
+        self.assertEqual([], fake.calls)
+
     def test_running_distribution_is_checked_by_name(self):
         fake = FakeDev(removed=True)
         self.assertTrue(self.stop(fake))
@@ -441,16 +465,30 @@ class CallerTests(unittest.TestCase):
         start.assert_called_once_with(setup=setup)
         popen.assert_not_called()
 
-    def run_vite(self, start_effect=None, wait_effect=None, stop_effect=None):
+    def run_vite(self, start_effect=None, wait_effect=None, stop_effect=None, exists=False):
         process = mock.Mock(spec=subprocess.Popen)
         process.wait.side_effect = wait_effect
         setup = _web.Setup('wsl', PREFIX, CHECKOUT)
+        self.order = mock.Mock()
         with mock.patch.object(_web_dev, 'setup_for', return_value=setup), \
                 mock.patch.object(_web_dev, 'start_dev', return_value=process, side_effect=start_effect), \
                 mock.patch.object(_web_dev, 'stop_dev', return_value=True, side_effect=stop_effect) as stop, \
-                mock.patch.object(_dev, 'stop_server') as stop_server:
+                mock.patch.object(_web_dev, 'container_exists', return_value=exists), \
+                mock.patch.object(_dev.signal, 'signal') as set_handler, \
+                mock.patch.object(_dev.subprocess, 'run') as run, \
+                mock.patch.object(_processes, 'kill_sakka') as stop_server:
+            self.order.attach_mock(set_handler, 'signal')
+            self.order.attach_mock(stop, 'stop_dev')
+            self.order.attach_mock(stop_server, 'kill_sakka')
             code = _dev.run_vite()
+        run.assert_not_called()
         return code, process, stop, stop_server
+
+    def test_shut_down_ignores_ctrl_c_and_stops_the_backend_in_process(self):
+        self.run_vite(wait_effect=[KeyboardInterrupt, 0])
+        names = [name for name, _args, _kwargs in self.order.mock_calls]
+        self.assertEqual(['signal', 'stop_dev', 'kill_sakka'], names)
+        self.assertEqual(mock.call.signal(signal.SIGINT, signal.SIG_IGN), self.order.mock_calls[0])
 
     def test_dev_ctrl_c_stops_the_dev_container_and_the_backend(self):
         code, process, stop, stop_server = self.run_vite(wait_effect=[KeyboardInterrupt, 0])
@@ -483,6 +521,16 @@ class CallerTests(unittest.TestCase):
         stop_server.assert_not_called()
         self.assertIn('Vite stopped; the backend is still running: just kill server', self.out.getvalue())
 
+    def test_dev_returns_vites_exit_code(self):
+        code, _process, _stop, stop_server = self.run_vite(wait_effect=[1])
+        self.assertEqual(1, code)
+        stop_server.assert_not_called()
+        self.assertIn('Vite stopped; the backend is still running: just kill server', self.out.getvalue())
+
+    def test_dev_keeps_137_when_the_container_is_still_there(self):
+        code, _process, _stop, _stop_server = self.run_vite(wait_effect=[137], exists=True)
+        self.assertEqual(137, code)
+
     def test_dev_prints_the_localhost_address(self):
         self.assertEqual('http://localhost:5173/_kanri/', _web_dev.CMS_ADDRESS)
 
@@ -510,10 +558,22 @@ class PastaScriptTests(unittest.TestCase):
                         f'echo $((n+1)) > "{self.bin}/{name}.n"; '
                         f'case $n in {cases}*) printf "%s" "{answers[-1]}";; esac')
 
-    def run_script(self) -> subprocess.CompletedProcess:
+    def run_script(self, token: str = 'mine', tenths: str = '600') -> subprocess.CompletedProcess:
         environ = {**os.environ, 'PATH': f'{self.bin}:{os.environ["PATH"]}'}
-        return subprocess.run(['sh', '-c', _web_dev.PASTA_SCRIPT, 'sh', 'c', '5173', 'echo', 'pasta'],
+        return subprocess.run(['sh', '-c', _web_dev.PASTA_SCRIPT, 'sh', token, '5173', tenths, 'echo', 'pasta'],
                               capture_output=True, text=True, env=environ, timeout=30)
+
+    def test_looks_the_container_up_by_its_start_token_only(self):
+        # podman answers only for this start's label; a script left over from
+        # an earlier start, with another token, never finds a container.
+        self.stub('podman', 'case "$*" in *"label=sakka.start=mine"*) echo 4242;; esac')
+        self.counted('ss', [''])
+        self.assertEqual('pasta --netns /proc/4242/ns/net\n', self.run_script().stdout)
+        started = time.monotonic()
+        other = self.run_script(token='earlier', tenths='3')
+        self.assertEqual(_web_dev.START_TIMEOUT, other.returncode, other.stderr)
+        self.assertEqual('', other.stdout)
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_waits_for_the_pid_and_for_the_port_to_be_free(self):
         self.counted('podman', ['', '0\n', '4242\n'])
@@ -531,6 +591,42 @@ class PastaScriptTests(unittest.TestCase):
         self.assertEqual(_web_dev.PORT_HELD, result.returncode)
         self.assertEqual('', result.stdout)
         self.assertLess(time.monotonic() - started, 20)
+
+
+@unittest.skipIf(sys.platform == 'win32', 'runs the container-side script with POSIX sh')
+class BackendForwardScriptTests(unittest.TestCase):
+    """Run BACKEND_FORWARD_SCRIPT against stand-in /proc/net/tcp files."""
+
+    def setUp(self):
+        if shutil.which('sh') is None:
+            self.skipTest('sh is not available')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / 'tcp').write_text('  sl  local_address rem_address   st\n', encoding='utf-8')
+        (self.dir / 'tcp6').write_text('  sl  local_address rem_address   st\n', encoding='utf-8')
+        self.assertIn('/proc/net/tcp /proc/net/tcp6', _web.BACKEND_FORWARD_SCRIPT)
+        self.script = _web.BACKEND_FORWARD_SCRIPT.replace('/proc/net/tcp /proc/net/tcp6',
+                                                          f'{self.dir}/tcp {self.dir}/tcp6')
+
+    def run_script(self, tenths: str) -> subprocess.CompletedProcess:
+        return subprocess.run(['sh', '-c', self.script, 'sh', tenths, 'echo', 'vite'],
+                              capture_output=True, text=True, timeout=30)
+
+    def test_runs_the_command_once_pasta_listens_on_4444(self):
+        with open(self.dir / 'tcp6', 'a', encoding='utf-8') as tcp6:
+            tcp6.write('   0: 00000000000000000000000000000000:115C 00000000000000000000000000000000:0000 0A 0\n')
+        result = self.run_script('3')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('vite\n', result.stdout)
+
+    def test_gives_up_after_its_limit(self):
+        started = time.monotonic()
+        result = self.run_script('3')
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(1, result.returncode)
+        self.assertEqual('', result.stdout)
+        self.assertIn('pasta did not forward port 4444', result.stderr)
 
 
 if __name__ == '__main__':

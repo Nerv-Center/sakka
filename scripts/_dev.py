@@ -22,12 +22,14 @@ import argparse
 import datetime
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import IO
 
+import _processes
 import _web
 import _web_dev
 
@@ -115,7 +117,10 @@ def start_vite(setup: _web.Setup | None) -> subprocess.Popen[bytes]:
 
 
 def shut_down(setup: _web.Setup | None) -> None:
-    """Remove the Vite container and stop the backend, even after a second Ctrl+C."""
+    """Remove the Vite container and stop the backend; a further Ctrl+C is ignored."""
+    # Windows sends Ctrl+C to every process on the console; ignoring it here
+    # lets the backend stop run to the end.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     print("\n\nShutting down...")
     try:
         # Ending wsl.exe does not reliably stop the container in WSL.
@@ -130,12 +135,16 @@ def shut_down(setup: _web.Setup | None) -> None:
 
 
 def run_vite() -> int:
-    """Run Vite until it ends or Ctrl+C; stop the backend on Ctrl+C or when Vite cannot start."""
+    """Run Vite until it ends or Ctrl+C and return its exit code.
+
+    Stops the backend on Ctrl+C or when Vite cannot start; 0 when `just kill
+    ui` removed the container.
+    """
     setup = None
     try:
         setup = _web_dev.setup_for(REPO_ROOT, sys.platform, os.environ)
         vite_proc = start_vite(setup)
-        vite_proc.wait()
+        code = vite_proc.wait()
     except _web_dev.DevServerError as error:
         print(f"ERROR: {error}")
         stop_server()
@@ -144,14 +153,11 @@ def run_vite() -> int:
         shut_down(setup)
         return 130
     print("Vite stopped; the backend is still running: just kill server")
-    return 0
+    return _web_dev.exit_code(setup, code)
 
 
 def stop_server() -> None:
-    subprocess.run(
-        [sys.executable, str(SCRIPT_DIR / "_processes.py"), "kill", "server"],
-        check=False,
-    )
+    _processes.kill_sakka()
 
 
 def main() -> None:

@@ -178,14 +178,20 @@ PASTA_OPTIONS = ('--splice-only', '-u', 'none', '-T', str(BACKEND_PORT), '-U', '
 # Labels a container serving a port with its checkout's path, so a second
 # checkout can name the one holding the port.
 CHECKOUT_LABEL = 'sakka.checkout'
-# Runs the command once pasta listens on BACKEND_PORT in the container's own
-# network namespace (pasta attaches after the container starts), so Vite
-# never prints its address before the port is forwarded. Gives up after 30 s.
-# /proc/net/tcp lists the port in hex; 0A is LISTEN.
-BACKEND_FORWARD_SCRIPT = (f"i=0; until grep -Eqs ':{BACKEND_PORT:04X} [0-9A-F]+:0000 0A' "
-                          '/proc/net/tcp /proc/net/tcp6; do '
-                          f'[ "$i" -lt 300 ] || {{ echo "pasta did not forward port {BACKEND_PORT} within 30 s." >&2; '
+# Labels a container with a value unique to one start, so a script left over
+# from an earlier start never finds a later container of the same name.
+START_LABEL = 'sakka.start'
+# Takes a limit in tenths of a second ($1) and the command. Runs the command
+# once pasta listens on BACKEND_PORT in the container's own network namespace
+# (pasta attaches after the container starts), so Vite never prints its
+# address before the port is forwarded. /proc/net/tcp lists the port in hex;
+# 0A is LISTEN.
+BACKEND_FORWARD_SCRIPT = ("limit=$1; shift; i=0; "
+                          f"until grep -Eqs ':{BACKEND_PORT:04X} [0-9A-F]+:0000 0A' /proc/net/tcp /proc/net/tcp6; do "
+                          '[ "$i" -lt "$limit" ] || { '
+                          f'echo "pasta did not forward port {BACKEND_PORT} within $((limit / 10)) s." >&2; '
                           'exit 1; }; i=$((i+1)); sleep 0.1; done; exec "$@"')
+BACKEND_FORWARD_TENTHS = 300
 INSTALL_HINT = 'Run: just web install'
 # Tagged with the @playwright/test version at run time; see playwright_image.
 PLAYWRIGHT_IMAGE = 'localhost/sakka-web-playwright'
@@ -298,7 +304,7 @@ def volumes(linux_checkout: str) -> dict[str, str]:
 
 def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
                 env: Mapping[str, str], installed: InstallState | None = None, *,
-                own_pasta: bool = False) -> list[str]:
+                own_pasta: bool = False, start_token: str | None = None) -> list[str]:
     """Build everything after `podman` for running `command` in web/.
 
     An installing kind needs `installed`, the state its marker records. A kind
@@ -306,7 +312,8 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     `own_pasta` is set (rootless podman); otherwise it gets no network, the
     caller attaches pasta to the running container (rootful podman refuses its
     pasta mode), and the command waits for pasta's backend forward. Either way
-    the container is labelled with its checkout.
+    the container is labelled with its checkout, and with `start_token` when
+    given.
     """
     root = linux_checkout
     named = volumes(root)
@@ -317,6 +324,8 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
         args.append('--network=none')
     if kind.port:
         args += ['--label', f'{CHECKOUT_LABEL}={root}']
+    if start_token:
+        args += ['--label', f'{START_LABEL}={start_token}']
     args += ['--http-proxy=false', '--cap-drop=all']
     if kind.writable and not kind.scratch:
         # On a WSL drvfs checkout every file belongs to uid 1000, and copying a
@@ -359,7 +368,7 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     if runs_pnpm:
         command = ['sh', '-c', PNPM_ON_PATH_SCRIPT, 'sh', *command]
     if kind.port and not own_pasta:
-        command = ['sh', '-c', BACKEND_FORWARD_SCRIPT, 'sh', *command]
+        command = ['sh', '-c', BACKEND_FORWARD_SCRIPT, 'sh', str(BACKEND_FORWARD_TENTHS), *command]
     return [*args, '-w', workdir, kind.image, *command]
 
 
