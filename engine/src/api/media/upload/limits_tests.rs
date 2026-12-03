@@ -82,11 +82,21 @@ fn format_size_matches_the_web() {
     }
 }
 
+#[test]
+fn format_size_down_truncates_without_overflow() {
+    assert_eq!(limits::format_size_down(2_093_796_557), "1.9 GB");
+    assert_eq!(limits::format_size(2_093_796_557), "2.0 GB");
+    assert_eq!(limits::format_size_down(2_147_483_648), "2.0 GB");
+    assert_eq!(limits::format_size_down(1280), "1.2 KB");
+    assert_eq!(limits::format_size_down(1023), "1023 B");
+    assert_eq!(limits::format_size_down(u64::MAX), "17179869183.9 GB");
+}
+
 #[tokio::test]
 async fn limit_errors_read_as_specified() {
     let refusal = LimitRefusal {
         kind: LimitKind::Account,
-        used_bytes: 2_040_109_466,
+        used_bytes: 2_093_796_557,
         limit_bytes: 2_147_483_648,
         file_bytes: 125_829_120,
     };

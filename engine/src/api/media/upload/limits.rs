@@ -62,6 +62,22 @@ pub(crate) fn format_size(bytes: u64) -> String {
     format!("{rounded:.1} {unit}")
 }
 
+pub(crate) fn format_size_down(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+
+    let (unit_bytes, unit) = if bytes < 1024 * 1024 {
+        (1024_u64, "KB")
+    } else if bytes < 1024 * 1024 * 1024 {
+        (1024_u64 * 1024, "MB")
+    } else {
+        (1024_u64 * 1024 * 1024, "GB")
+    };
+    let tenths = u128::from(bytes) * 10 / u128::from(unit_bytes);
+    format!("{}.{} {unit}", tenths / 10, tenths % 10)
+}
+
 pub(crate) fn display_name(filename: &str) -> &str {
     filename.rsplit('/').next().unwrap_or(filename)
 }
@@ -73,7 +89,7 @@ pub(crate) fn limit_error(file: &str, refusal: &LimitRefusal) -> ApiError {
     };
     ApiError::insufficient_storage(format!(
         "Could not upload {file}: {owner} upload limit is reached, {} of {} used. This file is {}.",
-        format_size(refusal.used_bytes),
+        format_size_down(refusal.used_bytes),
         format_size(refusal.limit_bytes),
         format_size(refusal.file_bytes),
     ))
