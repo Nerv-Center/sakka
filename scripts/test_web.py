@@ -287,8 +287,14 @@ class SetupErrorTests(WebRunTestCase):
         self.assertNotEqual(0, self.run_web(fake))
         self.assertEqual('WSL distribution Ubuntu not found. Install it: wsl --install -d Ubuntu\n',
                          self.stderr.getvalue())
-        self.assertEqual([*PREFIX, 'true'], fake.calls[0])
+        self.assertEqual([[*PREFIX, 'podman', '--version'], [*PREFIX, 'true']], fake.calls[:2])
         self.assert_no_pnpm_and_no_container(fake)
+
+    def test_working_setup_starts_wsl_once_for_podman_only(self):
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_web(fake))
+        self.assertNotIn([*PREFIX, 'true'], fake.calls)
+        self.assertEqual(1, fake.calls.count([*PREFIX, 'podman', '--version']))
 
     def test_missing_podman_fails_with_setup_command_and_never_calls_pnpm(self):
         fake = FakeSubprocess(podman_ok=False, marker=good_marker())

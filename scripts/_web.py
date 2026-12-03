@@ -175,6 +175,17 @@ BACKEND_PORT = 4444
 # network device), no UDP, and the container's loopback BACKEND_PORT to the
 # host's.
 PASTA_OPTIONS = ('--splice-only', '-u', 'none', '-T', str(BACKEND_PORT), '-U', 'none')
+# Labels a container serving a port with its checkout's path, so a second
+# checkout can name the one holding the port.
+CHECKOUT_LABEL = 'sakka.checkout'
+# Runs the command once pasta listens on BACKEND_PORT in the container's own
+# network namespace (pasta attaches after the container starts), so Vite
+# never prints its address before the port is forwarded. Gives up after 30 s.
+# /proc/net/tcp lists the port in hex; 0A is LISTEN.
+BACKEND_FORWARD_SCRIPT = (f"i=0; until grep -Eqs ':{BACKEND_PORT:04X} [0-9A-F]+:0000 0A' "
+                          '/proc/net/tcp /proc/net/tcp6; do '
+                          f'[ "$i" -lt 300 ] || {{ echo "pasta did not forward port {BACKEND_PORT} within 30 s." >&2; '
+                          'exit 1; }; i=$((i+1)); sleep 0.1; done; exec "$@"')
 INSTALL_HINT = 'Run: just web install'
 # Tagged with the @playwright/test version at run time; see playwright_image.
 PLAYWRIGHT_IMAGE = 'localhost/sakka-web-playwright'
@@ -292,9 +303,10 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
 
     An installing kind needs `installed`, the state its marker records. A kind
     with a `port` gets podman's own pasta network and publishes the port when
-    `own_pasta` is set (rootless podman); otherwise it gets no network, and
-    the caller attaches pasta to the running container, as rootful podman
-    refuses its pasta mode.
+    `own_pasta` is set (rootless podman); otherwise it gets no network, the
+    caller attaches pasta to the running container (rootful podman refuses its
+    pasta mode), and the command waits for pasta's backend forward. Either way
+    the container is labelled with its checkout.
     """
     root = linux_checkout
     named = volumes(root)
@@ -303,6 +315,8 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
         args += [f'--network=pasta:{",".join(PASTA_OPTIONS)}', '-p', f'127.0.0.1:{kind.port}:{kind.port}']
     elif not kind.network:
         args.append('--network=none')
+    if kind.port:
+        args += ['--label', f'{CHECKOUT_LABEL}={root}']
     args += ['--http-proxy=false', '--cap-drop=all']
     if kind.writable and not kind.scratch:
         # On a WSL drvfs checkout every file belongs to uid 1000, and copying a
@@ -344,6 +358,8 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
         command = ['sh', '-c', SCRATCH_SCRIPT, 'sh', f'{root}/web', *command]
     if runs_pnpm:
         command = ['sh', '-c', PNPM_ON_PATH_SCRIPT, 'sh', *command]
+    if kind.port and not own_pasta:
+        command = ['sh', '-c', BACKEND_FORWARD_SCRIPT, 'sh', *command]
     return [*args, '-w', workdir, kind.image, *command]
 
 
@@ -369,16 +385,18 @@ def setup_error(prefix: list[str], config: dict | None) -> str | None:
             found = False
         return None if found else 'podman not found. Install it: see README, local release checks'
     distribution = config['wsl_distribution']
+    # podman first: when it answers, WSL and the distribution work too, and
+    # each wsl.exe start costs about a second.
     try:
+        if subprocess.run([*prefix, 'podman', '--version'], capture_output=True).returncode == 0:
+            return None
         started = subprocess.run([*prefix, 'true'], capture_output=True)
     except OSError:
         return 'WSL is not installed. Install it: wsl --install'
     if started.returncode != 0:
         return f'WSL distribution {distribution} not found. Install it: wsl --install -d {distribution}'
-    if subprocess.run([*prefix, 'podman', '--version'], capture_output=True).returncode != 0:
-        return (f'podman not found in WSL distribution {distribution}. Install it: '
-                f'wsl -d {distribution} -u root -e sh -c "apt-get update && apt-get install -y podman"')
-    return None
+    return (f'podman not found in WSL distribution {distribution}. Install it: '
+            f'wsl -d {distribution} -u root -e sh -c "apt-get update && apt-get install -y podman"')
 
 
 def relative_paths(spec: Kind) -> list[str]:
@@ -832,7 +850,7 @@ def build_image(repo: Path = REPO_ROOT, platform: str = sys.platform,
 
 @dataclass(frozen=True)
 class Subcommand:
-    """One `just web` subcommand; `kind` and `command` are empty for those that do not run pnpm."""
+    """One `just web` subcommand: a pnpm command run as `kind`, or a `handler` taking repo, platform and environ."""
     help: str
     kind: str = ''
     command: tuple[str, ...] = ()
@@ -840,6 +858,13 @@ class Subcommand:
     passthrough: bool = False
     # When the command succeeds, `install` runs next.
     then_install: bool = False
+    handler: Callable[[Path, str, Mapping[str, str]], int] | None = None
+
+
+def serve_dev(repo: Path, platform: str, environ: Mapping[str, str]) -> int:
+    # Imported here because _web_dev imports this module.
+    import _web_dev
+    return _web_dev.serve(repo, platform, environ)
 
 
 # Exit codes of a container run that are not pnpm failing: success, INT, TERM,
@@ -862,10 +887,15 @@ SUBCOMMANDS: dict[str, Subcommand] = {
                            ('pnpm', 'run', 'lint:fix')),
     'grammar': Subcommand('build the Typst parser', 'grammar', ('pnpm', 'run', 'build:grammar')),
     'vendor': Subcommand('refresh the vendored highlight.js files', 'vendor', ('pnpm', 'run', 'vendor:hljs')),
-    'image': Subcommand('build the Playwright image for just test editor-browser'),
-    'volumes': Subcommand('show the volumes and their sizes'),
-    'forget-windows': Subcommand('delete the Windows web/node_modules'),
-    'dev': Subcommand('run the Vite dev server'),
+    # Lambdas look the functions up when called, so tests can replace them.
+    'image': Subcommand('build the Playwright image for just test editor-browser',
+                        handler=lambda repo, platform, environ: build_image(repo, platform, environ)),
+    'volumes': Subcommand('show the volumes and their sizes',
+                          handler=lambda repo, platform, environ: show_volumes(repo, platform, environ)),
+    'forget-windows': Subcommand('delete the Windows web/node_modules',
+                                 handler=lambda repo, platform, environ: forget_windows(repo, platform)),
+    'dev': Subcommand('run the Vite dev server', handler=lambda repo, platform, environ:
+                      serve_dev(repo, platform, environ)),
 }
 
 
@@ -895,17 +925,9 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
     passes = bool(argv) and argv[0] in SUBCOMMANDS and SUBCOMMANDS[argv[0]].passthrough
     own, rest = (argv[:1], argv[1:]) if passes else (argv, [])
     args = parser.parse_args(own)
-    if args.command == 'image':
-        return build_image(repo, platform, environ)
-    if args.command == 'volumes':
-        return show_volumes(repo, platform, environ)
-    if args.command == 'forget-windows':
-        return forget_windows(repo, platform)
-    if args.command == 'dev':
-        # Imported here because _web_dev imports this module.
-        import _web_dev
-        return _web_dev.serve(repo, platform, environ)
     spec = SUBCOMMANDS[args.command]
+    if spec.handler:
+        return spec.handler(repo, platform, environ)
     ran: list[int] = []
     code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ,
                ran=ran.append)

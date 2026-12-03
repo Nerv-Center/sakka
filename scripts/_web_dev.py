@@ -2,18 +2,24 @@
 
 The container runs the dev kind of scripts/_web.py, after the same checks
 `just web` makes, and is named after the checkout, so `just kill ui` and a
-second start find it without a PID. Vite's output goes to the terminal that
-started it.
+second start find it without a PID. It is labelled with its checkout, so a
+start that finds the port taken names the checkout whose dev server holds it.
+Vite's output goes to the terminal that started it.
 
-Under rootful podman (WSL) the container starts without network, and pasta,
-running as root in the distribution, attaches to its network namespace: the
-host's 127.0.0.1:5173 reaches Vite, and the container's 127.0.0.1:4444 reaches
-the host's backend. Nothing else gets in or out. pasta exits when the
-container goes away. Under rootless podman (Linux) podman's own pasta mode does
-the same. CI does not run the dev server.
+The route depends on whether podman runs rootful or rootless, which podman is
+asked on every start. Rootful (as WSL's root runs it): the container starts
+without network, and pasta, running as root, attaches to its network
+namespace: the host's 127.0.0.1:5173 reaches Vite, and the container's
+127.0.0.1:4444 reaches the host's backend. Nothing else gets in or out. pasta
+exits when the container goes away; Vite starts once pasta's forward to the
+backend exists. Rootless: podman's own pasta mode with the same pasta options
+and `-p 127.0.0.1:5173:5173`. pasta accepts --splice-only together with
+--config-net, which podman adds, but this route has not been run. CI does not
+run the dev server.
 
 Stopping removes the container without the usual 10 s grace: node as the
-container's first process ignores SIGTERM.
+container's first process ignores SIGTERM. On Windows, stopping does nothing
+when the WSL distribution is not running, so `just kill` never starts it.
 """
 from __future__ import annotations
 
@@ -25,22 +31,40 @@ import time
 from typing import Mapping
 
 import _web
-from _web import DECODE, DEV_PORT, KINDS, PASTA_OPTIONS, REPO_ROOT
+from _web import CHECKOUT_LABEL, DECODE, DEV_PORT, KINDS, PASTA_OPTIONS, REPO_ROOT
 
 VITE_COMMAND = ['pnpm', 'exec', 'vite', '--host', '127.0.0.1', '--port', str(DEV_PORT), '--strictPort']
-CMS_ADDRESS = f'http://127.0.0.1:{DEV_PORT}/_kanri/'
+# localhost, not 127.0.0.1: browsers refuse passkeys on an IP address. The
+# browser falls back to 127.0.0.1, where pasta listens.
+CMS_ADDRESS = f'http://localhost:{DEV_PORT}/_kanri/'
 # How long the container may take to get its first process.
 START_SECONDS = 60
-POLL_SECONDS = 0.2
-# Exit code of PASTA_SCRIPT when a process in WSL still listens on the port.
+POLL_SECONDS = 0.1
+# Exit codes of PASTA_SCRIPT: a process in WSL still listens on the port, or
+# the container had no running process within START_SECONDS.
 PORT_HELD = 98
-# Takes the port ($1) and the pasta command. Waits up to 5 s for no process in
-# WSL to listen on the port: a removed container's pasta keeps it for about
-# 0.2 s. A Windows listener does not show here; pasta's bind reports it.
-PASTA_SCRIPT = ('port=$1; shift; i=0; '
-                'while ss -Htln "sport = :$port" | grep -q .; do '
+START_TIMEOUT = 97
+# Takes the container name ($1), the port ($2) and the pasta command. Waits
+# for the container's first process, then up to 5 s for no process in WSL to
+# listen on the port (a removed container's pasta keeps it for about 0.2 s),
+# then runs pasta on that process's network namespace. A Windows listener does
+# not show in ss; pasta's bind reports it.
+PASTA_SCRIPT = ('name=$1 port=$2; shift 2; i=0; '
+                'until pid=$(podman inspect "$name" --format "{{.State.Pid}}" 2>/dev/null) '
+                '&& [ "$pid" -gt 0 ] 2>/dev/null; do '
+                f'[ "$i" -lt {START_SECONDS * 10} ] || exit {START_TIMEOUT}; i=$((i+1)); sleep 0.1; done; '
+                'i=0; while ss -Htln "sport = :$port" | grep -q .; do '
                 f'[ "$i" -lt 50 ] || exit {PORT_HELD}; i=$((i+1)); sleep 0.1; done; '
-                'exec "$@"')
+                'exec "$@" --netns "/proc/$pid/ns/net"')
+# Takes the container name; removes a leftover container of that name and
+# prints whether podman runs rootless (true or false).
+LEFTOVER_SCRIPT = 'podman rm -f -t 0 "$1" >/dev/null && podman info --format "{{.Host.Security.Rootless}}"'
+# Prints the name and checkout of every running dev server container, separated
+# by a tab, the checkout as a Windows path where wslpath can make one.
+OTHER_DEV_SERVERS_SCRIPT = (f'podman ps --filter label={CHECKOUT_LABEL} '
+                            f"--format '{{{{.Names}}}}\t{{{{index .Labels \"{CHECKOUT_LABEL}\"}}}}' | "
+                            "while IFS=\"$(printf '\\t')\" read -r n p; do "
+                            "printf '%s\\t%s\\n' \"$n\" \"$(wslpath -w \"$p\" 2>/dev/null || printf '%s' \"$p\")\"; done")
 PORT_IN_USE = (f'Port {DEV_PORT} is in use. Stop the program that holds it, or wait a minute if one just stopped, '
                'then run again.')
 
@@ -53,13 +77,13 @@ def container_name(checkout: str) -> str:
     return f'sakka-web-dev-{_web.checkout_hash(checkout)}'
 
 
-def pasta_command(pid: str) -> list[str]:
+def pasta_command() -> list[str]:
+    """pasta for the rootful route; PASTA_SCRIPT adds the container's namespace."""
     # --runas 0: pasta would switch to nobody, which cannot enter the
     # namespace of a container root started. Even as root, pasta is refused
     # the namespace of a container that keeps podman's default capabilities
     # ("Permission denied"); the dev container drops all of them.
-    return ['pasta', '--runas', '0', '-t', f'127.0.0.1/{DEV_PORT}', *PASTA_OPTIONS,
-            '--netns', f'/proc/{pid}/ns/net']
+    return ['pasta', '--runas', '0', '-t', f'127.0.0.1/{DEV_PORT}', *PASTA_OPTIONS]
 
 
 def setup_for(repo: Path, platform: str, environ: Mapping[str, str]) -> _web.Setup | None:
@@ -78,66 +102,90 @@ def remove(prefix: list[str], name: str) -> bool:
     return name in result.stdout.split()
 
 
-def container_pid(prefix: list[str], name: str, process: subprocess.Popen) -> str:
-    """The PID of the container's first process, once it runs."""
-    deadline = time.monotonic() + START_SECONDS
-    while True:
-        result = subprocess.run([*prefix, 'podman', 'inspect', name, '--format', '{{.State.Pid}}'],
-                                capture_output=True, **DECODE)
-        pid = result.stdout.strip()
-        if result.returncode == 0 and pid.isdigit() and pid != '0':
-            return pid
-        code = process.poll()
-        if code is not None:
-            raise DevServerError(f'The dev server container exited with code {code} before it started.')
-        if time.monotonic() > deadline:
-            raise DevServerError(f'The dev server container did not start within {START_SECONDS} s.')
-        time.sleep(POLL_SECONDS)
+def remove_leftover(prefix: list[str], name: str) -> bool:
+    """Remove a leftover container named `name`; True when podman runs rootless."""
+    result = subprocess.run([*prefix, 'sh', '-c', LEFTOVER_SCRIPT, 'sh', name], capture_output=True, **DECODE)
+    answer = result.stdout.strip()
+    if result.returncode != 0 or answer not in ('true', 'false'):
+        raise DevServerError(f'Could not prepare {name}: {_web.failure_line(result.stderr)}')
+    return answer == 'true'
 
 
-def pasta_error(code: int, output: str) -> str:
-    """The line to show for a failed PASTA_SCRIPT: pasta's own error line, and the port when it was in use."""
+def port_holder(prefix: list[str], own: str) -> str | None:
+    """The checkout of another running dev server container, which holds the port; None when there is none.
+
+    `own` is the name of the container being started, which still runs.
+    """
+    result = subprocess.run([*prefix, 'sh', '-c', OTHER_DEV_SERVERS_SCRIPT], capture_output=True, **DECODE)
+    for line in result.stdout.splitlines():
+        name, _, checkout = line.partition('\t')
+        if name.strip() != own and checkout.strip():
+            return checkout.strip()
+    return None
+
+
+def pasta_error(prefix: list[str], name: str, code: int, output: str) -> str:
+    """The line to show for a failed PASTA_SCRIPT for the container `name`.
+
+    Names another checkout's dev server when one holds the port; otherwise
+    pasta's own error line, and the port when it was in use.
+    """
+    in_use = code == PORT_HELD or 'Address already in use' in output
+    holder = port_holder(prefix, name) if in_use else None
+    if holder:
+        return f'Port {DEV_PORT} is used by the dev server of {holder}. Stop it there: just kill ui'
     if code == PORT_HELD:
         return PORT_IN_USE
+    if code == START_TIMEOUT:
+        return f'The dev server container did not start within {START_SECONDS} s.'
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     line = next((line for line in lines if 'failed' in line.lower() or line.startswith("Couldn't")),
                 lines[-1] if lines else f'pasta exited with code {code}.')
-    return f'{line}\n{PORT_IN_USE}' if 'Address already in use' in output else line
+    return f'{line}\n{PORT_IN_USE}' if in_use else line
 
 
 def attach_pasta(prefix: list[str], name: str, process: subprocess.Popen) -> None:
-    pid = container_pid(prefix, name, process)
+    """Run pasta on the container's namespace once it runs; raises DevServerError when that fails."""
     # pasta forks to the background once its ports are set up; its exit code
     # says whether they were. An HTTP check could not tell: a Windows process
     # holding 5173 would answer it.
-    result = subprocess.run([*prefix, 'sh', '-c', PASTA_SCRIPT, 'sh', str(DEV_PORT), *pasta_command(pid)],
-                            capture_output=True, **DECODE)
-    if result.returncode != 0:
-        raise DevServerError(pasta_error(result.returncode, result.stderr + result.stdout))
+    script = subprocess.Popen([*prefix, 'sh', '-c', PASTA_SCRIPT, 'sh', name, str(DEV_PORT), *pasta_command()],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, **DECODE)
+    while script.poll() is None:
+        code = process.poll()
+        if code is not None:
+            script.kill()
+            script.communicate()
+            raise DevServerError(f'The dev server container exited with code {code} before it started.')
+        time.sleep(POLL_SECONDS)
+    stdout, stderr = script.communicate()
+    if script.returncode != 0:
+        raise DevServerError(pasta_error(prefix, name, script.returncode, (stderr or '') + (stdout or '')))
 
 
-def start_dev(repo: Path = REPO_ROOT, platform: str = sys.platform,
-              environ: Mapping[str, str] = os.environ) -> subprocess.Popen:
+def start_dev(repo: Path = REPO_ROOT, platform: str = sys.platform, environ: Mapping[str, str] = os.environ,
+              setup: _web.Setup | None = None) -> subprocess.Popen:
     """Start the dev server container and return its podman process once its port is forwarded.
 
-    Removes a container of the same name first. Raises DevServerError with the
-    line to show when a check fails or the port cannot be forwarded; the
-    container is removed again then.
+    `setup`, when given, is used instead of preparing again. Removes a
+    container of the same name first. Raises DevServerError with the line to
+    show when a check fails or the port cannot be forwarded; the container is
+    removed again then.
     """
     repo = repo.resolve()
-    setup = setup_for(repo, platform, environ)
+    if setup is None:
+        setup = setup_for(repo, platform, environ)
     if setup is None:
         raise DevServerError('The dev server needs podman; CI runs web commands without it.')
     ready = _web.container_checks(KINDS['dev'], repo, setup)
     if isinstance(ready, str):
         raise DevServerError(ready)
     name = container_name(setup.checkout)
-    remove(setup.prefix, name)
-    own_pasta = setup.mode == 'podman'
+    rootless = remove_leftover(setup.prefix, name)
     args = _web.podman_args(ready.spec, setup.checkout, VITE_COMMAND, name, {}, ready.installed,
-                            own_pasta=own_pasta)
+                            own_pasta=rootless)
     process = subprocess.Popen([*setup.prefix, 'podman', *args])
-    if own_pasta:
+    if rootless:
         return process
     try:
         attach_pasta(setup.prefix, name, process)
@@ -149,28 +197,58 @@ def start_dev(repo: Path = REPO_ROOT, platform: str = sys.platform,
     return process
 
 
-def stop_dev(repo: Path = REPO_ROOT, platform: str = sys.platform,
-             environ: Mapping[str, str] = os.environ) -> bool:
-    """Remove this checkout's dev server container; True when one was running."""
-    setup = setup_for(repo.resolve(), platform, environ)
+def distribution_running(repo: Path) -> bool:
+    """Whether the WSL distribution of sakka-local-ci.json runs; False when WSL is missing."""
+    try:
+        distribution = _web.local_ci_config(repo)['wsl_distribution']
+    except RuntimeError as error:
+        raise DevServerError(str(error)) from error
+    try:
+        listed = subprocess.run(['wsl.exe', '-l', '--running'], capture_output=True)
+    except OSError:
+        return False
+    # wsl.exe writes UTF-16 unless WSL_UTF8 is set.
+    raw = listed.stdout
+    text = raw.decode('utf-16-le', 'replace') if b'\0' in raw else raw.decode('utf-8', 'replace')
+    return any(line.split()[:1] == [distribution] for line in text.splitlines())
+
+
+def stop_dev(repo: Path = REPO_ROOT, platform: str = sys.platform, environ: Mapping[str, str] = os.environ,
+             setup: _web.Setup | None = None) -> bool:
+    """Remove this checkout's dev server container; True when one was running.
+
+    `setup`, when given, is used instead of preparing again.
+    """
+    repo = repo.resolve()
+    if setup is None:
+        if _web.runner(platform, environ) == 'wsl' and not distribution_running(repo):
+            return False
+        setup = setup_for(repo, platform, environ)
     return False if setup is None else remove(setup.prefix, container_name(setup.checkout))
 
 
 def serve(repo: Path = REPO_ROOT, platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int:
-    """Run the dev server until it exits or Ctrl+C; return its exit code."""
+    """Run the dev server until it exits or Ctrl+C; return its exit code, 0 when `just kill ui` removed it."""
     try:
-        process = start_dev(repo, platform, environ)
+        setup = setup_for(repo.resolve(), platform, environ)
+        process = start_dev(repo, platform, environ, setup=setup)
     except DevServerError as error:
         return _web.fail(str(error))
     except KeyboardInterrupt:
         return 130
     print(f'CMS: {CMS_ADDRESS}')
     try:
-        return process.wait()
+        code = process.wait()
     except KeyboardInterrupt:
         try:
-            stop_dev(repo, platform, environ)
+            stop_dev(repo, platform, environ, setup=setup)
         except DevServerError as error:
             _web.fail(str(error))
         process.wait()
         return 130
+    # podman rm -f kills the container's first process: 128 + SIGKILL.
+    if code != 137:
+        return code
+    exists = subprocess.run([*setup.prefix, 'podman', 'container', 'exists', container_name(setup.checkout)],
+                            capture_output=True)
+    return code if exists.returncode == 0 else 0

@@ -63,7 +63,7 @@ class FakeSubprocess:
         if tail == ['true']:
             return subprocess.CompletedProcess(argv, 0 if self.distro else 1, '', '')
         if tail[:2] == ['podman', '--version']:
-            if not self.podman_ok:
+            if not self.podman_ok or not self.distro:
                 return subprocess.CompletedProcess(argv, 127, '', 'podman: not found')
             return subprocess.CompletedProcess(argv, 0, 'podman version 4.9.3\n', '')
         if tail[:3] == ['podman', 'image', 'exists']:

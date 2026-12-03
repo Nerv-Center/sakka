@@ -205,7 +205,7 @@ Run `just web install` after a clone and after each change to
 - `just web dev`: run the Vite dev server without the backend
 
 `just dev` runs Vite in the same container; the CMS is at
-http://127.0.0.1:5173/_kanri/. On Windows, `just web` commands stop while
+http://localhost:5173/_kanri/. On Windows, `just web` commands stop while
 `web/node_modules` holds packages installed on Windows; delete them with
 `just web forget-windows`.
 

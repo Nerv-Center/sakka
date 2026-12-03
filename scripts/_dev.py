@@ -35,8 +35,6 @@ import _web_dev
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 ENGINE_DIR = REPO_ROOT / "engine"
-WEB_DIR = REPO_ROOT / "web"
-VITE_PORT = "5173"
 
 
 def find_binary(profile: str) -> Path:
@@ -111,24 +109,42 @@ def start_server(binary: Path, port: str) -> tuple[subprocess.Popen[bytes], Path
     return proc, log_path
 
 
-def start_vite() -> subprocess.Popen[bytes]:
+def start_vite(setup: _web.Setup | None) -> subprocess.Popen[bytes]:
     """Start the Vite dev server container; Vite's output shows in this terminal."""
-    return _web_dev.start_dev()
+    return _web_dev.start_dev(setup=setup)
 
 
-def serve_vite(vite_proc: subprocess.Popen[bytes]) -> None:
-    """Wait for Vite; on Ctrl+C remove its container and stop the backend."""
+def shut_down(setup: _web.Setup | None) -> None:
+    """Remove the Vite container and stop the backend, even after a second Ctrl+C."""
+    print("\n\nShutting down...")
     try:
-        vite_proc.wait()
-    except KeyboardInterrupt:
-        print("\n\nShutting down...")
         # Ending wsl.exe does not reliably stop the container in WSL.
-        try:
-            _web_dev.stop_dev()
-        except _web_dev.DevServerError as error:
-            print(error, file=sys.stderr)
+        _web_dev.stop_dev(setup=setup)
+    except _web_dev.DevServerError as error:
+        print(error, file=sys.stderr)
+    except KeyboardInterrupt:
+        pass
+    finally:
         stop_server()
-        print("Done.")
+    print("Done.")
+
+
+def run_vite() -> int:
+    """Run Vite until it ends or Ctrl+C; stop the backend on Ctrl+C or when Vite cannot start."""
+    setup = None
+    try:
+        setup = _web_dev.setup_for(REPO_ROOT, sys.platform, os.environ)
+        vite_proc = start_vite(setup)
+        vite_proc.wait()
+    except _web_dev.DevServerError as error:
+        print(f"ERROR: {error}")
+        stop_server()
+        return 1
+    except KeyboardInterrupt:
+        shut_down(setup)
+        return 130
+    print("Vite stopped; the backend is still running: just kill server")
+    return 0
 
 
 def stop_server() -> None:
@@ -184,16 +200,10 @@ def main() -> None:
         print("\nStop: just kill")
     else:
         print("\n--- Starting Vite HMR ---")
-        print(f"  CMS will be at http://127.0.0.1:{VITE_PORT}/_kanri/")
+        print(f"  CMS will be at {_web_dev.CMS_ADDRESS}")
         print("  Press Ctrl+C to stop everything\n")
 
-        try:
-            vite_proc = start_vite()
-        except _web_dev.DevServerError as error:
-            print(f"ERROR: {error}")
-            stop_server()
-            sys.exit(1)
-        serve_vite(vite_proc)
+        sys.exit(run_vite())
 
 
 if __name__ == "__main__":
