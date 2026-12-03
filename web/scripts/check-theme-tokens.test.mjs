@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import {
   parseForbidden,
   scanFileText,
@@ -8,6 +9,7 @@ import {
   scanStyleGrayHexes,
   scanStyleAccentHexes,
   collectViolations,
+  TOKENS_FILE,
   scanSkinFile,
 } from './check-theme-tokens.mjs'
 
@@ -336,13 +338,13 @@ describe('scanStyleAccentHexes', () => {
 
 // Doubles as the CI gate: the real source tree must stay clean across all rules.
 describe('repository gate', () => {
-  it('derives a non-empty forbidden set from the real tokens file', () => {
-    const { forbidden } = collectViolations()
+  it('derives a non-empty forbidden set from the real tokens file', async () => {
+    const forbidden = parseForbidden(await readFile(TOKENS_FILE, 'utf8'))
     expect(forbidden.size).toBeGreaterThan(0)
   })
 
-  it('no component hardcodes theme-ignoring colour (inlined token / raw accent / raw gray)', () => {
-    const { violations } = collectViolations()
+  it('no component hardcodes theme-ignoring colour (inlined token / raw accent / raw gray)', async () => {
+    const { violations } = await collectViolations()
     const detail = violations
       .map((v) => v.kind === 'inlined-token'
         ? `  ${v.file}:${v.line}  ${v.hex} -> ${v.tokens.map((t) => `var(${t})`).join('/')}`

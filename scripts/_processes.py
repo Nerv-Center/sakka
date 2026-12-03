@@ -6,15 +6,16 @@ Usage:
     python scripts/_processes.py kill server    # backend only
     python scripts/_processes.py kill ui        # Vite only
 
-On Windows, Vite is hunted by process name (node + commandline match)
-AND by listening port (5173-5180) since Vite hops ports when one is
-busy. On Linux/macOS, pkill -f handles both by command line match.
+Vite runs in this checkout's dev server container (scripts/_web_dev.py),
+which is removed by name.
 """
 from __future__ import annotations
 
 import subprocess
 import sys
 import time
+
+import _web_dev
 
 
 def kill_sakka() -> None:
@@ -23,6 +24,9 @@ def kill_sakka() -> None:
         result = subprocess.run(
             ["taskkill", "/F", "/IM", "sakka.exe"],
             capture_output=True, text=True,
+            # Runs when `just dev` stops after a Ctrl+C; a further one must
+            # not end taskkill before it acts.
+            **_web_dev.own_process_group(),
         )
         if result.returncode == 0:
             print("Stopped sakka server")
@@ -40,34 +44,15 @@ def kill_sakka() -> None:
             print("No running sakka found")
 
 
-def kill_vite() -> None:
-    """Kill any running Vite dev server (by process name + by port)."""
-    killed = False
-    if sys.platform == "win32":
-        subprocess.run(
-            ["powershell", "-Command",
-             "Get-Process -Name node -ErrorAction SilentlyContinue | "
-             "Where-Object { $_.CommandLine -like '*vite*' } | "
-             "Stop-Process -Force -ErrorAction SilentlyContinue"],
-            capture_output=True,
-        )
-        # Also kill anything listening on common Vite ports (5173-5180).
-        for port in range(5173, 5181):
-            result = subprocess.run(
-                ["powershell", "-Command",
-                 f"$p = Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | "
-                 f"Select-Object -ExpandProperty OwningProcess -Unique; "
-                 f"if ($p) {{ Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }}"],
-                capture_output=True,
-            )
-            if result.returncode == 0:
-                killed = True
-    else:
-        result = subprocess.run(
-            ["pkill", "-f", "vite"], capture_output=True,
-        )
-        killed = result.returncode == 0
-    print("Stopped Vite" if killed else "No running Vite found")
+def kill_vite() -> int:
+    """Remove this checkout's Vite dev server container."""
+    try:
+        stopped = _web_dev.stop_dev()
+    except _web_dev.DevServerError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print("Stopped Vite" if stopped else "No running Vite found")
+    return 0
 
 
 def main() -> None:
@@ -79,10 +64,10 @@ def main() -> None:
     if target == "server":
         kill_sakka()
     elif target == "ui":
-        kill_vite()
+        sys.exit(kill_vite())
     elif target == "all":
         kill_sakka()
-        kill_vite()
+        sys.exit(kill_vite())
     else:
         print(f"unknown target: {target}", file=sys.stderr)
         print("valid targets: all, server, ui", file=sys.stderr)

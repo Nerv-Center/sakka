@@ -41,7 +41,8 @@
 // Exported helpers are unit-tested in check-theme-tokens.test.mjs; the same
 // test asserts the real src/ tree is clean, so this doubles as the CI gate.
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { readFile, readdir } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join, relative } from 'node:path'
 
@@ -353,38 +354,49 @@ ${cssText}
   ].map((v) => ({ ...v, line: v.line - 1 }))
 }
 
-function vueFiles(dir) {
-  const out = []
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, ent.name)
-    if (ent.isDirectory()) out.push(...vueFiles(p))
-    else if (ent.name.endsWith('.vue')) out.push(p)
+async function vueFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true })
+  return entries
+    .filter((d) => !d.isDirectory() && d.name.endsWith('.vue'))
+    .map((d) => join(d.parentPath, d.name))
+}
+
+// Files read at once, so the per-file waits on a mounted drive overlap.
+const READ_BATCH_SIZE = 64
+
+/** Read files READ_BATCH_SIZE at a time. */
+async function readAll(files) {
+  const texts = []
+  for (let i = 0; i < files.length; i += READ_BATCH_SIZE) {
+    texts.push(...(await Promise.all(files.slice(i, i + READ_BATCH_SIZE).map((f) => readFile(f, 'utf8')))))
   }
-  return out
+  return texts
 }
 
 /** Walk srcDir, run both rules on every .vue file, and return all violations. */
-export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE, skinFile = SKIN_FILE } = {}) {
-  const forbidden = parseForbidden(readFileSync(tokensFile, 'utf8'))
+export async function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE, skinFile = SKIN_FILE } = {}) {
+  const forbidden = parseForbidden(await readFile(tokensFile, 'utf8'))
   const violations = []
-  for (const f of vueFiles(srcDir)) {
+  const files = await vueFiles(srcDir)
+  const texts = await readAll(files)
+  files.forEach((f, i) => {
     const rel = relative(WEB_ROOT, f).replace(/\\/g, '/')
-    const text = readFileSync(f, 'utf8')
+    const text = texts[i]
     violations.push(...scanFileText(text, forbidden, rel))
     violations.push(...scanAccentUtilities(text, rel))
     violations.push(...scanGrayUtilities(text, rel))
     violations.push(...scanStyleGrayHexes(text, rel))
     violations.push(...scanStyleAccentHexes(text, rel))
-  }
+  })
   if (existsSync(skinFile)) {
     const rel = relative(WEB_ROOT, skinFile).replace(/\\/g, '/')
-    violations.push(...scanSkinFile(readFileSync(skinFile, 'utf8'), forbidden, rel))
+    violations.push(...scanSkinFile(await readFile(skinFile, 'utf8'), forbidden, rel))
   }
   return { forbidden, violations }
 }
 
-function main() {
-  const { forbidden, violations } = collectViolations()
+async function main() {
+  const { forbidden, violations } = await collectViolations()
 
   if (forbidden.size === 0) {
     console.error(
@@ -486,4 +498,4 @@ function main() {
   )
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()

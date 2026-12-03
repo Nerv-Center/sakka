@@ -1,7 +1,6 @@
 import { ref } from 'vue'
-import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser'
 import { startPasskeyRegistration, finishPasskeyRegistration } from '@/api/client'
-import { extractPublicKey } from '@/utils/webauthn'
+import { registerPasskey } from '@/utils/webauthn'
 import { toErrorMessage } from '@/utils/error'
 import type { PasskeyInfo } from '@/api/types'
 
@@ -27,9 +26,7 @@ export function usePasskeyEnrollment(options: {
     adding.value = true
     try {
       const { state_id, options: regOptions } = await startPasskeyRegistration()
-      const credential = await startRegistration({
-        optionsJSON: extractPublicKey(regOptions) as unknown as PublicKeyCredentialCreationOptionsJSON,
-      })
+      const credential = await registerPasskey(regOptions)
       const info = await finishPasskeyRegistration(state_id, trimmed, credential)
       options.onEnrolled(info)
     } catch (e: unknown) {

@@ -6,35 +6,14 @@ import UnoCSS from 'unocss/vite'
 import { localeMessages } from './build/locale-messages'
 import { strictBuildLogger } from './build/strict-warnings'
 import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
+import { lspHoverBelow } from './build/lsp-hover-patch'
+import { thirdPartyLicenses } from './build/third-party-licenses'
+import { devWatch } from './build/dev-watch'
+import { ICON_COLLECTIONS, iconPackage } from './build/icon-collections'
 
-/**
- * Patch codemirror-languageserver's hover tooltip:
- * 1. Position below cursor (not above) so the mouse stays in hover range.
- * 2. Render plain-string hover content as markdown. tinymist sends hover
- *    docs as bare strings instead of {kind:"markdown", value:"..."}, so
- *    formatContents skips marked.parse(). This patch treats plain strings
- *    as markdown so doc comments render with proper formatting.
- */
-function patchLspHover(): Plugin {
-  return {
-    name: 'patch-lsp-hover-position',
-    transform(code, id) {
-      if (id.includes('codemirror-languageserver')) {
-        code = code.replace('above: true,', 'above: false,')
-        // tinymist sends hover content as a plain string instead of
-        // { kind: "markdown", value: "..." }, so formatContents skips
-        // markdown rendering.  Patch: treat plain strings as markdown.
-        // esbuild may rename the `marked` import, so we use a dynamic import
-        // to ensure it's always available regardless of bundler mangling.
-        code = code.replace(
-          /else if \(typeof contents === (['"])string\1\) \{\s*return contents;\s*\}/,
-          `else if (typeof contents === 'string') { const { marked: _m } = await import('marked'); return await _m.parse(contents); }`
-        )
-        return { code }
-      }
-    },
-  }
-}
+// UnoCSS inlines the icon sets' SVGs into the CSS outside Rollup, so the
+// notices name their packages.
+const licenses = thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url)), { packages: ICON_COLLECTIONS.map(iconPackage) })
 
 /**
  * Proxy all non-SPA requests to the backend in dev mode.
@@ -79,7 +58,8 @@ export default defineConfig(({ command }) => ({
   base: '/_kanri/',
   plugins: [
     proxyPublicSite(),
-    patchLspHover(),
+    lspHoverBelow(),
+    licenses.plugin,
     vue(),
     // Precompile locale JSON to AST resources for the runtime-only Vue I18n build.
     localeMessages(fileURLToPath(new URL('./src/i18n/locales', import.meta.url))),
@@ -88,15 +68,17 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      // Browser polyfill for Node's EventEmitter, required by codemirror-languageserver
-      events: 'events',
+      // codemirror-languageserver renders LSP docs with marked and inserts the
+      // HTML; this renderer escapes any HTML in the docs instead.
+      marked: fileURLToPath(new URL('./src/editor/lspMarkdown.ts', import.meta.url)),
       'sakka-editor-syntax-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/editor-syntax/sakka_editor_syntax.js', import.meta.url))
         : parserAssets(fileURLToPath(new URL('..', import.meta.url))),
       'sakka-post-file-wasm': process.env.VITEST ? fileURLToPath(new URL('../target/post-file/sakka_post_file.js', import.meta.url))
         : postFileAssets(fileURLToPath(new URL('..', import.meta.url))),
     },
   },
-  worker: { format: 'es' },
+  // Worker bundles are built apart from the main one; their modules reach the licence notices through this.
+  worker: { format: 'es', plugins: licenses.workerPlugins },
   server: {
     fs: {
       // Allow repo-root reads so cross-root CSS imports (e.g. card-animations.css
@@ -105,6 +87,10 @@ export default defineConfig(({ command }) => ({
       // (the Rust backend serves the built assets, not this dev server).
       allow: ['..'],
     },
+    // Polling in the WSL dev container: inotify there sees no edits made on
+    // Windows, and each polled file costs a stat over WSL's /mnt mount per
+    // round, so tests and unserved directories are not watched.
+    watch: devWatch(fileURLToPath(new URL('.', import.meta.url))),
     // 127.0.0.1, not 'localhost': the backend binds IPv4 loopback only, and
     // on Windows 'localhost' resolves to ::1 (IPv6) first — a localhost target
     // intermittently ECONNREFUSEs (empty /static, /api), which surfaces as the

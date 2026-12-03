@@ -6,13 +6,16 @@ Run:
     (or:  just test-scripts)
 
 The sakka helpers are mostly subprocess orchestration (build, kill,
-serve), so this focuses on the bit of pure logic worth locking — the
-binary-path construction in find_binary — plus import + justfile smoke
-tests that catch syntax / wiring breakage.
+serve). These tests lock the binary-path construction in find_binary,
+the commands the test, audit, contract and frontend-build helpers send
+to the web container (with subprocess mocked), and import + justfile
+smoke tests that catch syntax / wiring breakage.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import json
 import os
 import shutil
@@ -24,7 +27,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import _audit
 import _dev
+import _gen_api_schema
 import _prod_serve
 import _tests
 
@@ -132,29 +137,89 @@ class TestTestsRunner(unittest.TestCase):
              "api::pages_handler::editor::tests::sidebars::", "builder::cli_build::"],
         ])
 
-    def test_web_suite_uses_string_command_with_shell(self):
-        # Regression: a LIST + shell=True is broken on POSIX — sh -c receives
-        # only "pnpm" (the remaining items become the shell's positional
-        # params), so pnpm runs bare, exits 0, and `just test web` would
-        # false-green on Linux without running a single test. Whenever
-        # shell=True is used the command must be a single string, which
-        # behaves correctly on both Windows (pnpm.cmd) and POSIX.
-        calls: list[tuple[object, dict[str, object]]] = []
+    def test_web_suite_runs_vitest_through_the_check_kind(self):
+        for code, expected in ((0, "Frontend tests passed."), (1, "FAILED: web")):
+            out = io.StringIO()
+            with mock.patch.object(_tests._web, "run", return_value=code) as web_run, \
+                 mock.patch.object(_tests.subprocess, "run") as sub_run, \
+                 mock.patch.object(_tests.sys, "argv", ["_tests.py", "web"]), \
+                 contextlib.redirect_stdout(out):
+                if code == 0:
+                    _tests.main()
+                else:
+                    with self.assertRaises(SystemExit) as stopped:
+                        _tests.main()
+                    self.assertEqual(1, stopped.exception.code)
+            web_run.assert_called_once_with("check", ["pnpm", "test"])
+            sub_run.assert_not_called()
+            self.assertIn(expected, out.getvalue())
 
-        def record(cmd: object, **kwargs: object) -> mock.Mock:
-            calls.append((cmd, kwargs))
-            return mock.Mock(returncode=0)
 
-        import contextlib, io
-        with mock.patch.object(_tests.subprocess, "run", side_effect=record), \
-             mock.patch.object(_tests.sys, "argv", ["_tests.py", "web"]), \
+class TestWebContainerCallers(unittest.TestCase):
+    def test_audit_runs_pnpm_audit_through_the_audit_kind(self):
+        out = io.StringIO()
+        with mock.patch.object(_audit.subprocess, "run", return_value=mock.Mock(returncode=0)) as sub_run, \
+             mock.patch.object(_audit._web, "run", return_value=1) as web_run, \
+             contextlib.redirect_stdout(out), \
+             self.assertRaises(SystemExit) as raised:
+            _audit.main()
+        web_run.assert_called_once_with("audit", ["pnpm", "audit", "--audit-level", "moderate"])
+        self.assertEqual(1, raised.exception.code)
+        self.assertIn("FAIL  pnpm audit", out.getvalue())
+        self.assertEqual(3, sub_run.call_count)
+        for call in sub_run.call_args_list:
+            self.assertEqual("cargo", call.args[0][0])
+            self.assertFalse(call.kwargs.get("shell"))
+
+    def test_audit_runs_every_check_when_the_first_fails(self):
+        with mock.patch.object(_audit.subprocess, "run", return_value=mock.Mock(returncode=1)) as sub_run, \
+             mock.patch.object(_audit._web, "run", return_value=0) as web_run, \
+             contextlib.redirect_stdout(io.StringIO()), \
+             self.assertRaises(SystemExit):
+            _audit.main()
+        self.assertEqual(3, sub_run.call_count)
+        web_run.assert_called_once()
+
+    def test_contracts_run_through_the_contracts_kind(self):
+        out = io.StringIO()
+        with mock.patch.object(_gen_api_schema.subprocess, "run",
+                               return_value=mock.Mock(returncode=0, stdout="")) as sub_run, \
+             mock.patch.object(_gen_api_schema._web, "run", return_value=0) as web_run, \
+             mock.patch.object(_gen_api_schema.sys, "argv", ["_gen_api_schema.py"]), \
+             contextlib.redirect_stdout(out):
+            _gen_api_schema.main()
+        web_run.assert_called_once_with("contracts", ["pnpm", "run", "gen:contracts"])
+        self.assertIn("$ pnpm run gen:contracts", out.getvalue())
+        sub_run.assert_called_once()
+        self.assertEqual("cargo", sub_run.call_args.args[0][0])
+
+    def test_contracts_failure_exits_nonzero(self):
+        with mock.patch.object(_gen_api_schema.subprocess, "run",
+                               return_value=mock.Mock(returncode=0, stdout="")), \
+             mock.patch.object(_gen_api_schema._web, "run", return_value=3), \
+             mock.patch.object(_gen_api_schema.sys, "argv", ["_gen_api_schema.py", "--check"]), \
+             contextlib.redirect_stdout(io.StringIO()), \
+             self.assertRaises(SystemExit) as raised:
+            _gen_api_schema.main()
+        self.assertEqual(3, raised.exception.code)
+
+    def test_build_frontend_runs_the_build_kind(self):
+        with mock.patch.object(_dev.subprocess, "run") as sub_run, \
+             mock.patch.object(_dev._web, "run", return_value=0) as web_run, \
              contextlib.redirect_stdout(io.StringIO()):
-            _tests.main()
+            _dev.build_frontend()
+        web_run.assert_called_once_with("build", ["pnpm", "run", "build"])
+        self.assertEqual("_editor_syntax.py", Path(sub_run.call_args.args[0][1]).name)
 
-        shell_calls = [(c, k) for c, k in calls if k.get("shell")]
-        self.assertTrue(shell_calls, "expected a shell=True pnpm invocation")
-        for cmd, _kwargs in shell_calls:
-            self.assertIsInstance(cmd, str)
+    def test_build_frontend_exits_when_the_build_fails(self):
+        out = io.StringIO()
+        with mock.patch.object(_dev.subprocess, "run"), \
+             mock.patch.object(_dev._web, "run", return_value=2), \
+             contextlib.redirect_stdout(out), \
+             self.assertRaises(SystemExit) as raised:
+            _dev.build_frontend()
+        self.assertEqual(1, raised.exception.code)
+        self.assertIn("CMS build failed!", out.getvalue())
 
 
 class TestSmoke(unittest.TestCase):

@@ -19,7 +19,7 @@
     "lint:css": "stylelint ../engine/scaffold/themes/vanilla-base/static/style.css \"../engine/scaffold/themes/vanilla-base/static/style/*.css\" ../engine/scaffold/themes/vanilla-base/static/page-controls.css",
     "lint:theme-tokens": "node scripts/check-theme-tokens.mjs",
     "analyze:css": "node scripts/analyze-css.mjs",
-    "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/vanilla-base/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/vanilla-base/static/highlight.min.css",
+    "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/vanilla-base/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/vanilla-base/static/highlight.min.css && node scripts/vendor-hljs-license.mjs node_modules/highlight.js ../engine/scaffold/themes/vanilla-base/static/highlight.LICENSE.txt",
     "gen:contracts": "node scripts/gen-contracts.mjs"
   },
   "dependencies": {
@@ -38,7 +38,6 @@
     "@lezer/highlight": "^1.2.3",
     "@lezer/lr": "^1.4.10",
     "@replit/codemirror-vim": "^6.3.0",
-    "@simplewebauthn/browser": "^13.0.0",
     "@sinclair/typebox": "0.34.49",
     "@tiptap/core": "3.32.0",
     "@tiptap/extension-table": "3.32.0",
@@ -47,8 +46,6 @@
     "@tiptap/vue-3": "3.32.0",
     "codemirror": "^6.0.2",
     "codemirror-languageserver": "^1.18.1",
-    "events": "^3.3.0",
-    "marked": "^16.4.2",
     "mood-web": "file:vendor/mood-web-0.2.1.tgz",
     "sakka-cards": "file:../cards",
     "sakka-effects": "file:../effects",
