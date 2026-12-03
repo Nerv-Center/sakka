@@ -3,7 +3,8 @@
 //!
 //! Each test makes the audit insert fail in the database and sends the
 //! request through the router: the request must not succeed, and a change it
-//! makes in the database must not stand without its row.
+//! makes in the database must not stand without its row. The failed sign-in
+//! row, which no other route test reads, also has its content checked.
 
 use super::passkey::base64url;
 use super::passkey_signer::{PUBLIC_X, PUBLIC_Y, hex32};
@@ -24,6 +25,38 @@ async fn audit_actions(h: &Harness) -> Vec<String> {
         .fetch_all(h.pool())
         .await
         .unwrap()
+}
+
+#[tokio::test]
+async fn failed_sign_in_writes_its_row_before_the_refusal() {
+    let h = Harness::new().await;
+    h.user("audit-wrong-password", Role::User).await;
+    let reply = h
+        .send(request(
+            Method::POST,
+            "/auth/login",
+            WAN,
+            None,
+            Some(serde_json::json!({"username": "audit-wrong-password", "password": "wrong"})),
+        ))
+        .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
+    // The row is written before the response, so it is there now.
+    let rows: Vec<(String, Option<i64>, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT action, user_id, resource_type, resource_id FROM audit_log")
+            .fetch_all(h.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        [(
+            sakka_db::audit::actions::USER_LOGIN_FAIL.to_owned(),
+            None,
+            Some("auth".to_owned()),
+            Some("audit-wrong-password".to_owned())
+        )],
+        "(action, user, resource type, resource id)"
+    );
 }
 
 #[tokio::test]
