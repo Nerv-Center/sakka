@@ -65,7 +65,9 @@ pub async fn log(
     detail: Option<&str>,
     ip_addr: Option<&str>,
 ) -> Result<()> {
-    let mut tx = pool.begin().await?;
+    // log_in reads before it inserts; a deferred SQLite transaction whose
+    // read predates another writer's commit fails its insert at once.
+    let mut tx = crate::begin_write(pool).await?;
     log_in(
         &mut tx,
         user_id,
@@ -647,5 +649,61 @@ mod tests {
         assert_eq!(entries[0].action, actions::INVITE_REDEEM);
         assert_eq!(entries[1].action, actions::INVITE_CREATE);
         assert_eq!(entries[1].resource_type.as_deref(), Some("invitation"));
+    }
+
+    /// `log` reads the space's content reference before it inserts. Writers
+    /// committing in between must make it wait, never fail it.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn log_waits_for_concurrent_writers() {
+        const ROUNDS: usize = 200;
+        const TASKS: usize = 4;
+        let project = tempfile::TempDir::new().unwrap();
+        let pool = crate::test_support::concurrent_pool(project.path()).await;
+        let mut tasks = tokio::task::JoinSet::new();
+        for task in 0..TASKS {
+            let writer = pool.clone();
+            tasks.spawn(async move {
+                for round in 0..ROUNDS {
+                    let mut tx = crate::begin_write(&writer).await?;
+                    sqlx::query(crate::sq(
+                        "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)",
+                    ))
+                    .bind(format!("busy-writer-{task}-{round}"))
+                    .bind("1")
+                    .bind(0_i64)
+                    .execute(&mut **tx)
+                    .await?;
+                    tx.commit().await?;
+                }
+                anyhow::Ok(None)
+            });
+            let logger = pool.clone();
+            tasks.spawn(async move {
+                for round in 0..ROUNDS {
+                    if let Err(error) = log(
+                        &logger,
+                        None,
+                        actions::SPACE_UPDATE,
+                        Some("space"),
+                        Some("docs"),
+                        None,
+                        None,
+                    )
+                    .await
+                    {
+                        return Ok(Some(format!("round {round}: {error:#}")));
+                    }
+                }
+                Ok(None)
+            });
+        }
+        let mut failures = Vec::new();
+        while let Some(done) = tasks.join_next().await {
+            if let Some(failure) = done.unwrap().unwrap() {
+                failures.push(failure);
+            }
+        }
+        assert!(failures.is_empty(), "audit::log failed: {failures:#?}");
     }
 }
