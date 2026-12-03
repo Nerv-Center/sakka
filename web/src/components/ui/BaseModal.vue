@@ -106,7 +106,7 @@ onUnmounted(() => {
       >
         <!-- Header -->
         <div class="px-5 py-4 border-b border-admin-border flex items-center gap-3 shrink-0">
-          <h2 :id="titleId" class="text-sm font-semibold text-admin-fg">{{ title }}</h2>
+          <h2 :id="titleId" class="text-sm font-semibold text-admin-fg min-w-0 break-words">{{ title }}</h2>
           <div class="flex-1"></div>
           <slot name="header-actions" />
           <button

@@ -25,6 +25,8 @@ describe('BaseModal', () => {
     expect(dialog.attributes('aria-modal')).toBe('true')
     expect(dialog.attributes('aria-labelledby')).toBe(heading.attributes('id'))
     expect(heading.text()).toBe('Reduce protection?')
+    // A long title without spaces (a 64-character username) wraps.
+    expect(heading.classes()).toEqual(expect.arrayContaining(['min-w-0', 'break-words']))
   })
 
   it('gives its icon-only close button an accessible name', () => {
