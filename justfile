@@ -45,7 +45,7 @@ kill target="all":
 # `just test` (all), `just test engine` (Rust), `just test web` (Vitest),
 # `just test postgres` (Rust on the database in SAKKA_TEST_DATABASE_URL),
 # `just test editor-browser` (editor specs in Chromium on fixture pages built
-# for the run; needs web/node_modules and Playwright's Chromium).
+# for the run; needs `just web install` and `just web image`).
 
 # Run test suites.
 test scope="all":
@@ -53,8 +53,8 @@ test scope="all":
 
 # `just web install` (after a clone and after each change to web/pnpm-lock.yaml),
 # `just web add -D vitest`, `just web remove vitest`, `just web pnpm exec vitest --version`,
-# `just web lint-fix`, `just web grammar`, `just web vendor`, `just web volumes`,
-# `just web forget-windows`.
+# `just web lint-fix`, `just web grammar`, `just web vendor`, `just web image`,
+# `just web volumes`, `just web forget-windows`.
 
 # Run web commands (pnpm, lint fixes, generated files) in a podman container.
 web *args:

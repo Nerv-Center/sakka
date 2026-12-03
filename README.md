@@ -196,6 +196,7 @@ Run `just web install` after a clone and after each change to
 - `just web lint-fix`: fix lint errors in `web/src`, then list the changed files
 - `just web grammar`: build the Typst parser
 - `just web vendor`: refresh the vendored highlight.js files
+- `just web image`: build the Playwright image that `just test editor-browser` uses
 - `just web volumes`: list the volumes and their sizes
 - `just web forget-windows`: delete the Windows `web/node_modules`
 
@@ -265,7 +266,7 @@ just kill
 just test            # all
 just test engine     # cargo test --workspace
 just test web        # Vitest in the container
-just test editor-browser  # editor browser specs on fixture pages (Chromium)
+just test editor-browser  # editor browser specs on fixture pages (Chromium); needs just web install and just web image
 
 # Lint with each feature set CI builds (code for this OS only)
 just check clippy

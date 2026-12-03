@@ -11,7 +11,8 @@ from unittest import mock
 
 import _web
 from _web import KINDS, NODE_IMAGE, podman_args, runner, volumes
-from web_test_support import CHECKOUT, MOUNTPOINT, PREFIX, FakeSubprocess, WebRunTestCase, good_marker
+from web_test_support import (CHECKOUT, MOUNTPOINT, PLAYWRIGHT_VERSION, PREFIX, FakeSubprocess, WebRunTestCase,
+                              good_marker)
 
 NETWORK_KINDS = {'install', 'deps', 'audit'}
 
@@ -111,6 +112,12 @@ class PodmanArgsTests(unittest.TestCase):
         check = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {'SAKKA_E2E_BINARY': 'b'})
         self.assertFalse(any(v.startswith('SAKKA_E2E_BINARY') for v in env_values(check)))
 
+    def test_build_and_e2e_kinds_pass_the_editor_fixture_variables(self):
+        fixtures = ('SAKKA_EDITOR_SYNTAX_ASSETS', 'SAKKA_POST_FILE_ASSETS',
+                    'SAKKA_MANAGED_EDITOR_FIXTURE', 'SAKKA_EDITOR_SYNTAX_FIXTURE')
+        self.assertEqual(fixtures, KINDS['build'].env)
+        self.assertEqual(('SAKKA_E2E_BINARY', *fixtures, 'PLAYWRIGHT_JSON_OUTPUT_FILE'), KINDS['e2e'].env)
+
     def test_pnpm_runs_through_corepack_with_the_shared_store(self):
         args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {})
         self.assertEqual([NODE_IMAGE, 'corepack', 'pnpm', 'test'], args[-4:])
@@ -199,12 +206,134 @@ class SetupErrorTests(WebRunTestCase):
         self.assertIn([*PREFIX, 'podman', 'image', 'exists', other], fake.calls)
         self.assertEqual([], fake.container_runs())
 
+    def test_e2e_kind_without_the_image_names_just_web_image(self):
+        fake = FakeSubprocess(image=False, marker=good_marker())
+        self.assertNotEqual(0, self.run_web(fake, kind='e2e'))
+        tag = f'localhost/sakka-web-playwright:{PLAYWRIGHT_VERSION}'
+        self.assertEqual(f'The Playwright image {tag} is not present. Run: just web image\n', self.stderr.getvalue())
+        self.assertIn([*PREFIX, 'podman', 'image', 'exists', tag], fake.calls)
+        self.assertEqual([], fake.container_runs())
+
     def test_missing_single_file_output_names_git_checkout(self):
         fake = FakeSubprocess(marker=good_marker())
         self.assertNotEqual(0, self.run_web(fake, kind='grammar'))
         self.assertEqual('web/src/editor/typst-parser.js is missing. '
                          'Restore it: git checkout -- web/src/editor/typst-parser.js\n', self.stderr.getvalue())
         self.assertEqual([], fake.container_runs())
+
+
+class PlaywrightImageTests(WebRunTestCase):
+    def write_lockfile(self, text: str) -> bytes:
+        data = text.encode()
+        (self.repo / 'web' / 'pnpm-lock.yaml').write_bytes(data)
+        return data
+
+    def test_playwright_version_comes_from_the_lockfile(self):
+        self.write_lockfile(
+            "lockfileVersion: '9.0'\n\n"
+            "importers:\n\n"
+            "  .:\n"
+            "    dependencies:\n"
+            "      '@playwright/test':\n"
+            "        specifier: 1.10.0\n"
+            "        version: 1.10.0\n"
+            "    devDependencies:\n"
+            "      '@lezer/generator':\n"
+            "        specifier: ^1.8.0\n"
+            "        version: 1.8.1\n"
+            "      '@playwright/test':\n"
+            "        specifier: ^1.58.2\n"
+            "        version: 1.64.0(typescript@5.9.3)\n"
+            "      vite:\n"
+            "        specifier: ^7.0.0\n"
+            "        version: 7.1.0\n\n"
+            "  packages/other:\n"
+            "    devDependencies:\n"
+            "      '@playwright/test':\n"
+            "        specifier: 1.20.0\n"
+            "        version: 1.20.0\n\n"
+            "packages:\n\n"
+            "  '@playwright/test@1.99.0':\n"
+            "    resolution: {integrity: sha512-x}\n")
+        self.assertEqual('1.64.0', _web.playwright_version(self.repo))
+
+    def test_the_repository_lockfile_names_a_playwright_version(self):
+        self.assertRegex(_web.playwright_version(_web.REPO_ROOT), r'^\d+\.\d+\.\d+$')
+
+    def test_lockfile_without_playwright_fails_with_one_line(self):
+        self.write_lockfile("lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    devDependencies:\n"
+                            "      vite:\n        specifier: ^7.0.0\n        version: 7.1.0\n")
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(1, self.run_web(fake, kind='e2e'))
+        self.assertEqual('web/pnpm-lock.yaml has no @playwright/test version in the devDependencies of web/.\n',
+                         self.stderr.getvalue())
+        self.assertEqual([], fake.container_runs())
+
+    def test_a_version_that_is_not_a_release_number_is_refused(self):
+        self.write_lockfile("importers:\n  .:\n    devDependencies:\n      '@playwright/test':\n"
+                            "        version: 1.64.0;touch x\n")
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(1, self.run_web(fake, kind='e2e'))
+        self.assertEqual('web/pnpm-lock.yaml names @playwright/test version 1.64.0;touch x, '
+                         'which is not a release number.\n', self.stderr.getvalue())
+        self.assertEqual([], fake.container_runs())
+
+    def test_e2e_kind_runs_in_the_playwright_image(self):
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_web(fake, kind='e2e', command=['pnpm', 'exec', 'playwright', 'test']))
+        [call] = fake.container_runs()
+        self.assertEqual([f'localhost/sakka-web-playwright:{PLAYWRIGHT_VERSION}', 'corepack', 'pnpm', 'exec',
+                          'playwright', 'test'], call[-6:])
+
+    def test_other_kinds_keep_the_node_image(self):
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_web(fake, kind='build'))
+        [call] = fake.container_runs()
+        self.assertEqual([NODE_IMAGE, 'corepack', 'pnpm', 'test'], call[-4:])
+
+
+class EnvPathTests(WebRunTestCase):
+    def run_with_env(self, fake, env, platform: str = 'win32', environ=None) -> int:
+        with mock.patch.object(_web.subprocess, 'run', side_effect=fake):
+            return _web.run('e2e', ['pnpm', 'e2e'], repo=self.repo, platform=platform,
+                            environ=environ or {}, env=env)
+
+    def test_paths_in_the_checkout_become_container_paths(self):
+        fake = FakeSubprocess(marker=good_marker())
+        work = self.repo / 'target' / 'web' / 'run'
+        code = self.run_with_env(fake, {'SAKKA_EDITOR_SYNTAX_FIXTURE': work / 'syntax',
+                                        'PLAYWRIGHT_JSON_OUTPUT_FILE': work / 'report.json',
+                                        'SAKKA_E2E_BINARY': 'C:\\bin\\sakka.exe'})
+        self.assertEqual(0, code)
+        [call] = fake.container_runs()
+        self.assertIn(f'SAKKA_EDITOR_SYNTAX_FIXTURE={CHECKOUT}/target/web/run/syntax', env_values(call))
+        self.assertIn(f'PLAYWRIGHT_JSON_OUTPUT_FILE={CHECKOUT}/target/web/run/report.json', env_values(call))
+        self.assertIn('SAKKA_E2E_BINARY=C:\\bin\\sakka.exe', env_values(call))
+
+    def test_paths_on_the_direct_runner_are_host_paths(self):
+        calls = []
+
+        def record(argv, **kwargs):
+            calls.append(kwargs.get('env'))
+            return subprocess.CompletedProcess(argv, 0)
+        path = self.repo / 'target' / 'web' / 'run' / 'syntax'
+        self.assertEqual(0, self.run_with_env(record, {'SAKKA_EDITOR_SYNTAX_FIXTURE': path}, platform='linux',
+                                              environ={'CI': 'woodpecker'}))
+        [env] = calls
+        self.assertEqual(str(path), env['SAKKA_EDITOR_SYNTAX_FIXTURE'])
+
+    def test_a_path_outside_the_checkout_is_refused_before_podman(self):
+        outside = self.tmp / 'outside' / 'syntax'
+        for platform, environ in (('win32', {}), ('linux', {}), ('linux', {'CI': 'woodpecker'})):
+            with self.subTest(platform=platform, environ=environ):
+                self.stderr.seek(0)
+                self.stderr.truncate()
+                fake = FakeSubprocess(marker=good_marker())
+                self.assertEqual(1, self.run_with_env(fake, {'SAKKA_EDITOR_SYNTAX_FIXTURE': outside},
+                                                      platform=platform, environ=environ))
+                self.assertEqual(f'SAKKA_EDITOR_SYNTAX_FIXTURE points outside the checkout: {outside}\n',
+                                 self.stderr.getvalue())
+                self.assertEqual([], fake.calls)
 
 
 class SymlinkTests(WebRunTestCase):

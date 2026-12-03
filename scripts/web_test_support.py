@@ -15,7 +15,9 @@ import _web
 CHECKOUT = '/mnt/d/x'
 CONFIG = {'wsl_distribution': 'Ubuntu', 'wsl_user': 'dev'}
 PREFIX = ['wsl.exe', '-d', 'Ubuntu', '-u', 'dev', '-e']
-LOCKFILE = b'lockfileVersion: 9.0\n'
+PLAYWRIGHT_VERSION = '1.64.0'
+LOCKFILE = (b"lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    devDependencies:\n"
+            b"      '@playwright/test':\n        specifier: ^1.58.2\n        version: 1.64.0\n")
 MOUNTPOINT = '/var/lib/containers/storage/volumes/v/_data'
 
 

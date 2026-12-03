@@ -12,16 +12,21 @@ and receives only the caller variables it names. node_modules lives in a
 volume per checkout; kinds other than install and deps refuse to start when
 that volume was not installed from the current web/pnpm-lock.yaml.
 
+The e2e kind runs in a Playwright image built from the node image by
+`just web image`, tagged with the @playwright/test version in
+web/pnpm-lock.yaml.
+
 This module never runs pnpm on the host and never falls back to it when WSL
-or podman is missing. It does not build the image or set up WSL.
+or podman is missing. It does not set up WSL or podman.
 """
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -55,6 +60,17 @@ LEFT_LINKS_SCRIPT = ('for p; do if [ -L "$p" ] || [ -p "$p" ]; then printf "%s\\
 SHOWN_LINKS = 10
 NODE_MODULES = 'web/node_modules'
 INSTALL_HINT = 'Run: just web install'
+# Tagged with the @playwright/test version at run time; see playwright_image.
+PLAYWRIGHT_IMAGE = 'localhost/sakka-web-playwright'
+PLAYWRIGHT_CONTAINERFILE = 'web-playwright.Containerfile'
+# Where web/'s own @playwright/test entry sits in web/pnpm-lock.yaml.
+PLAYWRIGHT_LOCK_PATH = ['importers', '.', 'devDependencies', '@playwright/test', 'version']
+# A key at the start of a YAML mapping line, quoted or plain, and its value.
+LOCK_KEY = re.compile(r"""^('[^']*'|"[^"]*"|[^'"\s][^:]*?):(?:\s+(.*))?$""")
+RELEASE_VERSION = re.compile(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')
+# Variables the editor's fixture builds and browser specs read.
+EDITOR_FIXTURE_ENV = ('SAKKA_EDITOR_SYNTAX_ASSETS', 'SAKKA_POST_FILE_ASSETS',
+                      'SAKKA_MANAGED_EDITOR_FIXTURE', 'SAKKA_EDITOR_SYNTAX_FIXTURE')
 # Output read back from the checkout or a volume can hold names that are not
 # valid UTF-8.
 DECODE = {'encoding': 'utf-8', 'errors': 'backslashreplace'}
@@ -65,7 +81,8 @@ class Kind:
     """What one kind of command may touch.
 
     `writable` paths are repo-relative; a trailing `/` marks a directory,
-    anything else is mounted as a single file.
+    anything else is mounted as a single file. An `image` of PLAYWRIGHT_IMAGE
+    gets its tag when the kind runs.
     """
     name: str
     writable: tuple[str, ...]
@@ -79,14 +96,52 @@ KINDS: dict[str, Kind] = {kind.name: kind for kind in (
     Kind('deps', ('web/package.json', 'web/pnpm-lock.yaml'), True, ()),
     Kind('audit', (), True, ()),
     Kind('check', ('web/test-results/',), False, ()),
-    Kind('build', ('web/dist/', 'target/web/'), False, ()),
+    Kind('build', ('web/dist/', 'target/web/'), False, EDITOR_FIXTURE_ENV),
     Kind('contracts', ('web/src/api/generated/',), False, ()),
     Kind('grammar', ('web/src/editor/typst-parser.js', 'web/src/editor/typst-parser.terms.js'), False, ()),
     Kind('vendor', ('engine/scaffold/themes/vanilla-base/static/highlight.min.js',
                     'engine/scaffold/themes/vanilla-base/static/highlight.min.css'), False, ()),
     Kind('lint-fix', ('web/src/',), False, ()),
-    Kind('e2e', ('web/test-results/', 'web/playwright-report/', 'target/web/'), False, ('SAKKA_E2E_BINARY',)),
+    Kind('e2e', ('web/test-results/', 'web/playwright-report/', 'target/web/'), False,
+         ('SAKKA_E2E_BINARY', *EDITOR_FIXTURE_ENV, 'PLAYWRIGHT_JSON_OUTPUT_FILE'), PLAYWRIGHT_IMAGE),
 )}
+
+
+def playwright_version(repo: Path) -> str:
+    """The @playwright/test version web/ installs, from web/pnpm-lock.yaml.
+
+    Reads only the indentation and keys on the way to that entry, so it needs
+    no YAML library; raises ValueError with the line to show when it is missing.
+    """
+    try:
+        text = (repo / 'web' / 'pnpm-lock.yaml').read_text(encoding='utf-8')
+    except OSError as error:
+        raise ValueError(f'Could not read web/pnpm-lock.yaml: {error}') from error
+    parents: list[tuple[int, str]] = []
+    for line in text.splitlines():
+        content = line.strip()
+        if not content or content.startswith('#'):
+            continue
+        match = LOCK_KEY.match(content)
+        if not match:
+            continue
+        indent = len(line) - len(line.lstrip(' '))
+        while parents and parents[-1][0] >= indent:
+            parents.pop()
+        key = match[1].strip('\'"')
+        if [*(name for _, name in parents), key] == PLAYWRIGHT_LOCK_PATH and match[2]:
+            # A peer suffix such as 1.64.0(typescript@5.9.3) is not part of the version.
+            version = match[2].strip('\'"').split('(')[0]
+            if not RELEASE_VERSION.match(version):
+                raise ValueError(f'web/pnpm-lock.yaml names @playwright/test version {version}, '
+                                 'which is not a release number.')
+            return version
+        parents.append((indent, key))
+    raise ValueError('web/pnpm-lock.yaml has no @playwright/test version in the devDependencies of web/.')
+
+
+def playwright_image(version: str) -> str:
+    return f'{PLAYWRIGHT_IMAGE}:{version}'
 
 
 def checkout_hash(linux_checkout: str) -> str:
@@ -224,6 +279,8 @@ def left_links_error(prefix: list[str], kind: Kind, root: str) -> str | None:
 
 def image_error(prefix: list[str], image: str) -> str | None:
     if subprocess.run([*prefix, 'podman', 'image', 'exists', image], capture_output=True).returncode != 0:
+        if image.startswith(PLAYWRIGHT_IMAGE + ':'):
+            return f'The Playwright image {image} is not present. Run: just web image'
         return f'The node image is not present. {INSTALL_HINT}'
     return None
 
@@ -274,19 +331,46 @@ def prepare(repo: Path, platform: str, environ: Mapping[str, str]) -> Setup | st
     return Setup(mode, prefix, linux_path(prefix, repo) if mode == 'wsl' else repo.as_posix())
 
 
-def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[str, str] | None = None,
+def checkout_relative(repo: Path, env: Mapping[str, str | Path]) -> dict[str, str | Path] | str:
+    """`env` with each Path made relative to `repo`, or the line naming a Path outside it."""
+    result: dict[str, str | Path] = {}
+    for key, value in env.items():
+        if isinstance(value, Path):
+            absolute = value.resolve()
+            if not absolute.is_relative_to(repo):
+                return f'{key} points outside the checkout: {value}'
+            value = absolute.relative_to(repo)
+        result[key] = value
+    return result
+
+
+def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[str, str | Path] | None = None,
         platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int:
-    """Run `command` in web/ as `kind` and return its exit code."""
+    """Run `command` in web/ as `kind` and return its exit code.
+
+    `env` values given as a Path inside the checkout reach the command as the
+    path the command sees there; str values pass unchanged.
+    """
     spec = KINDS[kind]
     repo = repo.resolve()
-    passed = {key: env[key] for key in spec.env if key in (env or {})}
+    named = checkout_relative(repo, {key: env[key] for key in spec.env if key in (env or {})})
+    if isinstance(named, str):
+        return fail(named)
     setup = prepare(repo, platform, environ)
     if isinstance(setup, str):
         return fail(setup)
     if setup.mode == 'direct':
+        passed = {key: str(repo / value) if isinstance(value, Path) else value for key, value in named.items()}
         return subprocess.run(command, cwd=repo / 'web', env={**environ, **passed}).returncode
     mode, prefix, checkout = setup.mode, setup.prefix, setup.checkout
+    passed = {key: '/'.join([checkout, *value.parts]) if isinstance(value, Path) else value
+              for key, value in named.items()}
 
+    if spec.image == PLAYWRIGHT_IMAGE:
+        try:
+            spec = replace(spec, image=playwright_image(playwright_version(repo)))
+        except ValueError as error:
+            return fail(str(error))
     if kind != 'install':
         error = image_error(prefix, spec.image)
         if error:
@@ -426,6 +510,26 @@ def forget_windows(repo: Path = REPO_ROOT, platform: str = sys.platform,
     return 0
 
 
+def build_image(repo: Path = REPO_ROOT, platform: str = sys.platform,
+                environ: Mapping[str, str] = os.environ) -> int:
+    """Build the Playwright image the e2e kind runs in, from the pinned node image."""
+    repo = repo.resolve()
+    setup = prepare(repo, platform, environ)
+    if isinstance(setup, str):
+        return fail(setup)
+    if setup.mode == 'direct':
+        return fail('CI installs Chromium in its own step; just web image is for local runs.')
+    try:
+        version = playwright_version(repo)
+    except ValueError as error:
+        return fail(str(error))
+    scripts = f'{setup.checkout}/scripts'
+    return subprocess.run([*setup.prefix, 'podman', 'build', '--pull=missing', '-t', playwright_image(version),
+                           '--build-arg', f'NODE_IMAGE={NODE_IMAGE}',
+                           '--build-arg', f'PLAYWRIGHT_VERSION={version}',
+                           '-f', f'{scripts}/{PLAYWRIGHT_CONTAINERFILE}', scripts]).returncode
+
+
 @dataclass(frozen=True)
 class Subcommand:
     """One `just web` subcommand; `kind` and `command` are empty for those that do not run pnpm."""
@@ -446,6 +550,7 @@ SUBCOMMANDS: dict[str, Subcommand] = {
                            ('pnpm', 'run', 'lint:fix')),
     'grammar': Subcommand('build the Typst parser', 'grammar', ('pnpm', 'run', 'build:grammar')),
     'vendor': Subcommand('refresh the vendored highlight.js files', 'vendor', ('pnpm', 'run', 'vendor:hljs')),
+    'image': Subcommand('build the Playwright image for just test editor-browser'),
     'volumes': Subcommand('show the volumes and their sizes'),
     'forget-windows': Subcommand('delete the Windows web/node_modules'),
 }
@@ -461,6 +566,8 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
     passes = bool(argv) and argv[0] in SUBCOMMANDS and SUBCOMMANDS[argv[0]].passthrough
     own, rest = (argv[:1], argv[1:]) if passes else (argv, [])
     args = parser.parse_args(own)
+    if args.command == 'image':
+        return build_image(repo, platform, environ)
     if args.command == 'volumes':
         return show_volumes(repo, platform, environ)
     if args.command == 'forget-windows':

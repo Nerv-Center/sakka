@@ -11,8 +11,8 @@ import unittest
 from unittest import mock
 
 import _web
-from _web import volumes
-from web_test_support import CHECKOUT, PREFIX, FakeSubprocess, WebRunTestCase
+from _web import NODE_IMAGE, volumes
+from web_test_support import CHECKOUT, PLAYWRIGHT_VERSION, PREFIX, FakeSubprocess, WebRunTestCase
 
 
 def free(amount: int) -> mock.Mock:
@@ -90,6 +90,39 @@ class CliTests(WebRunTestCase):
             code = _web.main(['forget-windows'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(7, code)
         forget.assert_called_once_with(self.repo, 'win32')
+
+    def build_image(self, fake, platform: str = 'win32', environ=None) -> int:
+        with mock.patch.object(_web.subprocess, 'run', side_effect=fake):
+            return _web.main(['image'], repo=self.repo, platform=platform, environ=environ or {})
+
+    def test_image_builds_the_playwright_image_through_the_wsl_prefix(self):
+        fake = FakeSubprocess()
+        self.assertEqual(0, self.build_image(fake))
+        self.assertEqual([*PREFIX, 'podman', 'build', '--pull=missing',
+                          '-t', f'localhost/sakka-web-playwright:{PLAYWRIGHT_VERSION}',
+                          '--build-arg', f'NODE_IMAGE={NODE_IMAGE}',
+                          '--build-arg', f'PLAYWRIGHT_VERSION={PLAYWRIGHT_VERSION}',
+                          '-f', f'{CHECKOUT}/scripts/web-playwright.Containerfile', f'{CHECKOUT}/scripts'],
+                         fake.calls[-1])
+        self.assertEqual([], fake.container_runs())
+
+    def test_image_returns_the_build_exit_code(self):
+        fake = FakeSubprocess()
+
+        def failing_build(argv, **kwargs):
+            result = fake(argv, **kwargs)
+            return subprocess.CompletedProcess(argv, 125) if 'build' in argv else result
+        self.assertEqual(125, self.build_image(failing_build))
+
+    def test_image_fails_on_the_direct_runner(self):
+        fake = FakeSubprocess()
+        self.assertEqual(1, self.build_image(fake, platform='linux', environ={'CI': 'woodpecker'}))
+        self.assertEqual('CI installs Chromium in its own step; just web image is for local runs.\n',
+                         self.stderr.getvalue())
+        self.assertEqual([], fake.calls)
+
+    def test_the_containerfile_exists(self):
+        self.assertTrue((_web.REPO_ROOT / 'scripts' / 'web-playwright.Containerfile').is_file())
 
     def test_lint_fix_returns_the_lint_exit_code(self):
         git_calls = []

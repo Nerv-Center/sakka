@@ -11,9 +11,9 @@ Usage:
     python scripts/_tests.py editor-browser --no-timing  # without the @timing tests
 
 The postgres scope needs SAKKA_TEST_DATABASE_URL to name a disposable
-database; `all` does not include it. editor-browser needs web/node_modules
-and Playwright's Chromium (scripts/_editor_browser.py); `all` does not include
-it either.
+database; `all` does not include it. editor-browser needs `just web install`
+and `just web image` (scripts/_editor_browser.py); `all` does not include it
+either.
 
 engine and postgres can run in two parts. --no-bin-tests builds every test
 and runs all except the unit tests of binary targets; --bin-tests then runs
