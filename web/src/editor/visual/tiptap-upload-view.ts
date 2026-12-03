@@ -36,6 +36,11 @@ function icon(name: string): HTMLElement {
   return node
 }
 
+/** The placeholder's message: a limit refusal as the server wrote it, else the failure with its reason. */
+export function uploadFailure(error: MediaUploadError | undefined, labels: WritingViewLabels): string {
+  return error?.code === 'over_limit' && error.detail ? error.detail : labels.uploadFailed(uploadReason(error, labels))
+}
+
 /** Why an upload failed, as the placeholder says it: the server's own message for an unexplained refusal. */
 export function uploadReason(error: MediaUploadError | undefined, labels: WritingViewLabels): string {
   if (!error) return labels.uploadReason.server
@@ -62,7 +67,7 @@ function placeholder(slot: UploadSlot, labels: WritingViewLabels): Placeholder {
     retry.prepend(icon('i-carbon-renew'))
     actions.append(retry, remove)
     dom.append(element('span', 'visual-upload-name', name), message, actions)
-    const update = (next: UploadSlot) => { const text = labels.uploadFailed(uploadReason(next.error, labels)); if (message.textContent !== text) message.textContent = text }
+    const update = (next: UploadSlot) => { const text = uploadFailure(next.error, labels); if (message.textContent !== text) message.textContent = text }
     update(slot)
     return { status: slot.status, dom, update }
   }

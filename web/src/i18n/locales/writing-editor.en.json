@@ -236,6 +236,7 @@
       "unsupported_type": "this file type is not supported",
       "timed_out": "the upload took too long",
       "no_response": "the server did not respond",
+      "over_limit": "the upload limit is reached",
       "server": "the server returned an error"
     }
   }

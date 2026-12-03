@@ -13,6 +13,7 @@ import { getUploadUsage } from '@/api/media'
 import type { UploadUsage } from '@/api/types'
 import { formatSize } from '@/components/media/media-file'
 import UploadUsageMeter from '@/components/media/UploadUsageMeter.vue'
+import { usageFigure } from '@/components/media/upload-usage'
 
 const { t } = useI18n()
 
@@ -32,21 +33,12 @@ async function reload() {
 onMounted(reload)
 defineExpose({ reload })
 
-/** The figure to show: the account's allowance first, else the site cap. */
-const line = computed<{ used: number, limit: number, key: string } | null>(() => {
-  const u = usage.value
-  if (!u) return null
-  if (u.allowance_bytes) {
-    return { used: u.used_bytes, limit: u.allowance_bytes, key: 'media.uploadUsage.yours' }
-  }
-  if (u.site_cap_bytes && u.site_used_bytes != null) {
-    return { used: u.site_used_bytes, limit: u.site_cap_bytes, key: 'media.uploadUsage.site' }
-  }
-  return null
-})
+const line = computed(() => (usage.value ? usageFigure(usage.value) : null))
 
 const text = computed(() =>
-  line.value ? t(line.value.key, { used: formatSize(line.value.used), limit: formatSize(line.value.limit) }) : '',
+  line.value
+    ? t(line.value.scope === 'account' ? 'media.uploadUsage.yours' : 'media.uploadUsage.site', { used: formatSize(line.value.used), limit: formatSize(line.value.limit) })
+    : '',
 )
 </script>
 

@@ -59,8 +59,13 @@ async function uploadFile(event: Event) {
     filter.value = 'all'; search.value = ''; selectedName.value = item.name
   } catch (error) {
     // An abort is the dialog closing, and a cancel says nothing. A failure the host did not classify reads as a server error.
-    if (!controller.signal.aborted) uploadError.value = t('upload.failed', { reason: error instanceof MediaUploadError ? reason(error) : t('upload.reason.server') })
+    if (!controller.signal.aborted) uploadError.value = failure(error)
   } finally { upload.value = undefined }
+}
+/** A limit refusal as the server wrote it; any other failure with its reason. */
+function failure(error: unknown): string {
+  if (error instanceof MediaUploadError && error.code === 'over_limit' && error.detail) return error.detail
+  return t('upload.failed', { reason: error instanceof MediaUploadError ? reason(error) : t('upload.reason.server') })
 }
 function reason(error: MediaUploadError): string {
   return error.code === 'server' && error.detail ? serverDetailReason(error.detail) : t(`upload.reason.${error.code}`)

@@ -28,9 +28,10 @@ export type MediaUpload = { file: File; name?: string; onProgress?(loaded: numbe
  * - `name_taken`: a 409;
  * - `timed_out`: a 504;
  * - `no_response`: a network failure;
+ * - `over_limit`: a 507, with the host's message in `detail`;
  * - `server`: any other refusal, with the host's message in `detail`.
  */
-export type MediaUploadErrorCode = 'too_large' | 'signed_out' | 'user_changed' | 'name_taken' | 'unsupported_type' | 'timed_out' | 'no_response' | 'server'
+export type MediaUploadErrorCode = 'too_large' | 'signed_out' | 'user_changed' | 'name_taken' | 'unsupported_type' | 'timed_out' | 'no_response' | 'over_limit' | 'server'
 /** Why an upload failed; `detail` is the server's message when the code alone does not say. */
 export class MediaUploadError extends Error {
   constructor(readonly code: MediaUploadErrorCode, readonly detail?: string) {
@@ -43,6 +44,8 @@ export class MediaUploadError extends Error {
 export function serverDetailReason(detail: string): string {
   return detail.endsWith('.') ? detail.slice(0, -1) : detail
 }
+/** An upload total against the limit that applies to it: the account's allowance, or the site's cap. */
+export type UploadUsageFigure = { scope: 'account' | 'site'; used: number; limit: number }
 /** How the writing view finds the media a document refers to. Every call stops waiting when its signal aborts. */
 export interface EditorMediaOperations {
   list(kind: MediaKind, signal?: AbortSignal): Promise<MediaItem[]>
@@ -52,4 +55,6 @@ export interface EditorMediaOperations {
   videoTitle?(videoId: string, signal?: AbortSignal): Promise<string | undefined>
   /** Adds a file to the library. The item carries the name the host stored, which can differ from the one asked for. An abort rejects with the abort reason; every other failure is a MediaUploadError. An abort after the file was sent may still leave it stored on the host. */
   upload(request: MediaUpload, signal?: AbortSignal): Promise<MediaItem>
+  /** The signed-in user's upload total against the limit that applies; undefined when no limit applies. */
+  uploadUsage?(signal?: AbortSignal): Promise<UploadUsageFigure | undefined>
 }

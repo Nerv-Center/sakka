@@ -142,6 +142,7 @@ describe('insert image dialog', () => {
     ['server', 'Disk full', 'Upload failed: Disk full.'],
     ['server', 'Your upload limit is reached.', 'Upload failed: Your upload limit is reached.'],
     ['server', '', 'Upload failed: the server returned an error.'],
+    ['over_limit', undefined, 'Upload failed: the upload limit is reached.'],
   ] as const)('shows the reason when an upload fails (%s %s)', async (code, detail, message) => {
     const media = operations()
     media.upload.mockRejectedValueOnce(new MediaUploadError(code, detail))
@@ -152,6 +153,16 @@ describe('insert image dialog', () => {
     expect(wrapper.find('progress').exists()).toBe(false)
     media.upload.mockImplementationOnce(() => new Promise(() => {}))
     await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.text()).not.toContain('Upload failed')
+  })
+
+  it('shows an over_limit refusal as the server wrote it', async () => {
+    const refusal = 'Could not upload new.png: your upload limit is reached, 1.9 GB of 2.0 GB used. This file is 38.6 MB.'
+    const media = operations()
+    media.upload.mockRejectedValueOnce(new MediaUploadError('over_limit', refusal))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.get('.dialog-banner').text()).toBe(refusal)
     expect(wrapper.text()).not.toContain('Upload failed')
   })
 

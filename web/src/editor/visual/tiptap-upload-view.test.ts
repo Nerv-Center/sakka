@@ -81,6 +81,14 @@ describe('uploadDecorations', () => {
     const dom = show([slot({ status: 'failed', error: new MediaUploadError('server', refusal) })])
     expect(dom.querySelector('.visual-upload-message')!.textContent).toBe(`Upload failed: ${refusal}`)
   })
+  it('shows an over_limit refusal as the server wrote it, with Retry and Remove', () => {
+    const refusal = 'Could not upload cat.png: your upload limit is reached, 1.9 GB of 2.0 GB used. This file is 38.6 MB.'
+    const dom = show([slot({ status: 'failed', error: new MediaUploadError('over_limit', refusal) }), slot({ id: '2', at: 13, status: 'failed', error: new MediaUploadError('over_limit') })])
+    const [first, second] = [...dom.querySelectorAll('[role="alert"]')]
+    expect(first!.querySelector('.visual-upload-message')!.textContent).toBe(refusal)
+    expect([...first!.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Retry', 'Remove'])
+    expect(second!.querySelector('.visual-upload-message')!.textContent).toBe('Upload failed: the upload limit is reached.')
+  })
   it('shows the drop line between blocks', () => {
     const dom = show([slot({})], 7)
     const line = dom.querySelector('.visual-drop-line')!

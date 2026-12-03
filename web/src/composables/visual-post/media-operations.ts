@@ -1,4 +1,5 @@
-import { listSpaceMedia } from '../../api/media'
+import { getUploadUsage, listSpaceMedia } from '../../api/media'
+import { usageFigure } from '../../components/media/upload-usage'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaKind, type MediaUpload } from '../../editor/visual/editor-host'
@@ -95,6 +96,7 @@ function uploadError(error: unknown): MediaUploadError {
     if (error.status === 413) return new MediaUploadError('too_large')
     if (error.status === 409) return new MediaUploadError('name_taken')
     if (error.status === 415) return new MediaUploadError('unsupported_type')
+    if (error.status === 507) return new MediaUploadError('over_limit', error.message)
     return new MediaUploadError('server', error.message)
   }
   if (error instanceof NetworkError) return new MediaUploadError('no_response')
@@ -169,6 +171,9 @@ export function createPostMediaOperations(options: { space: string; namePrefix: 
         if (signal?.aborted) throw error
         throw uploadError(error)
       }
+    },
+    async uploadUsage(signal) {
+      return usageFigure(await abortable(gate(() => getUploadUsage()), signal)) ?? undefined
     },
   }
 }
