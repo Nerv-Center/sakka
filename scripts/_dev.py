@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 from typing import IO
 
+import _web
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -56,9 +58,7 @@ def build_frontend() -> None:
     """Build CMS frontend (pnpm run build). Exits on failure."""
     subprocess.run([sys.executable, str(SCRIPT_DIR / "_editor_syntax.py")], cwd=REPO_ROOT, check=True)
     print("Building CMS frontend...")
-    pnpm = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
-    result = subprocess.run([pnpm, "run", "build"], cwd=WEB_DIR)
-    if result.returncode != 0:
+    if _web.run("build", ["pnpm", "run", "build"]) != 0:
         print("CMS build failed!")
         sys.exit(1)
     print("CMS frontend built")

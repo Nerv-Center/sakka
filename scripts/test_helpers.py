@@ -202,6 +202,26 @@ class TestWebContainerCallers(unittest.TestCase):
             _gen_api_schema.main()
         self.assertEqual(3, raised.exception.code)
 
+    def test_build_frontend_runs_the_build_kind(self):
+        import contextlib, io
+        with mock.patch.object(_dev.subprocess, "run") as sub_run, \
+             mock.patch.object(_dev._web, "run", return_value=0) as web_run, \
+             contextlib.redirect_stdout(io.StringIO()):
+            _dev.build_frontend()
+        web_run.assert_called_once_with("build", ["pnpm", "run", "build"])
+        self.assertEqual("_editor_syntax.py", Path(sub_run.call_args.args[0][1]).name)
+
+    def test_build_frontend_exits_when_the_build_fails(self):
+        import contextlib, io
+        out = io.StringIO()
+        with mock.patch.object(_dev.subprocess, "run"), \
+             mock.patch.object(_dev._web, "run", return_value=2), \
+             contextlib.redirect_stdout(out), \
+             self.assertRaises(SystemExit) as raised:
+            _dev.build_frontend()
+        self.assertEqual(1, raised.exception.code)
+        self.assertIn("CMS build failed!", out.getvalue())
+
 
 class TestSmoke(unittest.TestCase):
     def test_helpers_import_cleanly(self) -> None:
