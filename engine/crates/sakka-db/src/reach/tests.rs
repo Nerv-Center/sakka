@@ -95,3 +95,95 @@ async fn a_post_is_due_by_its_publication_time_in_any_offset() {
     assert_eq!(shown, due);
     cleanup(pool).await;
 }
+
+/// The tags column holding one tag, `$1`.
+#[cfg(feature = "sqlite")]
+const ONE_TAG: &str = "json_array($1)";
+#[cfg(feature = "postgres")]
+const ONE_TAG: &str = "ARRAY[CAST($1 AS TEXT)]";
+
+/// One public post in the public space `news` per publication time in
+/// [`DUE`] and [`NOT_DUE`], each tagged with its own slug. Returns the due
+/// slugs, sorted.
+async fn seed_publication_times(pool: &crate::Pool) -> Vec<&'static str> {
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces(slug,name,visibility) VALUES('news','News','public')",
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    let insert = format!(
+        "INSERT INTO posts(space,category,slug,title,date,content_type,file_mtime,publish_at,tags) \
+         VALUES('news','general',$1,$1,'2026-01-01','blog',0,$2,{ONE_TAG})"
+    );
+    for (slug, at) in DUE.iter().chain(NOT_DUE) {
+        sqlx::query(crate::sq(&insert))
+            .bind(*slug)
+            .bind(*at)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    let mut due: Vec<&str> = DUE.iter().map(|(slug, _)| *slug).collect();
+    due.sort_unstable();
+    due
+}
+
+/// The anonymous post feed lists a post exactly when its publication time
+/// is due, and no stored time fails the query.
+#[tokio::test]
+async fn the_public_feed_lists_posts_by_their_publication_time() {
+    let pool = pool().await;
+    let due = seed_publication_times(&pool).await;
+    let mut listed: Vec<String> = crate::posts::list_public(&pool, 100, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.slug)
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(listed, due);
+    cleanup(pool).await;
+}
+
+/// The anonymous tag list counts a post's tags exactly when its publication
+/// time is due, and no stored time fails the query.
+#[tokio::test]
+async fn the_public_tag_list_counts_posts_by_their_publication_time() {
+    let pool = pool().await;
+    let due = seed_publication_times(&pool).await;
+    let mut tags: Vec<String> = crate::posts::list_tags_public(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(tag, count)| {
+            assert_eq!(count, 1, "{tag}");
+            tag
+        })
+        .collect();
+    tags.sort_unstable();
+    assert_eq!(tags, due);
+    cleanup(pool).await;
+}
+
+/// The management list shows a reader who did not write the posts exactly the
+/// due ones, and no stored time fails the query.
+#[tokio::test]
+async fn the_management_list_shows_others_posts_by_their_publication_time() {
+    use crate::post_documents::{DocumentReader, ManagementPost, list_management_posts};
+    let pool = pool().await;
+    let due = seed_publication_times(&pool).await;
+    let mut listed: Vec<String> =
+        list_management_posts(&pool, &DocumentReader::new(1), None, 100, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|post| match post {
+                ManagementPost::Legacy(row) => row.slug,
+                ManagementPost::Managed(summary) => summary.location.slug,
+            })
+            .collect();
+    listed.sort_unstable();
+    assert_eq!(listed, due);
+    cleanup(pool).await;
+}

@@ -31,7 +31,7 @@ const WRITE_ROLE: &str = "'author','editor','space-admin','admin'";
 /// offset of 24:00 or a 30 February, is compared as a time, so such a post may
 /// stay hidden although the parser publishes it.
 #[cfg(feature = "sqlite")]
-fn due(at: &str) -> String {
+pub(crate) fn due(at: &str) -> String {
     let offset_minutes = format!(
         "CASE WHEN substr({at}, -1) IN ('Z','z') THEN 0 \
          WHEN substr({at}, -6, 1) IN ('+','-','\u{2212}') \
@@ -47,7 +47,7 @@ fn due(at: &str) -> String {
     )
 }
 #[cfg(feature = "postgres")]
-fn due(at: &str) -> String {
+pub(crate) fn due(at: &str) -> String {
     // `timestamp + interval` never fails, whatever the digits are; a UTC
     // `timestamp` keeps day arithmetic out of the session time zone.
     format!(

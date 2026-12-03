@@ -99,10 +99,7 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
 /// than the three values is never listed. Used by the unauthenticated
 /// `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
-    #[cfg(feature = "sqlite")]
-    let publication_due = "(p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now'))";
-    #[cfg(feature = "postgres")]
-    let publication_due = "(p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW())";
+    let publication_due = crate::reach::due("p.publish_at");
     let sql = format!(
         "SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
@@ -492,29 +489,34 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
 /// visibility of its space cannot be established.
 /// Used by the unauthenticated `GET /tags` endpoint.
 pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
+    let due = crate::reach::due("p.publish_at");
     #[cfg(feature = "sqlite")]
-    let sql = q("SELECT t.value, COUNT(*) as cnt \
-                 FROM posts p \
-                 JOIN spaces s ON s.slug = p.space, \
-                      json_each(p.tags) AS t \
-                 WHERE p.visibility = 'public' \
-                   AND p.draft = FALSE \
-                   AND (p.publish_at IS NULL OR julianday(p.publish_at) <= julianday('now')) \
-                   AND s.visibility = 'public' \
-                 GROUP BY t.value \
-                 ORDER BY t.value");
+    let sql = q(&format!(
+        "SELECT t.value, COUNT(*) as cnt \
+         FROM posts p \
+         JOIN spaces s ON s.slug = p.space, \
+              json_each(p.tags) AS t \
+         WHERE p.visibility = 'public' \
+           AND p.draft = FALSE \
+           AND {due} \
+           AND s.visibility = 'public' \
+         GROUP BY t.value \
+         ORDER BY t.value"
+    ));
 
     #[cfg(feature = "postgres")]
-    let sql = q("SELECT t.tag, COUNT(*) as cnt \
-                 FROM posts p \
-                 JOIN spaces s ON s.slug = p.space, \
-                      unnest(p.tags) AS t(tag) \
-                 WHERE p.visibility = 'public' \
-                   AND p.draft = FALSE \
-                   AND (p.publish_at IS NULL OR p.publish_at::timestamptz <= NOW()) \
-                   AND s.visibility = 'public' \
-                 GROUP BY t.tag \
-                 ORDER BY t.tag");
+    let sql = q(&format!(
+        "SELECT t.tag, COUNT(*) as cnt \
+         FROM posts p \
+         JOIN spaces s ON s.slug = p.space, \
+              unnest(p.tags) AS t(tag) \
+         WHERE p.visibility = 'public' \
+           AND p.draft = FALSE \
+           AND {due} \
+           AND s.visibility = 'public' \
+         GROUP BY t.tag \
+         ORDER BY t.tag"
+    ));
 
     let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
