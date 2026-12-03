@@ -39,6 +39,8 @@ const customInvalid = ref(false)
 const error = ref('')
 const saving = ref(false)
 
+const title = computed(() => t('pages.usersPage.allowanceDialog.title', { username: props.user.username }))
+
 const defaultLabel = computed(() => t('pages.usersPage.allowanceDialog.default', {
   size: props.defaultAllowanceBytes && props.defaultAllowanceBytes > 0
     ? formatSize(props.defaultAllowanceBytes)
@@ -86,35 +88,38 @@ async function handleSave() {
 
 <template>
   <BaseModal
-    :title="t('pages.usersPage.allowanceDialog.title', { username: user.username })"
+    :title="title"
     width="440px"
     :dismissible="!saving"
     @close="emit('close')"
   >
     <div class="px-5 py-4 text-sm">
       <p class="text-admin-muted mt-0 mb-3">{{ t('pages.usersPage.allowanceDialog.uses', { size: formatSize(user.upload_used_bytes) }) }}</p>
-      <label v-for="opt in options" :key="opt.value" class="flex items-center gap-2 py-1.5 cursor-pointer">
-        <input
-          type="radio"
-          :name="group"
-          :value="opt.value"
-          :checked="choice === opt.value"
-          class="accent-admin-accent m-0"
-          @change="handleChoice(opt.value)"
-        >{{ opt.label }}
-      </label>
-      <div class="ml-6 mt-0.5">
-        <ByteSizeInput
-          :model-value="customBytes"
-          :min="MIN_BYTES"
-          empty-unit="MB"
-          :disabled="choice !== 'bytes'"
-          :invalid="choice === 'bytes' && !!error"
-          :aria-label="t('pages.usersPage.allowanceDialog.customSize')"
-          @update:model-value="onCustomBytes"
-          @update:invalid="customInvalid = $event"
-        />
-      </div>
+      <fieldset class="m-0 p-0 border-0 min-w-0">
+        <legend class="sr-only">{{ title }}</legend>
+        <label v-for="opt in options" :key="opt.value" class="flex items-center gap-2 py-1.5 cursor-pointer">
+          <input
+            type="radio"
+            :name="group"
+            :value="opt.value"
+            :checked="choice === opt.value"
+            class="accent-admin-accent m-0"
+            @change="handleChoice(opt.value)"
+          >{{ opt.label }}
+        </label>
+        <div class="ml-6 mt-0.5">
+          <ByteSizeInput
+            :model-value="customBytes"
+            :min="MIN_BYTES"
+            empty-unit="MB"
+            :disabled="choice !== 'bytes'"
+            :invalid="choice === 'bytes' && !!error"
+            :aria-label="t('pages.usersPage.allowanceDialog.customSize')"
+            @update:model-value="onCustomBytes"
+            @update:invalid="customInvalid = $event"
+          />
+        </div>
+      </fieldset>
       <div v-if="error" role="alert" class="ml-6 mt-1 text-xs text-admin-danger">{{ error }}</div>
     </div>
     <template #footer>

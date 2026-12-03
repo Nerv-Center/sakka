@@ -81,6 +81,16 @@ describe('UploadAllowanceDialog', () => {
     expect(dialog().textContent).toContain('Uses 1.2 GB')
   })
 
+  it('groups the choices in a fieldset named by a hidden legend', () => {
+    open()
+    const fieldset = dialog().querySelector('fieldset')!
+    expect(fieldset).not.toBeNull()
+    expect(radios().every(r => fieldset.contains(r))).toBe(true)
+    const legend = fieldset.querySelector('legend')!
+    expect(legend.textContent!.trim()).toBe('Upload allowance for mira')
+    expect(legend.classList.contains('sr-only')).toBe(true)
+  })
+
   it('offers Default with the site default, No limit and Custom', () => {
     open()
     expect(radioLabels()).toEqual(['Default (2.0 GB)', 'No limit', 'Custom'])
