@@ -102,20 +102,25 @@ export async function seedPost(slug: string, title: string, opts: SeedPostOption
 }
 
 /**
- * Create a draft post through the API, then overwrite its file the way an edit
- * outside sakka would, with a settings block closed by `----` instead of
- * `---`. The visual editor cannot read that file, so /write opens the post in
- * the Typst editor. Defaults to `example/general`.
+ * Overwrite a post's file the way an edit outside sakka would, with a
+ * settings block closed by `----` instead of `---`. The visual editor cannot
+ * read that file, so /write opens the post in the Typst editor. Defaults to
+ * `example/general`.
  */
-export async function seedUnreadablePost(slug: string, title: string, body: string, opts: Omit<SeedPostOptions, 'body' | 'draft'> = {}) {
-  const space = opts.space ?? 'example'
-  const category = opts.category ?? 'general'
-  await seedPost(slug, title, { space, category, draft: true })
+export function makePostUnreadable(slug: string, title: string, body: string, { space = 'example', category = 'general' }: { space?: string; category?: string } = {}) {
   const date = new Date().toISOString().slice(0, 10)
   writeFileSync(
     join(dirname(workerServer().dbPath), 'content', space, category, `${slug}.typ`),
     `---\ntitle = ${JSON.stringify(title)}\ndate = "${date}"\ndraft = true\n----\n${body}`,
   )
+}
+
+/** Create a draft post through the API, then make its file unreadable to the visual editor (`makePostUnreadable`). */
+export async function seedUnreadablePost(slug: string, title: string, body: string, opts: Omit<SeedPostOptions, 'body' | 'draft'> = {}) {
+  const space = opts.space ?? 'example'
+  const category = opts.category ?? 'general'
+  await seedPost(slug, title, { space, category, draft: true })
+  makePostUnreadable(slug, title, body, { space, category })
 }
 
 /**
