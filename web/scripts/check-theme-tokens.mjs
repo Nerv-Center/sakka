@@ -357,15 +357,18 @@ ${cssText}
 async function vueFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true })
   return entries
-    .filter((d) => d.isFile() && d.name.endsWith('.vue'))
+    .filter((d) => !d.isDirectory() && d.name.endsWith('.vue'))
     .map((d) => join(d.parentPath, d.name))
 }
 
-/** Read files 64 at a time so the per-file waits on a mounted drive overlap. */
+// Files read at once, so the per-file waits on a mounted drive overlap.
+const READ_BATCH_SIZE = 64
+
+/** Read files READ_BATCH_SIZE at a time. */
 async function readAll(files) {
   const texts = []
-  for (let i = 0; i < files.length; i += 64) {
-    texts.push(...(await Promise.all(files.slice(i, i + 64).map((f) => readFile(f, 'utf8')))))
+  for (let i = 0; i < files.length; i += READ_BATCH_SIZE) {
+    texts.push(...(await Promise.all(files.slice(i, i + READ_BATCH_SIZE).map((f) => readFile(f, 'utf8')))))
   }
   return texts
 }

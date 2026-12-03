@@ -30,10 +30,12 @@ async function walk(dir: string): Promise<string[]> {
 
 // Reads overlap in slices: each synchronous read over a mounted drive waits
 // on its own round trip, so one file at a time makes the walk slow.
+const READ_BATCH_SIZE = 64
+
 async function readAll(files: string[]): Promise<string[]> {
   const texts: string[] = []
-  for (let i = 0; i < files.length; i += 64) {
-    texts.push(...await Promise.all(files.slice(i, i + 64).map(f => readFile(f, 'utf8'))))
+  for (let i = 0; i < files.length; i += READ_BATCH_SIZE) {
+    texts.push(...await Promise.all(files.slice(i, i + READ_BATCH_SIZE).map(f => readFile(f, 'utf8'))))
   }
   return texts
 }
