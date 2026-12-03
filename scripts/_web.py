@@ -197,8 +197,9 @@ class Kind:
     web/ (SCRATCH_SCRIPT) and writes back only its single-file outputs. A kind
     without `node_modules` mounts no node_modules volume and runs whether or
     not one was installed. A kind with a `port` serves it on the host's
-    loopback through pasta (see podman_args). `variables` are `NAME=value`
-    pairs set in the container.
+    loopback through pasta (see podman_args), and its container is left for
+    the caller to remove when it exits. `variables` are `NAME=value` pairs set
+    in the container.
     """
     name: str
     writable: tuple[str, ...]
@@ -225,8 +226,11 @@ KINDS: dict[str, Kind] = {kind.name: kind for kind in (
     Kind('lint-fix', ('web/src/',), False, ()),
     Kind('e2e', ('web/test-results/', 'web/playwright-report/', 'target/web/'), False,
          ('SAKKA_E2E_BINARY', *EDITOR_FIXTURE_ENV, 'PLAYWRIGHT_JSON_OUTPUT_FILE'), PLAYWRIGHT_IMAGE),
-    # Vite polls for changes: inotify in WSL sees no edits made on Windows.
-    Kind('dev', (), False, (), port=DEV_PORT, variables=('SAKKA_VITE_POLL=1',)),
+    # The dev server passes SAKKA_VITE_POLL on the WSL runner. node resolves
+    # localhost to 127.0.0.1, the address pasta forwards, so Vite binds and
+    # prints localhost.
+    Kind('dev', (), False, ('SAKKA_VITE_POLL',), port=DEV_PORT,
+         variables=('NODE_OPTIONS=--dns-result-order=ipv4first',)),
 )}
 
 
@@ -296,7 +300,10 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     import _web_dev
     root = linux_checkout
     named = volumes(root)
-    args = ['run', '--rm', '--name', name, '--pull=missing' if kind.name == 'install' else '--pull=never']
+    # A container removed on exit leaves its caller only the exit code, which
+    # cannot tell `just kill ui` from another kill of the dev server.
+    args = ['run', *([] if kind.port else ['--rm']), '--name', name,
+            '--pull=missing' if kind.name == 'install' else '--pull=never']
     if kind.port and own_pasta:
         args += [f'--network=pasta:{",".join(_web_dev.PASTA_OPTIONS)}', '-p', f'127.0.0.1:{kind.port}:{kind.port}']
     elif not kind.network:

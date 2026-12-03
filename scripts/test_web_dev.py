@@ -21,7 +21,7 @@ from _web import KINDS, checkout_hash, podman_args
 from web_test_support import CHECKOUT, PREFIX, FakeSubprocess, WebRunTestCase, good_marker
 
 NAME = f'sakka-web-dev-{checkout_hash(CHECKOUT)}'
-VITE = ['pnpm', 'exec', 'vite', '--host', '127.0.0.1', '--port', '5173', '--strictPort']
+VITE = ['pnpm', 'exec', 'vite', '--host', 'localhost', '--port', '5173', '--strictPort']
 PASTA = ['pasta', '--runas', '0', '-t', '127.0.0.1/5173', '--splice-only', '-u', 'none',
          '-T', '4444', '-U', 'none']
 IN_USE = ('Listen failed for HOST TCP port 127.0.0.1/5173: Address already in use\n'
@@ -31,14 +31,19 @@ PORT_LINE = ('Port 5173 is in use. Stop the program that holds it, or wait a min
 POPEN = subprocess.Popen
 ROOTLESS_NETWORK = '--network=pasta:--splice-only,-u,none,-T,4444,-U,none'
 RUNNING = 'Windows-undersystem för Linux-distributioner:\r\nUbuntu (Standardinställning)\r\nother\r\n'
+ROOTLESS_IN_USE = ('Error: pasta failed with exit code 1:\n'
+                   "Failed to bind port 5173 (Address already in use) for option '-t 127.0.0.1/5173-5173:5173-5173'\n")
+# The SIGINT handler the test process started with: Python's own, or SIG_IGN
+# when a shell without job control started the process in the background.
+STARTING_SIGINT = signal.getsignal(signal.SIGINT)
 
 
 def tearDownModule():
     # The Ctrl+C paths under test ignore SIGINT; a leak into the test process
     # would reach every later test's child processes.
-    if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
-        signal.signal(signal.SIGINT, signal.default_int_handler)
-        raise AssertionError('A test left SIGINT ignored in the test process.')
+    if signal.getsignal(signal.SIGINT) is not STARTING_SIGINT:
+        signal.signal(signal.SIGINT, STARTING_SIGINT)
+        raise AssertionError('A test changed the SIGINT handler of the test process.')
 
 
 def values(args: list[str], flag: str) -> list[str]:
@@ -77,14 +82,15 @@ class FakeDev(FakeSubprocess):
     """Also answer the dev server's own calls; record Popen calls with the others."""
 
     def __init__(self, *, rootless: bool = False, pasta: tuple[int, str] = (0, ''), removed: bool = False,
-                 others: str = '', exists: bool = False, running: str = RUNNING, script_polls: int = 1,
-                 **kwargs):
+                 others: str = '', kept: bool = False, running: str = RUNNING, script_polls: int = 1,
+                 pids: tuple[str, ...] = ('4242\n',), stderr: str = '', **kwargs):
         super().__init__(marker=good_marker(), **kwargs)
         self.rootless = rootless
         self.pasta = pasta
         self.removed = removed
         self.others = others
-        self.exists = exists
+        self.kept = kept
+        self.pids = list(pids)
         self.running = running
         self.script_polls = script_polls
         self.started: list[list[str]] = []
@@ -92,6 +98,7 @@ class FakeDev(FakeSubprocess):
         self.process = mock.Mock(spec=POPEN)
         self.process.poll.return_value = None
         self.process.wait.return_value = 0
+        self.process.stderr = io.StringIO(stderr)
 
     def __call__(self, argv, **kwargs):
         argv = list(argv)
@@ -105,12 +112,15 @@ class FakeDev(FakeSubprocess):
         if tail[:2] == ['sh', '-c'] and 'label=' in tail[2]:
             self.calls.append(argv)
             return subprocess.CompletedProcess(argv, 0, self.others, '')
+        if tail[:2] == ['podman', 'rm'] and '--filter' in tail:
+            self.calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, '87c2c0dfcc95\n' if self.kept else '', '')
         if tail[:2] == ['podman', 'rm']:
             self.calls.append(argv)
             return subprocess.CompletedProcess(argv, 0, f'{NAME}\n' if self.removed else '', '')
-        if tail[:3] == ['podman', 'container', 'exists']:
+        if tail[:2] == ['podman', 'ps']:
             self.calls.append(argv)
-            return subprocess.CompletedProcess(argv, 0 if self.exists else 1, '', '')
+            return subprocess.CompletedProcess(argv, 0, self.pids.pop(0) if len(self.pids) > 1 else self.pids[0], '')
         return super().__call__(argv, **kwargs)
 
     def popen(self, argv, **kwargs):
@@ -126,7 +136,15 @@ class FakeDev(FakeSubprocess):
         return [tail_of(c) for c in self.calls if tail_of(c)[:2] == ['sh', '-c'] and 'pasta' in c]
 
     def removals(self) -> list[list[str]]:
-        return [tail_of(c) for c in self.calls if tail_of(c)[:2] == ['podman', 'rm']]
+        return [tail_of(c) for c in self.calls if tail_of(c)[:2] == ['podman', 'rm'] and '--filter' not in c]
+
+    def token_removals(self) -> list[list[str]]:
+        return [tail_of(c) for c in self.calls if tail_of(c)[:2] == ['podman', 'rm'] and '--filter' in c]
+
+    def token(self) -> str:
+        [token] = [label.split('=', 1)[1] for label in values(self.started[0], '--label')
+                   if label.startswith('sakka.start=')]
+        return token
 
 
 class DevTestCase(WebRunTestCase):
@@ -161,14 +179,32 @@ class DevKindTests(unittest.TestCase):
         self.assertEqual(['127.0.0.1:5173:5173'], values(rootless, '-p'))
         self.assertEqual([ROOTLESS_NETWORK], [arg for arg in rootless if arg.startswith('--network')])
 
-    def test_dev_kind_sets_polling_variable(self):
-        args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {})
+    def test_dev_kind_passes_the_polling_variable_only_when_given(self):
+        self.assertNotIn('SAKKA_VITE_POLL=1', values(podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}), '-e'))
+        args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {'SAKKA_VITE_POLL': '1'})
         self.assertIn('SAKKA_VITE_POLL=1', values(args, '-e'))
         for kind in KINDS.values():
             if kind.name != 'dev':
                 with self.subTest(kind=kind.name):
-                    other = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, _web.InstallState('a', 'b', ()))
+                    other = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {'SAKKA_VITE_POLL': '1'},
+                                        _web.InstallState('a', 'b', ()))
                     self.assertNotIn('SAKKA_VITE_POLL=1', values(other, '-e'))
+
+    def test_vite_resolves_localhost_to_ipv4_in_the_dev_container_only(self):
+        self.assertEqual(['--host', 'localhost'], _web_dev.VITE_COMMAND[3:5])
+        ipv4 = 'NODE_OPTIONS=--dns-result-order=ipv4first'
+        self.assertIn(ipv4, values(podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}), '-e'))
+        for kind in KINDS.values():
+            if kind.name != 'dev':
+                with self.subTest(kind=kind.name):
+                    other = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, _web.InstallState('a', 'b', ()))
+                    self.assertNotIn(ipv4, values(other, '-e'))
+
+    def test_dev_container_outlives_its_exit_other_kinds_are_removed(self):
+        # The exit code alone cannot tell `just kill ui` from another kill.
+        for own_pasta in (False, True):
+            self.assertNotIn('--rm', podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}, own_pasta=own_pasta))
+        self.assertIn('--rm', podman_args(KINDS['check'], CHECKOUT, ['pnpm'], 'n', {}))
 
     def test_dev_kind_writes_nothing_in_the_checkout_and_has_no_network(self):
         spec = KINDS['dev']
@@ -192,7 +228,8 @@ class DevKindTests(unittest.TestCase):
     def test_external_pasta_route_waits_for_the_backend_forward_before_vite(self):
         args = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {})
         image = args.index(_web.NODE_IMAGE)
-        self.assertEqual(['sh', '-c', _web_dev.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'], args[image + 1:image + 8])
+        self.assertEqual(['sh', '-c', _web_dev.BACKEND_FORWARD_SCRIPT, 'sh', '300', 'sh', '-c'],
+                         args[image + 1:image + 8])
         self.assertEqual(VITE, args[-len(VITE):])
         rootless = podman_args(KINDS['dev'], CHECKOUT, VITE, NAME, {}, own_pasta=True)
         self.assertNotIn(_web_dev.BACKEND_FORWARD_SCRIPT, rootless)
@@ -201,10 +238,10 @@ class DevKindTests(unittest.TestCase):
 class StartDevTests(DevTestCase):
     def test_rootful_starts_the_container_then_pasta_on_its_network_namespace(self):
         fake = FakeDev(script_polls=3)
-        self.assertIs(fake.process, self.start(fake))
+        self.assertIs(fake.process, self.start(fake).process)
         [started] = fake.started
-        self.assertEqual([*PREFIX, 'podman', 'run', '--rm', '--name', NAME, '--pull=never', '--network=none'],
-                         started[:len(PREFIX) + 7])
+        self.assertEqual([*PREFIX, 'podman', 'run', '--name', NAME, '--pull=never', '--network=none'],
+                         started[:len(PREFIX) + 6])
         self.assertEqual(VITE, started[-len(VITE):])
         self.assertEqual([], values(started, '-p'))
         [pasta] = fake.pasta_calls()
@@ -316,6 +353,64 @@ class StartDevTests(DevTestCase):
                 [started] = fake.started
                 self.assertIn('--network=none', started)
                 self.assertEqual(1, len(fake.pasta_calls()))
+
+    def test_polls_for_changes_only_on_the_wsl_runner(self):
+        # inotify in WSL sees no edits made on Windows; on Linux it sees them.
+        for platform, polls in (('win32', True), ('linux', False)):
+            for rootless in (False, True):
+                with self.subTest(platform=platform, rootless=rootless):
+                    fake = FakeDev(rootless=rootless)
+                    self.start(fake, platform=platform)
+                    self.assertEqual(polls, 'SAKKA_VITE_POLL=1' in values(fake.started[0], '-e'))
+
+    def test_rootless_returns_once_the_container_runs(self):
+        fake = FakeDev(rootless=True, pids=('', '0\n', '4242\n'), stderr='late line\n')
+        server = self.start(fake)
+        self.assertIs(fake.process, server.process)
+        lookups = [tail_of(c) for c in fake.calls if tail_of(c)[:2] == ['podman', 'ps']]
+        self.assertEqual(3, len(lookups))
+        self.assertIn(f'label=sakka.start={fake.token()}', lookups[0])
+        server.output.join()
+        self.assertEqual('late line\n', self.stderr.getvalue())
+
+    def test_rootless_port_clash_names_the_port_instead_of_podmans_error(self):
+        fake = FakeDev(rootless=True, pids=('',), stderr=ROOTLESS_IN_USE)
+        fake.process.poll.return_value = 126
+        with self.assertRaises(_web_dev.DevServerError) as raised:
+            self.start(fake)
+        self.assertEqual("Failed to bind port 5173 (Address already in use) for option "
+                         "'-t 127.0.0.1/5173-5173:5173-5173'\n" + PORT_LINE, str(raised.exception))
+        self.assertEqual('', self.stderr.getvalue())
+        self.assertEqual(['podman', 'rm', '-f', '-t', '0', NAME], fake.removals()[-1])
+
+    def test_rootless_port_clash_names_another_checkouts_dev_server(self):
+        fake = FakeDev(rootless=True, pids=('',), stderr=ROOTLESS_IN_USE,
+                       others='sakka-web-dev-0123456789ab\t/home/dev/other\n')
+        fake.process.poll.return_value = 125
+        with self.assertRaises(_web_dev.DevServerError) as raised:
+            self.start(fake)
+        self.assertEqual('Port 5173 is used by the dev server of /home/dev/other. Stop it there: just kill ui',
+                         str(raised.exception))
+
+    def test_rootless_other_start_failure_shows_podmans_output(self):
+        fake = FakeDev(rootless=True, pids=('',), stderr='Error: crun: something else\n')
+        fake.process.poll.return_value = 126
+        with self.assertRaises(_web_dev.DevServerError) as raised:
+            self.start(fake)
+        self.assertEqual('The dev server container exited with code 126 before it started.', str(raised.exception))
+        self.assertEqual('Error: crun: something else\n', self.stderr.getvalue())
+        self.assertEqual([], [c for c in fake.calls if _web_dev.OTHER_DEV_SERVERS_SCRIPT in c])
+
+    def test_failed_leftover_removal_says_what_failed(self):
+        fake = FakeDev()
+        self.patched(fake)
+        with mock.patch.object(_web_dev.subprocess, 'run', side_effect=lambda argv, **kwargs: (
+                subprocess.CompletedProcess(argv, 125, '', 'Error: cannot remove\n') if 'podman info' in ' '.join(argv)
+                else fake(argv, **kwargs))):
+            with self.assertRaises(_web_dev.DevServerError) as raised:
+                _web_dev.start_dev(self.repo, platform='win32', environ={})
+        self.assertEqual(f'Could not remove the old dev server container {NAME}: Error: cannot remove',
+                         str(raised.exception))
 
     def test_ci_refuses_the_dev_server(self):
         fake = FakeDev()
@@ -458,27 +553,34 @@ class ServeTests(DevTestCase):
         self.assertEqual(['signal', 'remove'], [name for name, _a, _k in order.mock_calls])
         self.assertEqual(mock.call.signal(signal.SIGINT, signal.SIG_IGN), order.mock_calls[0])
 
-    def test_web_dev_returns_the_container_exit_code(self):
-        fake = FakeDev(exists=True)
-        fake.process.wait.return_value = 3
+    def serve_until(self, fake: FakeDev, code: int) -> int:
+        fake.process.wait.return_value = code
         self.patched(fake)
         with mock.patch('sys.stdout', io.StringIO()):
-            self.assertEqual(3, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+            return _web.main(['dev'], repo=self.repo, platform='win32', environ={})
+
+    def test_web_dev_returns_the_container_exit_code_and_removes_the_container(self):
+        fake = FakeDev(kept=True)
+        self.assertEqual(3, self.serve_until(fake, 3))
+        self.assertEqual([['podman', 'rm', '-f', '-t', '0', '--filter', f'label=sakka.start={fake.token()}']],
+                         fake.token_removals())
 
     def test_web_dev_ends_with_0_when_kill_ui_removed_the_container(self):
-        fake = FakeDev(exists=False)
-        fake.process.wait.return_value = 137
-        self.patched(fake)
-        with mock.patch('sys.stdout', io.StringIO()):
-            self.assertEqual(0, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
-        self.assertIn([*PREFIX, 'podman', 'container', 'exists', NAME], fake.calls)
+        fake = FakeDev(kept=False)
+        self.assertEqual(0, self.serve_until(fake, 137))
+        self.assertEqual(1, len(fake.token_removals()))
 
-    def test_web_dev_keeps_137_when_the_container_is_still_there(self):
-        fake = FakeDev(exists=True)
-        fake.process.wait.return_value = 137
-        self.patched(fake)
-        with mock.patch('sys.stdout', io.StringIO()):
-            self.assertEqual(137, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+    def test_web_dev_keeps_137_when_something_else_killed_vite(self):
+        # The out-of-memory killer, or `podman kill`: the container is still there.
+        fake = FakeDev(kept=True)
+        self.assertEqual(137, self.serve_until(fake, 137))
+        self.assertEqual(1, len(fake.token_removals()))
+
+    def test_web_dev_removes_only_the_container_of_its_own_start(self):
+        # A second start in this checkout reuses the name; the label tells them apart.
+        fake = FakeDev(kept=False)
+        self.serve_until(fake, 137)
+        self.assertNotIn(NAME, fake.token_removals()[0])
 
     def test_web_dev_prints_a_start_failure(self):
         fake = FakeDev(volume=False)
@@ -522,23 +624,24 @@ class CallerTests(unittest.TestCase):
         self.assertEqual('No running Vite found\n', self.out.getvalue())
 
     def test_start_vite_starts_the_dev_container_with_the_given_setup(self):
-        process = mock.Mock(spec=subprocess.Popen)
+        server = _web_dev.DevServer(mock.Mock(spec=subprocess.Popen), 'tok')
         setup = _web.Setup('wsl', PREFIX, CHECKOUT)
-        with mock.patch.object(_web_dev, 'start_dev', return_value=process) as start, \
+        with mock.patch.object(_web_dev, 'start_dev', return_value=server) as start, \
                 mock.patch.object(_dev.subprocess, 'Popen') as popen:
-            self.assertIs(process, _dev.start_vite(setup))
+            self.assertIs(server, _dev.start_vite(setup))
         start.assert_called_once_with(setup=setup)
         popen.assert_not_called()
 
-    def run_vite(self, start_effect=None, wait_effect=None, stop_effect=None, exists=False):
+    def run_vite(self, start_effect=None, wait_effect=None, stop_effect=None, kept=False, setup_effect=None):
         process = mock.Mock(spec=subprocess.Popen)
         process.wait.side_effect = wait_effect
         setup = _web.Setup('wsl', PREFIX, CHECKOUT)
         self.order = mock.Mock()
-        with mock.patch.object(_web_dev, 'setup_for', return_value=setup), \
-                mock.patch.object(_web_dev, 'start_dev', return_value=process, side_effect=start_effect), \
+        with mock.patch.object(_web_dev, 'setup_for', return_value=setup, side_effect=setup_effect), \
+                mock.patch.object(_web_dev, 'start_dev', return_value=_web_dev.DevServer(process, 'tok'),
+                                  side_effect=start_effect), \
                 mock.patch.object(_web_dev, 'stop_dev', return_value=True, side_effect=stop_effect) as stop, \
-                mock.patch.object(_web_dev, 'container_exists', return_value=exists), \
+                mock.patch.object(_web_dev, 'remove_started', return_value=kept) as remove_started, \
                 mock.patch.object(_dev.signal, 'signal') as set_handler, \
                 mock.patch.object(_dev.subprocess, 'run') as run, \
                 mock.patch.object(_processes, 'kill_sakka') as stop_server:
@@ -547,7 +650,16 @@ class CallerTests(unittest.TestCase):
             self.order.attach_mock(stop_server, 'kill_sakka')
             code = _dev.run_vite()
         run.assert_not_called()
+        self.remove_started = remove_started
         return code, process, stop, stop_server
+
+    def test_ctrl_c_before_the_dev_server_was_set_up_stops_only_the_backend(self):
+        # No container of this run exists yet, and a second Ctrl+C during a
+        # second setup would end in a traceback.
+        code, _process, stop, stop_server = self.run_vite(setup_effect=KeyboardInterrupt)
+        self.assertEqual(130, code)
+        stop.assert_not_called()
+        stop_server.assert_called_once_with()
 
     def test_shut_down_ignores_ctrl_c_and_stops_the_backend_in_process(self):
         self.run_vite(wait_effect=[KeyboardInterrupt, 0])
@@ -593,8 +705,21 @@ class CallerTests(unittest.TestCase):
         self.assertIn('Vite stopped; the backend is still running: just kill server', self.out.getvalue())
 
     def test_dev_keeps_137_when_the_container_is_still_there(self):
-        code, _process, _stop, _stop_server = self.run_vite(wait_effect=[137], exists=True)
+        code, _process, _stop, _stop_server = self.run_vite(wait_effect=[137], kept=True)
         self.assertEqual(137, code)
+        self.remove_started.assert_called_once_with(PREFIX, 'tok')
+
+    def test_dev_refuses_another_backend_port_without_static(self):
+        with mock.patch.object(sys, 'argv', ['_dev.py', '--profile', 'debug', '--port', '8080']), \
+                mock.patch.object(_dev.subprocess, 'run') as run, \
+                mock.patch.object(_dev, 'build_frontend') as build:
+            with self.assertRaises(SystemExit) as exited:
+                _dev.main()
+        self.assertEqual(1, exited.exception.code)
+        run.assert_not_called()
+        build.assert_not_called()
+        self.assertEqual('The Vite dev server proxies to port 4444. For port 8080, add --static: '
+                         'just static port=8080\n', self.out.getvalue())
 
     def test_dev_prints_the_localhost_address(self):
         self.assertEqual('http://localhost:5173/_kanri/', _web_dev.CMS_ADDRESS)

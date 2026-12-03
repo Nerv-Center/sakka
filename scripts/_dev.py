@@ -7,7 +7,7 @@ Usage:
     python scripts/_dev.py --profile release --static --port 4444
 
 Workflow:
-    1. Kill any existing sakka backend and Vite processes (stale state).
+    1. Stop every running sakka backend and this checkout's Vite container.
     2. Ensure tinymist is installed (pinned version).
     3. Build the web frontend (pnpm run build in the container).
     4. Build the backend (cargo build [--release]).
@@ -111,7 +111,7 @@ def start_server(binary: Path, port: str) -> tuple[subprocess.Popen[bytes], Path
     return proc, log_path
 
 
-def start_vite(setup: _web.Setup | None) -> subprocess.Popen[bytes]:
+def start_vite(setup: _web.Setup | None) -> _web_dev.DevServer:
     """Start the Vite dev server container; Vite's output shows in this terminal."""
     return _web_dev.start_dev(setup=setup)
 
@@ -123,8 +123,10 @@ def shut_down(setup: _web.Setup | None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     print("\n\nShutting down...")
     try:
-        # Ending wsl.exe does not reliably stop the container in WSL.
-        _web_dev.stop_dev(setup=setup)
+        # Ending wsl.exe does not reliably stop the container in WSL. Without
+        # a setup the dev server never started, so there is no container.
+        if setup is not None:
+            _web_dev.stop_dev(setup=setup)
     except _web_dev.DevServerError as error:
         print(error, file=sys.stderr)
     except KeyboardInterrupt:
@@ -143,8 +145,8 @@ def run_vite() -> int:
     setup = None
     try:
         setup = _web_dev.setup_for(REPO_ROOT, sys.platform, os.environ)
-        vite_proc = start_vite(setup)
-        code = vite_proc.wait()
+        vite = start_vite(setup)
+        code = vite.process.wait()
     except _web_dev.DevServerError as error:
         print(f"ERROR: {error}")
         stop_server()
@@ -152,8 +154,12 @@ def run_vite() -> int:
     except KeyboardInterrupt:
         shut_down(setup)
         return 130
+    try:
+        code = _web_dev.finish(setup, vite, code)
+    except _web_dev.DevServerError as error:
+        print(f"ERROR: {error}")
     print("Vite stopped; the backend is still running: just kill server")
-    return _web_dev.exit_code(setup, code)
+    return code
 
 
 def stop_server() -> None:
@@ -169,6 +175,11 @@ def main() -> None:
         help="Bake frontend into binary, no Vite",
     )
     args = parser.parse_args()
+    if not args.static and args.port != str(_web_dev.BACKEND_PORT):
+        # The dev server container reaches the backend on this port only.
+        print(f"The Vite dev server proxies to port {_web_dev.BACKEND_PORT}. "
+              f"For port {args.port}, add --static: just static port={args.port}")
+        sys.exit(1)
 
     # 1. Kill stale state
     subprocess.run(

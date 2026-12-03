@@ -11,20 +11,17 @@ import? 'just/common.just'
 # Plain X.Y.Z annotated tags (no `v` prefix). Stored literally; cog expands {{version}}.
 tag_template := "{{version}}"
 
-# Default backend port. Override per-invocation: `just dev port=8080`
-# (or for podman: `just port=8080 podman`).
+# Default backend port. Override per-invocation: `just static port=8080`
+# (or for podman: `just port=8080 podman`). `just dev` and `just release` run
+# the Vite dev server, which proxies to 4444 only.
 port := "4444"
 
 # Default when you type bare `just`: debug build + Vite HMR.
 default: dev
 
-# `port=8080` to override (default 4444).
-
 # Debug build + start backend + Vite HMR (fast iteration).
 dev port=port:
     {{python}} scripts/_dev.py --profile debug --port {{port}}
-
-# `port=8080` to override.
 
 # Release build + start backend + Vite HMR (optimized binary).
 release port=port:
