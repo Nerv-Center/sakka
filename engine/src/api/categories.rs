@@ -221,6 +221,16 @@ pub async fn create(
         )
         .await?;
         sakka_db::categories::insert_in(&mut tx, &row).await?;
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::CATEGORY_CREATE,
+            Some("category"),
+            Some(&format!("{space}/{slug}")),
+            None,
+            None,
+        )
+        .await?;
 
         let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
         operation
@@ -236,22 +246,6 @@ pub async fn create(
             format!("Create category {}/{}", space, slug),
         )
         .await;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let resource = format!("{}/{}", space, slug);
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::CATEGORY_CREATE,
-                Some("category"),
-                Some(&resource),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(info_from_row(&row, 0)))
     })
@@ -344,6 +338,16 @@ pub async fn update(
         }
         row.slug = new_slug.clone();
         sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::CATEGORY_UPDATE,
+            Some("category"),
+            Some(&format!("{space}/{new_slug}")),
+            None,
+            None,
+        )
+        .await?;
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
@@ -380,22 +384,6 @@ pub async fn update(
             count_posts(&cat_dir)
         })
         .await?;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let resource = format!("{}/{}", space, final_slug);
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::CATEGORY_UPDATE,
-                Some("category"),
-                Some(&resource),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(info_from_row(&row, post_count)))
     })
