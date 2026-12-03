@@ -16,7 +16,8 @@ use tokio::sync::broadcast;
 
 /// Connect timeout for every hub call (requests + the relay's initial connect).
 const HUB_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Whole-call timeout for the short request/response hub calls.
+/// Whole-call timeout for the short request/response hub calls, and how long
+/// the relay waits for the event stream's response headers.
 const HUB_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Shared agent for the short request/response hub calls, with EXPLICIT
@@ -249,11 +250,18 @@ fn read_capped_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>, cap: usize) -> Res
 
 /// Open ONE connection to the hub's admin SSE and forward every event into `tx`
 /// until the stream ends or errors. `Ok(())` on a clean stream end. Uses a
-/// connect timeout (but no body timeout — the stream is long-lived) and a hard
-/// per-line size cap, so a hostile hub can neither hang the connect nor OOM us.
-fn connect_and_read(url: &str, admin_key: &str, tx: &broadcast::Sender<BaitaiEvent>) -> Result<()> {
+/// connect timeout, `response_timeout` for the response headers (but no body
+/// timeout — the stream is long-lived) and a hard per-line size cap, so a
+/// hostile hub can neither hang the connect or the response nor OOM us.
+fn connect_and_read(
+    url: &str,
+    admin_key: &str,
+    tx: &broadcast::Sender<BaitaiEvent>,
+    response_timeout: Duration,
+) -> Result<()> {
     let agent = ureq::Agent::config_builder()
         .timeout_connect(Some(HUB_CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(response_timeout))
         .build()
         .new_agent();
     let resp = agent
@@ -286,7 +294,7 @@ fn relay_admin_events(hub_url: &str, admin_key: &str, tx: broadcast::Sender<Bait
     let mut backoff = RELAY_BACKOFF_MIN;
     let mut last_err: Option<String> = None;
     loop {
-        match connect_and_read(&url, admin_key, &tx) {
+        match connect_and_read(&url, admin_key, &tx, HUB_CALL_TIMEOUT) {
             Ok(()) => {
                 // Clean stream end (e.g. hub restart): reset, reconnect promptly.
                 backoff = RELAY_BACKOFF_MIN;
@@ -522,6 +530,27 @@ mod tests {
         assert!(parse_sse_data_line("").is_none());
         // A data line that isn't a valid event must not crash the relay.
         assert!(parse_sse_data_line("data: not-json").is_none());
+    }
+
+    #[test]
+    fn relay_gives_up_on_a_hub_that_never_answers() {
+        // The kernel completes the connection, and nothing ever reads the
+        // request or writes a response.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/admin/events", listener.local_addr().unwrap());
+        let (tx, _rx) = broadcast::channel::<BaitaiEvent>(4);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = connect_and_read(&url, "admin-key", &tx, Duration::from_millis(200));
+            let _ = done.send(result.is_err());
+        });
+        // Only for a call that never returns; the call gives up after 200 ms.
+        let hang_limit = Duration::from_secs(30);
+        let failed = finished
+            .recv_timeout(hang_limit)
+            .unwrap_or_else(|_| panic!("the relay did not return within {hang_limit:?}"));
+        assert!(failed, "a hub that never answers opened a stream");
+        drop(listener);
     }
 
     #[test]
