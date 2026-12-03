@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
-import { MediaUploadError, type EditorMediaOperations, type MediaItem } from '../../editor/visual/editor-host'
+import { MediaUploadError, serverDetailReason, type EditorMediaOperations, type MediaItem } from '../../editor/visual/editor-host'
 import { formatFileSize } from '../../utils/file-size'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import EmptyState from '../ui/EmptyState.vue'
@@ -63,7 +63,7 @@ async function uploadFile(event: Event) {
   } finally { upload.value = undefined }
 }
 function reason(error: MediaUploadError): string {
-  return error.code === 'server' && error.detail ? error.detail : t(`upload.reason.${error.code}`)
+  return error.code === 'server' && error.detail ? serverDetailReason(error.detail) : t(`upload.reason.${error.code}`)
 }
 function insert() { if (selected.value && !upload.value) emit('insert', selected.value) }
 

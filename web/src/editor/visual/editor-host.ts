@@ -38,6 +38,11 @@ export class MediaUploadError extends Error {
     this.name = 'MediaUploadError'
   }
 }
+/** The server's own message as the reason in a sentence that ends with its own full stop: one trailing full stop
+ *  of the message is dropped, so the sentence does not end in two. */
+export function serverDetailReason(detail: string): string {
+  return detail.endsWith('.') ? detail.slice(0, -1) : detail
+}
 /** How the writing view finds the media a document refers to. Every call stops waiting when its signal aborts. */
 export interface EditorMediaOperations {
   list(kind: MediaKind, signal?: AbortSignal): Promise<MediaItem[]>

@@ -140,6 +140,7 @@ describe('insert image dialog', () => {
     ['timed_out', undefined, 'Upload failed: the upload took too long.'],
     ['no_response', undefined, 'Upload failed: the server did not respond.'],
     ['server', 'Disk full', 'Upload failed: Disk full.'],
+    ['server', 'Your upload limit is reached.', 'Upload failed: Your upload limit is reached.'],
     ['server', '', 'Upload failed: the server returned an error.'],
   ] as const)('shows the reason when an upload fails (%s %s)', async (code, detail, message) => {
     const media = operations()
@@ -147,6 +148,7 @@ describe('insert image dialog', () => {
     const wrapper = await fixture(media)
     await choose(wrapper, png()); await flushPromises()
     expect(wrapper.text()).toContain(message)
+    expect(wrapper.text()).not.toContain(`${message}.`)
     expect(wrapper.find('progress').exists()).toBe(false)
     media.upload.mockImplementationOnce(() => new Promise(() => {}))
     await choose(wrapper, png()); await flushPromises()

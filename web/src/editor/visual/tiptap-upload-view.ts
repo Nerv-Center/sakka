@@ -3,7 +3,7 @@
 // the host listens for their clicks.
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorProps, type EditorView } from '@tiptap/pm/view'
-import type { MediaUploadError } from './editor-host'
+import { serverDetailReason, type MediaUploadError } from './editor-host'
 import { insertionBlock, type UploadSlot } from './media-uploads'
 import { rawBytes } from './raw-text'
 import { isFileDrag } from './file-drag'
@@ -39,7 +39,7 @@ function icon(name: string): HTMLElement {
 /** Why an upload failed, as the placeholder says it: the server's own message for an unexplained refusal. */
 export function uploadReason(error: MediaUploadError | undefined, labels: WritingViewLabels): string {
   if (!error) return labels.uploadReason.server
-  return error.code === 'server' && error.detail ? error.detail : labels.uploadReason[error.code]
+  return error.code === 'server' && error.detail ? serverDetailReason(error.detail) : labels.uploadReason[error.code]
 }
 
 const isVideo = (name: string) => VIDEO_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension))
