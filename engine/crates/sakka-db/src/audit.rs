@@ -34,6 +34,7 @@ pub mod actions {
     pub const USER_LOGIN_FAIL: &str = "user.login_fail";
     pub const PASSKEY_ADD: &str = "passkey.add";
     pub const PASSKEY_DELETE: &str = "passkey.delete";
+    pub const TOTP_REMOVE: &str = "user.totp.remove";
     pub const SPACE_CREATE: &str = "space.create";
     pub const SPACE_UPDATE: &str = "space.update";
     pub const CATEGORY_CREATE: &str = "category.create";
@@ -55,6 +56,16 @@ pub mod actions {
     pub const SPACE_CUSTOMIZATION_POLICY_UPDATE: &str = "space.customization_policy_update";
 }
 
+/// Record an audit row in a write transaction of its own, for a change that
+/// is not a database write (a file, a git push, a refused sign-in) and so has
+/// no transaction to share.
+///
+/// It waits its turn in the per-process write queue ([`crate::begin_write`]),
+/// so it must not be called while the same task holds a `begin_write`
+/// transaction or a writer that owns one (`Authorized`, `AdminWrite`,
+/// `GitRemoteWrite`, `SpaceWrite`, a media claim transaction): on SQLite it
+/// would wait on itself. A database write records its row inside its own
+/// transaction with [`log_in`] instead.
 pub async fn log(
     pool: &Pool,
     user_id: Option<i64>,
@@ -64,7 +75,9 @@ pub async fn log(
     detail: Option<&str>,
     ip_addr: Option<&str>,
 ) -> Result<()> {
-    let mut tx = pool.begin().await?;
+    // log_in reads before it inserts; a deferred SQLite transaction whose
+    // read predates another writer's commit fails its insert at once.
+    let mut tx = crate::begin_write(pool).await?;
     log_in(
         &mut tx,
         user_id,
@@ -77,6 +90,65 @@ pub async fn log(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// An audit row that a sakka-db write records in its own transaction, by
+/// the actor that write checked.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry<'a> {
+    pub action: &'a str,
+    pub resource_type: Option<&'a str>,
+    pub resource_id: Option<&'a str>,
+    pub detail: Option<&'a str>,
+}
+
+impl Entry<'_> {
+    /// Record this row inside `tx` for `user_id`.
+    pub async fn log_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, crate::Db>,
+        user_id: Option<i64>,
+    ) -> Result<()> {
+        log_in(
+            tx,
+            user_id,
+            self.action,
+            self.resource_type,
+            self.resource_id,
+            self.detail,
+            None,
+        )
+        .await
+    }
+}
+
+/// Lock `user_id`'s account row until `tx` ends and return the id an audit
+/// row written in `tx` names: `None` when the account is already deleted,
+/// which is the value the row's `ON DELETE SET NULL` key would have taken.
+///
+/// A write authorized before its transaction (a media claim) can commit after
+/// its account was deleted, and its row must not name the missing account.
+/// Call this before the transaction touches any row the account delete's
+/// cascade updates: the delete locks the account row first, so on PostgreSQL
+/// taking it later, at the audit insert's key check, deadlocks with it.
+///
+/// It takes a [`crate::WriteTransaction`]: on SQLite the lock is the
+/// transaction's own `BEGIN IMMEDIATE` write lock, and the read is plain.
+pub(crate) async fn lock_actor(
+    tx: &mut crate::WriteTransaction,
+    user_id: Option<i64>,
+) -> Result<Option<i64>> {
+    let Some(user_id) = user_id else {
+        return Ok(None);
+    };
+    #[cfg(feature = "postgres")]
+    let sql = "SELECT id FROM users WHERE id = $1 FOR KEY SHARE";
+    #[cfg(feature = "sqlite")]
+    let sql = "SELECT id FROM users WHERE id = $1";
+    Ok(sqlx::query_scalar(crate::sq(sql))
+        .bind(user_id)
+        .fetch_optional(&mut ***tx)
+        .await?)
 }
 
 /// Record an audit row inside the caller's transaction, so it commits with
@@ -646,5 +718,61 @@ mod tests {
         assert_eq!(entries[0].action, actions::INVITE_REDEEM);
         assert_eq!(entries[1].action, actions::INVITE_CREATE);
         assert_eq!(entries[1].resource_type.as_deref(), Some("invitation"));
+    }
+
+    /// `log` reads the space's content reference before it inserts. Writers
+    /// committing in between must make it wait, never fail it.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn log_waits_for_concurrent_writers() {
+        const ROUNDS: usize = 200;
+        const TASKS: usize = 4;
+        let project = tempfile::TempDir::new().unwrap();
+        let pool = crate::test_support::concurrent_pool(project.path()).await;
+        let mut tasks = tokio::task::JoinSet::new();
+        for task in 0..TASKS {
+            let writer = pool.clone();
+            tasks.spawn(async move {
+                for round in 0..ROUNDS {
+                    let mut tx = crate::begin_write(&writer).await?;
+                    sqlx::query(crate::sq(
+                        "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)",
+                    ))
+                    .bind(format!("busy-writer-{task}-{round}"))
+                    .bind("1")
+                    .bind(0_i64)
+                    .execute(&mut **tx)
+                    .await?;
+                    tx.commit().await?;
+                }
+                anyhow::Ok(None)
+            });
+            let logger = pool.clone();
+            tasks.spawn(async move {
+                for round in 0..ROUNDS {
+                    if let Err(error) = log(
+                        &logger,
+                        None,
+                        actions::SPACE_UPDATE,
+                        Some("space"),
+                        Some("docs"),
+                        None,
+                        None,
+                    )
+                    .await
+                    {
+                        return Ok(Some(format!("round {round}: {error:#}")));
+                    }
+                }
+                Ok(None)
+            });
+        }
+        let mut failures = Vec::new();
+        while let Some(done) = tasks.join_next().await {
+            if let Some(failure) = done.unwrap().unwrap() {
+                failures.push(failure);
+            }
+        }
+        assert!(failures.is_empty(), "audit::log failed: {failures:#?}");
     }
 }

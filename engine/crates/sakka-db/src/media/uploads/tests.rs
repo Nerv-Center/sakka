@@ -336,7 +336,7 @@ async fn uncertain_uploads_stay_hidden_and_recover_through_owner_delete_and_retr
         .unwrap()
         .unwrap();
     assert!(previous.is_none());
-    let published = publish(retry, &row).await.unwrap();
+    let published = publish(retry, &row, Some(uploader)).await.unwrap();
     assert!(
         published.is_private,
         "uncertain prior bytes cannot inherit new public metadata"
@@ -388,7 +388,7 @@ async fn recovery_supersedes_old_publication_without_reopening_filename_authorit
     .unwrap()
     .unwrap();
     assert!(
-        publish(old, &row).await.is_err(),
+        publish(old, &row, Some(uploader)).await.is_err(),
         "superseded completion cannot finalize current metadata"
     );
     assert!(read_blocked(&pool, &row.filename).await.unwrap());
@@ -406,7 +406,7 @@ async fn completed_normal_delete_allows_a_new_public_owner() {
         .await
         .unwrap()
         .unwrap();
-    let (_, claim) = publish_held(claim, &original).await.unwrap();
+    let (_, claim) = publish_held(claim, &original, None).await.unwrap();
     assert!(
         !read_blocked(&pool, &original.filename).await.unwrap(),
         "verified original is readable during its follow-up"
@@ -448,7 +448,7 @@ async fn completed_normal_delete_allows_a_new_public_owner() {
         .await
         .unwrap()
         .unwrap();
-    let published = publish(claim, &replacement).await.unwrap();
+    let published = publish(claim, &replacement, Some(second)).await.unwrap();
     assert!(
         !published.is_private,
         "known completed deletion must not force future uploads private"
@@ -510,7 +510,12 @@ async fn confirmed_copy_preserves_current_public_row_but_retains_deleted_name() 
         .await
         .unwrap()
         .unwrap();
-    assert!(publish(retry, &original).await.unwrap().is_private);
+    assert!(
+        publish(retry, &original, Some(uploader))
+            .await
+            .unwrap()
+            .is_private
+    );
 }
 
 #[tokio::test]
@@ -730,5 +735,159 @@ async fn migration_metadata_needs_a_current_administrator() {
     assert_eq!(
         check(admin, "revoked".into()).await,
         MutationAuthority::CredentialRevoked
+    );
+}
+
+#[tokio::test]
+async fn upload_whose_requester_is_deleted_before_publication_still_publishes() {
+    let pool = crate::test_support::pool().await;
+    let requester = owner(&pool, "deleted-requester").await;
+    let original = media_row(requester);
+    let (claim, _) = reserve(&pool, &original, Some(requester), false)
+        .await
+        .unwrap()
+        .unwrap();
+    crate::users::delete(&pool, requester).await.unwrap();
+
+    let (published, claim) = publish_held(claim, &original, Some(requester))
+        .await
+        .unwrap();
+    claim.finish().await.unwrap();
+
+    assert_eq!(published.uploaded_by, None);
+    let rows = crate::audit::list_for_resource(&pool, "media", &original.filename)
+        .await
+        .unwrap();
+    let actors: Vec<_> = rows
+        .iter()
+        .map(|row| (row.action.as_str(), row.user_id))
+        .collect();
+    assert_eq!(actors, [(crate::audit::actions::MEDIA_UPLOAD, None)]);
+}
+
+#[tokio::test]
+async fn claim_transaction_names_no_account_once_its_account_is_deleted() {
+    let pool = crate::test_support::pool().await;
+    let deleted = owner(&pool, "deleted-deleter").await;
+    let original = media_row(deleted);
+    let (claim, _) = reserve(&pool, &original, Some(deleted), false)
+        .await
+        .unwrap()
+        .unwrap();
+    publish(claim, &original, Some(deleted)).await.unwrap();
+    let mut claim = acquire(
+        &pool,
+        std::slice::from_ref(&original.filename),
+        Some(deleted),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    crate::users::delete(&pool, deleted).await.unwrap();
+
+    let (mut tx, actor) = claim.transaction_naming(Some(deleted)).await.unwrap();
+    assert_eq!(actor, None);
+    crate::media::delete(&mut **tx, &original.filename)
+        .await
+        .unwrap();
+    crate::audit::log_in(
+        &mut tx,
+        actor,
+        crate::audit::actions::MEDIA_DELETE,
+        Some("media"),
+        Some(&original.filename),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    claim.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    claim.committed();
+    assert!(
+        crate::media::find(&pool, &original.filename)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Publishing an upload locks its owner's and its requester's account rows;
+/// the expired-session sweep locks every account it sweeps in id order. With
+/// the requester's id below the owner's and both swept, the two must not
+/// deadlock, in either start order.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    const ROUNDS: usize = 200;
+    let pool = crate::test_support::pool().await;
+    let mut failures = Vec::new();
+    for (order, publish_first) in [("publish", true), ("sweep", false)] {
+        for round in 0..ROUNDS {
+            let requester = owner(&pool, &format!("requester-{order}-{round}")).await;
+            let claimed = owner(&pool, &format!("owner-{order}-{round}")).await;
+            assert!(requester < claimed);
+            for (user, token) in [(requester, "r"), (claimed, "o")] {
+                crate::sessions::create(&pool, &format!("{order}-{round}-{token}"), user, -10)
+                    .await
+                    .unwrap();
+            }
+            let row = MediaRow {
+                filename: format!("sweep-{order}-{round}.pdf"),
+                ..media_row(claimed)
+            };
+            let (claim, _) = reserve(&pool, &row, Some(claimed), false)
+                .await
+                .unwrap()
+                .unwrap();
+            let barrier = Arc::new(tokio::sync::Barrier::new(2));
+            let publish = {
+                let barrier = barrier.clone();
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    if !publish_first {
+                        tokio::task::yield_now().await;
+                    }
+                    let result = tokio::time::timeout(Duration::from_secs(15), async {
+                        let (row, claim) = publish_held(claim, &row, Some(requester)).await?;
+                        claim.finish().await?;
+                        anyhow::Ok(row)
+                    })
+                    .await;
+                    result.map(|result| result.map(|_| ()).map_err(|error| format!("{error:#}")))
+                })
+            };
+            let sweep = {
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    if publish_first {
+                        tokio::task::yield_now().await;
+                    }
+                    tokio::time::timeout(
+                        Duration::from_secs(15),
+                        crate::sessions::delete_expired(&pool),
+                    )
+                    .await
+                    .map(|result| result.map_err(|error| format!("{error:#}")))
+                })
+            };
+            match (publish.await.unwrap(), sweep.await.unwrap()) {
+                (Ok(Ok(())), Ok(Ok(()))) => {}
+                other => failures.push(format!("{order} first, round {round}: {other:?}")),
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} pairs failed:\n{}",
+        failures.len(),
+        2 * ROUNDS,
+        failures.join("\n")
     );
 }

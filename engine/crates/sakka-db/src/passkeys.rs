@@ -80,6 +80,16 @@ pub async fn insert_if_credential_active(
     .bind(cred_id_hex)
     .fetch_one(&mut *tx)
     .await?;
+    crate::audit::log_in(
+        &mut tx,
+        Some(user_id),
+        crate::audit::actions::PASSKEY_ADD,
+        Some("passkey"),
+        Some(name),
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Some(id))
 }
@@ -121,6 +131,18 @@ pub async fn delete_if_credential_active(
     .await?
     .rows_affected()
         > 0;
+    if deleted {
+        crate::audit::log_in(
+            &mut tx,
+            Some(user_id),
+            crate::audit::actions::PASSKEY_DELETE,
+            Some("passkey"),
+            Some(&id.to_string()),
+            None,
+            None,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(Some(deleted))
 }

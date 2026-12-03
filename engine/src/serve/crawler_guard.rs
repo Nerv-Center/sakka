@@ -497,4 +497,23 @@ mod tests {
         );
         assert!(state.crawler_cache.read().await.honeypot_ips.is_empty());
     }
+
+    #[tokio::test]
+    async fn honeypot_hit_without_its_audit_row_is_not_recorded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state(tmp.path()).await;
+        state.crawler_cache.write().await.flags =
+            CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
+        sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+        assert_eq!(
+            app(state.clone())
+                .oneshot(request(crate::CRAWLER_TRAP_PATH, "Mozilla/5.0", None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert!(!sakka_db::honeypot::is_blocked(&state.pool, "203.0.113.20").await);
+        assert!(state.crawler_cache.read().await.honeypot_ips.is_empty());
+    }
 }

@@ -95,7 +95,7 @@ async fn alias_reuse(operation: &str) {
         )
         .await
         .unwrap();
-    sakka_db::media::uploads::publish(claim, &replacement)
+    sakka_db::media::uploads::publish(claim, &replacement, Some(victim))
         .await
         .unwrap();
     let response = crate::api::router(state)

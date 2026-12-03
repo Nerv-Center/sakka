@@ -16,6 +16,7 @@
 //! after the authorized write transaction is granted so the harness can show
 //! that a revocation waits for it.
 
+mod audit_failure;
 mod check_points;
 mod coverage;
 mod fixtures;

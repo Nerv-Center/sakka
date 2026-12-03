@@ -28,6 +28,7 @@ pub(super) async fn store_upload(
     ApiError,
 > {
     let user_id = user.id;
+    let requester = user.account_id();
     tokio::spawn(async move {
         let backend = state.backend(&original.backend).cloned()
             .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
@@ -68,7 +69,7 @@ pub(super) async fn store_upload(
             };
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
-                    let (row, claim) = uploads::publish_held(claim, &row).await?;
+                    let (row, claim) = uploads::publish_held(claim, &row, requester).await?;
                     return Ok((entry, row, data, permit, claim));
                 }
                 Err(UploadNewError::Conflict) => {

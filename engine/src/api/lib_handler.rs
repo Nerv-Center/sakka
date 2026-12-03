@@ -125,29 +125,20 @@ pub async fn update(
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
         operation.write(&path, payload.content.as_bytes()).await?;
+        writer
+            .audit(
+                sakka_db::audit::actions::LIB_UPDATE,
+                Some("lib"),
+                Some(&name),
+                None,
+            )
+            .await?;
         operation.finish(writer.commit().await).await?;
 
         state
             .commit_queue
             .commit(format!("Update lib module: {}", name))
             .await;
-
-        // Fire-and-forget audit event
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let name_audit = name.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::LIB_UPDATE,
-                Some("lib"),
-                Some(&name_audit),
-                None,
-                None,
-            )
-            .await;
-        });
 
         let exports = parse_exports(&payload.content);
 
@@ -184,29 +175,20 @@ pub async fn delete(
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
         operation.remove(&path).await?;
+        writer
+            .audit(
+                sakka_db::audit::actions::LIB_DELETE,
+                Some("lib"),
+                Some(&name),
+                None,
+            )
+            .await?;
         operation.finish(writer.commit().await).await?;
 
         state
             .commit_queue
             .commit(format!("Delete lib module: {}", name))
             .await;
-
-        // Fire-and-forget audit event
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let name_audit = name.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::LIB_DELETE,
-                Some("lib"),
-                Some(&name_audit),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(DeletedName { deleted: name }))
     })

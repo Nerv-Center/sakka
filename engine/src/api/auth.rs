@@ -249,22 +249,18 @@ pub async fn login(
             tokio::time::sleep(failure_delay).await;
         }
 
-        // Fire-and-forget audit event: failed login (user_id unknown)
-        let pool = state.pool.clone();
-        let ip_clone = ip.clone();
-        let username = body.username.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                None,
-                sakka_db::audit::actions::USER_LOGIN_FAIL,
-                Some("auth"),
-                Some(&username),
-                None,
-                ip_clone.as_deref(),
-            )
-            .await;
-        });
+        // The row is written before the refusal; a lost row would hide a
+        // password-guessing run, so a failed insert answers 500.
+        sakka_db::audit::log(
+            &state.pool,
+            None,
+            sakka_db::audit::actions::USER_LOGIN_FAIL,
+            Some("auth"),
+            Some(&body.username),
+            None,
+            ip.as_deref(),
+        )
+        .await?;
 
         return Err(ApiError(
             StatusCode::UNAUTHORIZED,
@@ -320,6 +316,7 @@ pub async fn login(
                 role: &user.role,
             },
             ttl_secs: SESSION_TTL_SECS,
+            audit_login: true,
         },
     )
     .await?;
@@ -337,22 +334,6 @@ pub async fn login(
             };
         }
     };
-
-    // Fire-and-forget audit event: successful login
-    let pool = state.pool.clone();
-    let uid = user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::USER_LOGIN,
-            None,
-            None,
-            None,
-            ip.as_deref(),
-        )
-        .await;
-    });
 
     let cookie = session_cookie(&session, state.is_https);
     Ok((

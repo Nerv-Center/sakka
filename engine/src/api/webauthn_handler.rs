@@ -243,23 +243,6 @@ pub async fn register_finish(
     )
     .await?;
 
-    // Fire-and-forget audit event
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::PASSKEY_ADD,
-            Some("passkey"),
-            Some(&name_audit),
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(Json(PasskeyInfo {
         id: row_id,
         user_id: auth_user.id,
@@ -465,6 +448,7 @@ async fn finish_verified_passkey_login(
                 credential_id_hex,
             },
             ttl_secs: crate::api::auth::SESSION_TTL_SECS,
+            audit_login: false,
         },
     )
     .await?;
@@ -570,23 +554,6 @@ pub async fn delete_passkey(
     if !deleted {
         return Err(ApiError::not_found("passkey not found"));
     }
-
-    // Fire-and-forget audit event
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let id_str = id.to_string();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::PASSKEY_DELETE,
-            Some("passkey"),
-            Some(&id_str),
-            None,
-            None,
-        )
-        .await;
-    });
 
     Ok(Json(DeletedId { deleted: id }))
 }

@@ -170,6 +170,16 @@ pub async fn delete(
                 error => ApiError::from(anyhow::Error::new(error)),
             })?;
         sakka_db::categories::delete_in(&mut tx, &space, &slug).await?;
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::CATEGORY_DELETE,
+            Some("category"),
+            Some(&format!("{space}/{slug}")),
+            None,
+            None,
+        )
+        .await?;
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
@@ -200,16 +210,6 @@ pub async fn delete(
             .await;
         }
         state.build_queue.build_background();
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id),
-            sakka_db::audit::actions::CATEGORY_DELETE,
-            Some("category"),
-            Some(&format!("{space}/{slug}")),
-            None,
-            None,
-        )
-        .await;
         Ok(Json(CategoryDeleteResponse {
             deleted: slug,
             moved_to_target,

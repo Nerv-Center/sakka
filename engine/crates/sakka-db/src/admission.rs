@@ -308,6 +308,10 @@ pub enum Grant<'a> {
     Session {
         proof: Proof<'a>,
         ttl_secs: i64,
+        /// Write a `USER_LOGIN` audit row with the client address in the
+        /// session's transaction, so the session commits with its row or
+        /// not at all.
+        audit_login: bool,
     },
     Account(NewAccount<'a>),
     /// An API token for `user_id`, minted with the active session or
@@ -532,7 +536,11 @@ async fn clear(
 ) -> Result<std::result::Result<Cleared, Refusal>> {
     let mut tx = crate::begin_write(pool).await?;
     let cleared = match grant {
-        Grant::Session { proof, ttl_secs } => session::clear(&mut tx, fw, origin, proof, ttl_secs)
+        Grant::Session {
+            proof,
+            ttl_secs,
+            audit_login,
+        } => session::clear(&mut tx, fw, origin, proof, ttl_secs, audit_login)
             .await?
             .map(ClearedGrant::Session),
         Grant::Account(new_account) => account::clear(&mut tx, fw, origin, new_account)

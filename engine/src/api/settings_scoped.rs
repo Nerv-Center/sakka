@@ -529,6 +529,9 @@ pub async fn patch_instance_settings(
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
         let effects = apply_instance_authorized(&state, entries, &mut writer, &operation).await?;
+        writer
+            .audit(sakka_db::audit::actions::SETTINGS_UPDATE, None, None, None)
+            .await?;
         operation.finish(writer.commit().await).await?;
         let sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
@@ -543,17 +546,6 @@ pub async fn patch_instance_settings(
         } else {
             None
         };
-
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            sakka_db::audit::actions::SETTINGS_UPDATE,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
 
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
@@ -619,22 +611,19 @@ pub async fn put_instance_secret(
     let mut writer =
         begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
     writer.set(&key, &body.value).await?;
+    writer
+        .audit(
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("setting"),
+            Some(&key),
+            None,
+        )
+        .await?;
     writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
     }
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"),
-        Some(&key),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -661,22 +650,19 @@ pub async fn delete_instance_secret(
     let mut writer =
         begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
     writer.delete(&key).await?;
+    writer
+        .audit(
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("setting"),
+            Some(&key),
+            None,
+        )
+        .await?;
     writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
     }
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"),
-        Some(&key),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -733,14 +719,14 @@ pub async fn get_space_settings(
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
-/// patch against the manifest, applies it, triggers the commit/rebuild
-/// pipeline, audits the write as `audit::actions::SPACE_UPDATE` against the
-/// space (mirroring `spaces.rs`'s `update_settings` handler — the legacy
-/// per-space settings endpoint this one parallels, including its
-/// persist-then-commit-then-rebuild ordering), then returns a fresh
-/// `read_scope`. A missing space surfaces as `ApiError::not_found` straight
-/// from `apply_patch` — the handler does not duplicate that check, so a bad
-/// slug 404s before the commit/rebuild/audit calls ever run. Space settings
+/// patch against the manifest, applies it with its
+/// `audit::actions::SPACE_UPDATE` row in the same transaction, triggers the
+/// commit/rebuild pipeline (mirroring `spaces.rs`'s `update_settings`
+/// handler — the legacy per-space settings endpoint this one parallels,
+/// including its persist-then-commit-then-rebuild ordering), then returns a
+/// fresh `read_scope`. A missing space surfaces as `ApiError::not_found`
+/// straight from `apply_patch` — the handler does not duplicate that check,
+/// so a bad slug 404s before anything is written. Space settings
 /// never require a restart, but the response shape stays `PatchResponse` for
 /// consistency with the instance/user endpoints.
 pub async fn patch_space_settings_authorized(
@@ -760,23 +746,12 @@ pub async fn patch_space_settings_authorized(
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
     // site stale. Mirrors `spaces.rs`'s `update_settings` legacy handler:
-    // commit the change, then kick a background rebuild, before auditing.
+    // commit the change, then kick a background rebuild.
     state
         .commit_queue
         .commit(format!("Update space settings {}", space))
         .await;
     let build = state.build_queue.build_background_tracked();
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SPACE_UPDATE,
-        Some("space"),
-        Some(&space),
-        None,
-        None,
-    )
-    .await;
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
@@ -882,7 +857,7 @@ async fn apply_space_authorized(
     }
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
-    writer.save(&row, theme).await?;
+    writer.save(&row, theme, auth_user.account_id()).await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "space-scope-committed",

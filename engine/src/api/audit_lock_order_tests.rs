@@ -1,0 +1,288 @@
+//! Races between a user's own writes, which write an audit row naming the
+//! user in their transaction, and an administrator deleting that user.
+//!
+//! A media claim authorizes its work before its transaction, so the delete
+//! can commit in between and the row must not name the missing account. On
+//! PostgreSQL the row's foreign key also takes a key-share lock on the user's
+//! row; asked for after rows the delete's cascade updates, it deadlocks with
+//! the delete. Each test races the user's request against the delete through
+//! the router, many rounds in both start orders, and fails on a 500 or on a
+//! pair that does not finish. They run on either database.
+
+use crate::api::rbac_http_test::{create_test_user, grant_space_role, make_state, seed_space};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use std::sync::Arc;
+use std::time::Duration;
+use tower::ServiceExt;
+
+/// Rounds per start order.
+const ROUNDS: usize = 150;
+/// Longest a raced pair may take.
+const PAIR_LIMIT: Duration = Duration::from_secs(15);
+const SPACE: &str = "lockorder";
+
+struct Race {
+    state: Arc<crate::serve::AppState>,
+    admin: String,
+    /// A space administrator who sets up categories.
+    owner: String,
+    _tmp: tempfile::TempDir,
+}
+
+fn request(
+    method: Method,
+    uri: &str,
+    session: &str,
+    body: Option<serde_json::Value>,
+) -> Request<Body> {
+    let builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("cookie", format!("sakka_session={session}"))
+        .header("content-type", "application/json");
+    builder
+        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+        .unwrap()
+}
+
+impl Race {
+    async fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), SPACE, "public").await;
+        let (_, admin) = create_test_user(
+            &state.pool,
+            "lock-order-admin",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let (owner_id, owner) =
+            create_test_user(&state.pool, "lock-order-owner", sakka_db::users::Role::User).await;
+        grant_space_role(&state.pool, owner_id, SPACE, "space-admin").await;
+        Self {
+            state,
+            admin,
+            owner,
+            _tmp: tmp,
+        }
+    }
+
+    /// Send a setup request; returns its status and body text.
+    async fn send(&self, request: Request<Body>) -> (StatusCode, String) {
+        use http_body_util::BodyExt;
+        let response = crate::api::router(self.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    /// A space administrator of [`SPACE`] for round `round`, with a session.
+    async fn member(&self, round: usize, order: &str) -> (i64, String) {
+        let (id, session) = create_test_user(
+            &self.state.pool,
+            &format!("lock-order-{order}-{round}"),
+            sakka_db::users::Role::User,
+        )
+        .await;
+        grant_space_role(&self.state.pool, id, SPACE, "space-admin").await;
+        (id, session)
+    }
+
+    /// Race `own` against deleting `user`, `own` started first when
+    /// `own_first`. Returns the status `own` got, or a failure.
+    async fn race(
+        &self,
+        user: i64,
+        own: Request<Body>,
+        own_first: bool,
+    ) -> Result<StatusCode, String> {
+        let delete = request(
+            Method::DELETE,
+            &format!("/admin/users/{user}"),
+            &self.admin,
+            None,
+        );
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let spawn = |request: Request<Body>, delay: bool| {
+            let barrier = barrier.clone();
+            let app = crate::api::router(self.state.clone());
+            tokio::spawn(async move {
+                barrier.wait().await;
+                if delay {
+                    tokio::task::yield_now().await;
+                }
+                tokio::time::timeout(PAIR_LIMIT, async {
+                    use http_body_util::BodyExt;
+                    let response = app.oneshot(request).await.unwrap();
+                    let status = response.status();
+                    let body = response.into_body().collect().await.unwrap().to_bytes();
+                    (status, String::from_utf8_lossy(&body).into_owned())
+                })
+                .await
+            })
+        };
+        let own = spawn(own, !own_first);
+        let delete = spawn(delete, own_first);
+        let (own, delete) = (own.await.unwrap(), delete.await.unwrap());
+        match (own, delete) {
+            (Ok((own, _)), Ok((delete, _)))
+                if !own.is_server_error() && !delete.is_server_error() =>
+            {
+                Ok(own)
+            }
+            other => Err(format!("{other:?}")),
+        }
+    }
+}
+
+async fn run(label: &str, prepare: impl AsyncFn(&Race, usize, &str, i64, &str) -> Request<Body>) {
+    let race = Race::new().await;
+    let mut failures = Vec::new();
+    let mut statuses = std::collections::BTreeMap::<u16, usize>::new();
+    for (order, own_first) in [("own", true), ("delete", false)] {
+        for round in 0..ROUNDS {
+            let (user, session) = race.member(round, order).await;
+            let own = prepare(&race, round, order, user, &session).await;
+            match race.race(user, own, own_first).await {
+                Ok(status) => *statuses.entry(status.as_u16()).or_default() += 1,
+                Err(failure) => failures.push(format!("{order} first, round {round}: {failure}")),
+            }
+        }
+    }
+    println!("{label}: the user's own request got {statuses:?} (status: pairs)");
+    assert!(
+        failures.is_empty(),
+        "{label}: {} of {} pairs failed:\n{}",
+        failures.len(),
+        2 * ROUNDS,
+        failures.join("\n")
+    );
+    assert!(
+        statuses.keys().any(|status| (200..300).contains(status)),
+        "{label}: the user's own request never succeeded: {statuses:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "slow account-delete race; run with --include-ignored"]
+async fn own_media_delete_races_user_delete() {
+    run(
+        "media delete",
+        async |race: &Race, round: usize, order: &str, user: i64, session: &str| {
+            let filename = format!("{SPACE}/lock-{order}-{round}.png");
+            let bytes = b"\x89PNG lock order";
+            race.state
+                .backend("local")
+                .unwrap()
+                .upload(&filename, bytes, "image/png")
+                .await
+                .unwrap();
+            sakka_db::media::upsert(
+                &race.state.pool,
+                &sakka_db::media::MediaRow {
+                    filename: filename.clone(),
+                    content_type: "image/png".into(),
+                    size: bytes.len() as i64,
+                    sha256: "0".repeat(64),
+                    uploaded_at: 1,
+                    uploaded_by: Some(user),
+                    backend: "local".into(),
+                    is_private: false,
+                    probe_json: None,
+                },
+            )
+            .await
+            .unwrap();
+            request(Method::DELETE, &format!("/media/{filename}"), session, None)
+        },
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "slow account-delete race; run with --include-ignored"]
+async fn category_create_races_user_delete() {
+    run(
+        "category create",
+        async |_race: &Race, round: usize, order: &str, _user: i64, session: &str| {
+            request(
+                Method::POST,
+                &format!("/spaces/{SPACE}/categories"),
+                session,
+                Some(serde_json::json!({"name": format!("made {order} {round}")})),
+            )
+        },
+    )
+    .await;
+}
+
+async fn category(race: &Race, round: usize, order: &str, kind: &str) -> String {
+    let name = format!("{kind} {order} {round}");
+    let (status, body) = race
+        .send(request(
+            Method::POST,
+            &format!("/spaces/{SPACE}/categories"),
+            &race.owner,
+            Some(serde_json::json!({"name": name})),
+        ))
+        .await;
+    assert!(status.is_success(), "category setup: {status} {body}");
+    name.replace(' ', "-")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "slow account-delete race; run with --include-ignored"]
+async fn category_update_races_user_delete() {
+    run(
+        "category update",
+        async |race: &Race, round: usize, order: &str, _user: i64, session: &str| {
+            let slug = category(race, round, order, "updated").await;
+            request(
+                Method::PUT,
+                &format!("/spaces/{SPACE}/categories/{slug}"),
+                session,
+                Some(serde_json::json!({"description": "changed"})),
+            )
+        },
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "slow account-delete race; run with --include-ignored"]
+async fn category_delete_races_user_delete() {
+    run(
+        "category delete",
+        async |race: &Race, round: usize, order: &str, _user: i64, session: &str| {
+            let slug = category(race, round, order, "deleted").await;
+            request(
+                Method::DELETE,
+                &format!("/spaces/{SPACE}/categories/{slug}"),
+                session,
+                Some(serde_json::json!({})),
+            )
+        },
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "slow account-delete race; run with --include-ignored"]
+async fn invitation_create_races_user_delete() {
+    run(
+        "invitation create",
+        async |_race: &Race, _round: usize, _order: &str, _user: i64, session: &str| {
+            request(
+                Method::POST,
+                &format!("/spaces/{SPACE}/invitations"),
+                session,
+                Some(serde_json::json!({})),
+            )
+        },
+    )
+    .await;
+}

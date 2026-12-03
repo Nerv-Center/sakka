@@ -147,7 +147,7 @@ async fn replace(
         )
         .await
         .unwrap();
-    sakka_db::media::uploads::publish(claim, &replacement)
+    sakka_db::media::uploads::publish(claim, &replacement, Some(user.id))
         .await
         .unwrap();
 }

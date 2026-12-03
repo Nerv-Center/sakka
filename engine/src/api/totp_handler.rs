@@ -199,6 +199,7 @@ pub async fn verify(
                 code: &body.code,
             },
             ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
         },
     )
     .await?;
@@ -426,22 +427,6 @@ pub async fn delete_totp(
             "credential revoked".into(),
         ));
     }
-
-    // Audit log
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "user.totp.remove",
-            Some("totp"),
-            None,
-            None,
-            None,
-        )
-        .await;
-    });
 
     Ok(StatusCode::OK)
 }

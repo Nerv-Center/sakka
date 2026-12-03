@@ -180,22 +180,6 @@ pub async fn create(
     writer.insert(&row).await?;
     writer.commit().await?;
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let cn = row.codename.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "git_remote.create",
-            Some("git_remote"),
-            Some(&cn),
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(Json(GitRemoteInfo {
         codename: row.codename,
         remote_url: row.remote_url,
@@ -244,22 +228,6 @@ pub async fn update(
 
     let count = sakka_db::git_remotes::assigned_space_count(&state.pool, &codename).await?;
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let cn = codename.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "git_remote.update",
-            Some("git_remote"),
-            Some(&cn),
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(Json(GitRemoteInfo {
         codename: row.codename,
         remote_url: row.remote_url,
@@ -293,22 +261,6 @@ pub async fn delete(
     let mut writer = begin_remote_write(&state, &auth_user, &headers).await?;
     let cleared = writer.delete_and_unassign(&codename).await?;
     writer.commit().await?;
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let cn = codename.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "git_remote.delete",
-            Some("git_remote"),
-            Some(&cn),
-            None,
-            None,
-        )
-        .await;
-    });
 
     Ok(Json(RemoteDeleteResponse {
         deleted: codename,

@@ -417,22 +417,6 @@ pub async fn create(
             .commit(format!("Create space {}", slug))
             .await;
 
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let slug_audit = slug.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::SPACE_CREATE,
-                Some("space"),
-                Some(&slug_audit),
-                None,
-                None,
-            )
-            .await;
-        });
-
         let theme = resolve_space_theme(&state.pool, &row.slug).await;
         let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
         Ok(Json(space_info_from_row(row, theme, count, true)))
@@ -650,7 +634,9 @@ pub async fn update_authorized(
         }
     }
 
-    writer.save(&row, theme_change).await?;
+    writer
+        .save(&row, theme_change, auth_user.account_id())
+        .await?;
 
     if row.git_remote != old_git_remote
         && let Some(ref codename) = row.git_remote
@@ -683,22 +669,6 @@ pub async fn update_authorized(
     // rebuild so the edit shows on the site (parity with /theme-assignments,
     // which already rebuilds — the space editor previously did not).
     state.build_queue.build_background();
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let space_audit = space.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::SPACE_UPDATE,
-            Some("space"),
-            Some(&space_audit),
-            None,
-            None,
-        )
-        .await;
-    });
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_space_theme(&state.pool, &row.slug).await;

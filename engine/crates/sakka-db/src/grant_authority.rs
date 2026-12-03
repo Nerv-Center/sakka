@@ -114,6 +114,17 @@ pub enum GrantActor<'a> {
     },
 }
 
+impl GrantActor<'_> {
+    /// The account that presented the grant, for an audit row's actor.
+    /// The global token is no account.
+    pub fn account_id(&self) -> Option<i64> {
+        match self {
+            GrantActor::GlobalToken => None,
+            GrantActor::Personal { user_id, .. } => Some(*user_id),
+        }
+    }
+}
+
 /// Why a grant did or did not retain authority at commit time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantStatus {
@@ -201,6 +212,12 @@ impl WriteActor {
 
     pub(crate) fn user_id(&self) -> i64 {
         self.user_id
+    }
+
+    /// The account acting, for an audit row's actor. The global token, user
+    /// 0, is no account.
+    pub(crate) fn account_id(&self) -> Option<i64> {
+        Some(self.user_id).filter(|id| *id != 0)
     }
 }
 

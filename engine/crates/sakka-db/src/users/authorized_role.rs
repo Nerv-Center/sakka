@@ -33,7 +33,8 @@ pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<bool> {
 }
 
 /// Check the presenting administrator in the same transaction as the target
-/// role and session changes. Operator identities remain operator-only.
+/// role and session changes, and write the ROLE_CHANGE audit row naming the
+/// actor in it. Operator identities remain operator-only.
 pub async fn update_role_authorized(
     pool: &Pool,
     id: i64,
@@ -65,6 +66,16 @@ pub async fn update_role_authorized(
     if !apply_role_update(&mut tx, id, role, now).await? {
         return Ok(AuthorizedRoleUpdate::LastAdmin);
     }
+    crate::audit::log_in(
+        &mut tx,
+        actor.account_id(),
+        crate::audit::actions::ROLE_CHANGE,
+        Some("user"),
+        Some(&id.to_string()),
+        Some(&format!("role changed to {}", role.as_str())),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(AuthorizedRoleUpdate::Applied)
 }
