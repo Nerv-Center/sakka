@@ -8,9 +8,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UploadAllowance } from '@/api/types'
 import { formatSize } from '@/components/media/media-file'
-
-/** Share of the allowance from which the bar shows the warning colour. */
-const WARN_RATIO = 0.95
+import UploadUsageMeter from '@/components/media/UploadUsageMeter.vue'
 
 const props = defineProps<{
   usedBytes: number
@@ -38,8 +36,6 @@ const note = computed(() => {
 })
 
 const used = computed(() => formatSize(props.usedBytes))
-const percent = computed(() => (limit.value ? Math.min(100, Math.round((props.usedBytes / limit.value) * 100)) : 0))
-const warn = computed(() => limit.value !== null && props.usedBytes >= limit.value * WARN_RATIO)
 </script>
 
 <template>
@@ -47,16 +43,12 @@ const warn = computed(() => limit.value !== null && props.usedBytes >= limit.val
     <div v-if="limit">{{ t('pages.usersPage.uploads.usedOf', { used, allowance: formatSize(limit) }) }}</div>
     <div v-else>{{ used }}</div>
     <div v-if="note" class="text-xs text-admin-muted">{{ note }}</div>
-    <div
+    <UploadUsageMeter
       v-if="limit"
-      role="progressbar"
-      :aria-label="t('pages.usersPage.uploads.column')"
-      :aria-valuenow="percent"
-      aria-valuemin="0"
-      aria-valuemax="100"
-      class="mt-1 w-[110px] h-1 rounded-full bg-admin-border overflow-hidden"
-    >
-      <div class="h-full rounded-full" :class="warn ? 'bg-admin-warning' : 'bg-admin-accent'" :style="{ width: `${percent}%` }" />
-    </div>
+      :used="usedBytes"
+      :limit="limit"
+      :label="t('pages.usersPage.uploads.column')"
+      class="mt-1 w-[110px] h-1"
+    />
   </div>
 </template>

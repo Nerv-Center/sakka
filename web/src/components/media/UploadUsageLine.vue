@@ -10,9 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { getUploadUsage } from '@/api/media'
 import type { UploadUsage } from '@/api/types'
 import { formatSize } from '@/components/media/media-file'
-
-/** Share of the limit from which the bar shows the warning colour. */
-const WARN_RATIO = 0.95
+import UploadUsageMeter from '@/components/media/UploadUsageMeter.vue'
 
 const { t } = useI18n()
 
@@ -45,22 +43,11 @@ const line = computed<{ used: number, limit: number, key: string } | null>(() =>
 const text = computed(() =>
   line.value ? t(line.value.key, { used: formatSize(line.value.used), limit: formatSize(line.value.limit) }) : '',
 )
-const percent = computed(() => (line.value ? Math.min(100, Math.round((line.value.used / line.value.limit) * 100)) : 0))
-const warn = computed(() => line.value !== null && line.value.used >= line.value.limit * WARN_RATIO)
 </script>
 
 <template>
   <div v-if="line" class="mb-3.5 max-w-[360px]">
     <div class="text-[13px] text-admin-fg mb-1">{{ text }}</div>
-    <div
-      role="progressbar"
-      :aria-label="text"
-      :aria-valuenow="percent"
-      aria-valuemin="0"
-      aria-valuemax="100"
-      class="h-1.5 rounded-full bg-admin-border overflow-hidden"
-    >
-      <div class="h-full rounded-full" :class="warn ? 'bg-admin-warning' : 'bg-admin-accent'" :style="{ width: `${percent}%` }" />
-    </div>
+    <UploadUsageMeter :used="line.used" :limit="line.limit" :label="text" class="h-1.5" />
   </div>
 </template>
