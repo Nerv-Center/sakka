@@ -145,7 +145,7 @@ async fn uncertain_filename_cannot_be_made_public_after_a_successful_retry() {
         .await
         .unwrap()
         .unwrap();
-    let published = sakka_db::media::uploads::publish(retry, &row)
+    let published = sakka_db::media::uploads::publish(retry, &row, Some(id))
         .await
         .unwrap();
     assert!(published.is_private);

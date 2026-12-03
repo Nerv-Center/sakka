@@ -91,7 +91,7 @@ pub async fn save_document_once_audited(
   .bind(post).bind(actor.user_id()).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(sakka_content::dates::now_seconds()).execute(&mut **tx).await?;
     if let Some(entry) = audit {
         entry
-            .log_in(&mut tx, Some(actor.user_id()).filter(|id| *id != 0))
+            .log_in(&mut tx, actor.account_id())
             .await
             .map_err(DocumentError::Storage)?;
     }

@@ -188,7 +188,7 @@ pub async fn enqueue_post_with(
     .await?;
     if let Some(entry) = options.audit {
         entry
-            .log_in(&mut tx, Some(actor.user_id()).filter(|id| *id != 0))
+            .log_in(&mut tx, actor.account_id())
             .await
             .map_err(DocumentError::Storage)?;
     }

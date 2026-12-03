@@ -213,6 +213,12 @@ impl WriteActor {
     pub(crate) fn user_id(&self) -> i64 {
         self.user_id
     }
+
+    /// The account acting, for an audit row's actor. The global token, user
+    /// 0, is no account.
+    pub(crate) fn account_id(&self) -> Option<i64> {
+        Some(self.user_id).filter(|id| *id != 0)
+    }
 }
 
 /// Why a managed store call stops at its authority check.

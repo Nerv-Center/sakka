@@ -336,7 +336,7 @@ async fn uncertain_uploads_stay_hidden_and_recover_through_owner_delete_and_retr
         .unwrap()
         .unwrap();
     assert!(previous.is_none());
-    let published = publish(retry, &row).await.unwrap();
+    let published = publish(retry, &row, Some(uploader)).await.unwrap();
     assert!(
         published.is_private,
         "uncertain prior bytes cannot inherit new public metadata"
@@ -388,7 +388,7 @@ async fn recovery_supersedes_old_publication_without_reopening_filename_authorit
     .unwrap()
     .unwrap();
     assert!(
-        publish(old, &row).await.is_err(),
+        publish(old, &row, Some(uploader)).await.is_err(),
         "superseded completion cannot finalize current metadata"
     );
     assert!(read_blocked(&pool, &row.filename).await.unwrap());
@@ -406,9 +406,7 @@ async fn completed_normal_delete_allows_a_new_public_owner() {
         .await
         .unwrap()
         .unwrap();
-    let (_, claim) = publish_held(claim, &original, UploadAuditor::Requester(None))
-        .await
-        .unwrap();
+    let (_, claim) = publish_held(claim, &original, None).await.unwrap();
     assert!(
         !read_blocked(&pool, &original.filename).await.unwrap(),
         "verified original is readable during its follow-up"
@@ -450,7 +448,7 @@ async fn completed_normal_delete_allows_a_new_public_owner() {
         .await
         .unwrap()
         .unwrap();
-    let published = publish(claim, &replacement).await.unwrap();
+    let published = publish(claim, &replacement, Some(second)).await.unwrap();
     assert!(
         !published.is_private,
         "known completed deletion must not force future uploads private"
@@ -512,7 +510,12 @@ async fn confirmed_copy_preserves_current_public_row_but_retains_deleted_name() 
         .await
         .unwrap()
         .unwrap();
-    assert!(publish(retry, &original).await.unwrap().is_private);
+    assert!(
+        publish(retry, &original, Some(uploader))
+            .await
+            .unwrap()
+            .is_private
+    );
 }
 
 #[tokio::test]
@@ -746,10 +749,9 @@ async fn upload_whose_requester_is_deleted_before_publication_still_publishes() 
         .unwrap();
     crate::users::delete(&pool, requester).await.unwrap();
 
-    let (published, claim) =
-        publish_held(claim, &original, UploadAuditor::Requester(Some(requester)))
-            .await
-            .unwrap();
+    let (published, claim) = publish_held(claim, &original, Some(requester))
+        .await
+        .unwrap();
     claim.finish().await.unwrap();
 
     assert_eq!(published.uploaded_by, None);

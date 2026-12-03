@@ -82,9 +82,7 @@ async fn original() -> (sakka_db::Pool, MediaRow, Claim) {
         .await
         .unwrap()
         .unwrap();
-    let (row, claim) = uploads::publish_held(claim, &row, uploads::UploadAuditor::Requester(None))
-        .await
-        .unwrap();
+    let (row, claim) = uploads::publish_held(claim, &row, None).await.unwrap();
     (pool, row, claim)
 }
 
