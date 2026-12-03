@@ -229,6 +229,13 @@ async fn allowance_change_applies_to_the_next_upload() {
         "author",
     )
     .await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES,
+        "0",
+    )
+    .await
+    .unwrap();
     sakka_db::settings::set(&state.pool, sakka_db::settings::MEDIA_CONVERT_WEBP, "false")
         .await
         .unwrap();
@@ -265,6 +272,11 @@ async fn allowance_change_applies_to_the_next_upload() {
     let upload = || upload_request(&writer_session, "next.png", &tiny_png());
     let response = app.clone().oneshot(upload()).await.unwrap();
     assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+    assert!(
+        body_text(response)
+            .await
+            .contains("your upload limit is reached")
+    );
 
     let response = app
         .clone()
