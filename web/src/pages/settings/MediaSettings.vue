@@ -72,7 +72,9 @@ const newName = ref('')
 const newType = ref('s3')
 
 async function loadConfig() {
-  const [c, usage] = await Promise.all([getMediaConfig(), getUploadUsage(), loadConversionSettings()])
+  // The site upload total is an extra figure: without it the page still
+  // loads, and the line under the cap does not show.
+  const [c, usage] = await Promise.all([getMediaConfig(), getUploadUsage().catch(() => null), loadConversionSettings()])
   config.value = c
   uploadUsage.value = usage
   // Init editing state per backend

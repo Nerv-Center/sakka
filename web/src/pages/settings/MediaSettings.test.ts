@@ -127,6 +127,15 @@ describe('MediaSettings', () => {
       expect(row(w, 'media.upload.free_space_floor_bytes').text()).not.toContain('Uploads now')
     })
 
+    it('loads the page without the site upload total when usage fails', async () => {
+      vi.mocked(getUploadUsage).mockRejectedValue(new Error('usage down'))
+      const w = mount(MediaSettings); await flushPromises()
+      for (const key of UPLOAD_KEYS) expect(row(w, key).findComponent(ByteSizeInput).exists(), key).toBe(true)
+      expect(w.text()).toContain('local')
+      expect(w.text()).not.toContain('Uploads now')
+      expect(w.text()).not.toContain('usage down')
+    })
+
     it('saves an edited limit in bytes', async () => {
       const w = mount(MediaSettings); await flushPromises()
       await type(w, 'media.upload.site_cap_bytes', '50')
