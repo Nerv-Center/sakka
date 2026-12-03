@@ -79,4 +79,27 @@ describe('UploadUsageLine', () => {
     expect(getUploadUsage).toHaveBeenCalledTimes(2)
     expect(w.text()).toBe('Your uploads: 1.9 GB of 2.0 GB')
   })
+
+  it('ignores a reload that finishes after a newer one', async () => {
+    const w = await render(usage({ used_bytes: 1.2 * GB, allowance_bytes: 2 * GB }))
+    let finishOld!: (u: UploadUsage) => void
+    vi.mocked(getUploadUsage)
+      .mockReturnValueOnce(new Promise(r => { finishOld = r }))
+      .mockResolvedValueOnce(usage({ used_bytes: 1.9 * GB, allowance_bytes: 2 * GB }))
+    const reload = (w.vm as unknown as { reload: () => Promise<void> }).reload
+    const older = reload()
+    await reload()
+    finishOld(usage({ used_bytes: 1.5 * GB, allowance_bytes: 2 * GB }))
+    await older
+    await flushPromises()
+    expect(w.text()).toBe('Your uploads: 1.9 GB of 2.0 GB')
+  })
+
+  it('keeps the last figure when a reload fails', async () => {
+    const w = await render(usage({ used_bytes: 1.2 * GB, allowance_bytes: 2 * GB }))
+    vi.mocked(getUploadUsage).mockRejectedValue(new Error('offline'))
+    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
+    await flushPromises()
+    expect(w.text()).toBe('Your uploads: 1.2 GB of 2.0 GB')
+  })
 })
