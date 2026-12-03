@@ -535,6 +535,20 @@ impl Claim {
         Ok(tx)
     }
 
+    /// Like [`Self::transaction`], for metadata changes that write an audit
+    /// row naming `actor`. Returns the id the row names, `None` when that
+    /// account was deleted after the claim was taken: the claim still
+    /// finishes the work it authorized. See [`crate::audit::lock_actor`].
+    pub async fn transaction_naming(
+        &self,
+        actor: Option<i64>,
+    ) -> Result<(WriteTransaction, Option<i64>)> {
+        let mut tx = crate::begin_write(&self.pool).await?;
+        let actor = crate::audit::lock_actor(&mut tx, actor).await?;
+        self.verify(&mut tx).await?;
+        Ok((tx, actor))
+    }
+
     /// Verify this claim in a caller's batch metadata transaction.
     pub async fn verify(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
         for name in &self.names {
@@ -830,18 +844,31 @@ pub async fn publish_held(
     row: &MediaRow,
     auditor: UploadAuditor,
 ) -> Result<(MediaRow, Claim)> {
-    let mut tx = claim.transaction().await?;
+    let owner_sql = "SELECT uploaded_by FROM media_uploads WHERE filename = $1 AND token = $2";
+    let mut tx = crate::begin_write(&claim.pool).await?;
+    // Lock the owner and the audited account before the claim's rows, which
+    // an account delete's cascade also updates; then read the owner again,
+    // cleared if its account was deleted before the lock.
+    let claimed: Option<Option<i64>> = sqlx::query_scalar(crate::sq(owner_sql))
+        .bind(&row.filename)
+        .bind(&claim.token)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let claimed = claimed.flatten();
+    crate::audit::lock_actor(&mut tx, claimed).await?;
+    let requester = match auditor {
+        UploadAuditor::Requester(actor) => crate::audit::lock_actor(&mut tx, actor).await?,
+        UploadAuditor::ClaimOwner => None,
+    };
+    claim.verify(&mut tx).await?;
     let mut row = row.clone();
-    let owner: (Option<i64>,) = sqlx::query_as(crate::sq(
-        "SELECT uploaded_by FROM media_uploads WHERE filename = $1 AND token = $2",
-    ))
-    .bind(&row.filename)
-    .bind(&claim.token)
-    .fetch_one(&mut **tx)
-    .await?;
-    row.uploaded_by = owner.0;
+    row.uploaded_by = sqlx::query_scalar(crate::sq(owner_sql))
+        .bind(&row.filename)
+        .bind(&claim.token)
+        .fetch_one(&mut **tx)
+        .await?;
     let actor = match auditor {
-        UploadAuditor::Requester(actor) => actor,
+        UploadAuditor::Requester(_) => requester,
         UploadAuditor::ClaimOwner => row.uploaded_by,
     };
     row.is_private |= claim.retained();

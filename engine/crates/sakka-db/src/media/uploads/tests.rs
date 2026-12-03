@@ -734,3 +734,31 @@ async fn migration_metadata_needs_a_current_administrator() {
         MutationAuthority::CredentialRevoked
     );
 }
+
+#[tokio::test]
+async fn upload_whose_requester_is_deleted_before_publication_still_publishes() {
+    let pool = crate::test_support::pool().await;
+    let requester = owner(&pool, "deleted-requester").await;
+    let original = media_row(requester);
+    let (claim, _) = reserve(&pool, &original, Some(requester), false)
+        .await
+        .unwrap()
+        .unwrap();
+    crate::users::delete(&pool, requester).await.unwrap();
+
+    let (published, claim) =
+        publish_held(claim, &original, UploadAuditor::Requester(Some(requester)))
+            .await
+            .unwrap();
+    claim.finish().await.unwrap();
+
+    assert_eq!(published.uploaded_by, None);
+    let rows = crate::audit::list_for_resource(&pool, "media", &original.filename)
+        .await
+        .unwrap();
+    let actors: Vec<_> = rows
+        .iter()
+        .map(|row| (row.action.as_str(), row.user_id))
+        .collect();
+    assert_eq!(actors, [(crate::audit::actions::MEDIA_UPLOAD, None)]);
+}

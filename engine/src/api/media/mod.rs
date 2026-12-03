@@ -413,11 +413,11 @@ pub async fn delete(
 
     operations::delete_variants(media_backend.as_ref(), &filename).await?;
 
-    let mut tx = claim.transaction().await?;
+    let (mut tx, actor) = claim.transaction_naming(auth_user.account_id()).await?;
     sakka_db::media::delete(&mut **tx, &filename).await?;
     sakka_db::audit::log_in(
         &mut tx,
-        auth_user.account_id(),
+        actor,
         sakka_db::audit::actions::MEDIA_DELETE,
         Some("media"),
         Some(&filename),
@@ -507,11 +507,11 @@ pub async fn bulk_delete(
                 // file: it stops the batch instead of being listed.
                 let mut audit_failed = false;
                 let result: anyhow::Result<()> = async {
-                    let mut tx = claim.transaction().await?;
+                    let (mut tx, actor) = claim.transaction_naming(auth_user.account_id()).await?;
                     sakka_db::media::delete(&mut **tx, filename).await?;
                     sakka_db::audit::log_in(
                         &mut tx,
-                        auth_user.account_id(),
+                        actor,
                         sakka_db::audit::actions::MEDIA_DELETE,
                         Some("media"),
                         Some(filename),

@@ -234,6 +234,8 @@ mod admin_read_auth_tests;
 #[cfg(test)]
 mod admission_attacks;
 #[cfg(test)]
+mod audit_lock_order_tests;
+#[cfg(test)]
 mod audit_write_tests;
 #[cfg(test)]
 mod auth_enforcement;
