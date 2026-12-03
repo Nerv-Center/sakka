@@ -510,8 +510,9 @@ def installed_lockfile_error(prefix: list[str], volume: str, expected: InstallSt
         return f'node_modules volume has no completed install. {INSTALL_HINT}'
     if marker[0] != expected.lockfile:
         return f'web/pnpm-lock.yaml changed since the last install. {INSTALL_HINT}'
-    # A marker from before the local packages were recorded has the lockfile's name here.
-    if marker[1:2] != [expected.local]:
+    # A marker from before the local packages were recorded has the lockfile's
+    # name here; it is stale only when there are local packages to name.
+    if expected.directories and marker[1:2] != [expected.local]:
         return f'{describe_directories(expected.directories)} changed since the last install. {INSTALL_HINT}'
     return None
 

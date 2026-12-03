@@ -123,6 +123,12 @@ class StaleInstallTests(WebRunTestCase):
         self.assertEqual('cards/ or effects/ changed since the last install. Run: just web install',
                          self.check(f'{STATE.lockfile}  pnpm-lock.yaml\n'))
 
+    def test_without_local_packages_an_old_marker_with_the_current_lockfile_passes(self):
+        state = _web.InstallState(STATE.lockfile, STATE.local, ())
+        fake = FakeSubprocess(marker=f'{STATE.lockfile}  pnpm-lock.yaml\n')
+        with mock.patch.object(_web.subprocess, 'run', side_effect=fake):
+            self.assertIsNone(_web.installed_lockfile_error([], 'v', state))
+
     def test_three_directories_are_listed_with_commas(self):
         self.assertEqual('a/, b/ or c/', _web.describe_directories(('a/', 'b/', 'c/')))
         self.assertEqual('a/', _web.describe_directories(('a/',)))
