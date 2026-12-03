@@ -1,19 +1,39 @@
-//! No audit write runs in a spawned task or throws its result away.
+//! Every audit write's result reaches the request that made the change.
 //!
-//! A row written from a spawned task commits after the response, or never
-//! when its insert fails, while the change it describes stands and the
-//! client got a 2xx. The test reads every non-test source file of the engine
-//! and its crates and names each `audit::log` or `audit::log_in` call that
-//! sits inside the argument of a `spawn`, `spawn_blocking` or `spawn_local`
-//! call, or whose result is bound to `let _` or dropped with `.ok()`.
+//! A row written from a detached task, or whose error is dropped, can be lost
+//! while the change it describes stands and the client got a 2xx. The test
+//! reads every non-test source file of the engine and its crates and names
+//! each audit write whose `Result` does not reach a `?`, a `return`, or the
+//! tail of its block, and each one inside a `spawn`, `spawn_blocking` or
+//! `spawn_local` call whose handle is not awaited and propagated the same way.
+//! Audit writes are `audit::log`, `audit::log_in`, the writers' `.audit(`
+//! methods and `audit::Entry::log_in`. A function in [`ALLOWED`] is exempt, with its reason.
 
 use std::path::{Path, PathBuf};
 
 /// The audit writes, split so this file does not name them whole.
-const CALLS: [&str; 2] = [concat!("audit::", "log_in("), concat!("audit::", "log(")];
+const CALLS: [&str; 4] = [
+    concat!("audit::", "log_in("),
+    concat!("audit::", "log("),
+    concat!(".", "audit("),
+    concat!(".", "log_in("),
+];
 
 /// Callees whose argument runs detached from the request.
 const SPAWNS: [&str; 3] = ["spawn", "spawn_blocking", "spawn_local"];
+
+/// Methods that pass an error on unchanged in kind, so `?` after them still
+/// propagates it.
+const TRANSFORMS: [&str; 4] = ["map_err", "context", "with_context", "inspect_err"];
+
+/// Functions whose audit writes may end without reaching the request, as
+/// `(file, function, why)`.
+const ALLOWED: &[(&str, &str, &str)] = &[(
+    "src/serve/crawler_observer.rs",
+    "spawn_workers",
+    "the row is the crawler observation itself: no change and no request \
+     waits on it, and a failed insert is counted as a delivery failure",
+)];
 
 #[derive(Debug, PartialEq, Eq)]
 enum Finding {
@@ -24,10 +44,18 @@ enum Finding {
 impl Finding {
     fn describe(&self) -> &'static str {
         match self {
-            Finding::Spawned => "audit write inside a spawned task",
-            Finding::Discarded => "audit write result thrown away",
+            Finding::Spawned => "audit write inside a spawned task that is not awaited",
+            Finding::Discarded => "audit write whose error does not reach the request",
         }
     }
+}
+
+/// One finding: its 1-based line, kind and enclosing function.
+#[derive(Debug)]
+struct Found {
+    line: usize,
+    finding: Finding,
+    function: String,
 }
 
 /// One open `(`, `[` or `{`.
@@ -39,8 +67,13 @@ struct Frame {
     statement: usize,
     /// The frame belongs to an item marked `#[cfg(test)]`.
     test: bool,
-    /// The `(` of an audit call, with its line.
-    audit_line: Option<usize>,
+    /// The `(` of an audit call: its line, where its statement starts, and
+    /// its index.
+    audit: Option<(usize, usize, usize)>,
+    /// The body of this function.
+    function: Option<String>,
+    /// Lines of audit writes inside this `spawn(` call.
+    spawned: Vec<usize>,
 }
 
 fn is_ident(byte: u8) -> bool {
@@ -56,6 +89,19 @@ fn ident_before(src: &[u8], end: usize) -> String {
     let mut start = stop;
     while start > 0 && is_ident(src[start - 1]) {
         start -= 1;
+    }
+    String::from_utf8_lossy(&src[start..stop]).into_owned()
+}
+
+/// The identifier that starts at or after `at`, skipping whitespace.
+fn ident_after(src: &[u8], at: usize) -> String {
+    let mut start = at;
+    while start < src.len() && src[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    let mut stop = start;
+    while stop < src.len() && is_ident(src[stop]) {
+        stop += 1;
     }
     String::from_utf8_lossy(&src[start..stop]).into_owned()
 }
@@ -116,44 +162,151 @@ fn skip_char(source: &str, at: usize) -> Option<usize> {
     (src.get(at + 1 + width) == Some(&b'\'')).then_some(at + 2 + width)
 }
 
-/// Does the `(` at `open` start an audit write? The path must not be the
-/// tail of a longer name such as `myaudit::log(`.
+/// Does the `(` at `open` start an audit write? A path must not be the tail
+/// of a longer name such as `myaudit::log(`.
 fn is_audit_call(source: &str, open: usize) -> bool {
     let through = &source[..=open];
     CALLS.iter().any(|call| {
-        through
-            .strip_suffix(call)
-            .is_some_and(|before| !before.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+        through.strip_suffix(call).is_some_and(|before| {
+            call.starts_with('.') || !before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
     })
 }
 
-/// After the `)` at `close`, does the call end in `.ok()`, with or without
-/// `.await` first?
-fn dropped_with_ok(src: &[u8], close: usize) -> bool {
-    let rest: String = String::from_utf8_lossy(&src[close + 1..])
-        .chars()
-        .take(200)
-        .filter(|c| !c.is_whitespace())
-        .collect();
-    let rest = rest.strip_prefix(".await").unwrap_or(&rest);
-    rest.starts_with(".ok()")
+/// The index of the `)` that closes the `(` at `open`, or the end.
+fn matching_paren(src: &[u8], open: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < src.len() {
+        match src[i] {
+            b'"' => {
+                i = skip_string(src, i);
+                continue;
+            }
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    src.len()
 }
 
-/// Every audit write in `source` that is spawned or discarded, with its
-/// 1-based line. Items marked `#[cfg(test)]` are skipped.
-fn scan(source: &str) -> Vec<(usize, Finding)> {
+fn skip_whitespace(src: &[u8], mut at: usize) -> usize {
+    while at < src.len() && src[at].is_ascii_whitespace() {
+        at += 1;
+    }
+    at
+}
+
+/// After the `)` at `close`, does the value reach a `?` or the tail of its
+/// block, through `.await` and the methods in [`TRANSFORMS`]? `Some(true)`
+/// when it does, `Some(false)` when it ends its statement, `None` otherwise.
+fn propagated(src: &[u8], close: usize) -> Option<bool> {
+    let mut at = close + 1;
+    loop {
+        at = skip_whitespace(src, at);
+        match src.get(at) {
+            Some(b'?' | b'}') => return Some(true),
+            Some(b';') => return Some(false),
+            Some(b'.') => {
+                let name = ident_after(src, at + 1);
+                if name == "await" {
+                    at += 1 + "await".len();
+                    continue;
+                }
+                let open = skip_whitespace(src, at + 1 + name.len());
+                if TRANSFORMS.contains(&name.as_str()) && src.get(open) == Some(&b'(') {
+                    at = matching_paren(src, open) + 1;
+                    continue;
+                }
+                return None;
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// `text` without leading whitespace, comments and attributes.
+fn strip_trivia(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start();
+        if let Some(rest) = text.strip_prefix("//") {
+            text = rest.split_once('\n').map_or("", |(_, rest)| rest);
+        } else if let Some(rest) = text.strip_prefix("/*") {
+            text = rest.split_once("*/").map_or("", |(_, rest)| rest);
+        } else if text.starts_with("#[") {
+            let end = matching_bracket(text.as_bytes(), 1);
+            text = &text[(end + 1).min(text.len())..];
+        } else {
+            return text;
+        }
+    }
+}
+
+/// The index of the `]` that closes the `[` at `open`, or the end.
+fn matching_bracket(src: &[u8], open: usize) -> usize {
+    let mut depth = 0usize;
+    for (i, byte) in src.iter().enumerate().skip(open) {
+        match byte {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+    }
+    src.len()
+}
+
+/// Does the audit write whose `(` is at `open`, in a statement starting at
+/// `statement`, hand its result to the request?
+fn reaches_request(source: &str, open: usize, close: usize, statement: usize) -> bool {
+    match propagated(source.as_bytes(), close) {
+        Some(true) => true,
+        Some(false) => {
+            let head = strip_trivia(&source[statement.min(open)..open]);
+            head.strip_prefix("return")
+                .is_some_and(|rest| rest.starts_with(|c: char| !c.is_alphanumeric() && c != '_'))
+        }
+        None => false,
+    }
+}
+
+/// Every audit write in `source` whose result can be lost, with its line and
+/// enclosing function. Items marked `#[cfg(test)]` are skipped.
+fn scan(source: &str) -> Vec<Found> {
     let src = source.as_bytes();
-    let mut findings = Vec::new();
+    let mut found: Vec<Found> = Vec::new();
     let mut stack = vec![Frame {
         delim: 0,
         callee: String::new(),
         statement: 0,
         test: false,
-        audit_line: None,
+        audit: None,
+        function: None,
+        spawned: Vec::new(),
     }];
     let mut test_item_pending = false;
+    // A `fn` whose body is the next `{` at this depth.
+    let mut function_pending: Option<(String, usize)> = None;
     let mut line = 1;
     let mut i = 0;
+    let enclosing = |stack: &[Frame]| {
+        stack
+            .iter()
+            .rev()
+            .find_map(|frame| frame.function.clone())
+            .unwrap_or_default()
+    };
     while i < src.len() {
         let byte = src[i];
         let next = src.get(i + 1).copied();
@@ -202,26 +355,40 @@ fn scan(source: &str) -> Vec<(usize, Finding)> {
                 i += "#[cfg(test)]".len();
                 continue;
             }
+            b'f' if !after_ident
+                && source[i..].starts_with("fn")
+                && src.get(i + 2).is_some_and(u8::is_ascii_whitespace) =>
+            {
+                let name = ident_after(src, i + 2);
+                if !name.is_empty() {
+                    function_pending = Some((name, stack.len()));
+                }
+                i += 2;
+                continue;
+            }
             b'(' | b'[' | b'{' => {
                 let parent_test = stack.last().is_some_and(|frame| frame.test);
                 let test = parent_test || (byte == b'{' && test_item_pending);
+                let mut function = None;
                 if byte == b'{' {
                     test_item_pending = false;
-                }
-                let audit_line = (byte == b'(' && is_audit_call(source, i)).then_some(line);
-                if let Some(at) = audit_line
-                    && !test
-                {
-                    let current = stack.last().expect("root frame");
-                    let statement = source[current.statement..i].trim_start();
-                    if stack
-                        .iter()
-                        .any(|frame| frame.delim == b'(' && SPAWNS.contains(&frame.callee.as_str()))
+                    if function_pending
+                        .as_ref()
+                        .is_some_and(|(_, depth)| *depth == stack.len())
                     {
-                        findings.push((at, Finding::Spawned));
-                    } else if statement.starts_with("let _") {
-                        findings.push((at, Finding::Discarded));
+                        function = function_pending.take().map(|(name, _)| name);
                     }
+                }
+                let audit = (byte == b'(' && !test && is_audit_call(source, i)).then(|| {
+                    let current = stack.last().expect("root frame");
+                    (line, current.statement, i)
+                });
+                if let Some((at, _, _)) = audit
+                    && let Some(spawn) = stack.iter_mut().rev().find(|frame| {
+                        frame.delim == b'(' && SPAWNS.contains(&frame.callee.as_str())
+                    })
+                {
+                    spawn.spawned.push(at);
                 }
                 stack.push(Frame {
                     delim: byte,
@@ -232,30 +399,52 @@ fn scan(source: &str) -> Vec<(usize, Finding)> {
                     },
                     statement: i + 1,
                     test,
-                    audit_line,
+                    audit,
+                    function,
+                    spawned: Vec::new(),
                 });
             }
             b')' | b']' | b'}' => {
                 if stack.len() > 1 {
                     let frame = stack.pop().expect("open frame");
-                    if let Some(at) = frame.audit_line
-                        && !frame.test
-                        && dropped_with_ok(src, i)
-                        && !findings.contains(&(at, Finding::Spawned))
-                        && !findings.contains(&(at, Finding::Discarded))
+                    if let Some((at, statement, open)) = frame.audit
+                        && !reaches_request(source, open, i, statement)
                     {
-                        findings.push((at, Finding::Discarded));
+                        found.push(Found {
+                            line: at,
+                            finding: Finding::Discarded,
+                            function: enclosing(&stack),
+                        });
+                    }
+                    if !frame.spawned.is_empty() && propagated(src, i) != Some(true) {
+                        for at in frame.spawned {
+                            found.retain(|f| f.line != at);
+                            found.push(Found {
+                                line: at,
+                                finding: Finding::Spawned,
+                                function: enclosing(&stack),
+                            });
+                        }
                     }
                 }
-                if byte == b'}'
-                    && let Some(parent) = stack.last_mut()
-                {
-                    parent.statement = i + 1;
+                if byte == b'}' {
+                    test_item_pending = false;
+                    if let Some(parent) = stack.last_mut() {
+                        parent.statement = i + 1;
+                    }
                 }
             }
-            b';' => {
+            b';' | b',' => {
                 test_item_pending = false;
-                if let Some(frame) = stack.last_mut() {
+                if function_pending
+                    .as_ref()
+                    .is_some_and(|(_, depth)| *depth == stack.len())
+                {
+                    function_pending = None;
+                }
+                if byte == b';'
+                    && let Some(frame) = stack.last_mut()
+                {
                     frame.statement = i + 1;
                 }
             }
@@ -263,7 +452,8 @@ fn scan(source: &str) -> Vec<(usize, Finding)> {
         }
         i += 1;
     }
-    findings
+    found.sort_by_key(|f| f.line);
+    found
 }
 
 /// A file or directory that holds only test code, by its name.
@@ -296,7 +486,7 @@ fn sources(root: &Path, files: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn no_audit_write_is_spawned_or_discarded() {
+fn no_audit_write_can_be_lost() {
     let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut roots = vec![engine.join("src")];
     for entry in std::fs::read_dir(engine.join("crates")).expect("crates directory") {
@@ -309,31 +499,61 @@ fn no_audit_write_is_spawned_or_discarded() {
     for root in &roots {
         sources(root, &mut files);
     }
-    let mut found = Vec::new();
+    let mut used = vec![false; ALLOWED.len()];
+    let mut lost = Vec::new();
     for file in files {
         let source = std::fs::read_to_string(&file).expect("source file");
-        for (line, finding) in scan(&source) {
-            let shown = file.strip_prefix(engine).unwrap_or(&file);
-            found.push(format!(
-                "{}:{line}: {}",
-                shown.display().to_string().replace('\\', "/"),
-                finding.describe()
+        let shown = file
+            .strip_prefix(engine)
+            .unwrap_or(&file)
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        for found in scan(&source) {
+            if let Some(entry) = ALLOWED
+                .iter()
+                .position(|(path, function, _)| *path == shown && *function == found.function)
+            {
+                used[entry] = true;
+                continue;
+            }
+            lost.push(format!(
+                "{shown}:{}: {}",
+                found.line,
+                found.finding.describe()
             ));
         }
     }
-    found.sort();
+    lost.sort();
     assert!(
-        found.is_empty(),
+        lost.is_empty(),
         "{} audit writes can be lost while their change stands:\n{}",
-        found.len(),
-        found.join("\n")
+        lost.len(),
+        lost.join("\n")
+    );
+    let stale: Vec<_> = ALLOWED
+        .iter()
+        .zip(used)
+        .filter(|(_, used)| !used)
+        .map(|((path, function, _), _)| format!("{path} {function}"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "allowed functions with no audit write: {stale:?}"
     );
 }
 
+/// The scan's findings in `source`, as `(line, finding)`.
+fn findings(source: &str) -> Vec<(usize, Finding)> {
+    scan(source)
+        .into_iter()
+        .map(|found| (found.line, found.finding))
+        .collect()
+}
+
 #[test]
-fn the_scan_names_spawned_and_discarded_audit_writes() {
+fn the_scan_names_audit_writes_whose_error_is_lost() {
     let call = CALLS[1];
-    let call_in = CALLS[0];
     let source = format!(
         "fn handler() {{
     tokio::spawn(async move {{
@@ -343,12 +563,69 @@ fn the_scan_names_spawned_and_discarded_audit_writes() {
     let _ignored = {call}&pool).await;
     sakka_db::{call}&pool).await.ok();
     tokio::task::spawn_blocking(move || {call}&pool));
+    if let Err(error) = sakka_db::{call}&pool).await {{
+        tracing::warn!(%error, \"lost\");
+    }}
+    match {call}&pool).await {{
+        Ok(()) => {{}}
+        Err(_) => {{}}
+    }}
+    {call}&pool).await.unwrap_or_default();
+    drop({call}&pool).await);
+    {call}&pool).await.map_err(|e| e).ok();
+    // A comment before the binding.
+    let _ = {call}&pool).await;
+    #[allow(unused)]
+    let _ = {call}&pool).await;
+    writer.audit(\"x\", None).await.ok();
+}}
+"
+    );
+    assert_eq!(
+        findings(&source),
+        [
+            (3, Finding::Spawned),
+            (5, Finding::Discarded),
+            (6, Finding::Discarded),
+            (7, Finding::Discarded),
+            (8, Finding::Spawned),
+            (9, Finding::Discarded),
+            (12, Finding::Discarded),
+            (16, Finding::Discarded),
+            (17, Finding::Discarded),
+            (18, Finding::Discarded),
+            (20, Finding::Discarded),
+            (22, Finding::Discarded),
+            (23, Finding::Discarded),
+        ]
+    );
+}
+
+#[test]
+fn the_scan_passes_audit_writes_whose_error_reaches_the_request() {
+    let call = CALLS[1];
+    let call_in = CALLS[0];
+    let source = format!(
+        "fn handler() -> Result<()> {{
     sakka_db::{call}&pool).await?;
     sakka_db::{call_in}&mut tx, None).await?;
-    if let Err(error) = {call}&pool).await {{ warn(error); }}
+    {call}&pool).await.map_err(ApiError::from)?;
+    {call_in}&mut tx).await.inspect_err(|_| failed = true)?;
+    writer
+        .audit(\"x\", None)
+        .await?;
+    tokio::spawn(async move {{ {call}&pool).await }}).await??;
+    tokio::spawn(async move {{ {call}&pool).await }})
+        .await
+        .map_err(|e| e)??;
     let text = \"tokio::spawn({call}x))\";
     // let _ = {call}&pool).await;
     myaudit::log(&pool).await;
+    if done {{
+        // The answer.
+        return {call}&pool).await;
+    }}
+    {call}&pool).await
 }}
 #[cfg(test)]
 mod tests {{
@@ -356,16 +633,45 @@ mod tests {{
 }}
 "
     );
-    assert_eq!(
-        scan(&source),
-        [
-            (3, Finding::Spawned),
-            (5, Finding::Discarded),
-            (6, Finding::Discarded),
-            (7, Finding::Discarded),
-            (8, Finding::Spawned),
-        ]
+    assert_eq!(findings(&source), []);
+}
+
+#[test]
+fn a_test_only_field_does_not_hide_the_next_item() {
+    let call = CALLS[1];
+    let source = format!(
+        "struct S {{
+    #[cfg(test)]
+    x: u8,
+    y: u8,
+}}
+fn h() {{ let _ = {call}&p).await; }}
+enum E {{ #[cfg(test)] A, B }}
+fn g() {{ let _ = {call}&p).await; }}
+"
     );
+    assert_eq!(
+        findings(&source),
+        [(6, Finding::Discarded), (8, Finding::Discarded)]
+    );
+}
+
+#[test]
+fn findings_name_their_function() {
+    let call = CALLS[1];
+    let source = format!(
+        "impl W {{
+    pub async fn spawn_workers(&self) {{
+        tokio::spawn(async move {{
+            if let Err(e) = {call}&p).await {{ warn(e); }}
+        }});
+    }}
+}}
+"
+    );
+    let found = scan(&source);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].function, "spawn_workers");
 }
 
 #[test]

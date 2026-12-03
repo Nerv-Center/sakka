@@ -222,34 +222,6 @@ pub(crate) async fn refresh_config(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Write up to ten queued observations as audit rows. The row is the
-/// observation itself: no request waits on it and no other change depends on
-/// it, so a failed insert is counted as a delivery failure.
-async fn deliver_observations(state: &AppState) {
-    // The producer caps new events per minute and the queue capacity.
-    // One writer performs bounded work; no task is spawned per request.
-    for event in state.collection_observer.drain(10) {
-        let Ok(detail) = serde_json::to_string(&event) else {
-            state.collection_observer.record_delivery_failure();
-            continue;
-        };
-        if let Err(error) = sakka_db::audit::log(
-            &state.pool,
-            event.account_id,
-            AUDIT_ACTION,
-            Some("crawler"),
-            None,
-            Some(&detail),
-            Some(&event.ip.to_string()),
-        )
-        .await
-        {
-            state.collection_observer.record_delivery_failure();
-            tracing::warn!(%error, "could not persist crawler observation");
-        }
-    }
-}
-
 pub(crate) fn spawn_workers(state: &Arc<AppState>) {
     let weak = Arc::downgrade(state);
     tokio::spawn(async move {
@@ -267,7 +239,28 @@ pub(crate) fn spawn_workers(state: &Arc<AppState>) {
                 }
                 last_config = Instant::now();
             }
-            deliver_observations(&state).await;
+            // The producer caps new events per minute and the queue capacity.
+            // One writer performs bounded work; no task is spawned per request.
+            for event in state.collection_observer.drain(10) {
+                let Ok(detail) = serde_json::to_string(&event) else {
+                    state.collection_observer.record_delivery_failure();
+                    continue;
+                };
+                if let Err(error) = sakka_db::audit::log(
+                    &state.pool,
+                    event.account_id,
+                    AUDIT_ACTION,
+                    Some("crawler"),
+                    None,
+                    Some(&detail),
+                    Some(&event.ip.to_string()),
+                )
+                .await
+                {
+                    state.collection_observer.record_delivery_failure();
+                    tracing::warn!(%error, "could not persist crawler observation");
+                }
+            }
         }
     });
     let weak = Arc::downgrade(state);
