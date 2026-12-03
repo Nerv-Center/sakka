@@ -49,17 +49,21 @@ pub(crate) fn sees_site_totals(user: &AuthUser) -> bool {
     user.id == 0 || user.role == sakka_db::users::Role::Admin.as_str()
 }
 
-pub(crate) fn format_size(bytes: u64) -> String {
+fn size_unit(bytes: u64) -> Option<(u64, &'static str)> {
     if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-
-    let (unit_bytes, unit) = if bytes < 1024 * 1024 {
-        (1024_u64, "KB")
+        None
+    } else if bytes < 1024 * 1024 {
+        Some((1024, "KB"))
     } else if bytes < 1024 * 1024 * 1024 {
-        (1024_u64 * 1024, "MB")
+        Some((1024 * 1024, "MB"))
     } else {
-        (1024_u64 * 1024 * 1024, "GB")
+        Some((1024 * 1024 * 1024, "GB"))
+    }
+}
+
+pub(crate) fn format_size(bytes: u64) -> String {
+    let Some((unit_bytes, unit)) = size_unit(bytes) else {
+        return format!("{bytes} B");
     };
     let value = bytes as f64 / unit_bytes as f64;
     let rounded = (value * 10.0).round() / 10.0;
@@ -67,16 +71,8 @@ pub(crate) fn format_size(bytes: u64) -> String {
 }
 
 pub(crate) fn format_size_down(bytes: u64) -> String {
-    if bytes < 1024 {
+    let Some((unit_bytes, unit)) = size_unit(bytes) else {
         return format!("{bytes} B");
-    }
-
-    let (unit_bytes, unit) = if bytes < 1024 * 1024 {
-        (1024_u64, "KB")
-    } else if bytes < 1024 * 1024 * 1024 {
-        (1024_u64 * 1024, "MB")
-    } else {
-        (1024_u64 * 1024 * 1024, "GB")
     };
     let tenths = u128::from(bytes) * 10 / u128::from(unit_bytes);
     format!("{}.{} {unit}", tenths / 10, tenths % 10)
