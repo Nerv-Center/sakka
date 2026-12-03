@@ -5,8 +5,9 @@ runs under podman in the WSL distribution named in sakka-local-ci.json; on
 Linux under local podman; in CI, whose steps already run inside the node
 image, the command runs directly in web/.
 
-Every container drops all capabilities, cannot gain privileges, has a
-read-only root and sees the checkout read-only at its own Linux path. A kind
+Every container drops all capabilities (a kind that writes the checkout keeps
+CAP_FOWNER), cannot gain privileges, has a read-only root and sees the
+checkout read-only at its own Linux path. A kind
 writes only the checkout paths it names, gets network only when it names it,
 and receives only the caller variables it names. node_modules lives in a
 volume per checkout; kinds other than install and deps refuse to start when
@@ -199,7 +200,12 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     args = ['run', '--rm', '--name', name, '--pull=missing' if kind.name == 'install' else '--pull=never']
     if not kind.network:
         args.append('--network=none')
-    args += ['--http-proxy=false', '--cap-drop=all', '--security-opt=no-new-privileges',
+    args += ['--http-proxy=false', '--cap-drop=all']
+    if kind.writable:
+        # On a WSL drvfs checkout every file belongs to uid 1000, and copying a
+        # file (fs.copyFileSync) sets the copy's mode, which needs CAP_FOWNER.
+        args.append('--cap-add=FOWNER')
+    args += ['--security-opt=no-new-privileges',
              '--read-only', '--tmpfs', '/tmp:rw,exec,size=4g',
              '-v', f'{root}:{root}:ro']
     if not kind.scratch:

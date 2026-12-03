@@ -81,6 +81,17 @@ class PodmanArgsTests(unittest.TestCase):
                 self.assertIn(f'{CHECKOUT}:{CHECKOUT}:ro', mounts(args))
                 self.assertNotIn('--privileged', args)
 
+    def test_kinds_that_write_the_checkout_may_change_file_owners_modes_and_nothing_else(self):
+        for kind in KINDS.values():
+            with self.subTest(kind=kind.name):
+                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {})
+                added = [a for a in args if a.startswith('--cap-add')]
+                self.assertEqual(['--cap-add=FOWNER'] if kind.writable else [], added)
+                if added:
+                    self.assertEqual('--cap-add=FOWNER', args[args.index('--cap-drop=all') + 1])
+        for name in ('install', 'audit'):
+            self.assertNotIn('--cap-add=FOWNER', podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {}))
+
     def test_every_kind_mounts_exactly_the_expected_paths(self):
         self.assertEqual(set(EXPECTED_MOUNTS), set(KINDS))
         for name, expected in EXPECTED_MOUNTS.items():
