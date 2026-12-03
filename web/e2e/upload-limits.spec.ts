@@ -129,6 +129,8 @@ test.describe.serial('Upload limits', () => {
       await expect(failed).toContainText(FILE)
       const message = failed.locator('.visual-upload-message')
       await expect(message).toHaveText(new RegExp(`^Upload failed: Could not upload ${FILE.replace(/\./g, '\\.')}: your upload limit is reached, `))
+      // The server's sentence ends the message with a single full stop.
+      await expect(message).toHaveText(/[^.]\.$/)
       await expect(body.locator('figure.visual-media img')).toHaveCount(0)
 
       await page.reload()
