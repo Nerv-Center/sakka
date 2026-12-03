@@ -32,7 +32,7 @@ onBeforeUnmount(() => { if (toastTimer) clearTimeout(toastTimer) })
 </script>
 
 <template>
-  <div class="attachments-tab">
+  <div class="attachments-tab bg-admin-bg">
     <MediaBrowser
       :media-items="mediaItems"
       :loading="loading"

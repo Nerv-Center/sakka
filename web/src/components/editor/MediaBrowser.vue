@@ -4,6 +4,9 @@ import { useI18n } from 'vue-i18n'
 import type { MediaEntry } from '@/api/types'
 import { uploadMedia } from '@/api/media'
 import { isImageFile } from '@/utils/mediaTypes'
+import { toErrorMessage } from '@/utils/error'
+import UploadUsageLine from '@/components/media/UploadUsageLine.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 
 const props = defineProps<{
   /** All available media items */
@@ -40,6 +43,9 @@ const search = ref('')
 const selectedUrls = ref<string[]>([])
 const mediaTab = ref<'space' | 'all'>(props.space ? 'space' : 'all')
 const carouselFit = ref('cover')
+const usageLine = ref<InstanceType<typeof UploadUsageLine>>()
+const usageShown = ref(false)
+const uploadError = ref('')
 
 // Sections collapsed state
 const inPostCollapsed = ref(false)
@@ -110,13 +116,19 @@ function handleFind(file: MediaEntry) {
 async function handleUpload(event: Event) {
   const input = event.target as HTMLInputElement
   if (!input.files?.length) return
+  uploadError.value = ''
   try {
     const entries = await uploadMedia(input.files)
     if (entries.length > 0 && !props.multiSelect) {
       emit('select', entries[0]!.url)
     }
+  } catch (e: unknown) {
+    uploadError.value = toErrorMessage(e, t('editor.mediaBrowser.uploadFailed'))
+  } finally {
+    // Files stored before a refused one in the same selection are in the list too.
     emit('media-changed')
-  } catch { /* ignore */ }
+    void usageLine.value?.reload()
+  }
   input.value = ''
 }
 
@@ -134,6 +146,12 @@ function isSelected(url: string) {
       <span v-if="multiSelect && selectedUrls.length > 0" class="text-admin-accent font-medium">
         {{ t('editor.mediaBrowser.selected', { n: selectedUrls.length }) }}
       </span>
+    </div>
+
+    <!-- Upload usage and the last upload's refusal -->
+    <div v-show="usageShown || uploadError" class="upload-usage-row px-3 py-2.5 border-b border-admin-border shrink-0">
+      <UploadUsageLine ref="usageLine" flush @shown="usageShown = $event" />
+      <ErrorBanner v-if="uploadError" class="upload-banner" :class="{ 'upload-banner--below': usageShown }" :message="uploadError" @dismiss="uploadError = ''" />
     </div>
 
     <!-- Space / All tabs -->
@@ -279,3 +297,8 @@ function isSelected(url: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.upload-banner { margin: 0; }
+.upload-banner--below { margin-top: 10px; }
+</style>

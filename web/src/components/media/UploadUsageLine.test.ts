@@ -107,4 +107,23 @@ describe('UploadUsageLine', () => {
     await flushPromises()
     expect(w.text()).toBe('Your uploads: 1.2 GB of 2.0 GB')
   })
+
+  it('reports whether it shows a line', async () => {
+    const w = await render(usage({ used_bytes: 1.2 * GB, allowance_bytes: 2 * GB }))
+    expect(w.emitted('shown')).toEqual([[true]])
+    vi.mocked(getUploadUsage).mockResolvedValue(usage({ used_bytes: 1.2 * GB }))
+    await (w.vm as unknown as { reload: () => Promise<void> }).reload()
+    await flushPromises()
+    expect(w.emitted('shown')).toEqual([[true], [false]])
+  })
+
+  it('keeps the media page spacing unless told to drop it', async () => {
+    const page = await render(usage({ used_bytes: GB, allowance_bytes: 2 * GB }))
+    expect(page.classes()).toContain('mb-3.5')
+    vi.mocked(getUploadUsage).mockResolvedValue(usage({ used_bytes: GB, allowance_bytes: 2 * GB }))
+    const row = mount(UploadUsageLine, { props: { flush: true } })
+    await flushPromises()
+    expect(row.classes()).not.toContain('mb-3.5')
+    expect(row.classes()).toContain('max-w-[360px]')
+  })
 })

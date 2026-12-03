@@ -479,7 +479,8 @@
       "noMedia": "No media uploaded yet.",
       "upload": "Upload",
       "fit": "Fit",
-      "insertImages": "Insert {n} image | Insert {n} images"
+      "insertImages": "Insert {n} image | Insert {n} images",
+      "uploadFailed": "Could not upload the file."
     },
     "publishingBlock": {
       "byline": "Byline",

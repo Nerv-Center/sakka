@@ -5,15 +5,21 @@
  * against the site cap. Renders nothing when neither limit applies or the
  * first load fails. The page calls `reload()` after each upload; a failed
  * reload keeps the last figure, and a reload that finishes after a newer
- * one is ignored.
+ * one is ignored. `shown` reports when the line appears or goes.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getUploadUsage } from '@/api/media'
 import type { UploadUsage } from '@/api/types'
 import { formatSize, formatSizeDown } from '@/components/media/media-file'
 import UploadUsageMeter from '@/components/media/UploadUsageMeter.vue'
 import { usageFigure } from '@/components/media/upload-usage'
+
+const props = defineProps<{
+  /** Drops the bottom margin the media page uses, for a row that sets its own spacing. */
+  flush?: boolean
+}>()
+const emit = defineEmits<{ shown: [shown: boolean] }>()
 
 const { t } = useI18n()
 
@@ -34,6 +40,7 @@ onMounted(reload)
 defineExpose({ reload })
 
 const line = computed(() => (usage.value ? usageFigure(usage.value) : null))
+watch(() => line.value !== null, shown => emit('shown', shown))
 
 const text = computed(() =>
   line.value
@@ -43,7 +50,7 @@ const text = computed(() =>
 </script>
 
 <template>
-  <div v-if="line" class="mb-3.5 max-w-[360px]">
+  <div v-if="line" class="max-w-[360px]" :class="{ 'mb-3.5': !props.flush }">
     <div class="text-[13px] text-admin-fg mb-1">{{ text }}</div>
     <UploadUsageMeter :used="line.used" :limit="line.limit" :label="text" class="h-1.5" />
   </div>
