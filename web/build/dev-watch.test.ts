@@ -29,8 +29,8 @@ describe('devWatch', () => {
     expect(devWatch(webDir, {})).toBeUndefined()
   })
 
-  it('polls every 300 ms in the dev container', () => {
-    expect(devWatch(webDir, { SAKKA_VITE_POLL: '1' })).toMatchObject({ usePolling: true, interval: 300 })
+  it('polls every second in the dev container', () => {
+    expect(devWatch(webDir, { SAKKA_VITE_POLL: '1' })).toMatchObject({ usePolling: true, interval: 1000 })
   })
 
   it('ignores no file the dev server serves from src, nor its directories', () => {

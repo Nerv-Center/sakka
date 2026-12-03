@@ -4,7 +4,7 @@ import type { WatchOptions } from 'vite'
 /** Directories of web/ that the dev server never serves. */
 const UNSERVED_DIRECTORIES = ['dist', 'e2e', 'scripts', 'test', 'vendor', 'test-results', 'playwright-report']
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/
-const POLL_INTERVAL_MS = 300
+const POLL_INTERVAL_MS = 1000
 
 /** True for the unserved directories of `webDir`, everything in them, and the tests under src/. */
 function unserved(webDir: string, file: string): boolean {
