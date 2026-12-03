@@ -2,7 +2,7 @@
 //! One task owns one shared source buffer; no unbounded conversion queue is created.
 
 use axum::body::Bytes;
-use sakka_media::{MediaBackend, UploadNewError, convert};
+use sakka_media::{MediaBackend, UploadNewError};
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
 
@@ -15,7 +15,7 @@ mod tests;
 
 #[derive(Default)]
 pub(super) struct Options {
-    pub webp: Option<convert::ConvertConfig>,
+    pub webp: Option<baitai_media::ConvertConfig>,
     pub thumbnail: bool,
     pub probe: bool,
 }
@@ -38,11 +38,11 @@ pub(super) async fn schedule(
             let webp = options
                 .webp
                 .as_ref()
-                .and_then(|config| convert::generate_image_variants(&source, config).webp);
+                .and_then(|config| baitai_media::generate_image_variants(&source, config).webp);
             let thumbnail = options
                 .thumbnail
                 .then(|| {
-                    convert::video::extract_thumbnail(&source, 1.0)
+                    baitai_media::video::extract_thumbnail(&source, 1.0)
                         .ok()
                         .flatten()
                 })
@@ -50,7 +50,7 @@ pub(super) async fn schedule(
             let probe_json = options
                 .probe
                 .then(|| {
-                    convert::video::probe(&source, &source_name)
+                    baitai_media::video::probe(&source, &source_name)
                         .and_then(|probe| serde_json::to_string(&probe).ok())
                 })
                 .flatten();
@@ -98,9 +98,13 @@ async fn write_outputs(
     thumbnail: Option<Vec<u8>>,
 ) -> anyhow::Result<()> {
     let variants = [
-        (convert::image_variant_paths(name).webp, webp, "image/webp"),
         (
-            convert::video::thumbnail_path(name),
+            sakka_media::variants::image_variant_paths(name).webp,
+            webp,
+            "image/webp",
+        ),
+        (
+            sakka_media::variants::thumbnail_path(name),
             thumbnail,
             "image/jpeg",
         ),

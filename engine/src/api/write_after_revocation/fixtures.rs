@@ -1,19 +1,23 @@
 //! Route fixtures: which account sends which concrete request, built from the
-//! seeded world, and the tests that run the harness on them.
+//! seeded world. The fixtures and their tests live in one file per topic;
+//! `all` and `no_write_all` list every one of them for the route walk.
 
-use super::harness;
-use super::world::{Actor, CATEGORY, PRIVATE_POST, PRIVATE_SPACE, World};
+use super::world::{Actor, World};
+use axum::Router;
 use axum::http::Method;
-use serde_json::json;
+use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
 
-pub(super) type Setup = for<'a> fn(&'a World) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+pub(super) type Setup = for<'a> fn(&'a World) -> SetupFuture<'a>;
+pub(super) type SetupFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+/// Wraps the world's router before setup, for example to add a request
+/// extension that replaces a network client.
+pub(super) type RouterLayer = fn(Router) -> Router;
 
 pub(super) enum RequestBody {
     Empty,
     Json(serde_json::Value),
-    #[expect(dead_code, reason = "no fixture sends a raw body yet")]
     Raw {
         content_type: &'static str,
         bytes: Vec<u8>,
@@ -31,63 +35,204 @@ pub(super) struct Fixture {
     pub(super) route: &'static str,
     pub(super) actor: Actor,
     pub(super) setup: Option<Setup>,
+    /// Run on every run's world after it is restored, for anything that
+    /// names the project directory's path, which differs in every run's
+    /// world.
+    pub(super) each_run: Option<Setup>,
+    /// Build every run's world from scratch instead of restoring a captured
+    /// one, for a setup that keeps state only in `AppState` memory, which a
+    /// restore does not bring back.
+    pub(super) fresh_worlds: bool,
     pub(super) request: fn(&World) -> FixtureRequest,
+    pub(super) router: Option<RouterLayer>,
+    /// The space whose permission a space-permission removal takes away,
+    /// for a route whose path names no `{space}`.
+    pub(super) space: Option<&'static str>,
 }
 
-pub(super) fn firewall_allowlist_add() -> Fixture {
-    Fixture {
-        method: Method::POST,
-        route: "/admin/firewall/allowlist",
-        actor: Actor::Admin,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: "/admin/firewall/allowlist".into(),
-            body: RequestBody::Json(json!({"ip": "203.0.113.201", "note": "synthetic rule"})),
+impl Fixture {
+    /// Send the setup and every run through `layer(router)`.
+    pub(super) fn with_router(self, layer: RouterLayer) -> Self {
+        Self {
+            router: Some(layer),
+            ..self
+        }
+    }
+
+    /// Run `setup` on every run's world, after the restore.
+    pub(super) fn each_run(self, setup: Setup) -> Self {
+        Self {
+            each_run: Some(setup),
+            ..self
+        }
+        .checked()
+    }
+
+    /// Build every run's world from scratch, setup included.
+    pub(super) fn fresh_worlds(self) -> Self {
+        Self {
+            fresh_worlds: true,
+            ..self
+        }
+        .checked()
+    }
+
+    /// A fresh world runs `setup` on every run and never `each_run`, so a
+    /// fixture may not ask for both.
+    fn checked(self) -> Self {
+        assert!(
+            !(self.fresh_worlds && self.each_run.is_some()),
+            "{} {}: each_run and fresh_worlds cannot both be set; a fresh world runs \
+             `setup` on every run and never `each_run`",
+            self.method,
+            self.route
+        );
+        self
+    }
+
+    /// Name the space the request acts in when its path names none.
+    pub(super) fn in_space(self, space: &'static str) -> Self {
+        Self {
+            space: Some(space),
+            ..self
+        }
+    }
+}
+
+/// A request without a body.
+pub(super) fn empty(uri: impl Into<String>) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Empty,
+    }
+}
+
+/// A request with a raw body of `content_type`.
+pub(super) fn raw(
+    uri: impl Into<String>,
+    content_type: &'static str,
+    bytes: Vec<u8>,
+) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Raw {
+            content_type,
+            bytes,
         },
     }
 }
 
-pub(super) fn user_delete() -> Fixture {
-    Fixture {
-        method: Method::DELETE,
-        route: "/admin/users/{id}",
-        actor: Actor::Admin,
-        setup: None,
-        request: |world| FixtureRequest {
-            uri: format!("/admin/users/{}", world.account(Actor::Target).id),
-            body: RequestBody::Empty,
-        },
+/// A request with a JSON body.
+pub(super) fn body(uri: impl Into<String>, value: Value) -> FixtureRequest {
+    FixtureRequest {
+        uri: uri.into(),
+        body: RequestBody::Json(value),
     }
 }
 
-pub(super) fn investigation_create() -> Fixture {
+pub(super) fn fixture(
+    method: Method,
+    route: &'static str,
+    actor: Actor,
+    setup: Option<Setup>,
+    request: fn(&World) -> FixtureRequest,
+) -> Fixture {
     Fixture {
-        method: Method::POST,
-        route: "/admin/investigations",
-        actor: Actor::Admin,
-        setup: None,
-        request: |_| FixtureRequest {
-            uri: "/admin/investigations".into(),
-            body: RequestBody::Json(json!({
-                "url": format!("/blogs/{PRIVATE_SPACE}/{CATEGORY}/{PRIVATE_POST}/"),
-                "reason": "Synthetic report: review the exact reported item",
-                "expires_at": sakka_content::dates::now_seconds() + 3000,
-            })),
-        },
+        method,
+        route,
+        actor,
+        setup,
+        each_run: None,
+        fresh_worlds: false,
+        request,
+        router: None,
+        space: None,
     }
 }
 
-#[tokio::test]
-async fn firewall_allowlist_add_refuses_after_revocation() {
-    harness::check(&firewall_allowlist_add()).await;
+/// Every fixture attacked by `harness::check`.
+pub(super) fn all() -> Vec<Fixture> {
+    let mut fixtures = super::fixtures_access::all();
+    fixtures.extend(super::fixtures_operations::all());
+    fixtures.extend(super::fixtures_pages::all());
+    fixtures.extend(super::fixtures_post_trash::all());
+    fixtures.extend(super::fixtures_previews::all());
+    fixtures.extend(super::fixtures_protected_a::all());
+    fixtures.extend(super::fixtures_self_service::all());
+    fixtures.extend(super::fixtures_site::all());
+    fixtures.extend(super::fixtures_site_layout::all());
+    fixtures.extend(super::fixtures_space_pages::all());
+    fixtures.extend(super::fixtures_theme_details::all());
+    fixtures
 }
 
-#[tokio::test]
-async fn user_delete_refuses_after_revocation() {
-    harness::check(&user_delete()).await;
+/// Every fixture whose test proves, with `harness::check_no_write`, that its
+/// route makes no lasting write.
+pub(super) fn no_write_all() -> Vec<Fixture> {
+    let mut fixtures = super::fixtures_access::no_write_all();
+    fixtures.extend(super::fixtures_operations::no_write_all());
+    fixtures.extend(super::fixtures_pages::no_write_all());
+    fixtures.extend(super::fixtures_post_trash::no_write_all());
+    fixtures.extend(super::fixtures_previews::no_write_all());
+    fixtures.extend(super::fixtures_protected_a::no_write_all());
+    fixtures.extend(super::fixtures_self_service::no_write_all());
+    fixtures.extend(super::fixtures_site::no_write_all());
+    fixtures.extend(super::fixtures_site_layout::no_write_all());
+    fixtures.extend(super::fixtures_space_pages::no_write_all());
+    fixtures.extend(super::fixtures_theme_details::no_write_all());
+    fixtures
 }
 
-#[tokio::test]
-async fn investigation_create_refuses_after_revocation() {
-    harness::check(&investigation_create()).await;
+/// One `harness::check` test per `test => fixture` line; attributes before a
+/// line (such as `#[ignore]`) apply to its test.
+macro_rules! refuses {
+    ($($(#[$meta:meta])* $test:ident => $fixture:ident,)*) => {
+        $(
+            $(#[$meta])*
+            #[tokio::test]
+            async fn $test() {
+                $crate::api::write_after_revocation::harness::check(&$fixture()).await;
+            }
+        )*
+    };
+}
+
+/// One `harness::check_no_write` test per `test => fixture` line.
+macro_rules! writes_nothing {
+    ($($test:ident => $fixture:ident,)*) => {
+        $(
+            #[tokio::test]
+            async fn $test() {
+                $crate::api::write_after_revocation::harness::check_no_write(&$fixture()).await;
+            }
+        )*
+    };
+}
+
+pub(super) use {refuses, writes_nothing};
+
+fn no_request(_: &World) -> FixtureRequest {
+    empty("/")
+}
+
+fn no_setup(_: &World) -> SetupFuture<'_> {
+    Box::pin(async {})
+}
+
+/// A fresh world runs `setup` on every run and never `each_run`, so a
+/// fixture cannot ask for both, in either order.
+#[test]
+#[should_panic(expected = "each_run and fresh_worlds")]
+fn each_run_after_fresh_worlds_is_refused() {
+    let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
+        .fresh_worlds()
+        .each_run(no_setup);
+}
+
+#[test]
+#[should_panic(expected = "each_run and fresh_worlds")]
+fn fresh_worlds_after_each_run_is_refused() {
+    let _ = fixture(Method::GET, "/", Actor::Admin, None, no_request)
+        .each_run(no_setup)
+        .fresh_worlds();
 }

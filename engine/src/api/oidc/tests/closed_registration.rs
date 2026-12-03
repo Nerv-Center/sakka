@@ -162,12 +162,14 @@ async fn closed_registration_preserves_linked_oidc_sign_in() {
         location.starts_with("/_kanri/login?oidc_code="),
         "{location}"
     );
+    // The callback hands out an exchange code; the exchange admits the
+    // session, so none exists until the browser redeems the code.
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(&state.pool)
         .await
         .unwrap();
-    assert_eq!(sessions, 1);
+    assert_eq!(sessions, 0);
     provider.abort();
 }
 

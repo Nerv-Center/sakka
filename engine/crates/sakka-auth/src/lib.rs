@@ -22,6 +22,15 @@ pub struct AuthUser {
     pub role: String,
 }
 
+impl AuthUser {
+    /// The account behind this identity, or `None` for the instance API
+    /// token, which carries id 0 and has no `users` row. Audit rows name
+    /// their actor with this, since `audit_log.user_id` references `users`.
+    pub fn account_id(&self) -> Option<i64> {
+        (self.id != 0).then_some(self.id)
+    }
+}
+
 /// Successful authentication response (session token + user info).
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct AuthResponse {

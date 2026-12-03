@@ -116,7 +116,12 @@ async fn reference_followup_rechecks_revoked_credentials() {
         StatusCode::NO_CONTENT
     );
     resume.send(()).unwrap();
-    assert_eq!(moving.await.unwrap().unwrap().status(), StatusCode::OK);
+    // The move committed before the logout; the reference rewrite after it
+    // is refused, and the refusal is the response.
+    assert_eq!(
+        moving.await.unwrap().unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
     assert_eq!(
         std::fs::read_to_string(tmp.path().join("content/news/general/reference.typ")).unwrap(),
         "#media(\"banner.png\")"

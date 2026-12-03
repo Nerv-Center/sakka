@@ -1,5 +1,7 @@
 //! Media management handlers, with scoped listing and upload topics.
 
+#[cfg(test)]
+mod account_delete_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod held_read_tests;
 mod listing;
@@ -8,6 +10,7 @@ mod operations;
 #[cfg(test)]
 mod revocation_tests;
 mod upload;
+mod upload_usage;
 mod usage_scan;
 pub mod validation;
 
@@ -44,7 +47,7 @@ pub async fn list_backends(
 }
 
 /// Load media conversion settings from DB, falling back to defaults.
-async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertConfig {
+async fn load_convert_config(pool: &sakka_db::Pool) -> baitai_media::ConvertConfig {
     use sakka_db::settings as s;
 
     let bool_setting =
@@ -66,7 +69,7 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
                 quality as u8
             }
         };
-    media::convert::ConvertConfig {
+    baitai_media::ConvertConfig {
         webp_enabled: bool_setting(
             s::get(pool, s::MEDIA_CONVERT_WEBP).await.ok().flatten(),
             true,
@@ -154,16 +157,10 @@ async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
     }
 }
 
-/// Cap on a single user's in-flight (pending + processing) encode jobs. Beyond
-/// this, new encode jobs for that user's uploads are skipped (the upload still
-/// succeeds; the original always serves). Bounds queue growth / worker
-/// starvation from one account flooding uploads.
-const MAX_PENDING_JOBS_PER_USER: i64 = 50;
-
 /// Decide which heavy variants to enqueue for an image upload, given the
 /// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
 /// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).
-fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str, i64)> {
+fn jobs_to_enqueue(config: &baitai_media::ConvertConfig) -> Vec<(&'static str, i64)> {
     let mut jobs = Vec::new();
     if config.avif_enabled {
         jobs.push(("avif", i64::from(config.avif_quality)));
@@ -259,8 +256,8 @@ mod enqueue_policy_tests {
         );
     }
 
-    fn cfg(avif: bool, jxl: bool) -> media::convert::ConvertConfig {
-        media::convert::ConvertConfig {
+    fn cfg(avif: bool, jxl: bool) -> baitai_media::ConvertConfig {
+        baitai_media::ConvertConfig {
             webp_enabled: true,
             webp_quality: 80.0,
             avif_enabled: avif,
@@ -419,22 +416,24 @@ pub async fn delete(
 
     operations::delete_variants(media_backend.as_ref(), &filename).await?;
 
-    let mut tx = claim.transaction().await?;
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-delete-metadata", &auth_user.username)
+        .await;
+    let (mut tx, actor) = claim.transaction_naming(auth_user.account_id()).await?;
     sakka_db::media::delete(&mut **tx, &filename).await?;
-    claim.release(&mut tx, true).await?;
-    tx.commit().await?;
-    claim.committed();
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
+    sakka_db::audit::log_in(
+        &mut tx,
+        actor,
         sakka_db::audit::actions::MEDIA_DELETE,
         Some("media"),
         Some(&filename),
         None,
         None,
     )
-    .await;
+    .await?;
+    claim.release(&mut tx, true).await?;
+    tx.commit().await?;
+    claim.committed();
 
     Ok(Json(DeletedName { deleted: filename }))
 }
@@ -475,6 +474,9 @@ pub async fn bulk_delete(
         .await
         {
             Ok(claim) => claim,
+            // Lost authority stops the batch; files deleted before it stay
+            // deleted, and no later file is touched.
+            Err(error) if operations::is_refusal(&error) => return Err(error),
             Err(error) => {
                 failed.push(BulkDeleteFailure {
                     filename: filename.clone(),
@@ -507,15 +509,38 @@ pub async fn bulk_delete(
                     });
                     continue;
                 }
+                // A failed audit insert is a server fault, not a fault of this
+                // file: it stops the batch instead of being listed.
+                let mut audit_failed = false;
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-delete-metadata",
+                    &auth_user.username,
+                )
+                .await;
                 let result: anyhow::Result<()> = async {
-                    let mut tx = claim.transaction().await?;
+                    let (mut tx, actor) = claim.transaction_naming(auth_user.account_id()).await?;
                     sakka_db::media::delete(&mut **tx, filename).await?;
+                    sakka_db::audit::log_in(
+                        &mut tx,
+                        actor,
+                        sakka_db::audit::actions::MEDIA_DELETE,
+                        Some("media"),
+                        Some(filename),
+                        None,
+                        None,
+                    )
+                    .await
+                    .inspect_err(|_| audit_failed = true)?;
                     claim.release(&mut tx, true).await?;
                     tx.commit().await?;
                     Ok(())
                 }
                 .await;
                 if let Err(error) = result {
+                    if audit_failed {
+                        return Err(error.into());
+                    }
                     failed.push(BulkDeleteFailure {
                         filename: filename.clone(),
                         error: error.to_string(),
@@ -523,16 +548,6 @@ pub async fn bulk_delete(
                     continue;
                 }
                 claim.committed();
-                let _ = sakka_db::audit::log(
-                    &state.pool,
-                    Some(auth_user.id).filter(|&id| id != 0),
-                    sakka_db::audit::actions::MEDIA_DELETE,
-                    Some("media"),
-                    Some(filename),
-                    None,
-                    None,
-                )
-                .await;
                 deleted.push(filename.clone());
             }
             Err(e) => {
@@ -765,25 +780,17 @@ pub async fn set_visibility(
     // The public flag is the final security boundary, so recheck the
     // credential under its row lock before verifying and releasing the claim.
     let mut tx = sakka_db::begin_write(&state.pool).await?;
-    use sakka_db::media::uploads::VisibilityAuthority;
-    let rejection = match sakka_db::media::uploads::authorize_visibility(
-        &mut tx,
-        sakka_db::grant_authority::GrantActor::Personal {
-            user_id: auth_user.id,
-            presenting_hash: &presenting_hash,
-        },
-        &path,
-    )
-    .await?
-    {
-        VisibilityAuthority::Allowed => None,
-        VisibilityAuthority::CredentialRevoked => Some(ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )),
-        VisibilityAuthority::ScopeDenied => Some(ApiError::forbidden("Media permission revoked")),
-        VisibilityAuthority::ScopeHidden => Some(ApiError::not_found("Media file not found")),
-    };
+    let rejection = operations::refusal(
+        sakka_db::media::uploads::authorize_visibility(
+            &mut tx,
+            sakka_db::grant_authority::GrantActor::Personal {
+                user_id: auth_user.id,
+                presenting_hash: &presenting_hash,
+            },
+            &path,
+        )
+        .await?,
+    );
     if let Some(error) = rejection {
         drop(tx);
         claim.finish().await?;
@@ -824,4 +831,11 @@ use listing::resolve_media_url;
 #[cfg(test)]
 pub use listing::{AdminMediaEntry, AdminMediaQuery, MediaUseSummary, SpaceMediaEntry};
 pub use listing::{list, list_admin, list_for_space};
+pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
 pub use upload::upload;
+#[allow(
+    unused_imports,
+    reason = "the schema exporter consumes this binary-crate re-export in test builds"
+)]
+pub use upload_usage::UploadUsageResponse;
+pub use upload_usage::upload_usage;

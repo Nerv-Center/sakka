@@ -105,6 +105,7 @@ fixtures! {
     media_list: "/media" => |_| vec![
         Case::shows("/media", Actor::Owner, item(Kind::PrivateMedia, Space::Private)),
     ];
+    upload_usage: "/media/upload-usage" => |_| answers("/media/upload-usage");
     trash: "/trash" => |_| vec![
         Case::shows("/trash", Actor::Owner, item(Kind::Trashed, Space::Private)),
     ];

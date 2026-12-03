@@ -5,6 +5,12 @@ import { nextTick } from 'vue'
 import en from '@/i18n/locales/en.json'
 import CommandPalette from './CommandPalette.vue'
 import type { SpaceInfo, PostEntry, PostLight } from '@/api/types'
+import { dialogCall, fakeUseDialog } from '../../test/fake-use-dialog'
+
+// Focus, Escape, the backdrop and focus return are mood-web's, tested there
+// in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
@@ -92,10 +98,7 @@ const blogPosts: PostLight[] = [
 function mountPalette(spaces: SpaceInfo[] = [], posts: PostEntry[] = []) {
   return mount(CommandPalette, {
     props: { spaces, posts },
-    global: {
-      plugins: [i18n],
-      stubs: { Teleport: true },
-    },
+    global: { plugins: [i18n] },
     attachTo: document.body,
   })
 }
@@ -104,6 +107,8 @@ function mountPalette(spaces: SpaceInfo[] = [], posts: PostEntry[] = []) {
 
 describe('CommandPalette', () => {
   beforeEach(() => {
+    useDialog.mockReset()
+    useDialog.mockImplementation(fakeUseDialog(vi.fn()))
     mockPush.mockClear()
     mockListPostsLight.mockClear()
     // Default: return empty for any space unless overridden
@@ -666,5 +671,49 @@ describe('CommandPalette', () => {
     expect(spaceBtn).toBeDefined()
     await spaceBtn!.trigger('mousedown')
     expect(mockPush).toHaveBeenCalledWith('/s/blog')
+  })
+})
+
+describe('CommandPalette as a modal dialog', () => {
+  beforeEach(() => {
+    useDialog.mockReset()
+    useDialog.mockImplementation(fakeUseDialog(vi.fn()))
+    mockListPostsLight.mockResolvedValue([])
+    mockRouteParams.space = undefined
+    vi.stubGlobal('localStorage', makeLocalStorageMock())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('attaches mood-web to its <dialog>, closed by Escape and the backdrop, focus in the search field', () => {
+    const wrapper = mountPalette()
+    const { target, options } = dialogCall(useDialog)
+    expect(wrapper.element.tagName).toBe('DIALOG')
+    expect(target.value).toBe(wrapper.element)
+    expect(options()).toMatchObject({ closeOnBackdrop: true, initialFocus: wrapper.get('input').element })
+    wrapper.unmount()
+  })
+
+  it('names its dialog Command palette', () => {
+    const wrapper = mountPalette()
+    expect(wrapper.element.getAttribute('aria-label')).toBe('Command palette')
+    wrapper.unmount()
+  })
+
+  it('closes from Escape and the backdrop', () => {
+    const wrapper = mountPalette()
+    dialogCall(useDialog).options().onRequestClose?.('escape')
+    dialogCall(useDialog).options().onRequestClose?.('backdrop')
+    expect(wrapper.emitted('close')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('leaves Escape in the search field to the dialog, so it closes once', async () => {
+    const wrapper = mountPalette()
+    await wrapper.get('input').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.emitted('close')).toBeUndefined()
+    wrapper.unmount()
   })
 })

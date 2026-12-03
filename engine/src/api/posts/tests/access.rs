@@ -254,6 +254,7 @@ async fn public_post_serves_without_auth() {
         State(state),
         Path(("blog".into(), "general".into(), "hello".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await;
@@ -273,6 +274,7 @@ async fn private_post_hidden_without_auth() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await;
@@ -332,6 +334,7 @@ async fn admin_must_not_bypass_private_post_without_authorship() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await;
@@ -405,6 +408,7 @@ async fn bitfield_grant_allows_private_access() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await;
@@ -468,6 +472,7 @@ async fn bitfield_revoke_denies_access() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: None }),
     )
     .await;
@@ -500,6 +505,7 @@ async fn share_token_allows_private_access() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: Some(token) }),
     )
     .await;
@@ -531,6 +537,7 @@ async fn expired_share_token_denied() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: Some(token) }),
     )
     .await;
@@ -565,6 +572,7 @@ async fn rotated_nonce_revokes_share_token() {
         State(state),
         Path(("blog".into(), "general".into(), "secret".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         Query(PostAccessQuery { token: Some(token) }),
     )
     .await;

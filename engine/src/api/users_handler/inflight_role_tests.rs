@@ -149,6 +149,7 @@ async fn current_admin_and_global_token_can_still_change_roles() {
                 .method("PATCH")
                 .uri(&path)
                 .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+                .extension(crate::api::local_peer())
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(json!({"role":"user"}).to_string()))
                 .unwrap(),

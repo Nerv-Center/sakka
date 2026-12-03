@@ -137,6 +137,12 @@ async fn deleting_a_record_through_the_posts_route_queues_its_removal() {
         "{}",
         json(response).await
     );
+    // The delete wakes the background builder, which claims the removal at
+    // once: queued, then building, then failed, because a site build cannot
+    // complete in this fixture. Wait for that build so the reads below always
+    // come after it, and find the removal by its snapshot, not by a status the
+    // builder changes.
+    let _ = state.build_queue.build().await;
     let deleted: Option<i64> =
         sqlx::query_scalar("SELECT deleted_at FROM post_document_heads WHERE post_id=$1")
             .bind(&first.post_id)
@@ -144,11 +150,20 @@ async fn deleting_a_record_through_the_posts_route_queues_its_removal() {
             .await
             .unwrap();
     assert!(deleted.is_some());
-    let captures: Vec<String> = sqlx::query_scalar("SELECT snapshot_json FROM publication_operations WHERE resource_kind='post' AND status='queued'").fetch_all(&state.pool).await.unwrap();
-    assert_eq!(captures.len(), 1);
-    let input: sakka_db::publications::posts::PostRemovalInput =
-        serde_json::from_str(&captures[0]).unwrap();
-    assert_eq!(input.post_id, first.post_id);
+    let snapshots: Vec<String> = sqlx::query_scalar(
+        "SELECT snapshot_json FROM publication_operations WHERE resource_kind='post'",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap();
+    // Only a removal's snapshot parses as PostRemovalInput: it requires a
+    // `kind` field and denies unknown ones.
+    let removals: Vec<sakka_db::publications::posts::PostRemovalInput> = snapshots
+        .iter()
+        .filter_map(|json| serde_json::from_str(json).ok())
+        .collect();
+    assert_eq!(removals.len(), 1);
+    assert_eq!(removals[0].post_id, first.post_id);
 }
 
 #[tokio::test]

@@ -11,11 +11,32 @@
 //!
 //! Check points are `#[cfg(test)]` hooks called after the start-of-request
 //! gate and at the end of the engine helpers that read the database to decide
-//! authority. None sits inside a held write transaction or write queue.
+//! authority. None sits inside a held write transaction or write queue,
+//! except `write_authority::held` on PostgreSQL builds, which pauses right
+//! after the authorized write transaction is granted so the harness can show
+//! that a revocation waits for it.
 
+mod audit_failure;
 mod check_points;
+mod coverage;
 mod fixtures;
+mod fixtures_access;
+mod fixtures_operations;
+mod fixtures_pages;
+mod fixtures_post_trash;
+mod fixtures_previews;
+mod fixtures_protected_a;
+mod fixtures_self_service;
+mod fixtures_site;
+mod fixtures_site_layout;
+mod fixtures_space_pages;
+mod fixtures_theme_details;
 mod harness;
+#[cfg(feature = "postgres")]
+mod lock_watch;
+mod opener_check_points;
+mod restore;
+mod revocation;
 mod snapshot;
 mod world;
 

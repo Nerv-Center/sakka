@@ -37,13 +37,21 @@ async fn held_delete_orders_before_password_change(table: &str, ip: &str) {
     )
     .await;
     if table == "allowlist" {
-        sakka_db::firewall::allow_add(&state.firewall_pool, ip, "synthetic allow")
-            .await
-            .unwrap();
+        {
+            let mut writer = sakka_db::test_support::rule_writer(&state.pool).await;
+            sakka_db::firewall::allow_add(&mut writer, &state.firewall_pool, ip, "synthetic allow")
+                .await
+                .unwrap();
+            writer.commit().await.unwrap();
+        }
     } else {
-        sakka_db::firewall::block_add(&state.firewall_pool, ip, "synthetic block")
-            .await
-            .unwrap();
+        {
+            let mut writer = sakka_db::test_support::rule_writer(&state.pool).await;
+            sakka_db::firewall::block_add(&mut writer, &state.firewall_pool, ip, "synthetic block")
+                .await
+                .unwrap();
+            writer.commit().await.unwrap();
+        }
     }
 
     let mut lock = state.firewall_pool.acquire().await.unwrap();
@@ -150,12 +158,30 @@ async fn current_admin_and_global_token_can_still_delete_rules() {
         sakka_db::users::Role::Admin,
     )
     .await;
-    sakka_db::firewall::allow_add(&state.firewall_pool, "203.0.113.201", "control")
+    {
+        let mut writer = sakka_db::test_support::rule_writer(&state.pool).await;
+        sakka_db::firewall::allow_add(
+            &mut writer,
+            &state.firewall_pool,
+            "203.0.113.201",
+            "control",
+        )
         .await
         .unwrap();
-    sakka_db::firewall::block_add(&state.firewall_pool, "203.0.113.202", "control")
+        writer.commit().await.unwrap();
+    }
+    {
+        let mut writer = sakka_db::test_support::rule_writer(&state.pool).await;
+        sakka_db::firewall::block_add(
+            &mut writer,
+            &state.firewall_pool,
+            "203.0.113.202",
+            "control",
+        )
         .await
         .unwrap();
+        writer.commit().await.unwrap();
+    }
     let app = crate::api::router(state.clone());
     for (path, cookie, authorization) in [
         (
@@ -174,7 +200,9 @@ async fn current_admin_and_global_token_can_still_delete_rules() {
             request = request.header(header::COOKIE, format!("sakka_session={cookie}"));
         }
         if let Some(token) = authorization {
-            request = request.header(header::AUTHORIZATION, token);
+            request = request
+                .header(header::AUTHORIZATION, token)
+                .extension(crate::api::local_peer());
         }
         let response = app
             .clone()

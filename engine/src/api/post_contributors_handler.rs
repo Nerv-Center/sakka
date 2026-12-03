@@ -76,9 +76,10 @@ pub(crate) async fn list_with(
     state: Arc<AppState>,
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: axum::http::HeaderMap,
-    query: crate::api::posts::PostAccessQuery,
+    origin: crate::api::RequestOrigin,
+    axum::extract::Query(query): axum::extract::Query<crate::api::posts::PostAccessQuery>,
 ) -> Result<Json<ContributorsResponse>, ApiError> {
-    let user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     let post = VisiblePost::resolve(
         &state,
         user.as_ref(),
@@ -98,6 +99,7 @@ mod tests {
     use crate::api::posts::tests::{
         create_post_in_db, create_post_on_disk, create_public_space_in_db, make_state,
     };
+    use axum::extract::Query;
     use tempfile::TempDir;
 
     /// The contributor list reads the post source without holding the runtime thread.
@@ -117,7 +119,8 @@ mod tests {
             state,
             path,
             axum::http::HeaderMap::new(),
-            PostAccessQuery::default(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery::default()),
         );
         let response = crate::test_fifo::assert_reads_off_runtime(
             &tmp.path()
@@ -172,7 +175,8 @@ mod tests {
             state.clone(),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
-            PostAccessQuery::default(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery::default()),
         )
         .await
         .expect("public-post contributors should succeed for anonymous viewer");
@@ -225,7 +229,8 @@ mod tests {
             state.clone(),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
-            PostAccessQuery::default(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery::default()),
         )
         .await
         .expect("call should succeed");
@@ -276,7 +281,8 @@ mod tests {
             state.clone(),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
-            PostAccessQuery::default(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery::default()),
         )
         .await
         .expect("call should succeed");
@@ -333,7 +339,8 @@ mod tests {
             state.clone(),
             Path(("docs".into(), "general".into(), "draft-p".into())),
             headers,
-            PostAccessQuery::default(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery::default()),
         )
         .await
         .unwrap_err();
@@ -404,7 +411,8 @@ mod tests {
             state.clone(),
             Path(("docs".into(), "general".into(), "priv".into())),
             axum::http::HeaderMap::new(),
-            PostAccessQuery { token: Some(token) },
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery { token: Some(token) }),
         )
         .await
         .expect("share-token recipient should see contributors");
@@ -458,7 +466,8 @@ mod tests {
             state.clone(),
             Path(("docs".into(), "general".into(), "priv2".into())),
             axum::http::HeaderMap::new(),
-            PostAccessQuery::default(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+            Query(PostAccessQuery::default()),
         )
         .await
         .unwrap_err();

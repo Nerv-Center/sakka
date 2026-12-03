@@ -20,6 +20,9 @@ const user = ref<{ role: string; username: string; display_name: string | null }
 })
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user }) }))
 
+const modalOpen = vi.hoisted(() => ({ value: false }))
+vi.mock('@/utils/modal-dialog', () => ({ isModalDialogOpen: () => modalOpen.value }))
+
 const setMode = vi.fn()
 vi.mock('@/composables/useAdminTheme', () => ({
   useAdminTheme: () => ({ mode: ref('dark'), resolvedMode: ref('dark'), setMode }),
@@ -90,6 +93,7 @@ async function mountShell(path: string, atom?: string) {
 }
 
 beforeEach(() => {
+  modalOpen.value = false
   vi.clearAllMocks()
   user.value = { role: 'admin', username: 'tester', display_name: null }
   vi.mocked(listSpaces).mockResolvedValue(SPACES as never)
@@ -359,6 +363,26 @@ describe('unified shell search', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', cancelable: true }))
     await flushPromises()
     expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(true)
+  })
+
+  it('opens nothing from slash or Ctrl+K behind an open modal dialog', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    modalOpen.value = true
+    for (const init of [{ key: '/' }, { key: 'k', ctrlKey: true }]) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { ...init, cancelable: true }))
+      await flushPromises()
+      expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(false)
+    }
+  })
+
+  it('closes its own open launcher with Ctrl+K', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    // The launcher is itself a modal dialog.
+    modalOpen.value = true
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(false)
   })
 
   it('supports arrow selection and Enter, and resets selection when the query changes', async () => {

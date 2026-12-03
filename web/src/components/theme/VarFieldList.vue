@@ -56,7 +56,6 @@ function resetVar(v: BaseCssVar) {
               v-if="isChanged(v) && !readOnly"
               class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 ml-auto"
               :title="t('theme.varFieldList.resetToSaved')"
-              @mousedown.stop
               @click="resetVar(v)"
             >
               <div class="i-carbon-undo block text-xs"></div>
@@ -67,10 +66,12 @@ function resetVar(v: BaseCssVar) {
           <template v-if="v.kind === 'color'">
             <div class="flex items-center gap-2">
               <button
+                type="button"
                 class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
                 :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
                 :style="{ backgroundColor: v.value }"
                 :data-swatch="v.name"
+                :disabled="readOnly"
                 @click="emit('pick-color', v.name, $event)"
               ></button>
               <input

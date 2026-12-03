@@ -9,6 +9,8 @@ mod owned_restore_tests;
 mod private_output_gate_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod sandbox_mode_tests;
 
 async fn load_configuration(
     project: &std::path::Path,
@@ -17,6 +19,19 @@ async fn load_configuration(
     let gate = crate::mutation_store::recovery::acquire(project, pool).await?;
     let config = crate::site_config::load(project).await?;
     Ok((config, gate))
+}
+
+/// Sakka's sandbox setting as the encoders' type. `sakka.toml` is parsed into
+/// sakka-content's `SandboxMode`; baitai-media has its own type with the same
+/// variants and wire strings.
+fn sandbox_mode(mode: sakka_content::config::SandboxMode) -> baitai_media::confine::SandboxMode {
+    use baitai_media::confine::SandboxMode as Baitai;
+    use sakka_content::config::SandboxMode as Sakka;
+    match mode {
+        Sakka::Enforced => Baitai::Enforced,
+        Sakka::BestEffort => Baitai::BestEffort,
+        Sakka::Off => Baitai::Off,
+    }
 }
 
 /// Every server checks the shared publication state before leasing a public
@@ -121,6 +136,9 @@ pub fn run(
         for (location, reason) in &upgrade.skipped {
             tracing::warn!(%location, %reason, "Post record skipped by the upgrade");
         }
+        for warning in crate::commands::submit_key_warnings(&pool).await? {
+            tracing::warn!("{warning}");
+        }
         let (config, startup_gate) = load_configuration(&project_dir, &pool).await
             .map_err(|error| anyhow::anyhow!("Cannot load startup sources ({})", error.status()))?;
 
@@ -128,7 +146,7 @@ pub fn run(
         // spawn an encoder. run_with_timeout reads this process-wide value; in
         // 'enforced' mode on a kernel without landlock it will refuse render
         // jobs rather than run untrusted media tools unconfined.
-        media::convert::confine::set_sandbox_mode(config.media.sandbox);
+        baitai_media::confine::set_sandbox_mode(sandbox_mode(config.media.sandbox));
 
         // Fail-closed: a missing api_token_hash means the auth middleware
         // would inject __dev__ admin for unauthenticated requests. Refuse to
@@ -378,14 +396,10 @@ pub fn run(
                     let result = tokio::task::spawn_blocking({
                         let url = discovery_url.clone();
                         move || {
-                            ureq::get(&url)
-                                .call()
-                                .map_err(|e| e.to_string())
-                                .and_then(|r| {
-                                    r.into_body()
-                                        .read_to_string()
-                                        .map_err(|e| e.to_string())
-                                })
+                            crate::api::oidc::fetch_discovery_document(
+                                &url,
+                                crate::api::oidc::OIDC_DISCOVERY_TIMEOUT,
+                            )
                         }
                     })
                     .await;
@@ -577,11 +591,15 @@ pub fn run(
         if let (Some(hub_url), Some(admin_key)) =
             (state.baitai_hub_url.clone(), state.baitai_admin_key.clone())
         {
-            crate::api::baitai_client::spawn_admin_event_relay(
-                hub_url,
-                admin_key,
+            // The hub names jobs by its own ids; the admin UI by Sakka's
+            // record ids.
+            let (hub_events, hub_rx) = tokio::sync::broadcast::channel(256);
+            crate::api::hub_jobs::spawn_event_translation(
+                state.pool.clone(),
+                hub_rx,
                 state.baitai_events.clone(),
             );
+            crate::api::baitai_client::spawn_admin_event_relay(hub_url, admin_key, hub_events);
             tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
         }
 

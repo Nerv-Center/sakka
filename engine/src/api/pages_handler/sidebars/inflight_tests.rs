@@ -282,6 +282,7 @@ async fn global_token_cannot_create_sidebar() {
         .method("POST")
         .uri("/admin/sidebars")
         .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+        .extension(crate::api::local_peer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(r#"{"title":"Global","theme":"news"}"#))
         .unwrap();

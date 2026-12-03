@@ -24,8 +24,10 @@ pub struct DiskUsage {
     pub total_bytes: u64,
     /// Free space on the disk volume in bytes; null when it could not be read.
     pub disk_free: Option<u64>,
-    /// Storage quota in bytes. 0 = unlimited (self-hosted).
-    pub quota: u64,
+    /// Upload cap in bytes; null when no cap is set.
+    pub upload_cap_bytes: Option<u64>,
+    /// Bytes of original uploads on the site.
+    pub upload_bytes: u64,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -67,20 +69,25 @@ const LOCAL_DISK: DiskCalls = DiskCalls {
 pub async fn get_stats(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<StatsResponse>, ApiError> {
-    // Storage quota from settings (0 = unlimited)
-    let quota = sakka_db::settings::get(&state.pool, "storage_quota")
+    let upload_limits = crate::api::media::load_limits(&state.pool)
         .await
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
+        .map_err(crate::api::media::upload_limits_error)?;
+    let upload_bytes = sakka_db::media::upload_limits::site_used(&state.pool).await?;
+    let upload_cap_bytes =
+        (upload_limits.site_cap_bytes > 0).then_some(upload_limits.site_cap_bytes);
 
     // Walking the folders and querying free space block the thread, so they
     // run on the blocking pool rather than an async worker.
     let project_dir = state.project_dir.clone();
     let output_dir = state.output_dir.clone();
     let disk = tokio::task::spawn_blocking(move || {
-        measure_disk(&project_dir, &output_dir, quota, LOCAL_DISK)
+        measure_disk(
+            &project_dir,
+            &output_dir,
+            upload_cap_bytes,
+            upload_bytes,
+            LOCAL_DISK,
+        )
     })
     .await?;
 
@@ -140,7 +147,13 @@ pub async fn get_stats(
 
 /// Reads the storage figures from the filesystem. Blocking: it walks the
 /// media, content and build folders and queries the volume's free space.
-fn measure_disk(project_dir: &Path, output_dir: &Path, quota: u64, calls: DiskCalls) -> DiskUsage {
+fn measure_disk(
+    project_dir: &Path,
+    output_dir: &Path,
+    upload_cap_bytes: Option<u64>,
+    upload_bytes: u64,
+    calls: DiskCalls,
+) -> DiskUsage {
     let media_bytes = dir_size(&project_dir.join("media"), calls);
     let content_bytes = dir_size(&project_dir.join("content"), calls);
     let output_bytes = dir_size(output_dir, calls);
@@ -157,7 +170,8 @@ fn measure_disk(project_dir: &Path, output_dir: &Path, quota: u64, calls: DiskCa
         db_bytes,
         total_bytes,
         disk_free,
-        quota,
+        upload_cap_bytes,
+        upload_bytes,
     }
 }
 
@@ -213,7 +227,7 @@ mod tests {
             ..LOCAL_DISK
         };
 
-        let disk = measure_disk(tmp.path(), &tmp.path().join("public"), 0, calls);
+        let disk = measure_disk(tmp.path(), &tmp.path().join("public"), None, 0, calls);
 
         let json = serde_json::to_value(&disk).unwrap();
         assert_eq!(json["disk_free"], serde_json::Value::Null);
@@ -238,7 +252,7 @@ mod tests {
             ..LOCAL_DISK
         };
 
-        let disk = measure_disk(tmp.path(), &tmp.path().join("public"), 0, calls);
+        let disk = measure_disk(tmp.path(), &tmp.path().join("public"), None, 0, calls);
 
         let json = serde_json::to_value(&disk).unwrap();
         assert_eq!(
@@ -290,5 +304,41 @@ mod tests {
         let Json(stats) = get_stats(State(state)).await.unwrap();
         let json = serde_json::to_value(&stats).unwrap();
         assert_eq!(json["disk"]["db_bytes"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
+    async fn stats_report_uploads_against_the_cap() {
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        sakka_db::settings::set(
+            &pool,
+            sakka_db::settings::MEDIA_UPLOAD_SITE_CAP_BYTES,
+            "1000",
+        )
+        .await
+        .unwrap();
+        sakka_db::media::upsert(
+            &pool,
+            &sakka_db::media::MediaRow {
+                filename: "stats-upload.png".to_owned(),
+                content_type: "image/png".to_owned(),
+                size: 375,
+                sha256: "sha-stats-upload".to_owned(),
+                uploaded_at: 1,
+                uploaded_by: None,
+                backend: "local".to_owned(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+
+        let Json(stats) = get_stats(State(state)).await.unwrap();
+        assert_eq!(stats.disk.upload_cap_bytes, Some(1000));
+        assert_eq!(stats.disk.upload_bytes, 375);
+        let disk = serde_json::to_value(stats.disk).unwrap();
+        assert!(!disk.as_object().unwrap().contains_key("quota"));
     }
 }

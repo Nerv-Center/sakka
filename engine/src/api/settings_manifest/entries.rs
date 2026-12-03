@@ -9,6 +9,7 @@ use crate::api::settings_manifest::{
     SettingDef, SettingFlag, SettingScope, SettingType, Store, accent_color, base_url,
     base_url_without_trailing_slash, card_animation, card_label, card_source, json_array,
     mac_config, media_filename, positive_integer, sections_shape, space_name,
+    zero_or_min_allowance,
 };
 
 /// Default field values for a one-line manifest entry — combined with
@@ -555,6 +556,37 @@ pub static MANIFEST: &[SettingDef] = &[
             max: u32::MAX as u64,
         },
         legacy_field: Some("media_convert_video_max_height"),
+        ..BASE
+    },
+    SettingDef {
+        key: "media.upload.site_cap_bytes",
+        section: "media",
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
+        legacy_field: None,
+        ..BASE
+    },
+    SettingDef {
+        key: "media.upload.free_space_floor_bytes",
+        section: "media",
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
+        legacy_field: None,
+        ..BASE
+    },
+    SettingDef {
+        key: "media.upload.default_allowance_bytes",
+        section: "media",
+        ty: SettingType::UInt {
+            min: 0,
+            max: u64::MAX,
+        },
+        legacy_field: None,
+        validate: Some(zero_or_min_allowance),
         ..BASE
     },
     // === space scope ===

@@ -11,7 +11,7 @@ async fn failed_setup_token_cleanup_commit_restores_configuration() {
     let request = |name: &str| {
         register(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("127.0.0.1".into()))),
+            crate::api::origin_from("127.0.0.1"),
             Json(RegisterRequest {
                 username: name.into(),
                 password: "password12345".into(),

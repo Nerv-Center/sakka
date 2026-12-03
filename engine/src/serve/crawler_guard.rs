@@ -68,9 +68,13 @@ pub(crate) async fn api_middleware(
     let ua = user_agent(&req).to_owned();
     let (flags, blocked) = decision(&state, &ip, &ua).await;
     if blocked
-        && crate::api::posts::try_extract_auth(&state, req.headers())
-            .await
-            .is_none()
+        && crate::api::posts::try_extract_auth(
+            &state,
+            crate::api::request_origin(req.extensions()),
+            req.headers(),
+        )
+        .await
+        .is_none()
     {
         return private_response(
             (
@@ -83,6 +87,7 @@ pub(crate) async fn api_middleware(
     let observation = super::crawler_observer::prepare(
         &state,
         req.headers().clone(),
+        crate::api::request_origin(req.extensions()),
         req.uri().path().to_owned(),
         req.method().clone(),
         ip,
@@ -172,6 +177,7 @@ pub(crate) async fn reader_middleware(
     let observation = super::crawler_observer::prepare(
         &state,
         req.headers().clone(),
+        crate::api::request_origin(req.extensions()),
         req.uri().path().to_owned(),
         req.method().clone(),
         ip,
@@ -489,6 +495,25 @@ mod tests {
                 .status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+        assert!(state.crawler_cache.read().await.honeypot_ips.is_empty());
+    }
+
+    #[tokio::test]
+    async fn honeypot_hit_without_its_audit_row_is_not_recorded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = state(tmp.path()).await;
+        state.crawler_cache.write().await.flags =
+            CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
+        sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+        assert_eq!(
+            app(state.clone())
+                .oneshot(request(crate::CRAWLER_TRAP_PATH, "Mozilla/5.0", None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert!(!sakka_db::honeypot::is_blocked(&state.pool, "203.0.113.20").await);
         assert!(state.crawler_cache.read().await.honeypot_ips.is_empty());
     }
 }

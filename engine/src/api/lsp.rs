@@ -46,6 +46,7 @@ const MAX_LSP_MSG_BYTES: usize = 4 * 1024 * 1024;
 pub async fn lsp_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
+    crate::api::RequestOrigin(origin): crate::api::RequestOrigin,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     // WebSocket connections cannot carry the Authorization header, so the
@@ -71,7 +72,7 @@ pub async fn lsp_ws_handler(
             )
                 .into_response();
         };
-        match authenticate_lsp_token(&state, token).await {
+        match authenticate_lsp_token(&state, origin, token).await {
             Some(a) => a,
             None => {
                 return (
@@ -164,31 +165,36 @@ pub(crate) enum LspAuth {
         user_id: i64,
         slug: String,
         credential_hash: String,
+        /// Where the WebSocket connection comes from, for the network policy.
+        origin: sakka_db::admission::Origin,
     },
     /// The operator API token (CLI/scripts): project-wide root.
     Operator,
 }
 
 impl LspAuth {
-    /// Fail closed when an account or its space write permission disappears.
+    /// Fail closed when the issuing credential, its network policy or the
+    /// space write permission no longer allows the session.
     async fn currently_allowed(&self, pool: &sakka_db::Pool) -> bool {
         let Self::Space {
             user_id,
             slug,
             credential_hash,
+            origin,
         } = self
         else {
             return true;
         };
+        let presented = sakka_db::admission::Presented::BoundTo {
+            user_id: *user_id,
+            credential_hash,
+        };
         if !matches!(
-            sakka_db::users::credential_active(pool, *user_id, credential_hash).await,
-            Ok(true)
+            sakka_db::admission::access(pool, *origin, presented).await,
+            Ok(sakka_db::admission::Access::Granted(_))
         ) {
             return false;
         }
-        let Ok(Some(_)) = sakka_db::users::find_by_id(pool, *user_id).await else {
-            return false;
-        };
         matches!(
             sakka_db::permissions::has_write_role_in_space(pool, *user_id, slug).await,
             Ok(true)
@@ -205,7 +211,11 @@ impl LspAuth {
 ///
 /// Plain user session tokens are intentionally rejected — see the
 /// comment in [`lsp_ws_handler`].
-pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Option<LspAuth> {
+pub(crate) async fn authenticate_lsp_token(
+    state: &AppState,
+    origin: sakka_db::admission::Origin,
+    token: &str,
+) -> Option<LspAuth> {
     let hash = crate::api::auth::sha256_hex(token);
     let ticket = {
         let mut tickets = state.lsp_tickets.lock().await;
@@ -219,6 +229,7 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Opt
             user_id: ticket.user_id,
             slug: ticket.space,
             credential_hash: ticket.credential_hash,
+            origin,
         };
         return scope.currently_allowed(&state.pool).await.then_some(scope);
     }
@@ -229,7 +240,17 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Opt
             tokio::task::spawn_blocking(move || super::auth::verify_password(&token, &hash_pw))
                 .await
                 .unwrap_or(false);
-        if ok {
+        if ok
+            && matches!(
+                sakka_db::admission::access(
+                    &state.pool,
+                    origin,
+                    sakka_db::admission::Presented::Instance
+                )
+                .await,
+                Ok(sakka_db::admission::Access::Granted(_))
+            )
+        {
             return Some(LspAuth::Operator);
         }
     }

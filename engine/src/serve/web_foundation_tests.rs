@@ -197,7 +197,7 @@ fn handler_csp_is_preserved_on_outer_response() {
 
 #[test]
 fn browser_session_cookie_keeps_host_isolation_and_flags() {
-    let secure = auth::session_cookie("test-token", true);
+    let secure = auth::session_cookie_text("test-token", true);
     assert!(secure.starts_with("__Host-sakka_session="));
     for attribute in [
         "HttpOnly",
@@ -212,7 +212,7 @@ fn browser_session_cookie_keeps_host_isolation_and_flags() {
         );
     }
     assert!(!secure.contains("Domain="));
-    let local = auth::session_cookie("test-token", false);
+    let local = auth::session_cookie_text("test-token", false);
     assert!(local.starts_with("sakka_session="));
     assert!(!local.contains("Secure"));
 }
@@ -225,6 +225,7 @@ async fn cookie_identity_takes_precedence_over_bearer_identity() {
         header::AUTHORIZATION,
         HeaderValue::from_static("Bearer boundary-global-token"),
     );
+    request.extensions_mut().insert(crate::api::local_peer());
     let response = crate::api::router(state).oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 65536)

@@ -75,9 +75,11 @@ mod tests {
         // never take it for one left behind.
         let options = options.application_name(&schema);
         let firewall = connect(options.clone(), Some(&schema)).await.unwrap();
-        firewall::allow_add(&firewall, "192.0.2.1", "persisted")
+        let mut writer = test_support::rule_writer(&main).await;
+        firewall::allow_add(&mut writer, &firewall, "192.0.2.1", "persisted")
             .await
             .unwrap();
+        writer.commit().await.unwrap();
         // The restarted pool opens before the first closes, so the schema,
         // which carries no fixture creation time, never lacks a session.
         let reopened = connect(options, Some(&schema)).await.unwrap();

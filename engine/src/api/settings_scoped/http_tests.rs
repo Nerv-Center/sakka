@@ -313,9 +313,13 @@ async fn admin_reads_reflect_a_stored_custom_mac_config_not_defaults() {
     // Surface 1: the legacy `GET /settings` handler's `runtime_settings`
     // — the exact field `SecuritySettings.vue`'s `loadSettings` reads.
     let headers = bearer_for(&state, "mac-config-reader", sakka_db::users::Role::Admin).await;
-    let legacy = crate::api::settings::get_settings(State(state.clone()), headers)
-        .await
-        .unwrap();
+    let legacy = crate::api::settings::get_settings(
+        State(state.clone()),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         legacy
             .0
@@ -398,9 +402,10 @@ async fn patch_user_settings_persists_to_that_users_prefs_as_non_admin() {
     let auth_user = author_auth(&state).await;
     let user_id = auth_user.id;
 
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user).await;
     let resp = patch_user_settings(
         State(state.clone()),
-        Extension(auth_user),
+        authority,
         Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
     )
     .await
@@ -432,9 +437,10 @@ async fn patch_user_settings_editor_dialog_legacy_1_0_vocabulary_round_trips() {
     let state = admin_state(tmp.path()).await;
     let auth_user = author_auth(&state).await;
 
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user.clone()).await;
     let resp = patch_user_settings(
         State(state.clone()),
-        Extension(auth_user.clone()),
+        authority,
         Json(patch_body(&[
             ("word-wrap", serde_json::json!("1")),
             ("vim-mode", serde_json::json!("0")),
@@ -463,9 +469,10 @@ async fn patch_user_settings_bad_key_rejected_with_400() {
     let auth_user = author_auth(&state).await;
 
     // An instance-only key is unknown at User scope.
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user).await;
     let err = patch_user_settings(
         State(state),
-        Extension(auth_user),
+        authority,
         Json(patch_body(&[("site.title", serde_json::json!("nope"))])),
     )
     .await
@@ -480,9 +487,10 @@ async fn patch_user_settings_never_audits() {
     let state = admin_state(tmp.path()).await;
     let auth_user = author_auth(&state).await;
 
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user).await;
     let _ = patch_user_settings(
         State(state.clone()),
-        Extension(auth_user),
+        authority,
         Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
     )
     .await
@@ -513,9 +521,10 @@ async fn user_scope_responses_never_populate_secrets_set() {
         "user scope GET must never carry secrets_set"
     );
 
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user).await;
     let patch_resp = patch_user_settings(
         State(state),
-        Extension(auth_user),
+        authority,
         Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
     )
     .await

@@ -10,11 +10,10 @@ use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Secret, TOTP};
 
 use crate::serve::AppState;
-use sakka_auth::{classify_ip, mac::MacDecision};
-use sakka_db::sessions::TotpSessionOutcome;
+use sakka_auth::mac::MacDecision;
 
-use super::auth::{SESSION_TTL_SECS, build_auth_response, generate_token, session_cookie};
-use super::{ApiError, ClientIp, auth::AuthUser};
+use super::auth::{SESSION_TTL_SECS, build_auth_response, session_cookie};
+use super::{ApiError, auth::AuthUser};
 use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
 
@@ -112,7 +111,7 @@ fn ct_check_totp(totp: &TOTP, code: &str) -> Result<bool, ApiError> {
 /// an AuthResponse identical to a normal login.
 pub async fn verify(
     State(state): State<Arc<AppState>>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     Json(body): Json<VerifyRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     // --- Look up and consume the MFA token (single-use) ---
@@ -175,7 +174,7 @@ pub async fn verify(
 
     // --- MAC zone check (re-evaluate in case policy changed since login) ---
     let mac_config = sakka_db::mac::load_config(&state.pool).await?;
-    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+    let zone = origin.zone();
     if let MacDecision::Deny = mac_config.evaluate(user.id, &user.role, zone) {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
@@ -186,45 +185,35 @@ pub async fn verify(
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("totp-session", &user.username).await;
 
-    let token = generate_token();
-    match sakka_db::sessions::create_with_totp_if_current(
+    let admission = sakka_db::admission::admit(
         &state.pool,
-        &token,
-        user_id,
-        &challenge.credential_hash,
-        &user.role,
-        &secret,
-        &body.code,
-        zone,
-        SESSION_TTL_SECS,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof: sakka_db::admission::Proof::Totp {
+                first: &challenge.first,
+                user_id,
+                password_hash: &challenge.credential_hash,
+                role: &user.role,
+                secret: &secret,
+                code: &body.code,
+            },
+            ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
+        },
     )
-    .await?
-    {
-        TotpSessionOutcome::Created => {}
-        TotpSessionOutcome::Replay => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "TOTP code already used".to_string(),
-            ));
+    .await?;
+    let session = match admission.session() {
+        Ok(session) => session,
+        Err(refusal) => {
+            return Err(super::auth::sign_in_refusal(refusal));
         }
-        TotpSessionOutcome::CredentialsChanged => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "Credentials changed; sign in again.".into(),
-            ));
-        }
-        TotpSessionOutcome::ZoneDenied => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                format!("login from {zone} is not allowed for this account"),
-            ));
-        }
-    }
+    };
 
-    let cookie = session_cookie(&token, state.is_https);
+    let cookie = session_cookie(&session, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
-        Json(build_auth_response(token, &user)),
+        Json(build_auth_response(session.token().to_owned(), &user)),
     )
         .into_response())
 }
@@ -439,22 +428,6 @@ pub async fn delete_totp(
         ));
     }
 
-    // Audit log
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "user.totp.remove",
-            Some("totp"),
-            None,
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(StatusCode::OK)
 }
 
@@ -532,12 +505,13 @@ mod tests {
             crate::serve::MfaChallenge {
                 user_id: uid,
                 credential_hash: zeroize::Zeroizing::new(user.password_hash),
+                first: sakka_db::admission::FirstFactor::Password,
                 created_at: Instant::now(),
             },
         );
         let response = verify(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("127.0.0.1".into()))),
+            crate::api::origin_from("127.0.0.1"),
             Json(VerifyRequest {
                 mfa_token: "synthetic-mfa-challenge".into(),
                 code,
@@ -580,6 +554,7 @@ mod tests {
             crate::serve::MfaChallenge {
                 user_id: uid,
                 credential_hash: zeroize::Zeroizing::new(user.password_hash),
+                first: sakka_db::admission::FirstFactor::Password,
                 created_at: Instant::now(),
             },
         );
@@ -608,7 +583,7 @@ mod tests {
             .unwrap();
         let result = verify(
             State(state.clone()),
-            Extension(crate::api::ClientIp(Some("203.0.113.77".into()))),
+            crate::api::origin_from("203.0.113.77"),
             Json(VerifyRequest {
                 mfa_token: "mac-failure-challenge".into(),
                 code,
@@ -678,7 +653,7 @@ mod tests {
 
         let err = verify(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            crate::api::origin_unknown(),
             Json(VerifyRequest {
                 mfa_token: "nonexistent".to_string(),
                 code: "000000".to_string(),
@@ -703,13 +678,14 @@ mod tests {
             crate::serve::MfaChallenge {
                 user_id: 42,
                 credential_hash: zeroize::Zeroizing::new("expired".into()),
+                first: sakka_db::admission::FirstFactor::Password,
                 created_at: past,
             },
         );
 
         let err = verify(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            crate::api::origin_unknown(),
             Json(VerifyRequest {
                 mfa_token: "expired_token".to_string(),
                 code: "000000".to_string(),

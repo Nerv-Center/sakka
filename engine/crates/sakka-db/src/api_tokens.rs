@@ -13,74 +13,14 @@ pub struct ApiTokenRow {
     pub expires_at: Option<i64>,
 }
 
-/// Insert a new API token. Returns the auto-assigned id.
-/// `token_hash` must be hex(sha256(raw_token)) — never store raw tokens.
-/// `scope` is `"user"` (full owner privilege) or `"baitai"` (machine token,
-/// valid only on the baitai API).
-pub async fn create(
-    pool: &Pool,
-    user_id: i64,
-    name: &str,
-    token_hash: &str,
-    scope: &str,
-    expires_at: Option<i64>,
-) -> Result<i64> {
-    let now = sakka_content::dates::now_seconds();
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::test_support::create_api_token as create;
 
-    let id = sqlx::query_scalar::<_, i64>(crate::sq(
-        "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id",
-    ))
-    .bind(user_id)
-    .bind(name)
-    .bind(token_hash)
-    .bind(scope)
-    .bind(now)
-    .bind(expires_at)
-    .fetch_one(pool)
-    .await?;
-
-    Ok(id)
-}
-
-/// Mint a token only while the presenting session or personal user token is
-/// still active. Locking the user row serializes this check and insert with
-/// password replacement, which updates that row before revoking credentials.
-/// A request admitted before revocation cannot create a successor afterward.
-pub async fn create_if_credential_active(
-    pool: &Pool,
-    user_id: i64,
-    presenting_hash: &str,
-    name: &str,
-    new_token_hash: &str,
-    scope: &str,
-    expires_at: Option<i64>,
-) -> Result<Option<i64>> {
-    let mut tx = pool.begin().await?;
-    if !crate::users::lock_active_credential(&mut tx, user_id, presenting_hash).await? {
-        tx.rollback().await?;
-        return Ok(None);
-    }
-    let now = sakka_content::dates::now_seconds();
-    let id = sqlx::query_scalar::<_, i64>(crate::sq(
-        "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-    ))
-    .bind(user_id)
-    .bind(name)
-    .bind(new_token_hash)
-    .bind(scope)
-    .bind(now)
-    .bind(expires_at)
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Some(id))
-}
-
-/// Find a valid (non-expired) token by its hash.
-pub async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
+/// Find a valid (non-expired) token by its hash. Requests authenticate
+/// personal tokens through [`crate::admission::access`]; this lookup is for
+/// tests.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) async fn find_by_hash(pool: &Pool, token_hash: &str) -> Result<Option<ApiTokenRow>> {
     let now = sakka_content::dates::now_seconds();
 
     let row = sqlx::query_as::<_, ApiTokenRow>(crate::sq(
@@ -157,12 +97,44 @@ pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option
     Ok(ts)
 }
 
+/// Delete a token by id, for tests. The owner's row is locked first, so the
+/// delete waits for a write admitted on this token, as a session delete
+/// does. Requests delete through [`delete_owned`], under their credential
+/// write.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
+    let owner: Option<i64> =
+        sqlx::query_scalar(crate::sq("SELECT user_id FROM api_tokens WHERE id = $1"))
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some(owner) = owner {
+        crate::grant_authority::lock_user(&mut tx, owner).await?;
+    }
     sqlx::query(crate::sq("DELETE FROM api_tokens WHERE id = $1"))
         .bind(id)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
+    tx.commit().await?;
     Ok(())
+}
+
+/// Delete one of the acting user's own tokens under its credential write.
+/// False when the user owns no token with this id. The caller commits
+/// `write`.
+pub async fn delete_owned(write: &mut crate::authorized::Authorized, id: i64) -> Result<bool> {
+    let Some(user_id) = write.user_id() else {
+        return Ok(false);
+    };
+    let deleted = sqlx::query(crate::sq(
+        "DELETE FROM api_tokens WHERE id = $1 AND user_id = $2",
+    ))
+    .bind(id)
+    .bind(user_id)
+    .execute(&mut ***write.tx())
+    .await?;
+    Ok(deleted.rows_affected() == 1)
 }
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {

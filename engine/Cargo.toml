@@ -17,7 +17,8 @@ sakka-content = { path = "crates/sakka-content" }
 sakka-db             = { path = "crates/sakka-db",             optional = true, default-features = false }
 sakka-git            = { path = "crates/sakka-git",            optional = true }
 sakka-media          = { path = "crates/sakka-media",          optional = true }
-baitai-types  = { path = "crates/baitai-types",  optional = true }
+baitai-types         = { workspace = true, optional = true }
+baitai-media         = { workspace = true, optional = true }
 
 # Opt-in analytics injection (--features analytics)
 sakka-analytics = { path = "crates/sakka-analytics", optional = true }
@@ -102,10 +103,12 @@ h2               = "0.4.20"
 event-listener   = "5.4"
 static_assertions = "1.1"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
-sqlx             = { workspace = true, features = ["sqlite"] }
+# sqlite-deserialize: the write-after-revocation harness reloads a captured
+# in-memory database image before each run.
+sqlx             = { workspace = true, features = ["sqlite", "sqlite-deserialize"] }
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
-baitai-hub       = { path = "crates/baitai-hub" }
+baitai-hub       = { workspace = true }
 
 [features]
 default = ["serve", "sqlite"]
@@ -119,6 +122,7 @@ serve = [
     "dep:sakka-git",
     "dep:sakka-media",
     "dep:baitai-types",
+    "dep:baitai-media",
     "dep:axum",
     "dep:http-body-util",
     "dep:tokio",

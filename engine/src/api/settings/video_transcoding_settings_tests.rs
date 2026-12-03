@@ -37,27 +37,31 @@ async fn video_fields_persist_and_round_trip() {
     .unwrap();
 
     // GET (the surviving legacy handler) reflects them via runtime_settings.
-    let resp = get_settings(axum::extract::State(state.clone()), {
-        // Build an admin bearer to get the full runtime_settings map
-        let user_id = sakka_db::users::create(
-            &state.pool,
-            "rt-admin",
-            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        )
-        .await
-        .unwrap();
-        let token = "rt-admin-token";
-        sakka_db::sessions::create(&state.pool, token, user_id, 3600)
+    let resp = get_settings(
+        axum::extract::State(state.clone()),
+        {
+            // Build an admin bearer to get the full runtime_settings map
+            let user_id = sakka_db::users::create(
+                &state.pool,
+                "rt-admin",
+                "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+                sakka_db::users::Role::Admin,
+            )
             .await
             .unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::AUTHORIZATION,
-            format!("Bearer {token}").parse().unwrap(),
-        );
-        headers
-    })
+            let token = "rt-admin-token";
+            sakka_db::sessions::create(&state.pool, token, user_id, 3600)
+                .await
+                .unwrap();
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                axum::http::header::AUTHORIZATION,
+                format!("Bearer {token}").parse().unwrap(),
+            );
+            headers
+        },
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
     .await
     .unwrap();
 

@@ -186,7 +186,9 @@ async fn authorized_public_read_cannot_read_a_new_private_upload_at_the_same_nam
         )
         .await
         .unwrap();
-    uploads::publish(claim, &replacement).await.unwrap();
+    uploads::publish(claim, &replacement, replacement.uploaded_by)
+        .await
+        .unwrap();
     let fresh = app(state.clone())
         .oneshot(request("/media/secret.pdf"))
         .await

@@ -255,6 +255,7 @@ async fn post_info_includes_last_editor_after_edit() {
         State(state.clone()),
         Path(("docs".into(), "general".into(), "le-post".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         axum::extract::Query(PostAccessQuery::default()),
     )
     .await
@@ -315,6 +316,7 @@ async fn post_info_last_editor_is_null_when_only_editor_opted_out() {
         State(state.clone()),
         Path(("docs".into(), "general".into(), "le2-post".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         axum::extract::Query(PostAccessQuery::default()),
     )
     .await
@@ -387,6 +389,7 @@ async fn post_info_last_editor_picks_git_only_when_top_is_opted_out() {
         State(state.clone()),
         Path(("docs".into(), "general".into(), "le3".into())),
         headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         axum::extract::Query(PostAccessQuery::default()),
     )
     .await

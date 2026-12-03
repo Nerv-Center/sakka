@@ -1,4 +1,5 @@
 import { onMounted, onBeforeUnmount, ref, type Ref, type ComputedRef } from 'vue'
+import { isModalDialogOpen } from '@/utils/modal-dialog'
 
 interface UseEditorKeybindingsOptions {
   isEditing: ComputedRef<boolean>
@@ -33,7 +34,8 @@ export function useEditorKeybindings(opts: UseEditorKeybindingsOptions) {
       return
     }
 
-    if (e.key === 'Escape') {
+    // An open modal dialog closes on this Escape; the editor stays as it is.
+    if (e.key === 'Escape' && !isModalDialogOpen()) {
       if (opts.focusMode.value) { opts.focusMode.value = null; return }
       if (_diffMode.value) { _exitDiffMode(); return }
       if (opts.showPreview.value) { opts.showPreview.value = false; return }

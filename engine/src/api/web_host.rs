@@ -12,6 +12,7 @@ use kiban::{
     },
     policy::{AccessRequirement, RequestTarget},
 };
+use sakka_db::admission::{Access, Origin, Presented};
 use std::net::{IpAddr, Ipv4Addr};
 mod expected_user;
 mod source_reads;
@@ -46,65 +47,91 @@ impl SakkaWebHost {
             source,
         }
     }
-    async fn session_user(&self, token: &str) -> Result<Option<auth::AuthUser>, AuthFailure> {
+    /// The origin the network boundary resolves for this connection.
+    pub(super) fn origin(
+        &self,
+        peer: Option<std::net::SocketAddr>,
+        headers: &axum::http::HeaderMap,
+    ) -> Origin {
+        let peer = peer
+            .map(|peer| peer.ip())
+            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+        Origin::network(
+            peer,
+            client_ip::resolve(peer, headers, &self.state.trusted_proxies),
+        )
+    }
+
+    fn refused(refusal: sakka_db::admission::Refusal) -> AuthFailure {
+        AuthFailure::new(auth::access_refusal(refusal).into_response())
+    }
+
+    async fn session_user(
+        &self,
+        origin: Origin,
+        token: &str,
+    ) -> Result<Option<auth::AuthUser>, AuthFailure> {
         let state = &self.state;
         let hash = auth::sha256_hex(token);
-        let (cached, generation) = state
-            .session_cache
-            .get_verified_with_generation(&state.pool, token, &hash)
-            .await;
-        if let Some(user) = cached {
-            return Ok(Some(user));
-        }
-        if let Ok(Some(session)) =
-            sakka_db::sessions::find_active_for_user(&state.pool, token).await
-            && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, session.user_id).await
-        {
-            let user = auth::AuthUser {
-                id: user.id,
-                username: user.username,
-                role: user.role,
-            };
-            if !state
-                .session_cache
-                .insert_session_if_current(hash, user.clone(), generation, session.expires_at)
-                .await
+        let generation = state.session_cache.generation(&hash).await;
+        let principal =
+            match sakka_db::admission::access(&state.pool, origin, Presented::Session(token)).await
             {
-                return Err(AuthFailure::new(unauthorized_response()));
-            }
-            return Ok(Some(user));
+                Ok(Access::Granted(principal)) => principal,
+                Ok(Access::Refused(refusal)) => return Err(Self::refused(refusal)),
+                Ok(Access::Unknown) | Err(_) => return Ok(None),
+            };
+        let user = auth::AuthUser {
+            id: principal.user_id,
+            username: principal.username,
+            role: principal.role,
+        };
+        if !state
+            .session_cache
+            .insert_session_if_current(
+                hash,
+                user.clone(),
+                generation,
+                principal.expires_at.unwrap_or(i64::MAX),
+            )
+            .await
+        {
+            return Err(AuthFailure::new(unauthorized_response()));
         }
-        Ok(None)
+        Ok(Some(user))
     }
 
     async fn personal_user(
         &self,
+        origin: Origin,
         token: &str,
         touch: bool,
     ) -> Result<Option<auth::AuthUser>, AuthFailure> {
-        if let Some(user) = self.session_user(token).await? {
+        if let Some(user) = self.session_user(origin, token).await? {
             return Ok(Some(user));
         }
-        let hash = auth::sha256_hex(token);
-        if let Ok(Some(api_token)) =
-            sakka_db::api_tokens::find_by_hash(&self.state.pool, &hash).await
-            && token_authenticates_user_routes(&api_token.scope)
-            && let Ok(Some(user)) =
-                sakka_db::users::find_by_id(&self.state.pool, api_token.user_id).await
+        let principal = match sakka_db::admission::access(
+            &self.state.pool,
+            origin,
+            Presented::PersonalToken(token),
+        )
+        .await
         {
-            if touch {
-                let pool = self.state.pool.clone();
-                tokio::spawn(async move {
-                    let _ = sakka_db::api_tokens::touch_last_used(&pool, api_token.id).await;
-                });
-            }
-            return Ok(Some(auth::AuthUser {
-                id: user.id,
-                username: user.username,
-                role: user.role,
-            }));
+            Ok(Access::Granted(principal)) => principal,
+            Ok(Access::Refused(refusal)) => return Err(Self::refused(refusal)),
+            Ok(Access::Unknown) | Err(_) => return Ok(None),
+        };
+        if touch && let Some(id) = principal.token_id {
+            let pool = self.state.pool.clone();
+            tokio::spawn(async move {
+                let _ = sakka_db::api_tokens::touch_last_used(&pool, id).await;
+            });
         }
-        Ok(None)
+        Ok(Some(auth::AuthUser {
+            id: principal.user_id,
+            username: principal.username,
+            role: principal.role,
+        }))
     }
 
     /// Resolves the request's credential to a principal; `authenticate`
@@ -117,10 +144,11 @@ impl SakkaWebHost {
         let token = input
             .credential
             .map(|credential| credential.expose_secret());
+        let origin = self.origin(input.peer, input.headers);
         // This is Sakka's explicit legacy local fallback, not a shared default.
         if self.legacy_without_global_token {
             if let Some(token) = token
-                && let Some(user) = self.session_user(token).await?
+                && let Some(user) = self.session_user(origin, token).await?
             {
                 return Ok(self.accepted(user, &input));
             }
@@ -136,7 +164,7 @@ impl SakkaWebHost {
         let Some(token) = token else {
             return Err(AuthFailure::new(unauthorized_response()));
         };
-        if let Some(user) = self.personal_user(token, true).await? {
+        if let Some(user) = self.personal_user(origin, token, true).await? {
             return Ok(self.accepted(user, &input));
         }
         if let Some(hash) = &state.api_token_hash {
@@ -147,11 +175,7 @@ impl SakkaWebHost {
                 .unwrap_or("")
                 .starts_with("Mozilla/");
             if !browser {
-                let peer = input
-                    .peer
-                    .map(|peer| peer.ip())
-                    .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-                let ip = client_ip::resolve(peer, input.headers, &state.trusted_proxies);
+                let ip = origin.client().unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
                 if !state.auth_rate_limiter.check(ip) {
                     return Err(AuthFailure::new(unauthorized_response()));
                 }
@@ -162,6 +186,17 @@ impl SakkaWebHost {
                         .await
                         .unwrap_or(false);
                 if valid {
+                    // The instance token acts as an administrator with no
+                    // second factor, under the same network policy.
+                    match sakka_db::admission::access(&state.pool, origin, Presented::Instance)
+                        .await
+                    {
+                        Ok(Access::Granted(_)) => {}
+                        Ok(Access::Refused(refusal)) => return Err(Self::refused(refusal)),
+                        Ok(Access::Unknown) | Err(_) => {
+                            return Err(AuthFailure::new(unauthorized_response()));
+                        }
+                    }
                     return Ok(self.accepted(
                         auth::AuthUser {
                             id: 0,
@@ -175,11 +210,6 @@ impl SakkaWebHost {
         }
         Err(AuthFailure::new(unauthorized_response()))
     }
-}
-
-/// Only personal user tokens authenticate the human/session route family.
-pub(super) fn token_authenticates_user_routes(scope: &str) -> bool {
-    scope == "user"
 }
 
 impl RequestHost for SakkaWebHost {

@@ -243,4 +243,4 @@ pub(crate) async fn insert_baseline_fixture(
 }
 
 mod save_receipts;
-pub use save_receipts::save_document_once;
+pub use save_receipts::{save_document_once, save_document_once_audited};

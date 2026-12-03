@@ -47,6 +47,7 @@ async fn revoked_admin_session_cannot_upgrade_invitation() {
             email: None,
             role: "user",
             invited_by: Some(admin_id),
+            issuer: sakka_db::invitations::Issuer::User,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,
@@ -153,6 +154,7 @@ async fn current_admin_and_global_token_keep_site_update_access() {
                 email: None,
                 role: "user",
                 invited_by: Some(admin_id),
+                issuer: sakka_db::invitations::Issuer::User,
                 ttl_secs: 3600,
                 identity_type: None,
                 identity_value: None,
@@ -173,7 +175,9 @@ async fn current_admin_and_global_token_keep_site_update_access() {
             request = request.header(header::COOKIE, format!("sakka_session={cookie}"));
         }
         if let Some(authorization) = authorization {
-            request = request.header(header::AUTHORIZATION, authorization);
+            request = request
+                .header(header::AUTHORIZATION, authorization)
+                .extension(crate::api::local_peer());
         }
         let response = app
             .clone()
@@ -222,6 +226,7 @@ async fn private_space_invitation_update_requires_explicit_membership() {
             email: None,
             role: "user",
             invited_by: Some(admin_id),
+            issuer: sakka_db::invitations::Issuer::User,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,
@@ -247,7 +252,9 @@ async fn private_space_invitation_update_requires_explicit_membership() {
             request = request.header(header::COOKIE, format!("sakka_session={cookie}"));
         }
         if let Some(authorization) = authorization {
-            request = request.header(header::AUTHORIZATION, authorization);
+            request = request
+                .header(header::AUTHORIZATION, authorization)
+                .extension(crate::api::local_peer());
         }
         let response = app
             .clone()

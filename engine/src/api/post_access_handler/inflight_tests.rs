@@ -203,6 +203,7 @@ async fn current_admin_can_still_mint_share_links_the_global_token_cannot() {
                 .method("POST")
                 .uri(path)
                 .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+                .extension(crate::api::local_peer())
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(json!({"ttl_hours":1}).to_string()))
                 .unwrap(),
@@ -330,6 +331,7 @@ async fn current_admin_can_still_grant_private_post_access_the_global_token_cann
                 .method("POST")
                 .uri(path)
                 .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+                .extension(crate::api::local_peer())
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(json!({"user_id":reader_id}).to_string()))
                 .unwrap(),

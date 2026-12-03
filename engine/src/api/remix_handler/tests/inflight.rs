@@ -167,6 +167,7 @@ async fn remix_writes_keep_global_token_admin_policy() {
                 .method("POST")
                 .uri("/admin/remixes")
                 .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+                .extension(crate::api::local_peer())
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
                     json!({"filename":"synthetic.jpg","label":"First","transforms":{}}).to_string(),
@@ -184,6 +185,7 @@ async fn remix_writes_keep_global_token_admin_policy() {
                 .method("PUT")
                 .uri(format!("/admin/remixes/{id}"))
                 .header(header::AUTHORIZATION, "Bearer rbac-test-token")
+                .extension(crate::api::local_peer())
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
                     json!({"label":"Second","transforms":{}}).to_string(),

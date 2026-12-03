@@ -43,8 +43,7 @@ async fn saturated_capability_upload_rejects_without_polling_the_body() {
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, _, row) = original(tmp.path()).await;
     let job = submit(&state, &row).await;
-    let outputs: Vec<baitai_types::JobOutput> =
-        serde_json::from_str(job.outputs_json.as_deref().unwrap()).unwrap();
+    let outputs = job.outputs.clone();
     let permits = state.upload_semaphore.available_permits() as u32;
     let _busy = state
         .upload_semaphore
@@ -116,7 +115,7 @@ async fn nonexistent_legacy_job_rejects_without_polling_the_body() {
 async fn saturated_legacy_worker_upload_rejects_without_polling_the_body() {
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, user, row) = original(tmp.path()).await;
-    let job = submit(&state, &row).await;
+    let job = queue(&state, &row).await;
     let (token, raw) = worker_token(&state, user.id).await;
     let claim = sakka_db::baitai_jobs::claim_next(&state.pool, token, 600, &[])
         .await
@@ -136,7 +135,7 @@ async fn saturated_legacy_worker_upload_rejects_without_polling_the_body() {
                 .method("PUT")
                 .uri(format!("/v1/baitai/jobs/{}/variant/avif", job.id))
                 .header("authorization", format!("Bearer {raw}"))
-                .header("x-baitai-claim", claim.claim_token.unwrap())
+                .header("x-baitai-claim", claim.claim_token.clone().unwrap())
                 .body(body)
                 .unwrap(),
         )
@@ -151,8 +150,7 @@ async fn admitted_output_consumes_body_and_returns_its_capacity_after_success() 
     let tmp = tempfile::TempDir::new().unwrap();
     let (state, _, row) = original(tmp.path()).await;
     let job = submit(&state, &row).await;
-    let outputs: Vec<baitai_types::JobOutput> =
-        serde_json::from_str(job.outputs_json.as_deref().unwrap()).unwrap();
+    let outputs = job.outputs.clone();
     let available = state.upload_semaphore.available_permits();
     let (body, polls) = counted_body();
     let response = crate::api::router(state.clone())
@@ -171,7 +169,7 @@ async fn admitted_output_consumes_body_and_returns_its_capacity_after_success() 
     assert_eq!(
         state
             .default_media_backend()
-            .get(&sakka_media::convert::image_variant_paths(&row.filename).avif)
+            .get(&sakka_media::variants::image_variant_paths(&row.filename).avif)
             .await
             .unwrap(),
         b"worker result"
@@ -241,8 +239,7 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
     owned.upload_semaphore = Arc::new(tokio::sync::Semaphore::new(1));
     owned.media_backends.insert("local".into(), paused.clone());
     let job = submit(&state, &row).await;
-    let outputs: Vec<baitai_types::JobOutput> =
-        serde_json::from_str(job.outputs_json.as_deref().unwrap()).unwrap();
+    let outputs = job.outputs.clone();
     let request = tokio::spawn(
         crate::api::router(state.clone()).oneshot(
             Request::builder()
@@ -283,7 +280,7 @@ async fn cancelling_the_http_request_keeps_the_admitted_storage_task_owned() {
     assert_eq!(
         paused
             .inner
-            .get(&sakka_media::convert::image_variant_paths(&row.filename).avif)
+            .get(&sakka_media::variants::image_variant_paths(&row.filename).avif)
             .await
             .unwrap(),
         b"owned worker result"

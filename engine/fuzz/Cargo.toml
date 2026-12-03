@@ -13,7 +13,6 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 regex         = "1"
 sakka-content = { path = "../crates/sakka-content" }
-sakka-media   = { path = "../crates/sakka-media" }
 
 # Prevent slow debug builds; optimised fuzz targets find bugs faster.
 [profile.release]
@@ -32,9 +31,4 @@ doc = false
 [[bin]]
 name = "wikilinks"
 path = "fuzz_targets/wikilinks.rs"
-doc = false
-
-[[bin]]
-name = "image_sanitize"
-path = "fuzz_targets/image_sanitize.rs"
 doc = false

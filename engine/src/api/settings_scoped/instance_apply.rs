@@ -7,7 +7,9 @@ use super::*;
 /// and the `site.custom_snippets` JS-filter transform, both of which need
 /// `state` (a stored setting, a loaded `SiteConfig`) and so can't live in
 /// the pure `validate_patch`. After the write, a saved crawler setting
-/// reaches the crawler observer and the crawler cache at once.
+/// reaches the crawler observer and the crawler cache at once. Store-level
+/// tests only; requests use [`apply_instance_authorized`].
+#[cfg(test)]
 pub(super) async fn apply_instance(
     state: &AppState,
     entries: Vec<ValidatedEntry>,

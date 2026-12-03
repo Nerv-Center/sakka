@@ -1,18 +1,19 @@
 //! The cap authority: Sakka derives a job's output paths and mints its
-//! capability refs (a source read cap + a write cap per output) at SUBMIT time,
-//! then enqueues the job carrying those refs. `next_job` relays them instead of
-//! minting at claim.
+//! capability refs (a source read cap + a write cap per output). Local jobs
+//! get theirs at claim, bound to that claim (`next_job`); a job sent to a
+//! remote hub gets them at submit, bound to Sakka's record of the job, since
+//! the hub claims it.
 //!
-//! This centralizes the variant-path scheme + cap minting on the Sakka side —
+//! This centralizes the variant-path scheme + cap minting on the Sakka side,
 //! where it belongs once baitai is a separate process (baitai never holds
-//! Sakka's signing secret). In 3a it runs in-tree; in 3b it lifts into the
-//! Sakka→baitai client unchanged.
+//! Sakka's signing secret).
 
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, StatusCode};
 use baitai_types::{BlenderParams, JobKind, JobOutput, VideoParams};
-use sakka_auth::media_cap::{CapOp, create_media_cap};
+use sakka_auth::media_cap::{CapOp, MediaCapPayload, create_media_cap};
+use sakka_db::baitai_jobs::{Admission, Admit, JobAuthority, JobRoute, Revocation};
 use sakka_media as media;
 
 use crate::{
@@ -20,14 +21,10 @@ use crate::{
     serve::AppState,
 };
 
-/// Submit-time cap TTL. Must cover worst-case queue wait + the lease window so a
-/// job that waits before being claimed still has a valid cap. Tunable.
+/// Cap TTL. A hub job's caps are minted at submit, so this must cover the
+/// worst-case queue wait plus the lease window. A local job's caps also end
+/// when its claim does. Tunable.
 pub const SUBMIT_CAP_TTL_SECS: i64 = 6 * 3600;
-
-enum SubmitWriter<'a> {
-    Admin(&'a mut sakka_db::settings::admin_write::AdminWrite),
-    Key(&'a mut sakka_db::baitai_api_keys::SubmitWrite),
-}
 
 /// Server-derived storage path for a job's variant of `fmt`. `frame` is used
 /// only for blender. `None` for a `(kind, fmt)` pair outside the allow-list.
@@ -38,13 +35,13 @@ pub(crate) fn variant_path(
     frame: i64,
 ) -> Option<String> {
     match (kind, fmt) {
-        (JobKind::Avif, "avif") => Some(media::convert::image_variant_paths(media_filename).avif),
-        (JobKind::Jxl, "jxl") => Some(media::convert::image_variant_paths(media_filename).jxl),
+        (JobKind::Avif, "avif") => Some(media::variants::image_variant_paths(media_filename).avif),
+        (JobKind::Jxl, "jxl") => Some(media::variants::image_variant_paths(media_filename).jxl),
         (JobKind::Video, "mp4") | (JobKind::Video, "av1") => Some(
-            media::convert::video::video_variant_path(media_filename, fmt),
+            sakka_content::video_paths::video_variant_path(media_filename, fmt),
         ),
         (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => Some(
-            media::convert::blender::blender_variant_path(media_filename, frame, fmt),
+            media::variants::blender_variant_path(media_filename, frame, fmt),
         ),
         _ => None,
     }
@@ -116,6 +113,33 @@ pub(crate) fn derive_outputs(
         .collect()
 }
 
+/// The job and source a set of caps is minted for.
+pub(crate) struct CapSource<'a> {
+    pub job_id: i64,
+    /// SHA-256 of the claim token; `None` for a job a remote hub claims,
+    /// whose `job_id` is Sakka's record of it.
+    pub claim_digest: Option<[u8; 32]>,
+    pub backend: &'a str,
+    pub media_filename: &'a str,
+    pub source_version: &'a str,
+}
+
+impl CapSource<'_> {
+    /// The payload of a cap for `op` on `media_path`, expiring at `expires_at`.
+    pub(crate) fn payload(&self, media_path: &str, op: CapOp, expires_at: u64) -> MediaCapPayload {
+        MediaCapPayload {
+            job_id: self.job_id,
+            claim_digest: self.claim_digest,
+            source_filename: self.media_filename.to_string(),
+            source_version: self.source_version.to_string(),
+            backend: self.backend.to_string(),
+            media_path: media_path.to_string(),
+            op,
+            expires_at,
+        }
+    }
+}
+
 /// Mint a source read cap + a write cap per output, valid for `ttl_secs`.
 /// Returns `(download_url, outputs)` as `/media-cap/{cap}` refs.
 /// `base` prefixes every cap URL: `""` for the in-tree byte plane (relative
@@ -125,37 +149,21 @@ pub(crate) fn derive_outputs(
 pub(crate) fn mint_job_refs(
     secret: &[u8],
     base: &str,
-    media: &sakka_db::media::MediaRow,
-    source_version: &str,
+    source: &CapSource<'_>,
     kind: JobKind,
     params_json: Option<&str>,
     ttl_secs: i64,
 ) -> (String, Vec<JobOutput>) {
-    let backend = media.backend.as_str();
-    let media_filename = media.filename.as_str();
     let expiry = (sakka_content::dates::now_seconds() + ttl_secs).max(0) as u64;
     let read_cap = create_media_cap(
         secret,
-        backend,
-        media_filename,
-        CapOp::Read,
-        expiry,
-        media_filename,
-        source_version,
+        &source.payload(source.media_filename, CapOp::Read, expiry),
     );
     let download_url = format!("{base}/media-cap/{read_cap}");
-    let outputs = derive_outputs(kind, media_filename, params_json)
+    let outputs = derive_outputs(kind, source.media_filename, params_json)
         .into_iter()
         .map(|(format, path)| {
-            let write_cap = create_media_cap(
-                secret,
-                backend,
-                &path,
-                CapOp::Write,
-                expiry,
-                media_filename,
-                source_version,
-            );
+            let write_cap = create_media_cap(secret, &source.payload(&path, CapOp::Write, expiry));
             JobOutput {
                 format,
                 url: format!("{base}/media-cap/{write_cap}"),
@@ -165,134 +173,217 @@ pub(crate) fn mint_job_refs(
     (download_url, outputs)
 }
 
-/// Mint submit-time caps and enqueue the job carrying them. The single enqueue
-/// path for every caller (upload, admin render, control-plane submit). Returns
-/// the new job id.
+impl<'a> CapSource<'a> {
+    /// Caps for the job a remote hub runs for `record`: bound to the record,
+    /// since no local claim stands for the job.
+    pub(crate) fn for_hub_record(
+        record: &'a sakka_db::baitai_jobs::JobRow,
+    ) -> anyhow::Result<Self> {
+        let source_version = record.source_version.as_deref().ok_or_else(|| {
+            anyhow::anyhow!("hub job record {} has no source revision", record.id)
+        })?;
+        Ok(Self {
+            job_id: record.id,
+            claim_digest: None,
+            backend: &record.backend,
+            media_filename: &record.media_filename,
+            source_version,
+        })
+    }
+}
+
+/// What a caller asks [`submit`] to queue, and under whose authority.
+pub(crate) struct JobRequest<'a> {
+    pub authority: JobAuthority,
+    /// Hash of the presented credential; `None` only for `System`.
+    pub presented: Option<&'a str>,
+    pub kind: JobKind,
+    pub quality: i64,
+    pub params_json: Option<&'a str>,
+    /// Requeue this failed job instead of queueing a new one.
+    pub retry_of: Option<i64>,
+}
+
+/// Admit the job and, when a remote hub is configured, send it to the hub with
+/// submit-time caps. The single enqueue path for every caller (upload, manual
+/// encode, render, retry, control-plane submit). The job store rechecks the
+/// presented credential, the creator's reach to the source and its in-flight
+/// limit in the write that queues it, for hub jobs too: Sakka's record of a
+/// hub job is written before the hub sees it, gets the hub's id once the hub
+/// accepts, and is marked failed in the same request when the hub does not.
 ///
 /// The backend is derived from `media_row` (its authoritative storage backend),
-/// never a caller-supplied string: the cap byte plane has no per-file authz and
-/// bypasses the `is_private` gate, so minting a cap for any `(backend, path)`
-/// other than the row's real one would let a submit-key holder read or overwrite
-/// a same-named object on a different backend. Taking the row here makes a
-/// mismatched backend structurally impossible at the mint authority.
-///
-/// `created_by` attributes the job to a Sakka user (per-user upload quota);
-/// `created_by_key` attributes it to a baitai submit key (per-key control-plane
-/// ceiling). Only the relevant one is set per caller; the other is `None`.
-pub async fn submit(
+/// never a caller-supplied string: minting a cap for any `(backend, path)`
+/// other than the row's real one would let a submitter read or overwrite a
+/// same-named object on a different backend.
+pub(crate) async fn submit(
     state: &Arc<AppState>,
     media_row: &sakka_db::media::MediaRow,
-    space: Option<&str>,
+    request: JobRequest<'_>,
+) -> anyhow::Result<Admit> {
+    let expected_version =
+        prepare_source(state, media_row, request.kind, request.params_json).await?;
+    // Opt-in cutover: with a remote hub configured, the job runs there.
+    // Unset (the default): the in-tree queue.
+    #[cfg(feature = "serve")]
+    let hub = state
+        .baitai_hub_url
+        .as_deref()
+        .zip(state.baitai_submit_key.as_deref());
+    #[cfg(not(feature = "serve"))]
+    let hub: Option<(&str, &str)> = None;
+    let route = match hub {
+        Some(_) => JobRoute::Hub,
+        None => JobRoute::Local,
+    };
+    let outcome = sakka_db::baitai_jobs::admit(
+        &state.pool,
+        Admission {
+            authority: request.authority,
+            presented: request.presented,
+            media_filename: &media_row.filename,
+            backend: &media_row.backend,
+            kind: request.kind.as_str(),
+            quality: request.quality,
+            params_json: request.params_json,
+            expected_version: expected_version.as_deref(),
+            expected_source: Some(media_row),
+            retry_of: request.retry_of,
+            route,
+        },
+    )
+    .await?;
+    #[cfg(feature = "serve")]
+    if let (Admit::Admitted(id), Some((hub_url, submit_key))) = (outcome, hub)
+        && let Err(error) = dispatch_to_hub(state, &request, id, hub_url, submit_key).await
+    {
+        sakka_db::baitai_jobs::end_hub_record(
+            &state.pool,
+            id,
+            sakka_db::baitai_jobs::HubEnd::Failed,
+            Some("the hub did not accept the job"),
+        )
+        .await?;
+        return Err(error);
+    }
+    Ok(outcome)
+}
+
+/// Send admitted hub record `id` to the hub: a new hub job, or for a retry
+/// the hub job the record already names. Caps are ABSOLUTE, so the hub's
+/// worker reaches Sakka's media-cap endpoint across hosts.
+#[cfg(feature = "serve")]
+async fn dispatch_to_hub(
+    state: &Arc<AppState>,
+    request: &JobRequest<'_>,
+    id: i64,
+    hub_url: &str,
+    submit_key: &str,
+) -> anyhow::Result<()> {
+    let record = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("admitted hub job record {id} is gone"))?;
+    let base = format!("{}/api", state.public_base_url.trim_end_matches('/'));
+    let (download_url, outputs) = mint_job_refs(
+        state.share_secret.as_bytes(),
+        &base,
+        &CapSource::for_hub_record(&record)?,
+        request.kind,
+        request.params_json,
+        SUBMIT_CAP_TTL_SECS,
+    );
+    if request.retry_of.is_some() {
+        let admin_key = state
+            .baitai_admin_key
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("retrying a hub job needs the hub admin key"))?;
+        let hub_id = super::hub_jobs::hub_job_id(&record)
+            .map_err(|_| anyhow::anyhow!("hub job record {id} has no hub job id"))?;
+        let retried = super::baitai_client::retry_with_refs(
+            hub_url,
+            admin_key,
+            hub_id,
+            baitai_types::RetryJobRefs {
+                download_url,
+                outputs,
+            },
+        )
+        .await?;
+        anyhow::ensure!(retried, "the hub refused to retry job {hub_id}");
+        return Ok(());
+    }
+    let spec = baitai_types::HubSubmit {
+        kind: request.kind,
+        media_filename: record.media_filename.clone(),
+        space: media::scoped_prefix(&record.media_filename).map(str::to_string),
+        backend: record.backend.clone(),
+        quality: request.quality,
+        params: request
+            .params_json
+            .and_then(|s| serde_json::from_str(s).ok()),
+        download_url,
+        outputs,
+    };
+    let hub_id = super::baitai_client::submit(hub_url, submit_key, spec).await?;
+    anyhow::ensure!(
+        sakka_db::baitai_jobs::set_hub_job_id(&state.pool, id, hub_id).await?,
+        "hub job record {id} ended before the hub accepted it"
+    );
+    Ok(())
+}
+
+/// Queue a job as `System` and return its id. Tests that exercise the cap
+/// mint and the worker plane, not admission, queue through this.
+#[cfg(test)]
+pub(crate) async fn submit_system(
+    state: &Arc<AppState>,
+    media_row: &sakka_db::media::MediaRow,
     kind: JobKind,
     quality: i64,
     params_json: Option<&str>,
-    created_by: Option<i64>,
-    created_by_key: Option<i64>,
 ) -> anyhow::Result<i64> {
-    let source_version = prepare_source(state, media_row, kind, params_json).await?;
-    submit_prepared(
-        state,
-        media_row,
-        space,
+    let request = JobRequest {
+        authority: JobAuthority::System,
+        presented: None,
         kind,
         quality,
         params_json,
-        created_by,
-        created_by_key,
-        &source_version,
-        None,
-    )
-    .await
+        retry_of: None,
+    };
+    match submit(state, media_row, request).await? {
+        Admit::Admitted(id) => Ok(id),
+        refused => anyhow::bail!("system job refused: {refused:?}"),
+    }
 }
 
-/// Submit a manual encoding job with current administrator authority held at
-/// acceptance. The outer error denies a revoked actor; the inner error remains
-/// one per-file queue failure for the batch response.
-pub(crate) async fn submit_admin(
-    state: &Arc<AppState>,
-    media_row: &sakka_db::media::MediaRow,
-    space: Option<&str>,
-    kind: JobKind,
-    quality: i64,
-    params_json: Option<&str>,
-    created_by: Option<i64>,
+/// The authority an administrator request queues work under: its own account
+/// with the credential it presented, or `System` for the global API token.
+pub(crate) fn admin_authority(
+    state: &AppState,
     auth_user: &AuthUser,
     headers: &HeaderMap,
-) -> Result<anyhow::Result<i64>, ApiError> {
-    let source_version = match prepare_source(state, media_row, kind, params_json).await {
-        Ok(source_version) => source_version,
-        Err(error) => return Ok(Err(error)),
-    };
-    let mut writer =
-        super::settings_scoped::begin_current_admin_write(state, auth_user, headers, false).await?;
-    let result = submit_prepared(
-        state,
-        media_row,
-        space,
-        kind,
-        quality,
-        params_json,
-        created_by,
-        None,
-        &source_version,
-        Some(SubmitWriter::Admin(&mut writer)),
-    )
-    .await;
-    match result {
-        Ok(id) => Ok(writer.commit().await.map(|()| id)),
-        Err(error) => Ok(Err(error)),
+) -> Result<(JobAuthority, Option<String>), ApiError> {
+    if auth_user.id == 0 {
+        return Ok((JobAuthority::System, None));
     }
+    let presented = super::presented_credential_hash(headers, state.is_https)
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))?;
+    Ok((JobAuthority::Admin(auth_user.id), Some(presented)))
 }
 
-/// Submit a control-plane job only while the exact submit key remains active.
-/// A revoked key is an outer 401; queue or hub errors retain their existing
-/// inner per-request error behavior.
-pub(crate) async fn submit_key(
-    state: &Arc<AppState>,
-    media_row: &sakka_db::media::MediaRow,
-    space: Option<&str>,
-    kind: JobKind,
-    quality: i64,
-    params_json: Option<&str>,
-    key_id: i64,
-    key_hash: &str,
-    max_pending: i64,
-) -> Result<anyhow::Result<i64>, ApiError> {
-    use sakka_db::baitai_api_keys::BeginSubmitWrite;
-
-    let source_version = match prepare_source(state, media_row, kind, params_json).await {
-        Ok(source_version) => source_version,
-        Err(error) => return Ok(Err(error)),
-    };
-    let mut writer =
-        match sakka_db::baitai_api_keys::begin_submit_write(&state.pool, key_id, key_hash).await? {
-            BeginSubmitWrite::Granted(writer) => writer,
-            BeginSubmitWrite::Revoked => {
-                return Err(ApiError(
-                    StatusCode::UNAUTHORIZED,
-                    "invalid or missing baitai submit key".into(),
-                ));
-            }
-        };
-    if writer.count_pending().await? >= max_pending {
-        return Err(ApiError::too_many_requests());
-    }
-    let result = submit_prepared(
-        state,
-        media_row,
-        space,
-        kind,
-        quality,
-        params_json,
-        None,
-        Some(key_id),
-        &source_version,
-        Some(SubmitWriter::Key(&mut writer)),
-    )
-    .await;
-    match result {
-        Ok(id) => Ok(writer.commit().await.map(|()| id)),
-        Err(error) => Ok(Err(error)),
+/// The answer an administrator route gives when admission refuses its job.
+/// `hidden` is the not-found message for the route.
+pub(crate) fn admin_refusal(outcome: Admit, hidden: &str) -> ApiError {
+    match outcome {
+        Admit::Revoked(Revocation::Credential) => {
+            ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into())
+        }
+        Admit::Revoked(Revocation::Authority) => {
+            ApiError::forbidden("Administrator permission required")
+        }
+        Admit::Hidden => ApiError::not_found(hidden),
+        Admit::OverQuota => ApiError::too_many_requests(),
+        Admit::Admitted(_) => ApiError::internal("admitted job reported as refused"),
     }
 }
 
@@ -301,11 +392,11 @@ async fn prepare_source(
     media_row: &sakka_db::media::MediaRow,
     kind: JobKind,
     params_json: Option<&str>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Option<String>> {
     let media_filename = media_row.filename.as_str();
 
-    // Both submit paths prepare here before minting signed caps. Refuse paths
-    // that could escape the backend even if a caller forgot to validate.
+    // Refuse paths that could escape the backend even if a caller forgot to
+    // validate, before minting signed caps.
     if crate::api::baitai_handler::is_unsafe_media_filename(media_filename) {
         anyhow::bail!("invalid media filename");
     }
@@ -313,146 +404,9 @@ async fn prepare_source(
     if derive_outputs(kind, media_filename, params_json).is_empty() {
         anyhow::bail!("invalid encoding output specification");
     }
-    current_source_version(state, media_row).await
-}
-
-async fn submit_prepared(
-    state: &Arc<AppState>,
-    media_row: &sakka_db::media::MediaRow,
-    space: Option<&str>,
-    kind: JobKind,
-    quality: i64,
-    params_json: Option<&str>,
-    created_by: Option<i64>,
-    created_by_key: Option<i64>,
-    source_version: &str,
-    writer: Option<SubmitWriter<'_>>,
-) -> anyhow::Result<i64> {
-    let media_filename = media_row.filename.as_str();
-    let backend = media_row.backend.as_str();
-
-    // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
-    // worker can reach Sakka's media-cap endpoint across hosts) and submit the
-    // job to the hub over HTTP. Unset (the default) → the in-tree path below,
-    // unchanged.
-    #[cfg(feature = "serve")]
-    if let (Some(hub_url), Some(submit_key)) = (
-        state.baitai_hub_url.as_deref(),
-        state.baitai_submit_key.as_deref(),
-    ) {
-        let base = format!("{}/api", state.public_base_url.trim_end_matches('/'));
-        let (download_url, outputs) = mint_job_refs(
-            state.share_secret.as_bytes(),
-            &base,
-            media_row,
-            source_version,
-            kind,
-            params_json,
-            SUBMIT_CAP_TTL_SECS,
-        );
-        let spec = baitai_types::HubSubmit {
-            kind,
-            media_filename: media_filename.to_string(),
-            space: space.map(|s| s.to_string()),
-            backend: backend.to_string(),
-            quality,
-            params: params_json.and_then(|s| serde_json::from_str(s).ok()),
-            download_url,
-            outputs,
-        };
-        return crate::api::baitai_client::submit(hub_url, submit_key, spec).await;
-    }
-
-    let (download_url, outputs) = mint_job_refs(
-        state.share_secret.as_bytes(),
-        "",
-        media_row,
-        source_version,
-        kind,
-        params_json,
-        SUBMIT_CAP_TTL_SECS,
-    );
-    let outputs_json = serde_json::to_string(&outputs).ok();
-    match writer {
-        Some(SubmitWriter::Admin(writer)) => {
-            writer
-                .enqueue_encoding_job(
-                    media_filename,
-                    space,
-                    backend,
-                    kind.as_str(),
-                    quality,
-                    params_json,
-                    created_by,
-                    created_by_key,
-                    Some(&download_url),
-                    outputs_json.as_deref(),
-                )
-                .await
-        }
-        Some(SubmitWriter::Key(writer)) => {
-            writer
-                .enqueue_job(
-                    media_filename,
-                    space,
-                    backend,
-                    kind.as_str(),
-                    quality,
-                    params_json,
-                    Some(&download_url),
-                    outputs_json.as_deref(),
-                )
-                .await
-        }
-        None => {
-            sakka_db::baitai_jobs::enqueue_with_refs(
-                &state.pool,
-                media_filename,
-                space,
-                backend,
-                kind.as_str(),
-                quality,
-                params_json,
-                created_by,
-                created_by_key,
-                Some(&download_url),
-                outputs_json.as_deref(),
-            )
-            .await
-        }
-    }
-}
-
-pub(crate) async fn current_source_version(
-    state: &AppState,
-    media_row: &sakka_db::media::MediaRow,
-) -> anyhow::Result<String> {
-    let media_filename = media_row.filename.as_str();
-    let source_version = sakka_db::media::versions::ensure(&state.pool, media_filename).await?;
-    let current = sakka_db::media::find(&state.pool, media_filename)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("media is no longer indexed"))?;
-    anyhow::ensure!(
-        current.backend == media_row.backend
-            && current.sha256 == media_row.sha256
-            && current.uploaded_by == media_row.uploaded_by
-            && current.uploaded_at == media_row.uploaded_at
-            && current.is_private == media_row.is_private,
-        "media changed before job submission"
-    );
-    anyhow::ensure!(
-        !sakka_db::media::uploads::read_blocked(&state.pool, media_filename).await?,
-        "media storage outcome is not verified"
-    );
-    anyhow::ensure!(
-        sakka_db::media::versions::get(&state.pool, media_filename)
-            .await?
-            .as_deref()
-            == Some(source_version.as_str()),
-        "media changed before job submission"
-    );
-
-    Ok(source_version)
+    // Admission compares this row and checks its storage outcome, after the
+    // credential holds.
+    sakka_db::media::versions::get(&state.pool, media_filename).await
 }
 
 #[cfg(test)]
@@ -528,8 +482,13 @@ mod tests {
         let (dl, outs) = mint_job_refs(
             secret,
             "",
-            &media,
-            "source-version",
+            &CapSource {
+                job_id: 7,
+                claim_digest: None,
+                backend: &media.backend,
+                media_filename: &media.filename,
+                source_version: "source-version",
+            },
             JobKind::Avif,
             None,
             3600,
@@ -543,8 +502,13 @@ mod tests {
         let (dl, outs) = mint_job_refs(
             secret,
             "https://sakka.example/api",
-            &media,
-            "source-version",
+            &CapSource {
+                job_id: 7,
+                claim_digest: None,
+                backend: &media.backend,
+                media_filename: &media.filename,
+                source_version: "source-version",
+            },
             JobKind::Avif,
             None,
             3600,
@@ -613,21 +577,38 @@ mod hub_cutover_tests {
         sakka_db::media::upsert(&state.pool, &media_row)
             .await
             .unwrap();
-        let job_id = submit(
+        let Admit::Admitted(record_id) = submit(
             &state,
             &media_row,
-            Some("blog"),
-            JobKind::Avif,
-            80,
-            None,
-            None,
-            None,
+            JobRequest {
+                authority: JobAuthority::System,
+                presented: None,
+                kind: JobKind::Avif,
+                quality: 80,
+                params_json: None,
+                retry_of: None,
+            },
         )
         .await
-        .unwrap();
+        .unwrap() else {
+            panic!("hub submit was refused");
+        };
 
-        // The job landed in the HUB's DB with absolute caps...
-        let row = baitai_hub::db::jobs::get(&hub_pool, job_id)
+        // Sakka keeps a record the local queue never claims, naming the hub
+        // job...
+        let record = sakka_db::baitai_jobs::get(&pool, record_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(record.hub_routed);
+        let hub_job_id: i64 = record
+            .hub_job_id
+            .as_deref()
+            .expect("the record names the hub job")
+            .parse()
+            .unwrap();
+        // ...and the job landed in the HUB's DB with absolute caps.
+        let row = baitai_hub::db::jobs::get(&hub_pool, hub_job_id)
             .await
             .unwrap()
             .unwrap();
@@ -639,12 +620,6 @@ mod hub_cutover_tests {
                 .starts_with("https://sakka.example/api/media-cap/"),
             "absolute cap expected, got {:?}",
             row.download_url
-        );
-        // ...and NOT in Sakka's in-tree queue.
-        let sakka_jobs = sakka_db::baitai_jobs::list_recent(&pool, 10).await.unwrap();
-        assert!(
-            sakka_jobs.is_empty(),
-            "job must not be enqueued in Sakka's in-tree queue"
         );
     }
 }

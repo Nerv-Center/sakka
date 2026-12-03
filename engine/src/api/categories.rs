@@ -139,12 +139,13 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<Vec<CategoryInfo>>, ApiError> {
     validate_slug(&space)?;
 
     // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
     // This also verifies the space exists (returns 404 for missing spaces too).
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
@@ -220,6 +221,16 @@ pub async fn create(
         )
         .await?;
         sakka_db::categories::insert_in(&mut tx, &row).await?;
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::CATEGORY_CREATE,
+            Some("category"),
+            Some(&format!("{space}/{slug}")),
+            None,
+            None,
+        )
+        .await?;
 
         let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
         operation
@@ -235,22 +246,6 @@ pub async fn create(
             format!("Create category {}/{}", space, slug),
         )
         .await;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let resource = format!("{}/{}", space, slug);
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::CATEGORY_CREATE,
-                Some("category"),
-                Some(&resource),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(info_from_row(&row, 0)))
     })
@@ -343,6 +338,16 @@ pub async fn update(
         }
         row.slug = new_slug.clone();
         sakka_db::categories::update_in(&mut tx, &space, &new_slug, &row).await?;
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::CATEGORY_UPDATE,
+            Some("category"),
+            Some(&format!("{space}/{new_slug}")),
+            None,
+            None,
+        )
+        .await?;
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;
@@ -379,22 +384,6 @@ pub async fn update(
             count_posts(&cat_dir)
         })
         .await?;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let resource = format!("{}/{}", space, final_slug);
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::CATEGORY_UPDATE,
-                Some("category"),
-                Some(&resource),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(info_from_row(&row, post_count)))
     })
@@ -451,6 +440,7 @@ mod tests {
             State(state),
             Path("held-list-cats".into()),
             HeaderMap::new(),
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
         );
         let categories = crate::test_fifo::assert_reads_off_runtime(&post, HELD_POST, request)
             .await

@@ -79,25 +79,41 @@ async fn public_space_reads_hide_infrastructure_assignments() {
     .await
     .unwrap();
 
-    let Json(spaces) = list(State(state.clone()), HeaderMap::new()).await.unwrap();
+    let Json(spaces) = list(
+        State(state.clone()),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     let listed =
         serde_json::to_value(spaces.into_iter().find(|space| space.slug == "open")).unwrap();
     println!("anonymous /api/spaces: {listed}");
     assert!(listed["git_remote"].is_null());
     assert!(listed["backend_name"].is_null());
 
-    let Json(space) = get_one(State(state.clone()), Path("open".into()), HeaderMap::new())
-        .await
-        .unwrap();
+    let Json(space) = get_one(
+        State(state.clone()),
+        Path("open".into()),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     let direct = serde_json::to_value(space).unwrap();
     println!("anonymous /api/spaces/open: {direct}");
     assert!(direct["git_remote"].is_null());
     assert!(direct["backend_name"].is_null());
 
     let (_, reader_headers) = member_of_every_space(&state).await;
-    let Json(reader_view) = get_one(State(state.clone()), Path("open".into()), reader_headers)
-        .await
-        .unwrap();
+    let Json(reader_view) = get_one(
+        State(state.clone()),
+        Path("open".into()),
+        reader_headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     let reader_view = serde_json::to_value(reader_view).unwrap();
     assert!(reader_view["git_remote"].is_null());
     assert!(reader_view["backend_name"].is_null());
@@ -129,9 +145,14 @@ async fn public_space_reads_hide_infrastructure_assignments() {
         "authorization",
         "Bearer metadata-admin-session".parse().unwrap(),
     );
-    let Json(admin_view) = get_one(State(state), Path("open".into()), admin_headers)
-        .await
-        .unwrap();
+    let Json(admin_view) = get_one(
+        State(state),
+        Path("open".into()),
+        admin_headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     let admin_view = serde_json::to_value(admin_view).unwrap();
     assert_eq!(admin_view["git_remote"], "ctf-internal-remote");
     assert_eq!(admin_view["backend_name"], "ctf-private-backend");
@@ -225,6 +246,7 @@ async fn an_unlisted_space_lists_its_own_posts_without_a_role() {
         State(state),
         Path(("hidden".into(), "general".into())),
         HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
     )
     .await
     .unwrap();
@@ -254,6 +276,7 @@ async fn reading_a_space_needs_a_role_unless_it_is_public_or_unlisted() {
                 State(state.clone()),
                 Path((space.into(), "general".into())),
                 headers,
+                crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
             )
             .await
             {
@@ -286,7 +309,13 @@ async fn space_directory_lists_only_public_spaces() {
     let state = make_state(tmp.path()).await;
     seed_spaces(&state).await;
 
-    let Json(spaces) = list(State(state), HeaderMap::new()).await.unwrap();
+    let Json(spaces) = list(
+        State(state),
+        HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
 
     let slugs: Vec<&str> = spaces.iter().map(|space| space.slug.as_str()).collect();
     assert_eq!(slugs, ["open"]);

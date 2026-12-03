@@ -337,7 +337,10 @@ impl FromRequestParts<Arc<AppState>> for VisiblePost {
             .map_err(|_| ApiError::bad_request("Invalid query"))?;
         let user = match parts.extensions.get::<AuthUser>() {
             Some(user) => Some(user.clone()),
-            None => crate::api::posts::try_extract_auth(state, &parts.headers).await,
+            None => {
+                let origin = crate::api::request_origin(&parts.extensions);
+                crate::api::posts::try_extract_auth(state, origin, &parts.headers).await
+            }
         };
         VisiblePost::resolve(
             state,

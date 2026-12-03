@@ -17,6 +17,7 @@ use kiban::{
     credentials::presented_credential,
     policy::{AccessRequirement, RequestTarget},
 };
+use sakka_db::admission::Presented;
 
 impl SakkaWebHost {
     /// Refresh personal identity without spending a second machine-password
@@ -36,23 +37,25 @@ impl SakkaWebHost {
         )
         .ok_or_else(denied)?;
         let token = credential.expose_secret();
-        let current = if self.legacy_without_global_token {
-            self.session_user(token).await
-        } else {
-            self.personal_user(token, false).await
-        };
-        let authenticated = current
-            .map_err(|_| denied())?
-            .filter(|user| user.id == previous.id)
-            .ok_or_else(denied)?;
-        let user = sakka_db::users::find_by_id(&self.state.pool, authenticated.id)
+        // `admission::access` decided the network zone for this same request
+        // when it was authenticated; this confirms only that the credential
+        // is still current.
+        let pool = &self.state.pool;
+        let mut principal = sakka_db::admission::current(pool, Presented::Session(token))
             .await
-            .map_err(|_| denied())?
+            .map_err(|_| denied())?;
+        if principal.is_none() && !self.legacy_without_global_token {
+            principal = sakka_db::admission::current(pool, Presented::PersonalToken(token))
+                .await
+                .map_err(|_| denied())?;
+        }
+        let principal = principal
+            .filter(|principal| principal.user_id == previous.id)
             .ok_or_else(denied)?;
         Ok(auth::AuthUser {
-            id: user.id,
-            username: user.username,
-            role: user.role,
+            id: principal.user_id,
+            username: principal.username,
+            role: principal.role,
         })
     }
     /// The caller holds its source lease through this check and response construction.

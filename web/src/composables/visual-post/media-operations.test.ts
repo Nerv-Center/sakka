@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { openGate } from './session-gate'
-import { listSpaceMedia } from '../../api/media'
+import { getUploadUsage, listSpaceMedia } from '../../api/media'
 import { NetworkError, uploadMediaFile } from '../../api/media-upload'
 import { HttpError, SignedOutError, UserChangedError } from '../../api/http-error'
 import { MediaUploadError } from '../../editor/visual/editor-host'
@@ -8,7 +8,7 @@ import { createPostMediaOperations, nextMediaName } from './media-operations'
 import { deferred } from './test-fixtures'
 import type { SpaceMediaEntry } from '../../api/types'
 
-vi.mock('../../api/media', () => ({ listSpaceMedia: vi.fn() }))
+vi.mock('../../api/media', () => ({ listSpaceMedia: vi.fn(), getUploadUsage: vi.fn() }))
 vi.mock('../../api/media-upload', async original => ({ ...await original<typeof import('../../api/media-upload')>(), uploadMediaFile: vi.fn() }))
 const list = vi.mocked(listSpaceMedia)
 const upload = vi.mocked(uploadMediaFile)
@@ -141,6 +141,7 @@ it('maps the other failures to codes', async () => {
     [new HttpError('Wrong type', 415), 'unsupported_type', undefined],
     [new HttpError("File type 'exe' is not allowed", 400), 'server', "File type 'exe' is not allowed"],
     [new HttpError('HTTP 504', 504), 'timed_out', undefined],
+    [new HttpError("Could not upload a.png: the site's upload limit is reached.", 507), 'over_limit', "Could not upload a.png: the site's upload limit is reached."],
     [new NetworkError(), 'no_response', undefined],
     [new TypeError("Cannot read properties of undefined (reading 'name')"), 'server', undefined],
     [new Error('odd'), 'server', undefined],
@@ -293,4 +294,22 @@ it('names a picture after the post when its given name would be over 255 bytes o
   // A multi-byte name counts its bytes, not its characters.
   await media.upload({ file: picture(), name: `${'é'.repeat(126)}.png` })
   expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'my-trip-2.png' }), undefined)
+})
+
+it('reports the upload usage the server applies, through the gate', async () => {
+  const usage = vi.mocked(getUploadUsage), none = { used_bytes: 0, allowance_bytes: null, site_used_bytes: null, site_cap_bytes: null, free_space_floor_bytes: null }
+  usage.mockResolvedValueOnce({ ...none, used_bytes: 5, allowance_bytes: 10 })
+  const gate = vi.fn(openGate)
+  const media = createPostMediaOperations({ gate: gate as typeof openGate, space: 'blog', namePrefix: () => 'x' })
+  expect(await media.uploadUsage!()).toEqual({ scope: 'account', used: 5, limit: 10 })
+  expect(gate).toHaveBeenCalledTimes(1)
+  usage.mockResolvedValueOnce({ ...none, used_bytes: 5, site_used_bytes: 7, site_cap_bytes: 20 })
+  expect(await media.uploadUsage!()).toEqual({ scope: 'site', used: 7, limit: 20 })
+  usage.mockResolvedValueOnce(none)
+  expect(await media.uploadUsage!()).toBeUndefined()
+  const controller = new AbortController(), reason = new DOMException('Stopped', 'AbortError')
+  usage.mockReturnValueOnce(new Promise(() => {}))
+  const pending = media.uploadUsage!(controller.signal)
+  controller.abort(reason)
+  await expect(pending).rejects.toBe(reason)
 })

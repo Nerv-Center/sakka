@@ -23,7 +23,7 @@ test.describe('New Post Modal', () => {
     await page.getByRole('button', { name: 'New post' }).click()
 
     // Modal is visible
-    const modal = page.locator('.fixed.inset-0')
+    const modal = page.getByRole('dialog', { name: 'New post' })
     await expect(modal.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Create button disabled initially (no category yet)
@@ -66,7 +66,7 @@ test.describe('New Post Modal', () => {
 
     // Open the New Post modal from the panel's launcher.
     await page.getByTestId('kanri-posts-new').click()
-    const modal = page.locator('.fixed.inset-0')
+    const modal = page.getByRole('dialog', { name: 'New post' })
     await expect(modal.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Space should be pre-selected — trigger shows "Example" not "Select space..."
@@ -87,9 +87,8 @@ test.describe('New Post Modal', () => {
     await page.getByRole('button', { name: 'New post' }).click()
     await expect(page.getByRole('heading', { name: 'New post' })).toBeVisible()
 
-    // Click the backdrop (the bg-black/40 overlay)
-    const backdrop = page.locator('.fixed.inset-0 > .absolute.inset-0.bg-black\\/40')
-    await backdrop.click({ position: { x: 10, y: 10 } })
+    // Press and release on the backdrop, outside the dialog's box.
+    await page.mouse.click(10, 10)
     await expect(page.getByRole('heading', { name: 'New post' })).not.toBeVisible()
   })
 
@@ -102,12 +101,25 @@ test.describe('New Post Modal', () => {
     await expect(page.getByRole('heading', { name: 'New post' })).not.toBeVisible()
   })
 
+  test('Escape in the new category field drops the field and keeps the modal', async ({ page }) => {
+    await page.goto('/_kanri/')
+    await page.getByRole('button', { name: 'New post' }).click()
+    const modal = page.getByRole('dialog', { name: 'New post' })
+    await ensureExampleSpace(page, modal)
+    await modal.locator('button[title="New category"]').click()
+    const nameInput = modal.locator('input[placeholder="Category name..."]')
+    await nameInput.fill('typed-then-dropped')
+    await nameInput.press('Escape')
+    await expect(nameInput).toHaveCount(0)
+    await expect(modal).toBeVisible()
+  })
+
   test('inline category creation', async ({ page }) => {
     // Create a test category via the modal's inline creation
     await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New post' }).click()
 
-    const modal = page.locator('.fixed.inset-0')
+    const modal = page.getByRole('dialog', { name: 'New post' })
     await expect(modal.getByRole('heading', { name: 'New post' })).toBeVisible()
 
     // Ensure the Example space is selected (auto-selected when it is the only

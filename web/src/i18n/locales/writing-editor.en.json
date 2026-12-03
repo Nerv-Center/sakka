@@ -196,7 +196,11 @@
     "empty": "No images in this space yet.",
     "noMatches": "No matches",
     "loadFailed": "Could not load images.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "usage": {
+      "yours": "Your uploads: {used} of {limit}",
+      "site": "Site uploads: {used} of {limit}"
+    }
   },
   "imageControls": {
     "close": "Close",
@@ -236,6 +240,7 @@
       "unsupported_type": "this file type is not supported",
       "timed_out": "the upload took too long",
       "no_response": "the server did not respond",
+      "over_limit": "the upload limit is reached",
       "server": "the server returned an error"
     }
   }

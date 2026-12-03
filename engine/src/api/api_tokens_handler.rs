@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::access;
 use crate::api::auth::AuthUser;
 use crate::api::responses::DeletedId;
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
-use sakka_auth::sha256_hex;
 
 use super::ApiError;
 
@@ -74,6 +74,7 @@ pub async fn list(
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     headers: HeaderMap,
     Json(payload): Json<CreateTokenRequest>,
 ) -> Result<Json<CreateTokenResponse>, ApiError> {
@@ -98,9 +99,6 @@ pub async fn create(
         return Err(ApiError::forbidden("only admins can mint non-user tokens"));
     }
 
-    let raw_token = uuid::Uuid::new_v4().to_string();
-    let token_hash = sha256_hex(&raw_token);
-
     let now = sakka_content::dates::now_seconds();
     let expires_at = payload
         .expires_in_days
@@ -113,55 +111,63 @@ pub async fn create(
                 "Credential revoked".into(),
             )
         })?;
-    let id = sakka_db::api_tokens::create_if_credential_active(
+    let admission = sakka_db::admission::admit(
         &state.pool,
-        auth_user.id,
-        &presenting_hash,
-        &name,
-        &token_hash,
-        scope,
-        expires_at,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Token {
+            user_id: auth_user.id,
+            presenting_hash: &presenting_hash,
+            name: &name,
+            scope,
+            expires_at,
+        },
     )
-    .await?
-    .ok_or_else(|| {
-        ApiError(
-            axum::http::StatusCode::UNAUTHORIZED,
-            "Credential revoked".into(),
-        )
-    })?;
+    .await?;
+    let token = match admission.token() {
+        Ok(token) => token,
+        Err(sakka_db::admission::Refusal::CredentialsChanged) => {
+            return Err(ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "Credential revoked".into(),
+            ));
+        }
+        Err(sakka_db::admission::Refusal::MfaRequired) => {
+            return Err(ApiError(
+                axum::http::StatusCode::UNAUTHORIZED,
+                "MFA is required for this network zone; sign in again with TOTP.".into(),
+            ));
+        }
+        Err(refusal) => return Err(super::auth::sign_in_refusal(refusal)),
+    };
 
     Ok(Json(CreateTokenResponse {
-        token: raw_token,
-        id,
+        token: token.token().to_owned(),
+        id: token.id(),
         name,
         scope: scope.to_string(),
-        created_at: now,
+        created_at: token.created_at(),
         expires_at,
     }))
 }
 
 /// `DELETE /api/auth/tokens/:id`
 ///
-/// Deletes one of the current user's API tokens. The user can only delete
-/// their own tokens (enforced by listing and checking ownership).
+/// Deletes one of the current user's API tokens. The delete runs under the
+/// caller's credential write and matches the owner, so another user's token
+/// and a token deleted after the caller's credential was revoked both stay.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path(id): Path<i64>,
 ) -> Result<Json<DeletedId>, ApiError> {
     let _mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
-    // Verify ownership before deletion.
-    let owned = sakka_db::api_tokens::list_for_user(&state.pool, auth_user.id)
-        .await?
-        .into_iter()
-        .any(|t| t.id == id);
-
-    if !owned {
+    let mut write = authority.begin(&state).await?;
+    if !sakka_db::api_tokens::delete_owned(&mut write, id).await? {
         return Err(ApiError::not_found("token not found"));
     }
-
-    sakka_db::api_tokens::delete(&state.pool, id).await?;
+    write.commit().await?;
     Ok(Json(DeletedId { deleted: id }))
 }
 
@@ -174,6 +180,7 @@ mod tests {
     use super::*;
     use crate::api::auth::AuthUser;
     use axum::http::StatusCode;
+    use sakka_auth::sha256_hex;
     use tempfile::TempDir;
 
     async fn create(
@@ -190,7 +197,34 @@ mod tests {
             axum::http::header::AUTHORIZATION,
             format!("Bearer {credential}").parse().unwrap(),
         );
-        super::create(State(state), Extension(auth_user), headers, Json(payload)).await
+        super::create(
+            State(state),
+            Extension(auth_user),
+            crate::api::origin_from("127.0.0.1"),
+            headers,
+            Json(payload),
+        )
+        .await
+    }
+
+    /// `DELETE` as the router calls it: under `auth_user`'s credential
+    /// write, presenting a fresh session of that user.
+    async fn delete(
+        State(state): State<Arc<AppState>>,
+        Extension(auth_user): Extension<AuthUser>,
+        Path(id): Path<i64>,
+    ) -> Result<Json<DeletedId>, ApiError> {
+        let credential = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &credential, auth_user.id, 3600)
+            .await
+            .unwrap();
+        let authority = WriteAuthority::for_test(
+            auth_user,
+            Some(sha256_hex(&credential)),
+            crate::api::policy::AuthLevel::Auth,
+            None,
+        );
+        super::delete(State(state), authority, Path(id)).await
     }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {

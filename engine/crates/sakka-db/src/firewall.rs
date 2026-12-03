@@ -42,6 +42,9 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
     Ok(pool)
 }
 
+mod gate;
+pub use gate::{Gate, Verdict};
+
 #[cfg(feature = "postgres")]
 mod postgres;
 #[cfg(feature = "postgres")]
@@ -204,8 +207,17 @@ pub struct BlocklistEntry {
 
 // ── Allowlist CRUD ──────────────────────────────────────────────────────────
 
-pub async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
+/// Add an allowlist rule. The writer holds the admission policy lock until
+/// it commits, after the caller has reloaded the cached rules, so no
+/// credential admission can decide between this write and that reload.
+pub async fn allow_add(
+    writer: &mut crate::settings::admin_write::AdminWrite,
+    pool: &Pool,
+    ip: &str,
+    note: &str,
+) -> Result<AllowEntry> {
     validate_ip_or_cidr(ip)?;
+    writer.lock_admission_policy().await?;
     let row = sqlx::query_as::<_, AllowEntry>(
         crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
     )
@@ -216,7 +228,13 @@ pub async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> 
     Ok(row)
 }
 
-pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
+/// Remove an allowlist rule under the writer's admission policy lock.
+pub async fn allow_remove(
+    writer: &mut crate::settings::admin_write::AdminWrite,
+    pool: &Pool,
+    ip: &str,
+) -> Result<bool> {
+    writer.lock_admission_policy().await?;
     let result = sqlx::query(crate::sq("DELETE FROM allowlist WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
@@ -278,8 +296,15 @@ pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
 
 // ── Blocklist CRUD ──────────────────────────────────────────────────────────
 
-pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlocklistEntry> {
+/// Add a blocklist rule under the writer's admission policy lock.
+pub async fn block_add(
+    writer: &mut crate::settings::admin_write::AdminWrite,
+    pool: &Pool,
+    ip: &str,
+    reason: &str,
+) -> Result<BlocklistEntry> {
     validate_ip_or_cidr(ip)?;
+    writer.lock_admission_policy().await?;
     let row = sqlx::query_as::<_, BlocklistEntry>(
         crate::sq("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, CAST(created_at AS TEXT) AS created_at"),
     )
@@ -290,7 +315,13 @@ pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlocklistE
     Ok(row)
 }
 
-pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
+/// Remove a blocklist rule under the writer's admission policy lock.
+pub async fn block_remove(
+    writer: &mut crate::settings::admin_write::AdminWrite,
+    pool: &Pool,
+    ip: &str,
+) -> Result<bool> {
+    writer.lock_admission_policy().await?;
     let result = sqlx::query(crate::sq("DELETE FROM blocklist WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
@@ -498,8 +529,14 @@ pub async fn log_count(pool: &Pool) -> Result<i64> {
 
 /// Move a blocked IP to the allowlist atomically (transaction: remove from
 /// blocklist + add to allowlist). If either step fails, neither takes effect.
-pub async fn move_block_to_allow(pool: &Pool, ip: &str) -> Result<AllowEntry> {
+/// The writer holds the admission policy lock, as for the other rule writes.
+pub async fn move_block_to_allow(
+    writer: &mut crate::settings::admin_write::AdminWrite,
+    pool: &Pool,
+    ip: &str,
+) -> Result<AllowEntry> {
     validate_ip_or_cidr(ip)?;
+    writer.lock_admission_policy().await?;
 
     let mut tx = pool.begin().await?;
 

@@ -170,11 +170,15 @@ impl World {
         uri: &str,
         body: Option<Value>,
     ) -> Request<Body> {
-        // The server's outer layer resolves the client address for every request.
+        // The server's outer layer records the client address and origin of
+        // every request. Localhost: the network policy admits every session
+        // and token there, so each answer comes from the read checks.
+        let local = std::net::IpAddr::from([127, 0, 0, 1]);
         let mut builder = Request::builder()
             .method(method)
             .uri(uri)
-            .extension(crate::api::ClientIp(Some("203.0.113.50".into())));
+            .extension(crate::api::ClientIp(Some(local.to_string())))
+            .extension(sakka_db::admission::Origin::network(local, local));
         match actor {
             Actor::Anonymous => {}
             // The token is created with the account's session.

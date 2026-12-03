@@ -244,10 +244,9 @@ pub struct BackendConfig {
 /// Wire format (`sakka.toml` `[media] sandbox = "..."` and the worker's
 /// `--sandbox` flag): `"enforced"`, `"best-effort"`, `"off"`.
 ///
-/// This type lives in `sakka-content` (not `sakka-media`) because
-/// [`MediaConfig`] embeds it and `sakka-media` already depends on
-/// `sakka-content` — the reverse dependency would be a cycle. `sakka-media`
-/// re-exports it as `sakka_media::convert::confine::SandboxMode`.
+/// This type lives in `sakka-content` because [`MediaConfig`] embeds it. The
+/// encoders in `baitai-media` take their own `baitai_media::confine::SandboxMode`
+/// with the same variants and wire strings; sakka converts this one at startup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SandboxMode {

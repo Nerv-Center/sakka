@@ -4,6 +4,7 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { StatsResponse } from '@/api/types'
+import { formatSize as formatUploadSize, formatSizeDown } from '@/components/media/media-file'
 
 const { t } = useI18n()
 
@@ -60,10 +61,9 @@ function barWidth(seg: Segment): string {
 /** Free space on the volume; null when the server could not read it. */
 const diskFree = computed(() => props.stats.disk.disk_free ?? null)
 
-/** The quota, or used plus free space; null when free space is unknown. */
+/** Used plus free space; null when free space is unknown. */
 const capacity = computed(() => {
   const d = props.stats.disk
-  if (d.quota > 0) return d.quota
   return diskFree.value === null ? null : d.total_bytes + diskFree.value
 })
 
@@ -77,8 +77,20 @@ const usedPct = computed(() => {
   return Math.min(100, usedBytes.value / capacity.value * 100)
 })
 
+/** The site upload cap; null when none is set. Only the md widget shows
+ *  the cap: lg has no header to label its bar, and the sm legend names
+ *  the disk segments, so both keep the disk display. */
+const uploadCap = computed(() => (props.size === 'md' ? props.stats.disk.upload_cap_bytes || null : null))
+
+/** Uploads as a share of the cap; above 100 once uploads pass the cap. */
+const uploadPct = computed(() =>
+  uploadCap.value === null ? 0 : props.stats.disk.upload_bytes / uploadCap.value * 100)
+/** The bar and its aria value stop at full. */
+const uploadBarPct = computed(() => Math.min(100, uploadPct.value))
+
+/** A cap does not stop content, build output or the database filling the disk, so warn on the higher figure. */
 const warning = computed(() => {
-  const pct = usedPct.value
+  const pct = uploadCap.value === null ? usedPct.value : Math.max(usedPct.value, uploadPct.value)
   if (pct >= 95) return 'critical'
   if (pct >= 80) return 'warning'
   return 'ok'
@@ -126,6 +138,13 @@ const segments = computed<Segment[]>(() => {
 })
 
 const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s => s.label === activeFilter.value) : null)
+
+/** The size in the header: the picked row, else uploads under a cap, else the used total. */
+const headlineSize = computed(() => {
+  if (filteredSeg.value) return sizeLabel(filteredSeg.value.bytes)
+  if (uploadCap.value !== null) return formatSizeDown(props.stats.disk.upload_bytes)
+  return formatSize(usedBytes.value)
+})
 </script>
 
 <template>
@@ -156,7 +175,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
     <div v-if="size !== 'lg'" class="flex items-baseline justify-between mb-1">
       <div>
         <div class="text-[11px] uppercase tracking-wider text-admin-muted mb-1">
-          {{ t('ui.storageWidget.storage') }}{{ activeFilter ? '' : '' }}
+          {{ uploadCap !== null && !filteredSeg ? t('ui.storageWidget.uploads') : t('ui.storageWidget.storage') }}
           <template v-if="activeFilter">
             — <span class="text-admin-accent font-semibold normal-case">{{ activeFilter }}</span>
             <button class="text-[11px] text-admin-accent bg-transparent border-none cursor-pointer ml-1 hover:underline" @click="activeFilter = null">{{ t('ui.storageWidget.clear') }}</button>
@@ -166,9 +185,12 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
           class="font-bold"
           :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-red-600' : warning === 'warning' ? 'text-amber-600' : '']"
         >
-          {{ filteredSeg ? sizeLabel(filteredSeg.bytes) : formatSize(usedBytes) }}
+          {{ headlineSize }}
           <span class="text-sm font-normal text-admin-muted" v-if="filteredSeg">
             {{ t('ui.storageWidget.ofTotal', { size: formatSize(usedBytes) }) }}
+          </span>
+          <span class="text-sm font-normal text-admin-muted" v-else-if="uploadCap !== null">
+            {{ t('ui.storageWidget.ofCap', { size: formatUploadSize(uploadCap) }) }}
           </span>
           <span class="text-sm font-normal text-admin-muted" v-else-if="capacity !== null">
             / {{ formatSize(capacity) }}
@@ -177,7 +199,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
       </div>
       <div class="text-xs text-admin-muted">
         <template v-if="filteredSeg"><template v-if="filteredSeg.bytes !== null">{{ Math.round(filteredSeg.pct) }}%</template></template>
-        <template v-else-if="stats.disk.quota > 0">{{ t('ui.storageWidget.pctUsed', { pct: Math.round(usedPct) }) }}</template>
+        <template v-else-if="uploadCap !== null">{{ t('ui.storageWidget.pctUsed', { pct: Math.round(uploadPct) }) }}</template>
         <template v-else-if="diskFree === null">{{ t('ui.storageWidget.freeNotMeasured') }}</template>
         <template v-else>{{ t('ui.storageWidget.diskFree', { size: formatSize(diskFree) }) }}</template>
       </div>
@@ -218,8 +240,22 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
       </div>
     </div>
 
+    <!-- Uploads against the site cap -->
+    <div
+      v-if="uploadCap !== null"
+      role="progressbar"
+      :aria-label="t('ui.storageWidget.uploads')"
+      :aria-valuenow="Math.round(uploadBarPct)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      class="bg-admin-accent-soft rounded-full overflow-hidden flex"
+      :class="size === 'sm' ? 'h-1.5 my-2' : 'h-2 my-3'"
+    >
+      <div class="h-full bg-admin-accent" :style="{ width: `${uploadBarPct}%` }"></div>
+    </div>
+
     <!-- Segmented bar -->
-    <div class="bg-admin-accent-soft rounded-full overflow-hidden flex" :class="size === 'sm' ? 'h-1.5 my-2' : 'h-2 my-3'">
+    <div v-else class="bg-admin-accent-soft rounded-full overflow-hidden flex" :class="size === 'sm' ? 'h-1.5 my-2' : 'h-2 my-3'">
       <div
         v-for="seg in segments"
         :key="seg.label"

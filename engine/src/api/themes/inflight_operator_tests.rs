@@ -108,7 +108,7 @@ async fn held_theme_file_put_cannot_write_after_operator_demotion() {
         .unwrap();
     assert_eq!(current.role, "user");
     assert!(
-        sakka_db::api_tokens::find_by_hash(&pool, &sakka_auth::sha256_hex(&token))
+        sakka_db::test_support::api_token_by_hash(&pool, &sakka_auth::sha256_hex(&token))
             .await
             .unwrap()
             .is_none(),

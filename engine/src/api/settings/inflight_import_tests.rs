@@ -105,7 +105,7 @@ async fn held_import_cannot_change_kv_or_toml_after_admin_demotion() {
         StatusCode::OK
     );
     assert!(
-        sakka_db::api_tokens::find_by_hash(&pool, &sakka_auth::sha256_hex(&token))
+        sakka_db::test_support::api_token_by_hash(&pool, &sakka_auth::sha256_hex(&token))
             .await
             .unwrap()
             .is_none()

@@ -12,6 +12,7 @@ async fn invited_test_account(pool: &sakka_db::Pool, token: &str) -> String {
             email: None,
             role: "user",
             invited_by: None,
+            issuer: sakka_db::invitations::Issuer::GlobalToken,
             ttl_secs: 3600,
             identity_type: None,
             identity_value: None,
@@ -44,7 +45,7 @@ async fn invited_wan_signup_rechecks_mac_policy_before_claim() {
         async move {
             register(
                 State(state),
-                Extension(ClientIp(Some("203.0.113.91".into()))),
+                crate::api::origin_from("203.0.113.91"),
                 Json(RegisterRequest {
                     username: username.into(),
                     password: "Synthetic-Password-8317!".into(),
@@ -175,7 +176,7 @@ async fn registration_closed_during_password_hash_cannot_create_an_account() {
         async move {
             register(
                 State(state),
-                Extension(ClientIp(Some("203.0.113.91".into()))),
+                crate::api::origin_from("203.0.113.91"),
                 Json(RegisterRequest {
                     username: username.into(),
                     password: "Synthetic-Password-8317!".into(),
@@ -227,7 +228,7 @@ async fn wan_registration_denied_during_password_hash_cannot_create_an_account()
         async move {
             register(
                 State(state),
-                Extension(ClientIp(Some("203.0.113.91".into()))),
+                crate::api::origin_from("203.0.113.91"),
                 Json(RegisterRequest {
                     username: username.into(),
                     password: "Synthetic-Password-8317!".into(),
@@ -345,7 +346,7 @@ async fn stored_default_role_admin_does_not_make_a_self_registered_account_admin
 
     let response = register(
         State(state),
-        Extension(ClientIp(Some("127.0.0.1".to_string()))),
+        crate::api::origin_from("127.0.0.1"),
         Json(RegisterRequest {
             username: "newcomer".to_string(),
             password: "password12345".to_string(),

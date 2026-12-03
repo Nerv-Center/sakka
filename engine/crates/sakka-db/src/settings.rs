@@ -157,6 +157,11 @@ pub const MEDIA_CONVERT_VIDEO_CRF: &str = "media.convert.video.crf";
 pub const MEDIA_CONVERT_VIDEO_AV1: &str = "media.convert.video.av1";
 pub const MEDIA_CONVERT_VIDEO_MAX_HEIGHT: &str = "media.convert.video.max_height";
 
+// Upload limits
+pub const MEDIA_UPLOAD_SITE_CAP_BYTES: &str = "media.upload.site_cap_bytes";
+pub const MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES: &str = "media.upload.free_space_floor_bytes";
+pub const MEDIA_UPLOAD_DEFAULT_ALLOWANCE_BYTES: &str = "media.upload.default_allowance_bytes";
+
 /// The `site.default_theme` and `site.homepage_theme` settings, empty values
 /// as `None`, read in one query.
 pub async fn get_theme_settings(pool: &Pool) -> Result<(Option<String>, Option<String>)> {
@@ -469,6 +474,14 @@ pub async fn canary_secret(pool: &Pool) -> String {
     build::canary_secret(pool)
         .await
         .unwrap_or_else(|_| build::new_canary_secret())
+}
+
+/// The canary secret if one was generated, without creating it. A read that
+/// only checks a canary must not write the secret.
+pub async fn canary_secret_if_present(pool: &Pool) -> Result<Option<String>> {
+    Ok(get(pool, CANARY_SECRET)
+        .await?
+        .filter(|secret| !secret.is_empty()))
 }
 
 pub async fn custom_snippets(pool: &Pool) -> String {

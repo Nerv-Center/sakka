@@ -174,12 +174,13 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path((space, category)): Path<(String, String)>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<Vec<PostInfo>>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
 
     // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
-    let auth_user = try_extract_auth(&state, &headers).await;
+    let auth_user = try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let cat_dir = state
@@ -314,9 +315,10 @@ pub(crate) async fn read_one(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
     Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<PostFull>, ApiError> {
-    let user = try_extract_auth(&state, &headers).await;
+    let user = try_extract_auth(&state, origin.0, &headers).await;
     let post = VisiblePost::resolve(
         &state,
         user.as_ref(),
@@ -372,7 +374,11 @@ pub(crate) async fn read_public_source(
 ///
 /// Used by public routes that need *optional* auth (e.g. `get_one` for
 /// private-post visibility checks).
-pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthUser> {
+pub(crate) async fn try_extract_auth(
+    state: &AppState,
+    origin: sakka_db::admission::Origin,
+    headers: &HeaderMap,
+) -> Option<AuthUser> {
     // Try cookie first (browser sessions), then Bearer token (API clients).
     // Without the cookie path, logged-in browser users would be treated as
     // unauthenticated when viewing private posts.
@@ -385,41 +391,36 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
     })?;
 
     let token_hash = auth::sha256_hex(&token);
-
-    // Cached identity still requires a live session in the shared database.
-    let (cached_user, generation) = state
+    let generation = state.session_cache.generation(&token_hash).await;
+    // A session the network policy refuses in this zone reads as anonymous
+    // here, as it would be refused on an authenticated route.
+    let Ok(sakka_db::admission::Access::Granted(principal)) = sakka_db::admission::access(
+        &state.pool,
+        origin,
+        sakka_db::admission::Presented::Session(&token),
+    )
+    .await
+    else {
+        return None;
+    };
+    let auth_user = AuthUser {
+        id: principal.user_id,
+        username: principal.username,
+        role: principal.role,
+    };
+    if !state
         .session_cache
-        .get_verified_with_generation(&state.pool, &token, &token_hash)
-        .await;
-    if let Some(user) = cached_user {
-        return Some(user);
-    }
-
-    // Slow path: session token → DB lookup → cache
-    if let Ok(Some(session)) = sakka_db::sessions::find_active_for_user(&state.pool, &token).await
-        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, session.user_id).await
+        .insert_session_if_current(
+            token_hash,
+            auth_user.clone(),
+            generation,
+            principal.expires_at.unwrap_or(i64::MAX),
+        )
+        .await
     {
-        let auth_user = AuthUser {
-            id: user.id,
-            username: user.username,
-            role: user.role,
-        };
-        if !state
-            .session_cache
-            .insert_session_if_current(
-                token_hash,
-                auth_user.clone(),
-                generation,
-                session.expires_at,
-            )
-            .await
-        {
-            return None;
-        }
-        return Some(auth_user);
+        return None;
     }
-
-    None
+    Some(auth_user)
 }
 
 /// Response item for the backlinks endpoint.

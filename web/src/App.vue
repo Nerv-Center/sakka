@@ -5,10 +5,11 @@ import HybridShell from './kanri/HybridShell.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import { useAuth } from './composables/useAuth'
 import { useCommandPalette } from './composables/useCommandPalette'
+import { isModalDialogOpen } from './utils/modal-dialog'
 
 const route = useRoute()
 const { loadUser } = useAuth()
-const { paletteOpen, palettePosts, paletteSpaces, toggle, close } = useCommandPalette()
+const { paletteOpen, palettePosts, paletteSpaces, open, close } = useCommandPalette()
 
 const isPublic = computed(() => route.meta.public === true)
 // Routes that take over the full viewport with their own chrome
@@ -31,10 +32,15 @@ const isShellRoute = computed(() =>
 const paletteAvailable = computed(() => !isPublic.value && !isShellRoute.value)
 
 function handleGlobalKey(e: KeyboardEvent) {
-  if (!paletteAvailable.value) return
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+  if (!paletteAvailable.value || !((e.ctrlKey || e.metaKey) && e.key === 'k')) return
+  // Ctrl+K closes the palette, a modal dialog itself; any other open modal
+  // dialog keeps it from opening.
+  if (paletteOpen.value) {
     e.preventDefault()
-    toggle()
+    close()
+  } else if (!isModalDialogOpen()) {
+    e.preventDefault()
+    void open()
   }
 }
 

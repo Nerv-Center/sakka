@@ -41,7 +41,7 @@
 // Exported helpers are unit-tested in check-theme-tokens.test.mjs; the same
 // test asserts the real src/ tree is clean, so this doubles as the CI gate.
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join, relative } from 'node:path'
 
@@ -49,6 +49,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 export const WEB_ROOT = join(here, '..')
 export const SRC_DIR = join(WEB_ROOT, 'src')
 export const TOKENS_FILE = join(SRC_DIR, 'styles', 'admin-tokens.css')
+// The vendored mood-web skin is styled only through --mood-* tokens; it must
+// not carry literal colours that would ignore the admin theme.
+export const SKIN_FILE = join(WEB_ROOT, 'node_modules', 'mood-web', 'presets', 'flat', 'skin.css')
 
 const ALLOW_LINE = 'theme-token-allow'
 const ALLOW_FILE = 'theme-palette-file'
@@ -334,6 +337,22 @@ export function scanStyleAccentHexes(text, file = '<input>') {
   return out
 }
 
+/**
+ * Scan a plain stylesheet with the <style>-block rules (1, 4 and 5) by
+ * wrapping it as a one-block component; line numbers are corrected for the
+ * added opening line.
+ */
+export function scanSkinFile(cssText, forbidden, file = '<input>') {
+  const wrapped = `<style>
+${cssText}
+</style>`
+  return [
+    ...scanFileText(wrapped, forbidden, file),
+    ...scanStyleGrayHexes(wrapped, file),
+    ...scanStyleAccentHexes(wrapped, file),
+  ].map((v) => ({ ...v, line: v.line - 1 }))
+}
+
 function vueFiles(dir) {
   const out = []
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
@@ -345,7 +364,7 @@ function vueFiles(dir) {
 }
 
 /** Walk srcDir, run both rules on every .vue file, and return all violations. */
-export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE } = {}) {
+export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE, skinFile = SKIN_FILE } = {}) {
   const forbidden = parseForbidden(readFileSync(tokensFile, 'utf8'))
   const violations = []
   for (const f of vueFiles(srcDir)) {
@@ -356,6 +375,10 @@ export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE }
     violations.push(...scanGrayUtilities(text, rel))
     violations.push(...scanStyleGrayHexes(text, rel))
     violations.push(...scanStyleAccentHexes(text, rel))
+  }
+  if (existsSync(skinFile)) {
+    const rel = relative(WEB_ROOT, skinFile).replace(/\\/g, '/')
+    violations.push(...scanSkinFile(readFileSync(skinFile, 'utf8'), forbidden, rel))
   }
   return { forbidden, violations }
 }

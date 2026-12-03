@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
-use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_page;
 use crate::api::responses::RemovedResponse;
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -37,25 +36,19 @@ pub async fn list(
 
 pub async fn unblock(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
-    let removed = sakka_db::honeypot::unblock(&state.pool, &ip).await?;
-    state.crawler_cache.write().await.honeypot_ips.remove(&ip);
-
+    let mut write = authority.begin(&state).await?;
+    let removed = sakka_db::honeypot::unblock(&mut write, &ip).await?;
     if removed {
         let detail = format!("unblocked ip={ip}");
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            "crawler.honeypot_unblock",
-            None,
-            None,
-            Some(&detail),
-            None,
-        )
-        .await;
+        write
+            .audit("crawler.honeypot_unblock", None, None, Some(&detail))
+            .await?;
     }
+    write.commit().await?;
+    state.crawler_cache.write().await.honeypot_ips.remove(&ip);
 
     Ok(Json(RemovedResponse { removed }))
 }

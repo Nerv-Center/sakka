@@ -123,6 +123,16 @@ pub async fn delete_if_credential_and_password_current(
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
+    crate::audit::log_in(
+        &mut tx,
+        Some(user_id),
+        crate::audit::actions::TOTP_REMOVE,
+        Some("totp"),
+        None,
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(true)
 }

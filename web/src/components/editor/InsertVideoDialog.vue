@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { useModalDialog } from '../../composables/useModalDialog'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import type { EditorMediaOperations } from '../../editor/visual/editor-host'
 import { VIDEO_EXTENSIONS, youtubeId } from '../../editor/visual/video-link'
@@ -11,9 +12,9 @@ const { t, locale } = useWritingEditorI18n()
 const ACCEPT = 'video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.ogv,.ogg'
 const TITLE_DELAY_MS = 300
 const titleId = useId(), linkId = useId(), fileLabelId = useId(), errorId = useId()
-const dialog = ref<HTMLDialogElement>(), linkInput = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), insertButton = ref<HTMLButtonElement>()
+const dialog = ref<HTMLDialogElement | null>(null), linkInput = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), insertButton = ref<HTMLButtonElement>()
 const link = ref(''), file = ref<File>(), fileError = ref(false), title = ref<string>()
-let returnFocus: HTMLElement | undefined, titleTimer: ReturnType<typeof setTimeout> | undefined, titleRequest: AbortController | undefined
+let titleTimer: ReturnType<typeof setTimeout> | undefined, titleRequest: AbortController | undefined
 
 const trimmed = computed(() => link.value.trim())
 // A link written without its scheme still names a video; `youtubeId` itself stays strict.
@@ -59,16 +60,13 @@ function insert() {
   else if (videoId.value) emit('insert', { kind: 'youtube', videoId: videoId.value })
 }
 
-onMounted(async () => {
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-  dialog.value?.showModal()
-  await nextTick(); linkInput.value?.focus()
-})
-onBeforeUnmount(() => { cancelTitle(); dialog.value?.close(); if (returnFocus?.isConnected) returnFocus.focus() })
+// Open while mounted; Escape closes it, a backdrop click does not.
+useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, initialFocus: linkInput.value }))
+onBeforeUnmount(cancelTitle)
 </script>
 
 <template>
-  <dialog ref="dialog" class="insert-video-dialog" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
+  <dialog ref="dialog" class="insert-video-dialog" :aria-labelledby="titleId">
     <form @submit.prevent="insert">
       <div class="modal-heading">
         <h2 :id="titleId">{{ t('video.title') }}</h2>

@@ -18,6 +18,7 @@ base_url = "http://localhost"
     let resp = get_settings(
         axum::extract::State(state),
         HeaderMap::new(), // no auth
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
     )
     .await
     .unwrap();
@@ -62,9 +63,13 @@ base_url = "http://localhost"
         format!("Bearer {token}").parse().unwrap(),
     );
 
-    let resp = get_settings(axum::extract::State(state), headers)
-        .await
-        .unwrap();
+    let resp = get_settings(
+        axum::extract::State(state),
+        headers,
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
 
     assert!(
         resp.0.project_root_uri.is_some(),

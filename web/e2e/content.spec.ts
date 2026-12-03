@@ -90,7 +90,7 @@ test.describe('Content', () => {
     await expect(page.getByText('Filter by tags')).toBeVisible()
 
     // Click a tag — should become included (teal bg)
-    const tagRow = page.locator('.fixed button:has-text("intro")').first()
+    const tagRow = page.getByRole('dialog', { name: 'Filter by tags' }).locator('button', { hasText: 'intro' }).first()
     await tagRow.click()
     await expect(tagRow).toHaveClass(/bg-teal-50/)
 
@@ -110,7 +110,7 @@ test.describe('Content', () => {
 
     // Open modal and exclude the "intro" tag
     await page.getByRole('button', { name: /Tags/ }).click()
-    const tagRow = page.locator('.fixed button:has-text("intro")').first()
+    const tagRow = page.getByRole('dialog', { name: 'Filter by tags' }).locator('button', { hasText: 'intro' }).first()
     // Click twice: neutral → include → exclude
     await tagRow.click()
     await tagRow.click()

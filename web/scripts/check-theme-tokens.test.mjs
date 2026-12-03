@@ -8,6 +8,7 @@ import {
   scanStyleGrayHexes,
   scanStyleAccentHexes,
   collectViolations,
+  scanSkinFile,
 } from './check-theme-tokens.mjs'
 
 const SAMPLE_CSS = `
@@ -348,5 +349,23 @@ describe('repository gate', () => {
         : `  ${v.file}:${v.line}  [${v.kind}] ${v.matches.join(', ')}`)
       .join('\n')
     expect(violations, `Theme-token violations found:\n${detail}`).toHaveLength(0)
+  })
+})
+
+describe('scanSkinFile', () => {
+  const forbidden = new Map([['#1a1813', ['--admin-fg']]])
+
+  it('flags literal colours in a plain stylesheet, reporting real line numbers', () => {
+    const css = ['[data-ui] {', '  color: #1a1813;', '  border-color: #e5e7eb;', '  background: white;', '}', ''].join('\n')
+    const hits = scanSkinFile(css, forbidden, 'skin.css')
+    expect(hits.map((v) => [v.kind, v.line])).toEqual([
+      ['inlined-token', 2],
+      ['gray-style-hex', 3],
+      ['gray-style-hex', 4],
+    ])
+  })
+
+  it('accepts a stylesheet that only uses tokens', () => {
+    expect(scanSkinFile('[data-ui] { color: var(--mood-text); }\n', forbidden, 'skin.css')).toEqual([])
   })
 })

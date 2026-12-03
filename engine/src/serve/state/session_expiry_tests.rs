@@ -11,10 +11,14 @@ async fn cached_session_cannot_outlive_its_database_expiration() {
     sakka_db::sessions::create(&pool, "near-expiry", uid, 60)
         .await
         .unwrap();
-    let session = sakka_db::sessions::find_active_for_user(&pool, "near-expiry")
-        .await
-        .unwrap()
-        .unwrap();
+    let session = sakka_db::admission::current(
+        &pool,
+        sakka_db::admission::Presented::Session("near-expiry"),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let expires_at = session.expires_at.unwrap();
     let cache = SessionCache::new();
     let (_, generation) = cache.get_with_generation("near-expiry").await;
     assert!(
@@ -27,20 +31,20 @@ async fn cached_session_cannot_outlive_its_database_expiration() {
                     role: "user".into(),
                 },
                 generation,
-                session.expires_at
+                expires_at
             )
             .await
     );
     assert!(
         cache
-            .get_with_generation_at("near-expiry", session.expires_at - 1)
+            .get_with_generation_at("near-expiry", expires_at - 1)
             .await
             .0
             .is_some()
     );
     assert!(
         cache
-            .get_with_generation_at("near-expiry", session.expires_at)
+            .get_with_generation_at("near-expiry", expires_at)
             .await
             .0
             .is_none(),

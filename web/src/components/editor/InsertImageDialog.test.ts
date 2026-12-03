@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import InsertImageDialog from './InsertImageDialog.vue'
-import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaUpload } from '../../editor/visual/editor-host'
+import { MediaUploadError, type EditorMediaOperations, type MediaItem, type MediaUpload, type UploadUsageFigure } from '../../editor/visual/editor-host'
+import { dialogCall, fakeUseDialog } from '../../../test/fake-use-dialog'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
+// Focus, Escape and focus return are mood-web's, tested there in real browsers.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
+beforeEach(() => { useDialog.mockReset(); useDialog.mockImplementation(fakeUseDialog(vi.fn())) })
 
 const LONG = 'blog/east-wing-floorplan-revised-final-version-3-with-guard-posts.png'
 const image = (name: string, size = 2048): MediaItem => ({ name, url: `/media/${name}`, size, kind: 'image' })
@@ -140,16 +145,29 @@ describe('insert image dialog', () => {
     ['timed_out', undefined, 'Upload failed: the upload took too long.'],
     ['no_response', undefined, 'Upload failed: the server did not respond.'],
     ['server', 'Disk full', 'Upload failed: Disk full.'],
+    ['server', 'Your upload limit is reached.', 'Upload failed: Your upload limit is reached.'],
     ['server', '', 'Upload failed: the server returned an error.'],
+    ['over_limit', undefined, 'Upload failed: the upload limit is reached.'],
   ] as const)('shows the reason when an upload fails (%s %s)', async (code, detail, message) => {
     const media = operations()
     media.upload.mockRejectedValueOnce(new MediaUploadError(code, detail))
     const wrapper = await fixture(media)
     await choose(wrapper, png()); await flushPromises()
     expect(wrapper.text()).toContain(message)
+    expect(wrapper.text()).not.toContain(`${message}.`)
     expect(wrapper.find('progress').exists()).toBe(false)
     media.upload.mockImplementationOnce(() => new Promise(() => {}))
     await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.text()).not.toContain('Upload failed')
+  })
+
+  it('shows an over_limit refusal as the server wrote it', async () => {
+    const refusal = 'Could not upload new.png: your upload limit is reached, 1.9 GB of 2.0 GB used. This file is 38.6 MB.'
+    const media = operations()
+    media.upload.mockRejectedValueOnce(new MediaUploadError('over_limit', refusal))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png()); await flushPromises()
+    expect(wrapper.get('.dialog-banner').text()).toBe(refusal)
     expect(wrapper.text()).not.toContain('Upload failed')
   })
 
@@ -204,13 +222,11 @@ describe('insert image dialog', () => {
     expect(input.attributes('multiple')).toBeUndefined()
   })
 
-  it('gives the focus back to the element that had it', async () => {
-    const opener = document.body.appendChild(document.createElement('button'))
-    opener.focus()
+  it('attaches mood-web to its <dialog>, closed by Escape but not the backdrop, focus on the search field', async () => {
     const wrapper = await fixture()
-    expect(document.activeElement).toBe(wrapper.get('input[type="search"]').element)
-    wrapper.unmount(); mounted.splice(0)
-    expect(document.activeElement).toBe(opener)
+    const { target, options } = dialogCall(useDialog)
+    expect(target.value).toBe(wrapper.get('dialog').element)
+    expect(options()).toMatchObject({ closeOnBackdrop: false, initialFocus: wrapper.get('input[type="search"]').element })
   })
 
   it('aborts the list and a running upload when it closes', async () => {
@@ -238,9 +254,101 @@ describe('insert image dialog', () => {
     const wrapper = await fixture()
     await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
     await wrapper.get('button[aria-label="Close"]').trigger('click')
-    await wrapper.get('dialog').trigger('cancel')
+    dialogCall(useDialog).options().onRequestClose?.('escape')
     expect(wrapper.emitted('close')).toHaveLength(3)
     expect(wrapper.get('dialog').attributes('aria-labelledby')).toBe(wrapper.get('h2').attributes('id'))
     expect(wrapper.get('h2').text()).toBe('Insert image')
+  })
+})
+
+describe('insert image dialog upload usage', () => {
+  const GB = 1024 ** 3
+  const figure = (used: number, scope: UploadUsageFigure['scope'] = 'account'): UploadUsageFigure => ({ scope, used, limit: 2 * GB })
+  function withUsage(...results: (UploadUsageFigure | undefined | Promise<UploadUsageFigure | undefined>)[]) {
+    const uploadUsage = vi.fn<(signal?: AbortSignal) => Promise<UploadUsageFigure | undefined>>()
+    for (const result of results) uploadUsage.mockImplementationOnce(async () => result)
+    return Object.assign(operations(), { uploadUsage })
+  }
+  const line = (wrapper: VueWrapper) => wrapper.find('.upload-usage')
+
+  it('shows the account usage with a bar between the title and the pickbar', async () => {
+    const wrapper = await fixture(withUsage(figure(2093796557)))
+    expect(line(wrapper).text()).toBe('Your uploads: 1.9 GB of 2.0 GB')
+    const bar = line(wrapper).get('[role="progressbar"]')
+    expect(bar.attributes('aria-label')).toBe('Your uploads: 1.9 GB of 2.0 GB')
+    expect(bar.attributes('aria-valuenow')).toBe('98')
+    expect(bar.find('.bg-admin-warning').exists()).toBe(true)
+    const order = [...wrapper.element.children].map(child => child.className)
+    expect(order.indexOf('upload-usage')).toBe(order.indexOf('modal-heading') + 1)
+    expect(order.indexOf('pickbar')).toBe(order.indexOf('upload-usage') + 1)
+  })
+
+  it('shows the site usage against the cap', async () => {
+    const wrapper = await fixture(withUsage(figure(1.2 * GB, 'site')))
+    expect(line(wrapper).text()).toBe('Site uploads: 1.2 GB of 2.0 GB')
+    expect(line(wrapper).find('.bg-admin-warning').exists()).toBe(false)
+  })
+
+  it('shows no line when the host has no usage or no limit applies', async () => {
+    expect(line(await fixture(operations())).exists()).toBe(false)
+    const media = withUsage(undefined)
+    expect(line(await fixture(media)).exists()).toBe(false)
+    expect(media.uploadUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the line when the usage cannot load', async () => {
+    const media = withUsage(figure(GB))
+    media.uploadUsage.mockImplementationOnce(async () => { throw new Error('offline') })
+    const wrapper = await fixture(media)
+    expect(line(wrapper).exists()).toBe(true)
+    await choose(wrapper, png()); await flushPromises()
+    expect(line(wrapper).exists()).toBe(false)
+  })
+
+  it('loads the usage again after a stored and after a refused upload', async () => {
+    const media = withUsage(figure(GB), figure(1.5 * GB), figure(1.9 * GB))
+    media.upload.mockResolvedValueOnce(image('blog/new.png'))
+    media.upload.mockRejectedValueOnce(new MediaUploadError('over_limit', 'Could not upload new.png: your upload limit is reached.'))
+    const wrapper = await fixture(media)
+    expect(line(wrapper).text()).toBe('Your uploads: 1.0 GB of 2.0 GB')
+    await choose(wrapper, png()); await flushPromises()
+    expect(line(wrapper).text()).toBe('Your uploads: 1.5 GB of 2.0 GB')
+    await choose(wrapper, png()); await flushPromises()
+    expect(line(wrapper).text()).toBe('Your uploads: 1.9 GB of 2.0 GB')
+    expect(wrapper.get('.dialog-banner').text()).toBe('Could not upload new.png: your upload limit is reached.')
+    expect(media.uploadUsage).toHaveBeenCalledTimes(3)
+  })
+
+  it('ignores a load that finishes after a newer one', async () => {
+    let finishFirst!: (value: UploadUsageFigure) => void
+    const media = withUsage(new Promise<UploadUsageFigure>(resolve => { finishFirst = resolve }), figure(1.5 * GB))
+    media.upload.mockResolvedValueOnce(image('blog/new.png'))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png()); await flushPromises()
+    expect(line(wrapper).text()).toBe('Your uploads: 1.5 GB of 2.0 GB')
+    finishFirst(figure(GB)); await flushPromises()
+    expect(line(wrapper).text()).toBe('Your uploads: 1.5 GB of 2.0 GB')
+  })
+
+  it('does not load the usage again when it closes during an upload', async () => {
+    const media = withUsage(figure(GB))
+    let fail!: (reason: unknown) => void
+    media.upload.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png())
+    expect(media.uploadUsage).toHaveBeenCalledTimes(1)
+    const signal = media.upload.mock.calls[0]![1] as AbortSignal
+    wrapper.unmount(); mounted.splice(0)
+    fail(signal.reason); await flushPromises()
+    expect(media.uploadUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborts the usage load when it closes', async () => {
+    const media = withUsage(new Promise<undefined>(() => {}))
+    const wrapper = await fixture(media)
+    const signal = media.uploadUsage.mock.calls[0]![0] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    wrapper.unmount(); mounted.splice(0)
+    expect(signal.aborted).toBe(true)
   })
 })

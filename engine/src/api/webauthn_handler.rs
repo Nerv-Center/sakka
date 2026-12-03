@@ -11,10 +11,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
-use sakka_auth::{
-    classify_ip,
-    mac::{MacDecision, MfaRequirement},
-};
+use sakka_auth::mac::MacDecision;
 use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ClientIp};
@@ -246,23 +243,6 @@ pub async fn register_finish(
     )
     .await?;
 
-    // Fire-and-forget audit event
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let name_audit = name.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::PASSKEY_ADD,
-            Some("passkey"),
-            Some(&name_audit),
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(Json(PasskeyInfo {
         id: row_id,
         user_id: auth_user.id,
@@ -363,7 +343,7 @@ pub async fn authenticate_start(
 /// `POST /auth/login` — so the frontend can reuse the same token handler.
 pub async fn authenticate_finish(
     State(state): State<Arc<AppState>>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     Json(body): Json<AuthenticateFinishPayload>,
 ) -> Result<axum::response::Response, ApiError> {
     let crate::serve::PasskeyAuthState {
@@ -425,7 +405,7 @@ pub async fn authenticate_finish(
         let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
     }
 
-    finish_verified_passkey_login(&state, &user, &credential_id_hex, ip.as_deref()).await
+    finish_verified_passkey_login(&state, &user, &credential_id_hex, origin).await
 }
 
 /// Apply sign-in policy and issue a session only after WebAuthn verification.
@@ -435,11 +415,11 @@ async fn finish_verified_passkey_login(
     state: &AppState,
     user: &sakka_db::users::UserRow,
     credential_id_hex: &str,
-    ip: Option<&str>,
+    origin: sakka_db::admission::Origin,
 ) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
     let mac_config = sakka_db::mac::load_config(&state.pool).await?;
-    let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
+    let zone = origin.zone();
     // Passkeys share the same non-local admin MFA floor as password and OIDC.
     // In particular, a per-user Exempt override cannot bypass the floor.
     let decision = super::auth::enforce_admin_wan_mfa(
@@ -447,48 +427,34 @@ async fn finish_verified_passkey_login(
         &user.role,
         zone,
     );
-    match decision {
-        MacDecision::Deny => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                format!("login from {zone} is not allowed for this account"),
-            ));
-        }
-        // Recheck both the rule and the used passkey before creating a challenge.
-        MacDecision::Allow(MfaRequirement::Required) => {}
-        _ => {} // Allow without MFA requirement, or MFA exempt
+    if decision == MacDecision::Deny {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!("login from {zone} is not allowed for this account"),
+        ));
     }
 
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("passkey-session", &user.username).await;
-    let token = crate::api::auth::generate_token();
-    let admission = sakka_db::sessions::create_if_passkey_current(
+    let admission = sakka_db::admission::admit(
         &state.pool,
-        &token,
-        user.id,
-        &user.password_hash,
-        &user.role,
-        credential_id_hex,
-        zone,
-        crate::api::auth::SESSION_TTL_SECS,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof: sakka_db::admission::Proof::Passkey {
+                user_id: user.id,
+                password_hash: &user.password_hash,
+                role: &user.role,
+                credential_id_hex,
+            },
+            ttl_secs: crate::api::auth::SESSION_TTL_SECS,
+            audit_login: false,
+        },
     )
     .await?;
-    match admission {
-        sakka_db::sessions::PasskeySessionOutcome::Created => {}
-        sakka_db::sessions::PasskeySessionOutcome::CredentialsChanged
-        | sakka_db::sessions::PasskeySessionOutcome::PasskeyRemoved => {
-            return Err(ApiError(
-                StatusCode::UNAUTHORIZED,
-                "passkey no longer current".into(),
-            ));
-        }
-        sakka_db::sessions::PasskeySessionOutcome::ZoneDenied => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                format!("login from {zone} is not allowed for this account"),
-            ));
-        }
-        sakka_db::sessions::PasskeySessionOutcome::MfaRequired => {
+    let session = match admission.session() {
+        Ok(session) => session,
+        Err(sakka_db::admission::Refusal::MfaRequired) => {
             let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
                 .await
                 .unwrap_or(false);
@@ -497,6 +463,9 @@ async fn finish_verified_passkey_login(
                     state,
                     user.id,
                     user.password_hash.clone(),
+                    sakka_db::admission::FirstFactor::Passkey {
+                        credential_id_hex: credential_id_hex.to_owned(),
+                    },
                 )
                 .await;
                 return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {
@@ -510,12 +479,27 @@ async fn finish_verified_passkey_login(
                 "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
             ));
         }
-    }
+        Err(
+            sakka_db::admission::Refusal::CredentialsChanged
+            | sakka_db::admission::Refusal::FactorRemoved,
+        ) => {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "passkey no longer current".into(),
+            ));
+        }
+        Err(refusal) => {
+            return Err(crate::api::auth::sign_in_refusal(refusal));
+        }
+    };
 
-    let cookie = session_cookie(&token, state.is_https);
+    let cookie = session_cookie(&session, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie)?)],
-        Json(LoginResult::Success(build_auth_response(token, user))),
+        Json(LoginResult::Success(build_auth_response(
+            session.token().to_owned(),
+            user,
+        ))),
     )
         .into_response())
 }
@@ -570,23 +554,6 @@ pub async fn delete_passkey(
     if !deleted {
         return Err(ApiError::not_found("passkey not found"));
     }
-
-    // Fire-and-forget audit event
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let id_str = id.to_string();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::PASSKEY_DELETE,
-            Some("passkey"),
-            Some(&id_str),
-            None,
-            None,
-        )
-        .await;
-    });
 
     Ok(Json(DeletedId { deleted: id }))
 }

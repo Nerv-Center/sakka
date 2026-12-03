@@ -172,3 +172,85 @@ async fn pending_lookup_does_not_initialize_metadata_under_shared_ownership() {
     );
     assert!(!root.join("operations").exists());
 }
+
+#[tokio::test]
+async fn counters_report_gate_holders_and_waiters() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(observe::counts(tmp.path()), observe::GateCounts::default());
+    let reader = shared(tmp.path()).await.unwrap();
+    assert_eq!(
+        observe::counts(tmp.path()),
+        observe::GateCounts {
+            shared_held: 1,
+            exclusive_held: 0,
+            exclusive_waiting: 0
+        }
+    );
+    let path = tmp.path().to_owned();
+    let (owned_tx, owned_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let writer = tokio::spawn(async move {
+        let gate = exclusive(&path).await?;
+        let _ = owned_tx.send(());
+        let _ = release_rx.await;
+        drop(gate);
+        anyhow::Ok(())
+    });
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while observe::counts(tmp.path()).exclusive_waiting == 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "writer never waited"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(
+        observe::counts(&tmp.path().join(".")),
+        observe::GateCounts {
+            shared_held: 1,
+            exclusive_held: 0,
+            exclusive_waiting: 1
+        }
+    );
+    drop(reader);
+    tokio::time::timeout(Duration::from_secs(5), owned_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        observe::counts(tmp.path()),
+        observe::GateCounts {
+            shared_held: 0,
+            exclusive_held: 1,
+            exclusive_waiting: 0
+        }
+    );
+    release_tx.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), writer)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(observe::counts(tmp.path()), observe::GateCounts::default());
+}
+
+#[tokio::test]
+async fn a_cancelled_exclusive_waiter_is_no_longer_counted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let reader = shared(tmp.path()).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), exclusive(tmp.path()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        observe::counts(tmp.path()),
+        observe::GateCounts {
+            shared_held: 1,
+            exclusive_held: 0,
+            exclusive_waiting: 0
+        }
+    );
+    drop(reader);
+    assert_eq!(observe::counts(tmp.path()), observe::GateCounts::default());
+}

@@ -93,18 +93,10 @@ async fn outsider_admin_cannot_move_public_media_into_another_space() {
                 .body(Body::from(payload.to_string()))
                 .unwrap()
         };
+        // A denied item aborts a bulk move with the refusal, as it does a
+        // single move.
         let denied = app.clone().oneshot(send(&outsider_session)).await.unwrap();
-        if bulk {
-            assert_eq!(denied.status(), StatusCode::OK);
-            let body = axum::body::to_bytes(denied.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
-            assert_eq!(result["failed"].as_array().unwrap().len(), 1);
-        } else {
-            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-        }
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND, "bulk={bulk}");
         assert_eq!(backend.get(source).await.unwrap(), bytes);
         assert!(backend.get(destination).await.is_err());
 
@@ -204,18 +196,10 @@ async fn outsider_admin_cannot_move_private_source_into_own_space() {
                 .body(Body::from(payload.to_string()))
                 .unwrap()
         };
+        // A denied item aborts a bulk move with the refusal, as it does a
+        // single move.
         let denied = app.clone().oneshot(send(&outsider_session)).await.unwrap();
-        if bulk {
-            assert_eq!(denied.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(denied.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            assert!(result["moved"].as_array().unwrap().is_empty(), "{result}");
-            assert_eq!(result["failed"].as_array().unwrap().len(), 1);
-        } else {
-            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-        }
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND, "bulk={bulk}");
         assert_eq!(backend.get(source).await.unwrap(), b"private canary");
         assert!(backend.get(destination).await.is_err());
 
@@ -295,6 +279,7 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
     let Json(preview) = migrate(
         State(state.clone()),
         Extension(outsider.clone()),
+        crate::api::media::test_session_headers(&pool, outsider_id).await,
         Json(request(true)),
     )
     .await
@@ -304,6 +289,7 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
     let Json(result) = migrate(
         State(state.clone()),
         Extension(outsider),
+        crate::api::media::test_session_headers(&pool, outsider_id).await,
         Json(request(false)),
     )
     .await
@@ -320,9 +306,14 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
         username: "migration-owner".into(),
         role: "admin".into(),
     };
-    let Json(result) = migrate(State(state.clone()), Extension(owner), Json(request(false)))
-        .await
-        .unwrap();
+    let Json(result) = migrate(
+        State(state.clone()),
+        Extension(owner),
+        crate::api::media::test_session_headers(&pool, owner_id).await,
+        Json(request(false)),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         result.migrated,
         1,
@@ -336,6 +327,107 @@ async fn outsider_admin_cannot_migrate_private_source_or_count_it_in_dry_run() {
     assert_eq!(
         state.backend("other").unwrap().get(source).await.unwrap(),
         bytes.to_vec()
+    );
+}
+
+#[tokio::test]
+async fn migration_refuses_when_the_free_space_floor_is_too_high() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let admin = sakka_db::users::create(
+        &pool,
+        "floor-migration-admin",
+        "*",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::settings::set(
+        &pool,
+        sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES,
+        &u64::MAX.to_string(),
+    )
+    .await
+    .unwrap();
+    let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+    state.media_backends.insert(
+        "floor-destination".into(),
+        Arc::new(sakka_media::local::LocalBackend::new(
+            &tmp.path().join("floor-destination"),
+        )),
+    );
+    let state = Arc::new(state);
+
+    let source_name = "floor-source.png";
+    let data = b"migration floor bytes";
+    state
+        .default_media_backend()
+        .upload(source_name, data, "image/png")
+        .await
+        .unwrap();
+    sakka_db::media::upsert(
+        &pool,
+        &sakka_db::media::MediaRow {
+            filename: source_name.into(),
+            content_type: "image/png".into(),
+            size: data.len() as i64,
+            sha256: Sha256::digest(data)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            uploaded_at: 1,
+            uploaded_by: Some(admin),
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let result = migrate(
+        State(state.clone()),
+        Extension(AuthUser {
+            id: admin,
+            username: "floor-migration-admin".into(),
+            role: "admin".into(),
+        }),
+        crate::api::media::test_session_headers(&pool, admin).await,
+        Json(MigrateRequest {
+            source: "local".into(),
+            destination: "floor-destination".into(),
+            filenames: vec![source_name.into()],
+            delete_source: true,
+            dry_run: false,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+
+    assert_eq!(result.migrated, 0);
+    assert_eq!(result.failed.len(), 1);
+    assert!(
+        result.failed[0]
+            .error
+            .contains("the server's disk is too full")
+    );
+    assert_eq!(
+        state
+            .backend("local")
+            .unwrap()
+            .get(source_name)
+            .await
+            .unwrap(),
+        data.to_vec()
+    );
+    assert!(
+        state
+            .backend("floor-destination")
+            .unwrap()
+            .get(source_name)
+            .await
+            .is_err()
     );
 }
 
@@ -396,7 +488,7 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
         .upload("private.png", data, "image/png")
         .await
         .unwrap();
-    let variants = sakka_media::convert::image_variant_paths("private.png");
+    let variants = sakka_media::variants::image_variant_paths("private.png");
     source
         .upload(variants.all()[0], b"old private derivative", "image/webp")
         .await
@@ -423,6 +515,7 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
             username: "admin".into(),
             role: "admin".into(),
         }),
+        crate::api::media::test_session_headers(&pool, admin).await,
         Json(MigrateRequest {
             source: "local".into(),
             destination: "destination".into(),
@@ -476,7 +569,7 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             .upload("private.png", b"private original", "image/png")
             .await
             .unwrap();
-        let derivative = sakka_media::convert::image_variant_paths("private.png").webp;
+        let derivative = sakka_media::variants::image_variant_paths("private.png").webp;
         backend
             .upload(&derivative, b"old private derivative", "image/webp")
             .await
@@ -506,7 +599,7 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             let result = bulk_move(
                 State(state.clone()),
                 Extension(user),
-                HeaderMap::new(),
+                crate::api::media::test_session_headers(&pool, admin).await,
                 Json(BulkMoveRequest {
                     filenames: vec!["private.png".into()],
                     target_space: "destination".into(),

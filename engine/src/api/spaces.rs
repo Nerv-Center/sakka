@@ -163,9 +163,10 @@ fn parse_default_visibility(value: &str) -> Result<Option<String>, ApiError> {
 pub async fn list(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<Vec<SpaceInfo>>, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
 
     // Filter: the /spaces directory is a discovery surface. Only `public`
     // spaces are listed to everyone; `unlisted` and `private` spaces are
@@ -214,11 +215,12 @@ pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
     headers: HeaderMap,
+    origin: crate::api::RequestOrigin,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
 
     // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
-    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let auth_user = crate::api::posts::try_extract_auth(&state, origin.0, &headers).await;
     require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let row = sakka_db::spaces::get(&state.pool, &space)
@@ -414,22 +416,6 @@ pub async fn create(
             .commit_queue
             .commit(format!("Create space {}", slug))
             .await;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let slug_audit = slug.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::SPACE_CREATE,
-                Some("space"),
-                Some(&slug_audit),
-                None,
-                None,
-            )
-            .await;
-        });
 
         let theme = resolve_space_theme(&state.pool, &row.slug).await;
         let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
@@ -648,7 +634,9 @@ pub async fn update_authorized(
         }
     }
 
-    writer.save(&row, theme_change).await?;
+    writer
+        .save(&row, theme_change, auth_user.account_id())
+        .await?;
 
     if row.git_remote != old_git_remote
         && let Some(ref codename) = row.git_remote
@@ -681,22 +669,6 @@ pub async fn update_authorized(
     // rebuild so the edit shows on the site (parity with /theme-assignments,
     // which already rebuilds — the space editor previously did not).
     state.build_queue.build_background();
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let space_audit = space.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::SPACE_UPDATE,
-            Some("space"),
-            Some(&space_audit),
-            None,
-            None,
-        )
-        .await;
-    });
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let theme = resolve_space_theme(&state.pool, &row.slug).await;

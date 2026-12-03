@@ -634,3 +634,21 @@ fn positive_integer(value: &serde_json::Value) -> Result<(), String> {
         Err("must be greater than zero".into())
     }
 }
+
+/// The site default allowance: 0 (no limit) or at least the per-account
+/// minimum. Accepts the same number or numeric string `coerce` accepts.
+fn zero_or_min_allowance(value: &serde_json::Value) -> Result<(), String> {
+    let bytes = value
+        .as_u64()
+        .or_else(|| value.as_str().and_then(|s| s.parse::<u64>().ok()));
+    if bytes.is_some_and(|value| {
+        value == 0 || value >= sakka_db::media::upload_limits::MIN_ALLOWANCE_BYTES
+    }) {
+        Ok(())
+    } else {
+        Err(format!(
+            "must be 0 or at least {} bytes",
+            sakka_db::media::upload_limits::MIN_ALLOWANCE_BYTES
+        ))
+    }
+}

@@ -206,6 +206,9 @@ async fn every_writable_key_round_trips_through_its_scope() {
             "cover" | "cover_video" => serde_json::json!("photo.jpg"),
             // `base_url` must be an absolute http(s) URL with a host name.
             "base_url" => serde_json::json!("https://parity.example"),
+            // `zero_or_min_allowance` takes 0 or at least 1 MiB; the
+            // generic `UInt => 1` sample is below the minimum.
+            "media.upload.default_allowance_bytes" => serde_json::json!(1_048_576),
             _ => match def.ty {
                 SettingType::Bool => serde_json::json!(true),
                 SettingType::UInt { .. } => serde_json::json!(1),
@@ -237,8 +240,8 @@ async fn every_writable_key_round_trips_through_its_scope() {
 
     let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
     assert_eq!(
-        total_keys, 96,
-        "round-trip coverage drifted from 96 keys (56 instance + 15 space + 25 user); \
+        total_keys, 99,
+        "round-trip coverage drifted from 99 keys (59 instance + 15 space + 25 user); \
          a manifest key was added or removed — update this pin once the new count is confirmed intentional",
     );
 
@@ -299,13 +302,10 @@ async fn every_writable_key_round_trips_through_its_scope() {
     }
 
     // --- user ---
-    let _ = patch_user_settings(
-        State(state.clone()),
-        Extension(auth_user.clone()),
-        Json(user_patch.clone()),
-    )
-    .await
-    .unwrap();
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user.clone()).await;
+    let _ = patch_user_settings(State(state.clone()), authority, Json(user_patch.clone()))
+        .await
+        .unwrap();
     let read = get_user_settings(State(state), Extension(auth_user))
         .await
         .unwrap();
@@ -365,10 +365,13 @@ async fn secrets_never_appear_in_any_read_surface() {
     // Surface 2: the legacy public `GET /settings` handler's
     // runtime_settings — still live, still the SPA's login-page data
     // source, and reachable by anonymous callers.
-    let resp =
-        crate::api::settings::get_settings(State(state.clone()), axum::http::HeaderMap::new())
-            .await
-            .unwrap();
+    let resp = crate::api::settings::get_settings(
+        State(state.clone()),
+        axum::http::HeaderMap::new(),
+        crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+    )
+    .await
+    .unwrap();
     let runtime_dump = serde_json::to_string(&resp.0.runtime_settings).unwrap();
     for def in &secret_defs {
         assert!(
@@ -548,7 +551,8 @@ async fn user_scope_wire_shape_omits_secrets_set_key_entirely() {
 
     let mut patch = serde_json::Map::new();
     patch.insert("vim-mode".to_string(), serde_json::json!(true));
-    let patch_resp = patch_user_settings(State(state), Extension(auth_user), Json(patch))
+    let authority = crate::api::settings_scoped::test_user_write(&state, auth_user).await;
+    let patch_resp = patch_user_settings(State(state), authority, Json(patch))
         .await
         .unwrap();
     let patch_json = serde_json::to_value(&patch_resp.0).unwrap();

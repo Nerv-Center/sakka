@@ -175,10 +175,6 @@ pub async fn render_job(
         .ok_or_else(|| ApiError::not_found("no such media file"))?;
     super::access::require_media_source_read(&state, &auth_user, &db_row).await?;
 
-    // ── 4. Derive space from the filename; the backend comes from the stored
-    //       row inside `submit` (the mint authority), not from here. ───────────
-    let space = sakka_media::scoped_prefix(&req.media_filename).map(|s| s.to_string());
-
     // ── 5. Snapshot params and enqueue ───────────────────────────────────────
     // NOTE: `fmt` is already validated against the allow-list above; it is safe
     // to store in params_json.
@@ -189,23 +185,30 @@ pub async fn render_job(
     })
     .map_err(|e| ApiError::internal(format!("failed to serialize BlenderParams: {e}")))?;
 
-    // Attribute the job to the triggering admin. Admin renders are not
-    // quota-limited (the flood vector is the public upload path, not this
-    // require_admin endpoint), but recording the creator keeps attribution
-    // consistent across every enqueue path.
-    let job_id = crate::api::baitai_submit::submit_admin(
+    // The render acts under the triggering admin's authority, rechecked when
+    // it is queued and whenever it acts. Admin renders have no in-flight limit.
+    let (authority, presented) =
+        crate::api::baitai_submit::admin_authority(&state, &auth_user, &headers)?;
+    let outcome = crate::api::baitai_submit::submit(
         &state,
         &db_row,
-        space.as_deref(),
-        baitai_types::JobKind::Blender,
-        0,
-        Some(&params),
-        Some(auth_user.id).filter(|&id| id != 0),
-        &auth_user,
-        &headers,
+        crate::api::baitai_submit::JobRequest {
+            authority,
+            presented: presented.as_deref(),
+            kind: baitai_types::JobKind::Blender,
+            quality: 0,
+            params_json: Some(&params),
+            retry_of: None,
+        },
     )
-    .await?
+    .await
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
+    let sakka_db::baitai_jobs::Admit::Admitted(job_id) = outcome else {
+        return Err(crate::api::baitai_submit::admin_refusal(
+            outcome,
+            "no such media file",
+        ));
+    };
 
     emit(&state, job_id, "pending", 0);
     Ok(Json(RenderResponse { job_id }))
@@ -222,88 +225,16 @@ pub async fn retry_job(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
-    // Proxy to the hub when configured. The hub emits its own state change,
-    // which the SSE relay carries to admins, so we don't emit locally here.
+    // A hub job's record ends when the hub reports it ended, so follow the
+    // hub first; the retry then requeues the record and sends it back to the
+    // hub (`baitai_submit::submit`).
+    let job = sakka_db::baitai_jobs::get(&state.pool, id).await?;
     #[cfg(feature = "serve")]
-    if let (Some(hub_url), Some(admin_key)) = (
-        state.baitai_hub_url.as_deref(),
-        state.baitai_admin_key.as_deref(),
-    ) {
-        let job = super::baitai_client::get_job(hub_url, admin_key, id)
-            .await?
-            .filter(|job| job.status == "failed")
-            .ok_or_else(|| ApiError::not_found("No failed recent encoding job with this id"))?;
-        let expected_sha256 = if let Some(raw) = job
-            .params
-            .as_ref()
-            .and_then(|p| p.get(baitai_types::encoding::ENCODING_METADATA_KEY))
-        {
-            serde_json::from_value::<baitai_types::encoding::EncodingMetadata>(raw.clone())?
-                .source_sha256
-        } else {
-            None
-        };
-        let row = sakka_db::media::find(&state.pool, &job.media_filename)
-            .await?
-            .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
-        super::access::require_media_source_read(&state, &auth_user, &row).await?;
-        if !source_is_current(
-            &row,
-            &job.backend,
-            &job.media_filename,
-            job.created_at,
-            expected_sha256.as_deref(),
-        ) {
-            return Err(ApiError::conflict(
-                "The source media changed after this job was queued",
-            ));
-        }
-        let kind = baitai_types::JobKind::parse(&job.kind)
-            .ok_or_else(|| ApiError::bad_request("Unknown encoding kind"))?;
-        let params = job.params.as_ref().map(|p| p.to_string());
-        let base = format!("{}/api", state.public_base_url.trim_end_matches('/'));
-        let source_version = super::baitai_submit::current_source_version(&state, &row).await?;
-        let (download_url, outputs) = super::baitai_submit::mint_job_refs(
-            state.share_secret.as_bytes(),
-            &base,
-            &row,
-            &source_version,
-            kind,
-            params.as_deref(),
-            super::baitai_submit::SUBMIT_CAP_TTL_SECS,
-        );
-        if outputs.is_empty() {
-            return Err(ApiError::bad_request("Invalid job output specification"));
-        }
-        let admission =
-            super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
-                .await?;
-        admission.commit().await?;
-        let retried = crate::api::baitai_client::retry_with_refs(
-            hub_url,
-            admin_key,
-            id,
-            baitai_types::RetryJobRefs {
-                download_url,
-                outputs,
-            },
-        )
-        .await
-        .map_err(|e| {
-            tracing::error!("baitai-hub retry failed: {e:#}");
-            ApiError::internal("baitai-hub request failed")
-        })?;
-        return if retried {
-            Ok(Json(RetryResponse { retried: true }))
-        } else {
-            Err(ApiError::not_found(format!(
-                "no failed baitai job with id {id}"
-            )))
-        };
-    }
-
-    let job = sakka_db::baitai_jobs::get(&state.pool, id)
-        .await?
+    let job = match job {
+        Some(job) => Some(super::hub_jobs::synced(&state, job).await?),
+        None => None,
+    };
+    let job = job
         .filter(|job| job.status == "failed")
         .ok_or_else(|| ApiError::not_found(format!("no failed baitai job with id {id}")))?;
     let expected_sha256 = if let Some(raw) = job
@@ -335,34 +266,37 @@ pub async fn retry_job(
     }
     let kind = baitai_types::JobKind::parse(&job.kind)
         .ok_or_else(|| ApiError::bad_request("Unknown encoding kind"))?;
-    let source_version = super::baitai_submit::current_source_version(&state, &row).await?;
-    let (download_url, outputs) = super::baitai_submit::mint_job_refs(
-        state.share_secret.as_bytes(),
-        "",
-        &row,
-        &source_version,
-        kind,
-        job.params_json.as_deref(),
-        super::baitai_submit::SUBMIT_CAP_TTL_SECS,
-    );
-    if outputs.is_empty() {
+    if super::baitai_submit::derive_outputs(kind, &job.media_filename, job.params_json.as_deref())
+        .is_empty()
+    {
         return Err(ApiError::bad_request("Invalid job output specification"));
     }
-    let outputs_json = serde_json::to_string(&outputs)?;
-    let mut admission =
-        super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, false)
-            .await?;
-    let retried = admission
-        .retry_encoding_job(id, &download_url, &outputs_json)
-        .await?;
-    admission.commit().await?;
-    if retried {
-        emit(&state, id, "pending", 0);
-        Ok(Json(RetryResponse { retried: true }))
-    } else {
-        Err(ApiError::not_found(format!(
-            "no failed baitai job with id {id}"
-        )))
+    // The retried job acts under the retrying administrator's authority from
+    // now on, so its reach to the source is what the queue rechecks.
+    let (authority, presented) =
+        super::baitai_submit::admin_authority(&state, &auth_user, &headers)?;
+    let outcome = super::baitai_submit::submit(
+        &state,
+        &row,
+        super::baitai_submit::JobRequest {
+            authority,
+            presented: presented.as_deref(),
+            kind,
+            quality: job.quality,
+            params_json: job.params_json.as_deref(),
+            retry_of: Some(id),
+        },
+    )
+    .await?;
+    match outcome {
+        sakka_db::baitai_jobs::Admit::Admitted(_) => {
+            emit(&state, id, "pending", 0);
+            Ok(Json(RetryResponse { retried: true }))
+        }
+        refused => Err(super::baitai_submit::admin_refusal(
+            refused,
+            &format!("no failed baitai job with id {id}"),
+        )),
     }
 }
 
@@ -381,17 +315,26 @@ pub async fn cancel_job(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
-    // Proxy to the hub when configured. The hub emits its own state change,
-    // which the SSE relay carries to admins, so we don't emit locally here.
+    let record = sakka_db::baitai_jobs::get(&state.pool, id).await?;
+    // A hub job is canceled on the hub, found through Sakka's record. The hub
+    // emits its own state change, which the SSE relay carries to admins, so
+    // we don't emit locally here.
     #[cfg(feature = "serve")]
-    if let (Some(hub_url), Some(admin_key)) = (
+    if let (Some(hub_url), Some(admin_key), Some(record)) = (
         state.baitai_hub_url.as_deref(),
         state.baitai_admin_key.as_deref(),
+        record.as_ref().filter(|record| record.hub_routed),
     ) {
-        let job = super::baitai_client::get_job(hub_url, admin_key, id)
-            .await?
+        let not_found = || ApiError::not_found("no pending/processing baitai job with that id");
+        let hub_id = super::hub_jobs::hub_job_id(record).map_err(|_| not_found())?;
+        let job = super::baitai_client::get_job(hub_url, admin_key, hub_id).await?;
+        if let Some(job) = &job {
+            super::hub_jobs::follow_hub_status(&state, id, &job.status, job.last_error.as_deref())
+                .await?;
+        }
+        let job = job
             .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
-            .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
+            .ok_or_else(not_found)?;
         let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
         super::access::require_media_filename_read(
             &state,
@@ -400,7 +343,7 @@ pub async fn cancel_job(
             row.as_ref(),
         )
         .await?;
-        let hashes = crate::api::baitai_client::capability_hashes(hub_url, admin_key, id)
+        let hashes = crate::api::baitai_client::capability_hashes(hub_url, admin_key, hub_id)
             .await
             .map_err(|error| {
                 tracing::error!(%error, "baitai-hub capability lookup failed");
@@ -422,12 +365,21 @@ pub async fn cancel_job(
             )
             .await?;
         admission.commit().await?;
-        let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, id)
+        let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, hub_id)
             .await
             .map_err(|e| {
                 tracing::error!("baitai-hub cancel failed: {e:#}");
                 ApiError::internal("baitai-hub request failed")
             })?;
+        if canceled {
+            sakka_db::baitai_jobs::end_hub_record(
+                &state.pool,
+                id,
+                sakka_db::baitai_jobs::HubEnd::Canceled,
+                None,
+            )
+            .await?;
+        }
         return if canceled {
             Ok(Json(CancelResponse { canceled: true }))
         } else {
@@ -437,8 +389,7 @@ pub async fn cancel_job(
         };
     }
 
-    let job = sakka_db::baitai_jobs::get(&state.pool, id)
-        .await?
+    let job = record
         .filter(|job| matches!(job.status.as_str(), "pending" | "processing"))
         .ok_or_else(|| ApiError::not_found("no pending/processing baitai job with that id"))?;
     let row = sakka_db::media::find(&state.pool, &job.media_filename).await?;
@@ -563,6 +514,42 @@ mod hub_proxy_tests {
         (format!("http://{addr}"), pool, submit, admin)
     }
 
+    /// Keep the Sakka media row and record for a job submitted straight to
+    /// the hub, as Sakka's own submit would.
+    async fn record_hub_job(
+        pool: &sakka_db::Pool,
+        media_filename: &str,
+        sha256: &str,
+        quality: i64,
+        params_json: Option<&str>,
+        hub_job_id: i64,
+    ) -> i64 {
+        sakka_db::media::upsert(
+            pool,
+            &sakka_db::media::MediaRow {
+                filename: media_filename.into(),
+                content_type: "image/png".into(),
+                size: 42,
+                sha256: sha256.into(),
+                uploaded_at: sakka_content::dates::now_seconds(),
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+        crate::api::hub_jobs::seed_hub_record(
+            pool,
+            media_filename,
+            quality,
+            params_json,
+            hub_job_id,
+        )
+        .await
+    }
+
     async fn admin_session(pool: &sakka_db::Pool) -> String {
         let hash = crate::api::auth::hash_password("pw-123456").unwrap();
         let id = sakka_db::users::create(pool, "proxy-admin", &hash, sakka_db::users::Role::Admin)
@@ -600,6 +587,8 @@ mod hub_proxy_tests {
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
         crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "vault", "private").await;
+        let record =
+            record_hub_job(&pool, "vault/secret.png", &"a".repeat(64), 80, None, job_id).await;
         let mut state = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         state.api_token_hash = Some(crate::api::auth::hash_password("admin-global").unwrap());
         state.baitai_hub_url = Some(hub_url);
@@ -616,7 +605,7 @@ mod hub_proxy_tests {
         let cancel = || {
             Request::builder()
                 .method("POST")
-                .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                .uri(format!("/admin/baitai/jobs/{record}/cancel"))
                 .header("cookie", format!("sakka_session={session}"))
                 .body(Body::empty())
                 .unwrap()
@@ -704,6 +693,7 @@ mod hub_proxy_tests {
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
         crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "blog", "public").await;
+        let record = record_hub_job(&pool, "blog/cat.png", &"a".repeat(64), 80, None, job_id).await;
         let token_hash = crate::api::auth::hash_password("admin-global").unwrap();
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         st.api_token_hash = Some(token_hash);
@@ -731,18 +721,11 @@ mod hub_proxy_tests {
         let jobs = val["jobs"].as_array().expect("jobs array");
         assert_eq!(jobs.len(), 1, "the hub's job must be proxied");
         assert_eq!(jobs[0]["media_filename"], "blog/cat.png");
+        assert_eq!(jobs[0]["id"], record, "the list names Sakka's record");
         // Sakka layered on the byte-plane output_path the hub never derives.
         assert!(
             jobs[0]["output_path"].as_str().unwrap().ends_with(".avif"),
             "Sakka must enrich the proxied row with the variant output_path"
-        );
-        // The job is NOT in Sakka's in-tree queue — it lives on the hub.
-        assert!(
-            sakka_db::baitai_jobs::list_recent(&pool, 10)
-                .await
-                .unwrap()
-                .is_empty(),
-            "proxy mode must not touch Sakka's in-tree queue"
         );
 
         // Cancel proxies to the hub: the HUB's row becomes canceled.
@@ -750,7 +733,7 @@ mod hub_proxy_tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                    .uri(format!("/admin/baitai/jobs/{record}/cancel"))
                     .header("cookie", format!("sakka_session={session}"))
                     .header("content-type", "application/json")
                     .body(Body::from("{}"))
@@ -764,6 +747,15 @@ mod hub_proxy_tests {
             .unwrap()
             .unwrap();
         assert_eq!(row.status, "canceled", "cancel must act on the hub's row");
+        assert_eq!(
+            sakka_db::baitai_jobs::get(&pool, record)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "canceled",
+            "cancel must end Sakka's record"
+        );
         for token in ["READ", "WRITE"] {
             assert!(
                 sakka_db::media_cap_revocations::contains(
@@ -779,7 +771,7 @@ mod hub_proxy_tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                    .uri(format!("/admin/baitai/jobs/{record}/cancel"))
                     .header("cookie", format!("sakka_session={session}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -857,27 +849,22 @@ mod hub_proxy_tests {
         let tmp = TempDir::new().unwrap();
         let pool = sakka_db::test_support::pool().await;
         crate::api::rbac_http_test::seed_space(&pool, tmp.path(), "blog", "public").await;
-        sakka_db::media::upsert(
+        let params_json = params.to_string();
+        let record = record_hub_job(
             &pool,
-            &sakka_db::media::MediaRow {
-                filename: "blog/cat.png".into(),
-                content_type: "image/png".into(),
-                size: 42,
-                sha256: source_sha,
-                uploaded_at: sakka_content::dates::now_seconds(),
-                uploaded_by: None,
-                backend: "local".into(),
-                is_private: false,
-                probe_json: None,
-            },
+            "blog/cat.png",
+            &source_sha,
+            73,
+            Some(&params_json),
+            job_id,
         )
-        .await
-        .unwrap();
+        .await;
         let token_hash = crate::api::auth::hash_password("admin-global").unwrap();
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         st.api_token_hash = Some(token_hash);
         st.baitai_hub_url = Some(hub_url);
         st.baitai_admin_key = Some(admin_key);
+        st.baitai_submit_key = Some(submit_key);
         st.public_base_url = "https://sakka.example".into();
         let state = std::sync::Arc::new(st);
         let session = admin_session(&pool).await;
@@ -886,7 +873,7 @@ mod hub_proxy_tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/admin/baitai/jobs/{job_id}/retry"))
+                    .uri(format!("/admin/baitai/jobs/{record}/retry"))
                     .header("cookie", format!("sakka_session={session}"))
                     .header("content-type", "application/json")
                     .body(Body::from("{}"))
@@ -923,13 +910,12 @@ mod hub_proxy_tests {
                 .url
                 .starts_with("https://sakka.example/api/media-cap/")
         );
-        assert!(
-            sakka_db::baitai_jobs::list_recent(&pool, 10)
-                .await
-                .unwrap()
-                .is_empty(),
-            "proxy retry must not touch Sakka's in-tree queue"
-        );
+        let record = sakka_db::baitai_jobs::get(&pool, record)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.status, "pending", "retry requeues Sakka's record");
+        assert_eq!(record.hub_job_id, Some(job_id.to_string()));
     }
 }
 

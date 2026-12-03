@@ -16,10 +16,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::serve::{AppState, OidcFlowState};
-use sakka_auth::{
-    classify_ip,
-    mac::{MacDecision, MfaRequirement},
-};
+use sakka_auth::mac::{MacDecision, MfaRequirement};
 
 use super::auth::{AuthResponse, SESSION_TTL_SECS, UserInfo, session_cookie};
 use super::{ApiError, ClientIp};
@@ -43,6 +40,22 @@ const MAX_SOURCE_FLOWS: usize = 8;
 const MAX_EXCHANGE_CODES_PER_USER: usize = 8;
 const MAX_EXCHANGE_CODES: usize = 200;
 const OIDC_PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
+/// Discovery runs once at startup, and a provider whose document cannot be
+/// read stays unavailable until the next restart, so it gets more time than
+/// the calls made during a login.
+pub(crate) const OIDC_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A verified provider identity waiting for its browser to redeem the
+/// exchange code. The session is admitted at the exchange, from the address
+/// that redeems it, so an unredeemed code leaves no session behind.
+pub struct OidcExchange {
+    pub user_id: i64,
+    pub provider: String,
+    pub subject: String,
+    pub created_at: Instant,
+    /// The binding from the originating flow; only that browser redeems.
+    pub browser_bind: String,
+}
 
 /// Bound both provider calls so a stalled IdP cannot retain a blocking worker
 /// for the lifetime of an unauthenticated callback.
@@ -55,6 +68,25 @@ fn provider_agent() -> &'static ureq::Agent {
             .build();
         ureq::Agent::new_with_config(config)
     })
+}
+
+/// Read the body of a provider's discovery document. `timeout` covers the
+/// whole call, from the DNS lookup to the end of the body.
+pub(crate) fn fetch_discovery_document(
+    discovery_url: &str,
+    timeout: Duration,
+) -> Result<String, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
+    agent
+        .get(discovery_url)
+        .call()
+        .map_err(|e| e.to_string())?
+        .into_body()
+        .read_to_string()
+        .map_err(|e| e.to_string())
 }
 
 /// Every flow gets its own cookie name, so starting another authorization does
@@ -462,7 +494,7 @@ pub async fn start(
 /// to `/_kanri/login?oidc_code=<exchange_code>`.
 pub async fn callback(
     State(state): State<ApiState>,
-    Extension(ClientIp(ip)): Extension<ClientIp>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     headers: axum::http::HeaderMap,
     Query(params): Query<CallbackQuery>,
 ) -> axum::response::Response {
@@ -499,7 +531,13 @@ pub async fn callback(
         tracing::info!("OIDC callback: provider error '{error}'");
         Err(Redirect::to(&format!("/_kanri/login?oidc_error={error}")))
     } else {
-        complete_callback(&state, ip, params.code.expect("code checked above"), flow).await
+        complete_callback(
+            &state,
+            origin,
+            params.code.expect("code checked above"),
+            flow,
+        )
+        .await
     };
     let (redirect, cookie_ttl) = match result {
         Ok(exchange_code) => (
@@ -519,23 +557,37 @@ pub async fn callback(
     response
 }
 
-async fn required_mfa_redirect(state: &ApiState, user: &sakka_db::users::UserRow) -> Redirect {
+async fn required_mfa_redirect(
+    state: &ApiState,
+    user: &sakka_db::users::UserRow,
+    provider: &str,
+    subject: &str,
+) -> Redirect {
     let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
         .await
         .unwrap_or(false);
     if !has_totp {
         return Redirect::to("/_kanri/login?oidc_error=mfa_required");
     }
-    // The TOTP redemption path rechecks current credentials and network policy.
-    let mfa_token =
-        super::auth::issue_mfa_challenge(state, user.id, user.password_hash.clone()).await;
+    // The TOTP redemption path rechecks current credentials, the identity
+    // link and network policy.
+    let mfa_token = super::auth::issue_mfa_challenge(
+        state,
+        user.id,
+        user.password_hash.clone(),
+        sakka_db::admission::FirstFactor::Oidc {
+            provider: provider.to_owned(),
+            subject: subject.to_owned(),
+        },
+    )
+    .await;
     let encoded = url::form_urlencoded::byte_serialize(mfa_token.as_bytes()).collect::<String>();
     Redirect::to(&format!("/_kanri/login?oidc_mfa={encoded}"))
 }
 
 async fn complete_callback(
     state: &ApiState,
-    ip: Option<String>,
+    origin: sakka_db::admission::Origin,
     code: String,
     flow: OidcFlowState,
 ) -> Result<String, Redirect> {
@@ -688,7 +740,7 @@ async fn complete_callback(
             return Err(Redirect::to("/_kanri/login?oidc_error=server_error"));
         }
     };
-    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+    let zone = origin.zone();
     let new_account_roles = sakka_auth::mac::MacConfig {
         roles: mac_config.roles.clone(),
         ..Default::default()
@@ -700,35 +752,43 @@ async fn complete_callback(
     );
 
     // --- find or create local user ---
-    let user_id =
-        match find_or_create_user(state, &meta.name, &sub, &userinfo, may_create_account, zone)
-            .await
-        {
-            Ok(AccountResolution::Existing(id) | AccountResolution::Created(id)) => id,
-            Ok(AccountResolution::Closed) => {
-                return Err(Redirect::to("/_kanri/login?oidc_error=registration_closed"));
-            }
-            Ok(AccountResolution::ZoneDenied) => {
-                return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
-            }
-            Ok(AccountResolution::MfaRequired) => {
-                return Err(Redirect::to("/_kanri/login?oidc_error=mfa_required"));
-            }
-            Ok(AccountResolution::PreflightRefused) => {
-                let reason = match new_account_decision {
-                    MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
-                    MacDecision::Allow(MfaRequirement::Required) => {
-                        "/_kanri/login?oidc_error=mfa_required"
-                    }
-                    _ => unreachable!("a permitted new account was refused"),
-                };
-                return Err(Redirect::to(reason));
-            }
-            Err(e) => {
-                tracing::warn!("OIDC find/create user failed: {e}");
-                return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
-            }
-        };
+    let user_id = match find_or_create_user(
+        state,
+        &meta.name,
+        &sub,
+        &userinfo,
+        may_create_account,
+        origin,
+    )
+    .await
+    {
+        Ok(AccountResolution::Existing(id) | AccountResolution::Created(id)) => id,
+        Ok(AccountResolution::Refused(refusal)) => {
+            use sakka_db::admission::Refusal;
+            let error = match refusal {
+                Refusal::RegistrationClosed => "registration_closed",
+                Refusal::ZoneDenied => "zone_denied",
+                Refusal::MfaRequired => "mfa_required",
+                Refusal::Blocked => "blocked",
+                _ => "user_error",
+            };
+            return Err(Redirect::to(&format!("/_kanri/login?oidc_error={error}")));
+        }
+        Ok(AccountResolution::PreflightRefused) => {
+            let reason = match new_account_decision {
+                MacDecision::Deny => "/_kanri/login?oidc_error=zone_denied",
+                MacDecision::Allow(MfaRequirement::Required) => {
+                    "/_kanri/login?oidc_error=mfa_required"
+                }
+                _ => unreachable!("a permitted new account was refused"),
+            };
+            return Err(Redirect::to(reason));
+        }
+        Err(e) => {
+            tracing::warn!("OIDC find/create user failed: {e}");
+            return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+        }
+    };
 
     // --- MAC enforcement ---
     let Ok(Some(user_row)) = sakka_db::users::find_by_id(&state.pool, user_id).await else {
@@ -748,39 +808,36 @@ async fn complete_callback(
             return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
         }
         MacDecision::Allow(MfaRequirement::Required) => {
-            return Err(required_mfa_redirect(state, &user_row).await);
+            return Err(required_mfa_redirect(state, &user_row, &meta.name, &sub).await);
         }
         _ => {}
     }
 
-    // --- create session ---
+    // --- check the session; the exchange admits it ---
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("oidc-session", &user_row.username).await;
-    let session_token = super::auth::generate_token();
-    match sakka_db::sessions::create_if_credentials_current(
+    let checked = sakka_db::admission::check(
         &state.pool,
-        &session_token,
-        user_id,
-        &user_row.password_hash,
-        &user_row.role,
-        zone,
-        sakka_db::sessions::SessionSecondFactor::None,
-        SESSION_TTL_SECS,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof: sakka_db::admission::Proof::Oidc {
+                user_id,
+                provider: &meta.name,
+                subject: &sub,
+            },
+            ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
+        },
     )
-    .await
-    {
-        Ok(sakka_db::sessions::CredentialSessionOutcome::Created) => {}
-        Ok(sakka_db::sessions::CredentialSessionOutcome::ZoneDenied) => {
-            return Err(Redirect::to("/_kanri/login?oidc_error=zone_denied"));
-        }
-        Ok(sakka_db::sessions::CredentialSessionOutcome::MfaRequired) => {
-            return Err(required_mfa_redirect(state, &user_row).await);
-        }
-        Ok(sakka_db::sessions::CredentialSessionOutcome::CredentialsChanged) => {
-            return Err(Redirect::to("/_kanri/login?oidc_error=user_error"));
+    .await;
+    match checked {
+        Ok(None) => {}
+        Ok(Some(refusal)) => {
+            return Err(oidc_refusal_redirect(state, &user_row, &meta.name, &sub, refusal).await);
         }
         Err(error) => {
-            tracing::error!("OIDC session create failed: {error}");
+            tracing::error!("OIDC session check failed: {error:#}");
             return Err(Redirect::to("/_kanri/login?oidc_error=session_error"));
         }
     }
@@ -795,17 +852,17 @@ async fn complete_callback(
     {
         let mut map = state.oidc_exchange_codes.lock().await;
         let now = Instant::now();
-        map.retain(|_, (_, _, ts, _)| now.duration_since(*ts) < OIDC_EXCHANGE_TTL);
+        map.retain(|_, pending| now.duration_since(pending.created_at) < OIDC_EXCHANGE_TTL);
         while map
             .values()
-            .filter(|(_, owner, _, _)| *owner == user_id)
+            .filter(|pending| pending.user_id == user_id)
             .count()
             >= MAX_EXCHANGE_CODES_PER_USER
         {
             let oldest = map
                 .iter()
-                .filter(|(_, (_, owner, _, _))| *owner == user_id)
-                .min_by_key(|(_, (_, _, created_at, _))| *created_at)
+                .filter(|(_, pending)| pending.user_id == user_id)
+                .min_by_key(|(_, pending)| pending.created_at)
                 .map(|(code, _)| code.clone())
                 .expect("the account's OIDC exchange-code quota is full");
             map.remove(&oldest);
@@ -813,7 +870,7 @@ async fn complete_callback(
         while map.len() >= MAX_EXCHANGE_CODES {
             let oldest = map
                 .iter()
-                .min_by_key(|(_, (_, _, created_at, _))| *created_at)
+                .min_by_key(|(_, pending)| pending.created_at)
                 .map(|(code, _)| code.clone())
                 .expect("the OIDC exchange-code store is full");
             map.remove(&oldest);
@@ -822,16 +879,34 @@ async fn complete_callback(
         // code is only redeemable by that browser.
         map.insert(
             exchange_code.clone(),
-            (
-                Zeroizing::new(session_token),
+            OidcExchange {
                 user_id,
-                now,
-                flow.browser_bind.clone(),
-            ),
+                provider: meta.name.clone(),
+                subject: sub,
+                created_at: now,
+                browser_bind: flow.browser_bind.clone(),
+            },
         );
     }
 
     Ok(exchange_code)
+}
+
+/// Where the callback sends the browser when the session check refuses.
+async fn oidc_refusal_redirect(
+    state: &ApiState,
+    user: &sakka_db::users::UserRow,
+    provider: &str,
+    subject: &str,
+    refusal: sakka_db::admission::Refusal,
+) -> Redirect {
+    use sakka_db::admission::Refusal;
+    match refusal {
+        Refusal::MfaRequired => required_mfa_redirect(state, user, provider, subject).await,
+        Refusal::Blocked => Redirect::to("/_kanri/login?oidc_error=blocked"),
+        Refusal::ZoneDenied => Redirect::to("/_kanri/login?oidc_error=zone_denied"),
+        _ => Redirect::to("/_kanri/login?oidc_error=user_error"),
+    }
 }
 
 /// `POST /auth/oidc/exchange` — redeem a one-time exchange code for a session token.
@@ -840,25 +915,28 @@ async fn complete_callback(
 /// OIDC flow. It expires in 60 seconds and is single-use.
 pub async fn exchange(
     State(state): State<ApiState>,
+    Extension(origin): Extension<sakka_db::admission::Origin>,
     headers: axum::http::HeaderMap,
     Json(body): Json<ExchangeRequest>,
 ) -> Result<axum::response::Response, ApiError> {
-    let (session_token, user_id, browser_bind) = {
+    let pending = {
         let mut map = state.oidc_exchange_codes.lock().await;
 
         // Verify the browser binding BEFORE consuming the code so a hostile
         // redemption (login-CSRF / session swap) cannot burn the bound
         // browser's single-use code.
         let bound_ok = match map.get(&body.code) {
-            Some((_, _, ts, bind)) => {
-                if ts.elapsed() >= OIDC_EXCHANGE_TTL {
+            Some(pending) => {
+                if pending.created_at.elapsed() >= OIDC_EXCHANGE_TTL {
                     return Err(ApiError::bad_request("exchange code expired"));
                 }
                 headers
                     .get_all(header::COOKIE)
                     .iter()
                     .filter_map(|value| value.to_str().ok())
-                    .any(|value| exchange_binding_ok(bind, Some(value), state.is_https))
+                    .any(|value| {
+                        exchange_binding_ok(&pending.browser_bind, Some(value), state.is_https)
+                    })
             }
             None => return Err(ApiError::bad_request("exchange code invalid or expired")),
         };
@@ -869,17 +947,40 @@ pub async fn exchange(
         }
 
         match map.remove(&body.code) {
-            Some((token, uid, _ts, bind)) => (token, uid, bind),
+            Some(pending) => pending,
             None => return Err(ApiError::bad_request("exchange code invalid or expired")),
         }
     };
+    let browser_bind = pending.browser_bind.clone();
 
-    let user = sakka_db::users::find_by_id(&state.pool, user_id)
+    let admission = sakka_db::admission::admit(
+        &state.pool,
+        state.firewall_gate(),
+        origin,
+        sakka_db::admission::Grant::Session {
+            proof: sakka_db::admission::Proof::Oidc {
+                user_id: pending.user_id,
+                provider: &pending.provider,
+                subject: &pending.subject,
+            },
+            ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
+        },
+    )
+    .await?;
+    let session = match admission.session() {
+        Ok(session) => session,
+        Err(refusal) => {
+            return Err(super::auth::sign_in_refusal(refusal));
+        }
+    };
+
+    let user = sakka_db::users::find_by_id(&state.pool, pending.user_id)
         .await?
         .ok_or_else(|| ApiError::bad_request("user no longer exists"))?;
 
-    let token_str = (*session_token).clone();
-    let cookie = session_cookie(&token_str, state.is_https);
+    let token_str = session.token().to_owned();
+    let cookie = session_cookie(&session, state.is_https);
     // `AppendHeaders` keeps both cookies; a plain header array inserts each
     // entry, so the second `Set-Cookie` would replace the session cookie.
     Ok((

@@ -1,9 +1,11 @@
 use super::Pool;
 
 /// Record a honeypot hit for the given IP. Upserts: first hit inserts,
-/// subsequent hits increment the counter and update last_seen.
-pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Error> {
+/// subsequent hits increment the counter and update last_seen. The hit's
+/// `crawler.honeypot_hit` audit row commits with it or not at all.
+pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> anyhow::Result<()> {
     let now = sakka_content::dates::now_seconds();
+    let mut tx = crate::begin_write(pool).await?;
     sqlx::query(crate::sq(
         "INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
          VALUES ($1, $2, 1, $3, $4)
@@ -16,8 +18,20 @@ pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Err
     .bind(ua)
     .bind(now)
     .bind(now)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
+    let detail = format!("honeypot: ip={ip} ua={ua}");
+    crate::audit::log_in(
+        &mut tx,
+        None,
+        "crawler.honeypot_hit",
+        None,
+        None,
+        Some(&detail),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -64,11 +78,15 @@ pub async fn count(pool: &Pool) -> Result<i64, sqlx::Error> {
     Ok(c)
 }
 
-/// Remove an IP from the blocklist (admin action).
-pub async fn unblock(pool: &Pool, ip: &str) -> Result<bool, sqlx::Error> {
+/// Remove an IP from the blocklist, under the administrator's authorized
+/// write.
+pub async fn unblock(
+    write: &mut crate::authorized::Authorized,
+    ip: &str,
+) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(crate::sq("DELETE FROM honeypot_hits WHERE ip = $1"))
         .bind(ip)
-        .execute(pool)
+        .execute(&mut ***write.tx())
         .await?;
     Ok(res.rows_affected() > 0)
 }

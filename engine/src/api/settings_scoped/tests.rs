@@ -898,9 +898,18 @@ async fn user_scope_apply_round_trips() {
             ("font-size", serde_json::json!(16)),
         ],
     );
-    apply_patch(&state, ScopeRef::User(user_id), entries)
-        .await
-        .unwrap();
+    let authority = test_user_write(
+        &state,
+        AuthUser {
+            id: user_id,
+            username: "prefs-user".into(),
+            role: "author".into(),
+        },
+    )
+    .await;
+    let mut write = authority.begin(&state).await.unwrap();
+    apply_user(&mut write, entries).await.unwrap();
+    write.commit().await.unwrap();
 
     let s = read_scope(&state, ScopeRef::User(user_id), false)
         .await

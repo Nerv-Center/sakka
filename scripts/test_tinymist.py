@@ -36,7 +36,7 @@ class TinymistInstallTests(unittest.TestCase):
 
     def test_shipping_paths_use_the_offline_build_helper(self):
         root = Path(__file__).resolve().parents[1]
-        for name in ["scripts/_podman.py", ".woodpecker.yml"]:
+        for name in ["scripts/_podman.py", ".woodpecker/main.yml"]:
             text = (root / name).read_text()
             with self.subTest(path=name):
                 self.assertNotIn("Myriad-Dreamin/tinymist/releases/download", text)
@@ -44,7 +44,9 @@ class TinymistInstallTests(unittest.TestCase):
                 self.assertIn("tinymist-sakka", text)
         # The runtime uses AlmaLinux 10; an unqualified Rust tag can switch to
         # a Debian release whose glibc is newer than the runtime image.
-        tags = re.findall(r"image: rust:(\S+)", (root / ".woodpecker.yml").read_text())
+        workflows = sorted((root / ".woodpecker").glob("*.yml"))
+        self.assertTrue(workflows)
+        tags = re.findall(r"image: rust:(\S+)", "".join(path.read_text() for path in workflows))
         self.assertTrue(tags)
         for tag in tags:
             self.assertTrue(tag.endswith("-bookworm"), tag)

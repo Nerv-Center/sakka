@@ -260,6 +260,7 @@ async fn post_document_http_global_token_write_gets_no_grant_answer() {
             .uri(format!("/post-documents/{}/publish", saved.post_id))
             .header("content-type", "application/json")
             .header("authorization", "Bearer rbac-test-token")
+            .extension(crate::api::local_peer())
             .body(Body::from(serde_json::to_vec(&body).unwrap()))
             .unwrap();
         let response = router.clone().oneshot(request).await.unwrap();

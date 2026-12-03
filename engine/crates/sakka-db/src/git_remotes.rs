@@ -17,6 +17,9 @@ pub enum BeginOperatorWrite {
 /// An operator-authorized remote writer that owns the write transaction.
 pub struct GitRemoteWrite {
     tx: crate::WriteTransaction,
+    /// The operator whose authority `begin_operator_write` checked; `None`
+    /// for the instance token.
+    actor: Option<i64>,
 }
 
 /// Lock and verify the operator before changing a remote row.
@@ -24,27 +27,50 @@ pub async fn begin_operator_write(
     pool: &Pool,
     actor: GrantActor<'_>,
 ) -> anyhow::Result<BeginOperatorWrite> {
+    let account = actor.account_id();
     let mut tx = crate::begin_write(pool).await?;
     match crate::grant_authority::current_operator(&mut tx, actor).await? {
-        GrantStatus::Current => Ok(BeginOperatorWrite::Granted(GitRemoteWrite { tx })),
+        GrantStatus::Current => Ok(BeginOperatorWrite::Granted(GitRemoteWrite {
+            tx,
+            actor: account,
+        })),
         GrantStatus::CredentialRevoked => Ok(BeginOperatorWrite::CredentialRevoked),
         GrantStatus::AuthorityRevoked => Ok(BeginOperatorWrite::AuthorityRevoked),
     }
 }
 
 impl GitRemoteWrite {
-    /// Insert a remote while the operator authority lock is held.
-    pub async fn insert(&mut self, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
-        insert_in(&mut self.tx, row).await
+    /// Insert a remote while the operator authority lock is held, with its
+    /// audit row.
+    pub async fn insert(&mut self, row: &GitRemoteRow) -> anyhow::Result<()> {
+        insert_in(&mut self.tx, row).await?;
+        self.audit("git_remote.create", &row.codename).await
     }
 
-    /// Update a remote while the operator authority lock is held.
-    pub async fn update(&mut self, codename: &str, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
-        update_in(&mut self.tx, codename, row).await
+    /// Update a remote while the operator authority lock is held, with its
+    /// audit row.
+    pub async fn update(&mut self, codename: &str, row: &GitRemoteRow) -> anyhow::Result<()> {
+        update_in(&mut self.tx, codename, row).await?;
+        self.audit("git_remote.update", codename).await
     }
 
-    /// Clear space assignments and remove a remote in one authorized write.
-    pub async fn delete_and_unassign(&mut self, codename: &str) -> Result<u64, sqlx::Error> {
+    /// Write an audit row by the checked operator in this transaction.
+    async fn audit(&mut self, action: &str, codename: &str) -> anyhow::Result<()> {
+        crate::audit::log_in(
+            &mut self.tx,
+            self.actor,
+            action,
+            Some("git_remote"),
+            Some(codename),
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// Clear space assignments and remove a remote in one authorized write,
+    /// with its audit row.
+    pub async fn delete_and_unassign(&mut self, codename: &str) -> anyhow::Result<u64> {
         let cleared = sqlx::query(crate::sq(
             "UPDATE spaces SET git_remote = NULL WHERE git_remote = $1",
         ))
@@ -56,6 +82,7 @@ impl GitRemoteWrite {
             .bind(codename)
             .execute(&mut **self.tx)
             .await?;
+        self.audit("git_remote.delete", codename).await?;
         Ok(cleared)
     }
 
@@ -94,6 +121,21 @@ pub async fn get(pool: &Pool, codename: &str) -> Result<Option<GitRemoteRow>, sq
     ))
     .bind(codename)
     .fetch_optional(pool)
+    .await
+}
+
+/// Read a remote under the operator's authorized write.
+pub async fn get_in(
+    write: &mut crate::authorized::Authorized,
+    codename: &str,
+) -> Result<Option<GitRemoteRow>, sqlx::Error> {
+    sqlx::query_as::<_, GitRemoteRow>(crate::sq(
+        "SELECT codename, remote_url, auth_method, username, token,
+                created_at, updated_at
+         FROM git_remotes WHERE codename = $1",
+    ))
+    .bind(codename)
+    .fetch_optional(&mut ***write.tx())
     .await
 }
 

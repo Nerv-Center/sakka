@@ -438,6 +438,8 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::GET, "/media"),
     // POST /media: media_upload_no_write_role_denied
     (Method::POST, "/media"),
+    // GET /media/upload-usage: upload_usage_no_write_role_denied
+    (Method::GET, "/media/upload-usage"),
     // DELETE /media/{*filename}: media_delete_non_owner_denied
     (Method::DELETE, "/media/{*filename}"),
     // PUT /media/visibility/{*path}: media_visibility_non_owner_denied

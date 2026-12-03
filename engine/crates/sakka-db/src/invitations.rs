@@ -1,9 +1,5 @@
 use super::{Pool, q};
 use anyhow::Result;
-use sakka_auth::{
-    NetworkZone,
-    mac::{MacDecision, MfaRequirement},
-};
 
 pub mod administration;
 
@@ -26,12 +22,31 @@ pub struct InvitationRow {
     pub message: Option<String>,
 }
 
+/// Who issued an invitation. A user issuer is recorded in `invited_by`;
+/// redemption rechecks that user's authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Issuer {
+    User,
+    /// The instance API token, which has no user row.
+    GlobalToken,
+}
+
+impl Issuer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::GlobalToken => "global-token",
+        }
+    }
+}
+
 /// Parameters for creating an invitation.
 pub struct CreateParams<'a> {
     pub token_hash: &'a str,
     pub email: Option<&'a str>,
     pub role: &'a str,
     pub invited_by: Option<i64>,
+    pub issuer: Issuer,
     pub ttl_secs: i64,
     pub identity_type: Option<&'a str>,
     pub identity_value: Option<&'a str>,
@@ -51,24 +66,18 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
 }
 
 /// Create an invitation only while its credential and current scope authority
-/// remain valid. Both checks share the grant transaction with insertion.
+/// remain valid. Both checks share the grant transaction with insertion. With
+/// `audit_detail`, the `invite.create` audit row, carrying it as its detail,
+/// commits in that transaction too.
 pub async fn create_if_authorized(
     pool: &Pool,
     p: &CreateParams<'_>,
     actor: crate::grant_authority::GrantActor<'_>,
+    audit_detail: Option<&str>,
 ) -> Result<crate::grant_authority::GrantStatus> {
     use crate::grant_authority::GrantStatus;
-    let scope_space = if p.scope_type == "site" {
-        None
-    } else {
-        match p
-            .scope_value
-            .and_then(|value| value.split('/').next())
-            .filter(|s| !s.is_empty())
-        {
-            Some(space) => Some(space),
-            None => return Ok(GrantStatus::AuthorityRevoked),
-        }
+    let Some(scope_space) = authority_space(p.scope_type, p.scope_value) else {
+        return Ok(GrantStatus::AuthorityRevoked);
     };
     let mut tx = crate::begin_write(pool).await?;
     let status = crate::grant_authority::current(&mut tx, actor, scope_space).await?;
@@ -76,8 +85,36 @@ pub async fn create_if_authorized(
         return Ok(status);
     }
     insert(&mut tx, p).await?;
+    if let Some(detail) = audit_detail {
+        crate::audit::log_in(
+            &mut tx,
+            actor.account_id(),
+            crate::audit::actions::INVITE_CREATE,
+            Some("invitation"),
+            Some(p.token_hash),
+            Some(detail),
+            None,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(GrantStatus::Current)
+}
+
+/// The space whose authority an invitation's scope needs: `Some(None)` for a
+/// site-wide invitation, which needs a system administrator, and `None` when a
+/// space scope names no space.
+pub(crate) fn authority_space<'a>(
+    scope_type: &str,
+    scope_value: Option<&'a str>,
+) -> Option<Option<&'a str>> {
+    if scope_type == "site" {
+        return Some(None);
+    }
+    scope_value
+        .and_then(|value| value.split('/').next())
+        .filter(|space| !space.is_empty())
+        .map(Some)
 }
 
 async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>) -> Result<()> {
@@ -88,8 +125,8 @@ async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>)
         "INSERT INTO invitations
          (token_hash, email, role, invited_by, created_at, expires_at,
           identity_type, identity_value, scope_type, scope_value,
-          max_uses, use_count, theme, message)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13)",
+          max_uses, use_count, theme, message, issuer)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13, $14)",
     ))
     .bind(p.token_hash)
     .bind(p.email)
@@ -104,6 +141,7 @@ async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>)
     .bind(p.max_uses)
     .bind(p.theme)
     .bind(p.message)
+    .bind(p.issuer.as_str())
     .execute(&mut **tx)
     .await?;
 
@@ -156,154 +194,6 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
     .await?;
 
     Ok(row)
-}
-
-/// Outcome of invitation redemption after checking current network policy.
-#[derive(Debug)]
-pub enum InvitationAdmission {
-    Created(i64, InvitationRow),
-    Invalid,
-    ZoneDenied,
-    MfaRequired,
-}
-
-/// Atomically claim an invitation and create the user who redeems it.
-///
-/// The current network rule, claim, user row, optional space grant, redemption
-/// record, and audit entry share one transaction. A rejected policy or later
-/// write failure leaves the invitation unconsumed. The role must still match
-/// the caller's preflight check, so a concurrent role change cannot bypass
-/// signup restrictions.
-pub async fn claim_and_create_user(
-    pool: &Pool,
-    token_hash: &str,
-    expected_role: &str,
-    username: &str,
-    password_hash: &str,
-    force_admin: bool,
-    ip_addr: Option<&str>,
-    zone: NetworkZone,
-) -> Result<InvitationAdmission> {
-    let mut tx = crate::begin_write(pool).await?;
-    if crate::users::registration_policy_row_in(&mut tx)
-        .await?
-        .is_none()
-    {
-        anyhow::bail!("registration policy lock row is missing");
-    }
-    let system_role = if force_admin || expected_role == "admin" {
-        "admin"
-    } else {
-        "user"
-    };
-    match crate::users::role_mac_decision_in(&mut tx, system_role, zone).await? {
-        MacDecision::Deny => return Ok(InvitationAdmission::ZoneDenied),
-        MacDecision::Allow(MfaRequirement::Required) => {
-            return Ok(InvitationAdmission::MfaRequired);
-        }
-        MacDecision::Allow(_) => {}
-    }
-
-    let now = sakka_content::dates::now_seconds();
-    let invitation = sqlx::query_as::<_, InvitationRow>(crate::sq(
-        "UPDATE invitations
-         SET use_count = use_count + 1,
-             used_at = CASE
-               WHEN use_count + 1 >= max_uses THEN $1
-               ELSE used_at
-             END
-         WHERE token_hash = $2
-           AND use_count < max_uses
-           AND expires_at > $3
-           AND role = $4
-         RETURNING *",
-    ))
-    .bind(now)
-    .bind(token_hash)
-    .bind(now)
-    .bind(expected_role)
-    .fetch_optional(&mut **tx)
-    .await?;
-
-    let Some(invitation) = invitation else {
-        return Ok(InvitationAdmission::Invalid);
-    };
-
-    let user_id = sqlx::query_scalar::<_, i64>(crate::sq(
-        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id",
-    ))
-    .bind(username)
-    .bind(password_hash)
-    .bind(system_role)
-    .bind(now)
-    .bind(now)
-    .fetch_one(&mut **tx)
-    .await?;
-
-    if invitation.scope_type == "space"
-        && let Some(ref space_slug) = invitation.scope_value
-        && matches!(
-            invitation.role.as_str(),
-            "reader" | "author" | "editor" | "space-admin"
-        )
-    {
-        sqlx::query(crate::sq(
-            "INSERT INTO space_permissions (user_id, space_slug, role)
-             VALUES ($1, $2, $3)
-             ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role",
-        ))
-        .bind(user_id)
-        .bind(space_slug)
-        .bind(&invitation.role)
-        .execute(&mut **tx)
-        .await?;
-    }
-
-    sqlx::query(crate::sq(
-        "INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
-         VALUES ($1, $2, $3, $4)",
-    ))
-    .bind(token_hash)
-    .bind(user_id)
-    .bind(now)
-    .bind(ip_addr)
-    .execute(&mut **tx)
-    .await?;
-
-    let detail = serde_json::json!({
-        "scope_type": invitation.scope_type,
-        "scope_value": invitation.scope_value,
-        "role": invitation.role,
-    })
-    .to_string();
-    let audit_scope = crate::audit::visibility::scope_key(
-        &mut tx,
-        "invite.redeem",
-        Some("invitation"),
-        Some(token_hash),
-        Some(&detail),
-    )
-    .await?;
-    sqlx::query(crate::sq(
-        "INSERT INTO audit_log
-         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at, scope_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-    ))
-    .bind(Some(user_id))
-    .bind("invite.redeem")
-    .bind("invitation")
-    .bind(token_hash)
-    .bind(detail)
-    .bind(ip_addr)
-    .bind(now)
-    .bind(audit_scope)
-    .execute(&mut **tx)
-    .await?;
-
-    tx.commit().await?;
-    Ok(InvitationAdmission::Created(user_id, invitation))
 }
 
 /// Find a valid invitation by identity (for identity-based invitations).
