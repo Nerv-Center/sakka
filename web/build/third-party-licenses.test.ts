@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { Plugin } from 'vite'
 import { thirdPartyLicenses, thirdPartyNotices } from './third-party-licenses'
 
 const HEADER = 'Third-party code included in the sakka web frontend, with its licences.'
@@ -105,25 +106,122 @@ describe('thirdPartyNotices', () => {
     expect(text).not.toContain('src/plain.ts')
   })
 
+  it('fails with the module id when a package.json cannot be read, is not JSON, or names another package', () => {
+    const missing = installPackage('missing', { 'dist/index.js': '' })
+    rmSync(join(web, 'node_modules', 'missing', 'package.json'))
+    expect(() => thirdPartyNotices([missing], web)).toThrow(missing)
+    const broken = installPackage('broken', { 'dist/index.js': '' })
+    writeFileSync(join(web, 'node_modules', 'broken', 'package.json'), '{ not json')
+    expect(() => thirdPartyNotices([broken], web)).toThrow(broken)
+    const renamed = installPackage('renamed', { 'dist/index.js': '' }, { name: 'other' })
+    expect(() => thirdPartyNotices([renamed], web)).toThrow(renamed)
+  })
+
+  it('reads a package.json that starts with a byte order mark', () => {
+    const module = installPackage('bom', { LICENSE: 'bom text', 'dist/index.js': '' })
+    writeFileSync(join(web, 'node_modules', 'bom', 'package.json'), '﻿{"name":"bom","version":"2.0.0","license":"MIT"}')
+    expect(thirdPartyNotices([module], web)).toContain('bom 2.0.0\nLicense: MIT\n\nbom text')
+  })
+
+  it('takes the package root from the path, not from a nested manifest that has a name', () => {
+    installPackage('rxjs', { LICENSE: 'rx text', 'dist/ajax/index.js': '', 'dist/ajax/package.json': '{"name":"rxjs/ajax"}' })
+    const text = thirdPartyNotices([join(web, 'node_modules', 'rxjs', 'dist', 'ajax', 'index.js')], web)
+    expect(text).toContain('rxjs 1.0.0\nLicense: MIT\n\nrx text')
+    expect(text).not.toContain('rxjs/ajax')
+  })
+
+  it('handles a query that contains a slash', () => {
+    const module = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
+    expect(thirdPartyNotices([`${module}?foo=a/b`], web)).toContain('vue 1.0.0')
+  })
+
+  it('reads scoped packages in the pnpm store layout, also through a symlinked module id', () => {
+    const store = join(web, 'node_modules', '.pnpm', '@scope+name@1.0.0', 'node_modules', '@scope', 'name')
+    mkdirSync(join(store, 'dist'), { recursive: true })
+    writeFileSync(join(store, 'package.json'), JSON.stringify({ name: '@scope/name', version: '1.0.0', license: 'MIT' }))
+    writeFileSync(join(store, 'LICENSE'), 'scoped text')
+    writeFileSync(join(store, 'dist', 'index.js'), '')
+    expect(thirdPartyNotices([join(store, 'dist', 'index.js')], web)).toContain('@scope/name 1.0.0\nLicense: MIT\n\nscoped text')
+    mkdirSync(join(web, 'node_modules', '@scope'), { recursive: true })
+    try {
+      symlinkSync(store, join(web, 'node_modules', '@scope', 'name'), 'dir')
+    } catch {
+      return
+    }
+    expect(thirdPartyNotices([join(web, 'node_modules', '@scope', 'name', 'dist', 'index.js')], web)).toContain('@scope/name 1.0.0')
+  })
+
+  it('writes every licence file of a dual-licensed package when none is named exactly LICENSE', () => {
+    const module = installPackage('dual', { 'LICENSE-MIT': 'mit text', 'LICENSE-APACHE': 'apache text', 'dist/index.js': '' })
+    expect(thirdPartyNotices([module], web)).toContain('apache text\n\nmit text\n')
+  })
+
+  it('names own source files relative to web/ when web/ is reached through a symlink', () => {
+    writeFileSync(join(web, 'src', 'webauthn.ts'), '/*! Notice */\nexport const x = 1\n')
+    const link = join(root, 'web-link')
+    try {
+      symlinkSync(web, link, 'dir')
+    } catch {
+      return
+    }
+    expect(thirdPartyNotices([join(link, 'src', 'webauthn.ts')], link)).toContain(`${RULE}\nsrc/webauthn.ts\n\nNotice\n`)
+  })
+
+  it('keeps a bullet that is not comment decoration, and strips the decoration when every line has it', () => {
+    const bullets = join(web, 'src', 'bullets.ts')
+    writeFileSync(bullets, '/*! Terms:\n* first\nplain line\n*/\n')
+    const decorated = join(web, 'src', 'decorated.ts')
+    writeFileSync(decorated, '/*! Head\n * * kept star\n * body\n */\n')
+    const text = thirdPartyNotices([bullets, decorated], web)
+    expect(text).toContain('Terms:\n* first\nplain line\n')
+    expect(text).toContain('Head\n* kept star\nbody\n')
+  })
+
+  it('scans only script and style source files for notices', () => {
+    const wasm = join(web, 'src', 'blob.wasm')
+    writeFileSync(wasm, '/*! not a notice */')
+    const vue = join(web, 'src', 'App.vue')
+    writeFileSync(vue, '<style>/*! vue notice */</style>')
+    const text = thirdPartyNotices([wasm, `${vue}?vue&type=style`], web)
+    expect(text).not.toContain('not a notice')
+    expect(text).toContain('src/App.vue\n\nvue notice')
+  })
+
   it('ignores virtual modules that are not files', () => {
     expect(thirdPartyNotices(['\0vite/preload-helper.js'], web)).toBe(`${HEADER}\n`)
   })
 })
 
 describe('thirdPartyLicenses', () => {
-  it('emits third-party-licenses.txt for the modules of the output chunks, for builds only', () => {
-    const plugin = thirdPartyLicenses(web)
-    expect(plugin.apply).toBe('build')
-    const module = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
-    type Emitted = { type: string, fileName: string, source: string }
+  type Emitted = { type: string, fileName: string, source: string }
+  const run = (plugin: Plugin, bundle: object): Emitted[] => {
     const emitted: Emitted[] = []
     const generateBundle = plugin.generateBundle as unknown as (this: { emitFile(file: Emitted): void }, options: object, bundle: object) => void
-    generateBundle.call({ emitFile: file => emitted.push(file) }, {}, {
+    generateBundle.call({ emitFile: file => emitted.push(file) }, {}, bundle)
+    return emitted
+  }
+
+  it('emits third-party-licenses.txt for the modules of the output chunks, for builds only', () => {
+    const { plugin } = thirdPartyLicenses(web)
+    expect(plugin.apply).toBe('build')
+    const module = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
+    const emitted = run(plugin, {
       'assets/a.js': { type: 'chunk', modules: { [module]: {} } },
       'assets/a.css': { type: 'asset' },
     })
     expect(emitted).toHaveLength(1)
     expect(emitted[0]).toMatchObject({ type: 'asset', fileName: 'third-party-licenses.txt' })
     expect(emitted[0].source).toContain('vue 1.0.0')
+  })
+
+  it('lists packages that only a worker build imports', () => {
+    const { plugin, workerPlugins } = thirdPartyLicenses(web)
+    const main = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
+    const worker = installPackage('only-worker', { LICENSE: 'worker text', 'dist/index.js': '' })
+    const [collector] = workerPlugins()
+    run(collector, { 'assets/worker.js': { type: 'chunk', modules: { [worker]: {} } } })
+    const source = run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [main]: {} } } })[0].source
+    expect(source).toContain('vue 1.0.0')
+    expect(source).toContain('only-worker 1.0.0')
   })
 })

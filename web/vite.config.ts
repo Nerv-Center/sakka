@@ -9,6 +9,8 @@ import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
 import { lspHoverBelow } from './build/lsp-hover-patch'
 import { thirdPartyLicenses } from './build/third-party-licenses'
 
+const licenses = thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url)))
+
 /**
  * Proxy all non-SPA requests to the backend in dev mode.
  * The SPA lives at /_kanri/. Everything else (post pages, space indexes,
@@ -53,7 +55,7 @@ export default defineConfig(({ command }) => ({
   plugins: [
     proxyPublicSite(),
     lspHoverBelow(),
-    thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url))),
+    licenses.plugin,
     vue(),
     // Precompile locale JSON to AST resources for the runtime-only Vue I18n build.
     localeMessages(fileURLToPath(new URL('./src/i18n/locales', import.meta.url))),
@@ -71,7 +73,8 @@ export default defineConfig(({ command }) => ({
         : postFileAssets(fileURLToPath(new URL('..', import.meta.url))),
     },
   },
-  worker: { format: 'es' },
+  // Worker bundles are built apart from the main one; their modules reach the licence notices through this.
+  worker: { format: 'es', plugins: licenses.workerPlugins },
   server: {
     fs: {
       // Allow repo-root reads so cross-root CSS imports (e.g. card-animations.css
