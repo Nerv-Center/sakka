@@ -25,10 +25,12 @@ use super::harness::{PreparedWorlds, build_request, run_world, send};
 use super::revocation::{Preparation, credentials};
 use super::snapshot::Snapshot;
 use super::world::World;
-use std::sync::Arc;
 
-/// Fixtures classified at the same time.
-const CONCURRENT_FIXTURES: usize = 4;
+/// Tests the fixtures are split across. Each test classifies its fixtures
+/// one at a time, so libtest's thread count bounds how many fixture worlds
+/// hold database connections at once, as it does for every other harness
+/// test.
+const SHARDS: usize = 8;
 
 /// Routes that answer non-2xx with their change in place when the audit
 /// insert fails, as `(method, route, why)`. The change is a file or git
@@ -214,8 +216,8 @@ async fn added_actions(world: &World, before: &[(i64, String)]) -> Vec<String> {
         .collect()
 }
 
-async fn classify(fixture: Arc<Fixture>) -> Row {
-    let mut prepared = PreparedWorlds::new(&fixture);
+async fn classify(fixture: &Fixture) -> Row {
+    let mut prepared = PreparedWorlds::new(fixture);
     let run = prepared.get(Preparation::Seeded).await;
     let credential = credentials(fixture.actor)[0];
     let mut row = Row {
@@ -227,9 +229,9 @@ async fn classify(fixture: Arc<Fixture>) -> Row {
         changes: "-".into(),
     };
 
-    let world = run_world(&fixture, &prepared.worlds, run).await;
+    let world = run_world(fixture, &prepared.worlds, run).await;
     let before = audit_rows(&world).await;
-    let request = build_request(&fixture, &world, credential, (fixture.request)(&world));
+    let request = build_request(fixture, &world, credential, (fixture.request)(&world));
     let (status, body) = send(&world, request).await;
     if !status.is_success() {
         row.class = Class::Broken(format!("control returned {status}: {body}"));
@@ -242,9 +244,9 @@ async fn classify(fixture: Arc<Fixture>) -> Row {
         return row;
     }
 
-    let world = run_world(&fixture, &prepared.worlds, run).await;
+    let world = run_world(fixture, &prepared.worlds, run).await;
     sakka_db::test_support::reject_write(&world.state.pool, "audit_log", "INSERT").await;
-    let request = build_request(&fixture, &world, credential, (fixture.request)(&world));
+    let request = build_request(fixture, &world, credential, (fixture.request)(&world));
     let before = Snapshot::take(&world).await;
     let (status, body) = send(&world, request).await;
     let after = Snapshot::take(&world).await;
@@ -269,30 +271,20 @@ async fn classify(fixture: Arc<Fixture>) -> Row {
     row
 }
 
-/// Every fixture, classified with `CONCURRENT_FIXTURES` at a time, in
-/// fixture order.
-async fn classify_all() -> Vec<Row> {
-    let fixtures: Vec<Arc<Fixture>> = fixtures::all().into_iter().map(Arc::new).collect();
-    let limit = Arc::new(tokio::sync::Semaphore::new(CONCURRENT_FIXTURES));
-    let mut tasks = tokio::task::JoinSet::new();
-    for (index, fixture) in fixtures.into_iter().enumerate() {
-        let limit = limit.clone();
-        tasks.spawn(async move {
-            let _permit = limit.acquire_owned().await.expect("semaphore");
-            (index, classify(fixture).await)
-        });
-    }
+/// The fixtures of shard `shard`, classified one at a time, in fixture
+/// order.
+async fn classify_shard(shard: usize) -> Vec<Row> {
     let mut rows = Vec::new();
-    while let Some(done) = tasks.join_next().await {
-        rows.push(done.expect("fixture task"));
+    for fixture in fixtures::all().iter().skip(shard).step_by(SHARDS) {
+        rows.push(classify(fixture).await);
     }
-    rows.sort_by_key(|(index, _)| *index);
-    rows.into_iter().map(|(_, row)| row).collect()
+    rows
 }
 
 /// Failures in `rows`: every `SILENT` or broken run, every `LOUD` route not
-/// in `loud_by_design`, every listed route that is not `LOUD`, every control
-/// run whose actions differ from `pinned`, and every pinned route no row has.
+/// in `loud_by_design`, every listed route that is not `LOUD`, and every
+/// control run whose actions differ from `pinned`. Routes no fixture sends
+/// are [`unsent`]'s.
 fn failures(
     rows: &[Row],
     loud_by_design: &[(&str, &str, &str)],
@@ -338,14 +330,6 @@ fn failures(
             _ => {}
         }
     }
-    for (method, route, _) in pinned {
-        if !rows
-            .iter()
-            .any(|row| row.method == *method && row.route == *route)
-        {
-            failed.push(format!("{method} {route}: pinned, but no fixture sends it"));
-        }
-    }
     failed
 }
 
@@ -369,15 +353,106 @@ fn render(rows: &[Row]) -> String {
     table
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_failed_audit_insert_never_answers_success() {
-    let rows = classify_all().await;
+async fn check_shard(shard: usize) {
+    let rows = classify_shard(shard).await;
     let table = render(&rows);
     println!("{table}");
     let failed = failures(&rows, LOUD_BY_DESIGN, PINNED_ACTIONS);
     assert!(
         failed.is_empty(),
-        "audit insert failure:\n{}\n\n{table}",
-        failed.join("\n")
+        "audit insert failure:
+{}
+
+{table}",
+        failed.join(
+            "
+"
+        )
+    );
+}
+
+/// One test per shard, named `shard_<n>`.
+macro_rules! shards {
+    ($($test:ident => $shard:literal,)*) => {
+        const _: () = assert!([$($shard),*].len() == SHARDS, "one test per shard");
+        $(
+            #[tokio::test]
+            async fn $test() {
+                super::check_shard($shard).await;
+            }
+        )*
+    };
+}
+
+mod a_failed_audit_insert_never_answers_success {
+    use super::SHARDS;
+
+    shards! {
+        shard_0 => 0,
+        shard_1 => 1,
+        shard_2 => 2,
+        shard_3 => 3,
+        shard_4 => 4,
+        shard_5 => 5,
+        shard_6 => 6,
+        shard_7 => 7,
+    }
+}
+
+#[test]
+fn every_pinned_and_loud_route_has_a_fixture() {
+    let sent: Vec<(String, &str)> = fixtures::all()
+        .iter()
+        .map(|fixture| (fixture.method.to_string(), fixture.route))
+        .collect();
+    let failed = unsent(&sent, LOUD_BY_DESIGN, PINNED_ACTIONS);
+    assert!(
+        failed.is_empty(),
+        "{}",
+        failed.join(
+            "
+"
+        )
+    );
+}
+
+/// Every pinned or `LOUD`-by-design route that no fixture in `sent` sends,
+/// where `sent` is each fixture's `(method, route)`.
+fn unsent(
+    sent: &[(String, &str)],
+    loud_by_design: &[(&str, &str, &str)],
+    pinned: &[(&str, &str, &[&str])],
+) -> Vec<String> {
+    let sends = |method: &str, route: &str| {
+        sent.iter()
+            .any(|(sent_method, sent_route)| sent_method == method && *sent_route == route)
+    };
+    let mut failed = Vec::new();
+    for (method, route, _) in loud_by_design {
+        if !sends(method, route) {
+            failed.push(format!(
+                "{method} {route}: listed as LOUD by design, but no fixture sends it"
+            ));
+        }
+    }
+    for (method, route, _) in pinned {
+        if !sends(method, route) {
+            failed.push(format!("{method} {route}: pinned, but no fixture sends it"));
+        }
+    }
+    failed
+}
+
+#[test]
+fn a_pinned_or_loud_route_without_a_fixture_is_reported() {
+    let sent = [("POST".to_owned(), "/sent")];
+    let loud = [("POST", "/sent", "why"), ("DELETE", "/gone", "why")];
+    let pinned: [(&str, &str, &[&str]); 2] = [("POST", "/sent", &["a"]), ("PUT", "/gone", &["b"])];
+    assert_eq!(
+        unsent(&sent, &loud, &pinned),
+        [
+            "DELETE /gone: listed as LOUD by design, but no fixture sends it",
+            "PUT /gone: pinned, but no fixture sends it",
+        ]
     );
 }
