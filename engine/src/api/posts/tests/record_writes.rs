@@ -528,3 +528,33 @@ async fn publishing_a_record_commits_a_row_with_each_write() {
         ]
     );
 }
+
+#[tokio::test]
+async fn publishing_a_record_whose_publish_row_fails_queues_nothing() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _owner, token, _first) = fixture(&tmp, "public", false).await;
+    let action = sakka_db::audit::actions::POST_PUBLISH;
+    sakka_db::test_support::reject_write_when(
+        &state.pool,
+        "audit_log",
+        "INSERT",
+        &format!("NEW.action = '{action}'"),
+    )
+    .await;
+    let response = quick_edit(
+        &state,
+        &token,
+        serde_json::json!({"title":"Edited","draft":false}),
+    )
+    .await;
+    // A storage failure answers 503 on this route.
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    sakka_db::test_support::allow_write(&state.pool, "audit_log", "INSERT").await;
+    // The draft save commits first, with its own row; the publication and its
+    // row commit together or not at all.
+    assert_eq!(
+        (publications(&state).await, audit_actions(&state).await),
+        (0, vec![sakka_db::audit::actions::POST_UPDATE.to_owned()]),
+        "(queued publications, audit rows)"
+    );
+}
