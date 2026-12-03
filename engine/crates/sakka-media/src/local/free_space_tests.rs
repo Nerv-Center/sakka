@@ -18,5 +18,10 @@ async fn local_backend_reports_free_space() {
     let missing_backend = LocalBackend::new(missing_root.path());
     std::fs::remove_dir_all(&missing_media_dir).unwrap();
 
-    assert_eq!(missing_backend.free_space().await, None);
+    assert!(
+        missing_backend
+            .free_space()
+            .await
+            .is_some_and(|bytes| bytes > 0)
+    );
 }

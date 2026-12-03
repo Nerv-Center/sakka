@@ -443,27 +443,37 @@ impl MediaBackend for LocalBackend {
 
     async fn free_space(&self) -> Option<u64> {
         let dir = self.media_dir.clone();
-        match tokio::task::spawn_blocking(move || {
-            let metadata = std::fs::metadata(&dir)?;
-            if !metadata.is_dir() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::NotADirectory,
-                    "media path is not a directory",
-                ));
+        let result = tokio::task::spawn_blocking(move || {
+            let mut probe = dir.as_path();
+            loop {
+                match std::fs::metadata(probe) {
+                    Ok(metadata) => {
+                        if !metadata.is_dir() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::NotADirectory,
+                                "media path is not a directory",
+                            ));
+                        }
+                        return fs2::available_space(probe);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        let Some(parent) = probe.parent() else {
+                            return Err(error);
+                        };
+                        if parent == probe {
+                            return Err(error);
+                        }
+                        probe = parent;
+                    }
+                    Err(error) => return Err(error),
+                }
             }
-            fs2::available_space(&dir)
         })
         .await
-        {
-            Ok(Ok(free_space)) => Some(free_space),
-            Ok(Err(error)) => {
-                tracing::warn!(
-                    directory = %self.media_dir.display(),
-                    %error,
-                    "could not read free space for the media directory"
-                );
-                None
-            }
+        .map_err(std::io::Error::other)
+        .and_then(|result| result);
+        match result {
+            Ok(free_space) => Some(free_space),
             Err(error) => {
                 tracing::warn!(
                     directory = %self.media_dir.display(),
