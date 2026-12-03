@@ -17,6 +17,8 @@ pub(super) struct ClearedAccount {
     password_hash: String,
     role: Role,
     client: Option<String>,
+    /// Write the `USER_CREATE` audit row in the insert's transaction.
+    audit_creation: bool,
     extra: Extra,
 }
 
@@ -40,6 +42,18 @@ impl ClearedAccount {
         .bind(now)
         .fetch_one(&mut ***tx)
         .await?;
+        if self.audit_creation {
+            crate::audit::log_in(
+                tx,
+                Some(user_id),
+                crate::audit::actions::USER_CREATE,
+                Some("user"),
+                Some(&self.username),
+                None,
+                self.client.as_deref(),
+            )
+            .await?;
+        }
         let invitation = match self.extra {
             Extra::None => None,
             Extra::OidcLink { provider, subject } => {
@@ -76,11 +90,20 @@ pub(super) async fn clear(
 ) -> Result<Result<ClearedAccount, Refusal>> {
     let zone = origin.zone();
     let client = origin.client().map(|ip| ip.to_string());
+    // Registration through `POST /auth/register` records the new account;
+    // OIDC provisioning and the local account command record no row.
+    let audit_creation = matches!(
+        account,
+        NewAccount::Bootstrap { .. }
+            | NewAccount::OpenRegistration { .. }
+            | NewAccount::Invitation { .. }
+    );
     let cleared = |username: &str, password_hash: &str, role: Role, extra: Extra| ClearedAccount {
         username: username.to_owned(),
         password_hash: password_hash.to_owned(),
         role,
         client: client.clone(),
+        audit_creation,
         extra,
     };
     match account {

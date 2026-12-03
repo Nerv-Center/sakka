@@ -120,6 +120,8 @@ pub(crate) fn avif<'a>(
         kind: "avif",
         quality: 80,
         params_json: None,
+        expected_version: None,
+        expected_source: None,
         retry_of: None,
         route: super::JobRoute::Local,
     }

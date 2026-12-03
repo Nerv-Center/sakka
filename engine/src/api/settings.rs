@@ -408,6 +408,15 @@ pub async fn import_settings(
                 .await?;
         operation.enlist(writer.record_filesystem_mutation(operation.id()).await?).await?;
         let result = write_import(&state, prepared, &mut writer, &operation).await?;
+        let detail = format!("imported {} settings", result.imported);
+        writer
+            .audit(
+                sakka_db::audit::actions::SETTINGS_UPDATE,
+                None,
+                None,
+                Some(&detail),
+            )
+            .await?;
         operation.finish(writer.commit().await).await?;
         let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
 
@@ -430,18 +439,6 @@ pub async fn import_settings(
         // flagged `RebuildRequired`, and `extra` keys the manifest does not
         // declare (layout, home sections, components). Rebuild the site.
         state.build_queue.build_background();
-
-        let detail = format!("imported {} settings", result.imported);
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            sakka_db::audit::actions::SETTINGS_UPDATE,
-            None,
-            None,
-            Some(&detail),
-            None,
-        )
-        .await;
 
         Ok(Json(result))
     })

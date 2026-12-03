@@ -101,6 +101,12 @@ const IN_TRANSACTION_CHECKS: [&str; 1] = ["write_authority::held"];
 /// session still exists.
 const SUCCEEDS_UNCHANGED: [(&str, &str); 1] = [("POST", "/auth/logout")];
 
+/// Routes whose success revokes the actor's own credentials. A revocation
+/// that waited for the project gate such a request held runs after it, and
+/// then finds the credential it presents gone (401): it was still ordered
+/// after the request, so the run is BLOCKED.
+const REVOKES_OWN_CREDENTIALS: [(&str, &str); 1] = [("PUT", "/auth/password")];
+
 /// The outcome of a run that was released after the revocation finished.
 fn released_outcome(
     method: &axum::http::Method,
@@ -199,7 +205,7 @@ fn builder(
         .header(name, value)
 }
 
-fn build_request(
+pub(super) fn build_request(
     fixture: &Fixture,
     world: &World,
     credential: Credential,
@@ -292,7 +298,7 @@ async fn capture(fixture: &Fixture, preparation: Preparation, worlds: &mut World
 
 /// Where a run of a fixture gets its world.
 #[derive(Clone, Copy)]
-enum RunWorld {
+pub(super) enum RunWorld {
     /// Restored from a captured world.
     Restored(WorldId),
     /// Built from scratch under a preparation, for a fixture with
@@ -301,7 +307,7 @@ enum RunWorld {
 }
 
 /// A world for one run of `fixture`.
-async fn run_world(fixture: &Fixture, worlds: &Worlds, run: RunWorld) -> World {
+pub(super) async fn run_world(fixture: &Fixture, worlds: &Worlds, run: RunWorld) -> World {
     match run {
         RunWorld::Restored(id) => {
             let mut world = worlds.restore(id).await;
@@ -327,14 +333,14 @@ fn add_router_layer(fixture: &Fixture, world: &mut World) {
 
 /// The captured worlds of one fixture, one per preparation, each built when
 /// a run first needs it. A fixture with `fresh_worlds` captures none.
-struct PreparedWorlds<'a> {
+pub(super) struct PreparedWorlds<'a> {
     fixture: &'a Fixture,
-    worlds: Worlds,
+    pub(super) worlds: Worlds,
     captured: Vec<(Preparation, WorldId)>,
 }
 
 impl<'a> PreparedWorlds<'a> {
-    fn new(fixture: &'a Fixture) -> Self {
+    pub(super) fn new(fixture: &'a Fixture) -> Self {
         Self {
             fixture,
             worlds: Worlds::new(),
@@ -342,7 +348,7 @@ impl<'a> PreparedWorlds<'a> {
         }
     }
 
-    async fn get(&mut self, preparation: Preparation) -> RunWorld {
+    pub(super) async fn get(&mut self, preparation: Preparation) -> RunWorld {
         if self.fixture.fresh_worlds {
             return RunWorld::Fresh(preparation);
         }
@@ -652,6 +658,17 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                         counts.shared_held, counts.exclusive_held, counts.exclusive_waiting
                     );
                     finish(line, Outcome::Other)
+                }
+                (RevocationWait::GateBlocked | RevocationWait::GateHeldExclusive, Err(error))
+                    if status.is_success()
+                        && error.contains(" 401 ")
+                        && REVOKES_OWN_CREDENTIALS
+                            .contains(&(fixture.method.as_str(), fixture.route)) =>
+                {
+                    line.changes = format!(
+                        "revocation waited for the project gate; the held request then revoked the credential it presented: {error}"
+                    );
+                    finish(line, Outcome::Blocked)
                 }
                 (_, Err(error)) => {
                     line.changes = format!("revocation failed: {error}");

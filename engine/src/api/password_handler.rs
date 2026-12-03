@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use axum::Extension;
 use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 
-use crate::api::auth::{AuthUser, hash_password, verify_password};
+use crate::api::auth::{hash_password, verify_password};
+use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
+use sakka_db::grant_authority::GrantActor;
 
 use super::ApiError;
 
@@ -29,18 +30,29 @@ pub struct ChangePasswordRequest {
 /// Authenticated user changes their own password. Requires the correct current
 /// password for verification. Revokes all sessions and personal API tokens in
 /// the same transaction, so every device and integration must sign in or mint
-/// a new token after the password changes.
+/// a new token after the password changes. The replacement runs under the
+/// caller's credential write: a request whose session or token was revoked
+/// while it was verified answers 401 and changes nothing.
 pub async fn change_password_handler(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Json(body): Json<ChangePasswordRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    let auth_user = authority.user().clone();
     // Guard: __dev__ and __machine__ tokens (id == 0) are not real user accounts.
-    if auth_user.id == 0 {
+    let GrantActor::Personal {
+        presenting_hash, ..
+    } = authority.actor()
+    else {
         return Err(ApiError(
             axum::http::StatusCode::UNAUTHORIZED,
             "password change requires a real user session".to_string(),
         ));
+    };
+    // A revoked credential is refused before the password is checked, so it
+    // cannot learn whether a guessed current password is right.
+    if !sakka_db::users::credential_active(&state.pool, auth_user.id, presenting_hash).await? {
+        return Err(credential_revoked());
     }
 
     // Load current user record to get the stored hash.
@@ -77,15 +89,21 @@ pub async fn change_password_handler(
         .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
         .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
 
-    let pool = state.pool.clone();
     let id = auth_user.id;
     let expected_hash = user.password_hash;
     let _mutation =
         crate::mutation_store::recovery::acquire(&state.project_dir, &state.pool).await?;
+    let mut write = authority.begin(&state).await?;
     let replaced = state
         .session_cache
         .revoke_user_after(id, async move {
-            sakka_db::users::update_password_if_current(&pool, id, &expected_hash, &new_hash).await
+            let replaced =
+                sakka_db::users::update_password_if_current(&mut write, &expected_hash, &new_hash)
+                    .await?;
+            if replaced {
+                write.commit().await?;
+            }
+            Ok(replaced)
         })
         .await?;
     if !replaced {
@@ -96,6 +114,13 @@ pub async fn change_password_handler(
     }
 
     Ok(Json(serde_json::json!({})))
+}
+
+fn credential_revoked() -> ApiError {
+    ApiError(
+        axum::http::StatusCode::UNAUTHORIZED,
+        "Credential revoked".into(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -127,12 +152,22 @@ mod tests {
             .unwrap()
     }
 
-    fn auth_user(id: i64, role: &str) -> AuthUser {
-        AuthUser {
-            id,
-            role: role.into(),
-            username: "test".into(),
-        }
+    /// The authority of user `id` presenting a fresh session of its own.
+    async fn authority(state: &Arc<AppState>, id: i64) -> WriteAuthority {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, id, 86400)
+            .await
+            .unwrap();
+        WriteAuthority::for_test(
+            AuthUser {
+                id,
+                role: "user".into(),
+                username: "test".into(),
+            },
+            Some(crate::api::auth::sha256_hex(&token)),
+            crate::api::policy::AuthLevel::Auth,
+            None,
+        )
     }
 
     // ── change_password tests ─────────────────────────────────────────────
@@ -158,7 +193,7 @@ mod tests {
 
         let _ = change_password_handler(
             State(state.clone()),
-            Extension(auth_user(id, "user")),
+            authority(&state, id).await,
             Json(ChangePasswordRequest {
                 current: "old_password123".into(),
                 new: "new_password456".into(),
@@ -206,7 +241,7 @@ mod tests {
 
         let err = change_password_handler(
             State(state.clone()),
-            Extension(auth_user(id, "user")),
+            authority(&state, id).await,
             Json(ChangePasswordRequest {
                 current: "wrong_password!!".into(),
                 new: "new_password456".into(),
@@ -236,7 +271,7 @@ mod tests {
 
         let err = change_password_handler(
             State(state.clone()),
-            Extension(auth_user(id, "user")),
+            authority(&state, id).await,
             Json(ChangePasswordRequest {
                 current: "correct_password123".into(),
                 new: "short".into(), // < 8 chars
@@ -256,11 +291,16 @@ mod tests {
         // id == 0 means __dev__ / __machine__ — not a real session
         let err = change_password_handler(
             State(state.clone()),
-            Extension(AuthUser {
-                id: 0,
-                role: "admin".into(),
-                username: "__dev__".into(),
-            }),
+            WriteAuthority::for_test(
+                AuthUser {
+                    id: 0,
+                    role: "admin".into(),
+                    username: "__dev__".into(),
+                },
+                None,
+                crate::api::policy::AuthLevel::Auth,
+                None,
+            ),
             Json(ChangePasswordRequest {
                 current: "anything".into(),
                 new: "anything123".into(),
@@ -302,7 +342,7 @@ mod tests {
 
         let _ = change_password_handler(
             State(state.clone()),
-            Extension(auth_user(id, "user")),
+            authority(&state, id).await,
             Json(ChangePasswordRequest {
                 current: "old_password123".into(),
                 new: "new_password456".into(),

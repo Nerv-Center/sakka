@@ -2,8 +2,14 @@
 //! Claims serialize application metadata changes; they do not make remote
 //! object storage transactional. Uncertain filenames retain ownership authority.
 
-use crate::{Db, Pool, WriteTransaction, media::MediaRow};
-use anyhow::{Context, Result, ensure};
+use crate::{
+    Db, Pool, WriteTransaction,
+    media::{
+        MediaRow,
+        upload_limits::{self, LimitRefusal, UploadLimits},
+    },
+};
+use anyhow::{Context, Result, bail, ensure};
 use sqlx::Transaction;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
@@ -52,6 +58,7 @@ pub enum UploadActor<'a> {
 pub enum AuthorizedReserve {
     Reserved(Claim, Option<MediaRow>, MediaRow),
     Conflict,
+    OverLimit(LimitRefusal),
     CredentialRevoked,
     ScopeDenied,
     ScopeHidden,
@@ -535,6 +542,20 @@ impl Claim {
         Ok(tx)
     }
 
+    /// Like [`Self::transaction`], for metadata changes that write an audit
+    /// row naming `actor`. Returns the id the row names, `None` when that
+    /// account was deleted after the claim was taken: the claim still
+    /// finishes the work it authorized. See [`crate::audit::lock_actor`].
+    pub async fn transaction_naming(
+        &self,
+        actor: Option<i64>,
+    ) -> Result<(WriteTransaction, Option<i64>)> {
+        let mut tx = crate::begin_write(&self.pool).await?;
+        let actor = crate::audit::lock_actor(&mut tx, actor).await?;
+        self.verify(&mut tx).await?;
+        Ok((tx, actor))
+    }
+
     /// Verify this claim in a caller's batch metadata transaction.
     pub async fn verify(&self, tx: &mut Transaction<'_, Db>) -> Result<()> {
         for name in &self.names {
@@ -726,7 +747,11 @@ pub async fn reserve(
     else {
         return Ok(None);
     };
-    reserve_claimed(row, claim).await
+    match reserve_claimed(row, claim, UploadLimits::default()).await? {
+        Reservation::Reserved(claim, previous) => Ok(Some((claim, previous))),
+        Reservation::Taken => Ok(None),
+        Reservation::OverLimit(_) => bail!("upload limit refused a reservation without limits"),
+    }
 }
 
 /// Reserve a new upload only while its presenting credential and current
@@ -735,6 +760,7 @@ pub async fn reserve_authorized(
     pool: &Pool,
     row: &MediaRow,
     actor: UploadActor<'_>,
+    limits: UploadLimits,
 ) -> Result<AuthorizedReserve> {
     let (claim, scoped_private) = match acquire_inner(
         pool,
@@ -757,16 +783,24 @@ pub async fn reserve_authorized(
     };
     let mut row = row.clone();
     row.is_private |= scoped_private;
-    Ok(match reserve_claimed(&row, claim).await? {
-        Some((claim, previous)) => AuthorizedReserve::Reserved(claim, previous, row),
-        None => AuthorizedReserve::Conflict,
+    Ok(match reserve_claimed(&row, claim, limits).await? {
+        Reservation::Reserved(claim, previous) => AuthorizedReserve::Reserved(claim, previous, row),
+        Reservation::Taken => AuthorizedReserve::Conflict,
+        Reservation::OverLimit(refusal) => AuthorizedReserve::OverLimit(refusal),
     })
+}
+
+enum Reservation {
+    Reserved(Claim, Option<MediaRow>),
+    Taken,
+    OverLimit(LimitRefusal),
 }
 
 async fn reserve_claimed(
     row: &MediaRow,
     mut claim: Claim,
-) -> Result<Option<(Claim, Option<MediaRow>)>> {
+    limits: UploadLimits,
+) -> Result<Reservation> {
     let mut tx = claim.transaction().await?;
     let previous =
         sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))
@@ -778,7 +812,13 @@ async fn reserve_claimed(
         claim.release(&mut tx, false).await?;
         tx.commit().await?;
         claim.committed();
-        return Ok(None);
+        return Ok(Reservation::Taken);
+    }
+    if let Some(refusal) = upload_limits::admit(&mut tx, limits, row, previous.as_ref()).await? {
+        claim.release(&mut tx, false).await?;
+        tx.commit().await?;
+        claim.committed();
+        return Ok(Reservation::OverLimit(refusal));
     }
     if previous.is_none() {
         // While this row is provisional, pending claims deny all reads.
@@ -787,7 +827,7 @@ async fn reserve_claimed(
             .context("inserting provisional upload metadata")?;
     }
     tx.commit().await?;
-    Ok(Some((claim, previous)))
+    Ok(Reservation::Reserved(claim, previous))
 }
 
 /// Roll back a definitely unwritten upload without erasing prior authority.
@@ -804,25 +844,51 @@ pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &st
 
 /// Publish matching successful upload metadata, retaining private authority
 /// when a previous request may still complete against the same object key.
-pub async fn publish(claim: Claim, row: &MediaRow) -> Result<MediaRow> {
-    let (row, claim) = publish_held(claim, row).await?;
+/// The `media.upload` audit row names `requester`, as in [`publish_held`].
+pub async fn publish(claim: Claim, row: &MediaRow, requester: Option<i64>) -> Result<MediaRow> {
+    let (row, claim) = publish_held(claim, row, requester).await?;
     claim.finish().await?;
     Ok(row)
 }
 
 /// Publish verified original metadata while retaining its live operation claim
-/// through all derivative and probe work owned by the upload.
-pub async fn publish_held(mut claim: Claim, row: &MediaRow) -> Result<(MediaRow, Claim)> {
-    let mut tx = claim.transaction().await?;
+/// through all derivative and probe work owned by the upload. The upload's
+/// `media.upload` audit row commits with the metadata and names `requester`,
+/// the account that made the upload request (`None` for the instance token).
+/// A retry that supersedes another upload's claim keeps that claim's owner,
+/// so the requester can differ from the owner the row records.
+pub async fn publish_held(
+    mut claim: Claim,
+    row: &MediaRow,
+    requester: Option<i64>,
+) -> Result<(MediaRow, Claim)> {
+    let owner_sql = "SELECT uploaded_by FROM media_uploads WHERE filename = $1 AND token = $2";
+    let mut tx = crate::begin_write(&claim.pool).await?;
+    // Lock the owner and the audited account before the claim's rows, which
+    // an account delete's cascade also updates; then read the owner again,
+    // cleared if its account was deleted before the lock. The two accounts
+    // are locked lowest id first, the order the expired-session sweep and
+    // other multi-account writes take, so neither waits on the other in turn.
+    let claimed: Option<Option<i64>> = sqlx::query_scalar(crate::sq(owner_sql))
+        .bind(&row.filename)
+        .bind(&claim.token)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let mut accounts: Vec<i64> = claimed.flatten().into_iter().chain(requester).collect();
+    accounts.sort_unstable();
+    accounts.dedup();
+    let mut locked = Vec::new();
+    for account in accounts {
+        locked.extend(crate::audit::lock_actor(&mut tx, Some(account)).await?);
+    }
+    let requester = requester.filter(|id| locked.contains(id));
+    claim.verify(&mut tx).await?;
     let mut row = row.clone();
-    let owner: (Option<i64>,) = sqlx::query_as(crate::sq(
-        "SELECT uploaded_by FROM media_uploads WHERE filename = $1 AND token = $2",
-    ))
-    .bind(&row.filename)
-    .bind(&claim.token)
-    .fetch_one(&mut **tx)
-    .await?;
-    row.uploaded_by = owner.0;
+    row.uploaded_by = sqlx::query_scalar(crate::sq(owner_sql))
+        .bind(&row.filename)
+        .bind(&claim.token)
+        .fetch_one(&mut **tx)
+        .await?;
     row.is_private |= claim.retained();
     crate::media::upsert(&mut **tx, &row).await?;
     sqlx::query(crate::sq(
@@ -838,19 +904,32 @@ pub async fn publish_held(mut claim: Claim, row: &MediaRow) -> Result<(MediaRow,
     .bind(&claim.token)
     .execute(&mut **tx)
     .await?;
+    crate::audit::log_in(
+        &mut tx,
+        requester,
+        crate::audit::actions::MEDIA_UPLOAD,
+        Some("media"),
+        Some(&row.filename),
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     claim.storage_confirmed();
     Ok((row, claim))
 }
 
 /// Deny unverified bytes and orphaned objects protected by a tombstone.
-pub async fn read_blocked(pool: &Pool, filename: &str) -> Result<bool> {
+pub async fn read_blocked<'e>(
+    executor: impl sqlx::Executor<'e, Database = crate::Db>,
+    filename: &str,
+) -> Result<bool> {
     let row: Option<(bool,)> = sqlx::query_as(crate::sq(
         "SELECT NOT u.verified OR NOT EXISTS(SELECT 1 FROM media m WHERE m.filename = u.filename)
          FROM media_uploads u WHERE u.filename = $1",
     ))
     .bind(filename)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(row.is_some_and(|row| row.0))
 }

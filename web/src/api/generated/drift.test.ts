@@ -104,6 +104,7 @@ describe('UserEntry + UserListResponse (/admin/users)', () => {
   const user = {
     id: 1, username: 'bob', role: 'user', display_name: null,
     email: null, created_at: 1, updated_at: 2, providers: [],
+    upload_used_bytes: 0, upload_allowance: { kind: 'default', bytes: null },
   }
   it('accepts a complete row and the envelope', () => {
     expect(Value.Check(UserEntry, user)).toBe(true)
@@ -114,6 +115,9 @@ describe('UserEntry + UserListResponse (/admin/users)', () => {
   })
   it('rejects a malformed row inside the envelope', () => {
     expect(Value.Check(UserListResponse, { users: [{ id: 1 }], total: 1 })).toBe(false)
+  })
+  it('rejects an unknown upload allowance kind', () => {
+    expect(Value.Check(UserEntry, { ...user, upload_allowance: { kind: 'unlimited', bytes: null } })).toBe(false)
   })
 })
 

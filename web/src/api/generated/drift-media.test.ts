@@ -89,7 +89,7 @@ describe('MediaConfigResponse (getMediaConfig, upsertBackendConfig, deleteBacken
 describe('StatsResponse (getStats)', () => {
   const disk = {
     media_bytes: 100, content_bytes: 200, output_bytes: 50, db_bytes: 10,
-    total_bytes: 360, disk_free: 5000, quota: 0,
+    total_bytes: 360, disk_free: 5000, upload_cap_bytes: null, upload_bytes: 375,
   }
   const media_types = { images: 80, video: 20, audio: 0, other: 0 }
   const valid = {
@@ -104,7 +104,7 @@ describe('StatsResponse (getStats)', () => {
     expect(Value.Check(StatsResponse, drifted)).toBe(false)
   })
   it('rejects a malformed nested disk object (the TypeBox fidelity win)', () => {
-    expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, quota: 'unlimited' } })).toBe(false)
+    expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, upload_bytes: '375' } })).toBe(false)
   })
   it('accepts a database size that was not measured (null)', () => {
     expect(Value.Check(StatsResponse, { ...valid, disk: { ...disk, db_bytes: null } })).toBe(true)

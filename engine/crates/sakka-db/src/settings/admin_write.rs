@@ -18,6 +18,9 @@ pub enum BeginAdminWrite {
 /// An authorized settings writer that owns its write transaction.
 pub struct AdminWrite {
     tx: crate::WriteTransaction,
+    /// The account whose authority `begin` checked; `None` for the
+    /// instance token.
+    actor: Option<i64>,
 }
 
 /// Lock and verify the actor before any settings mutation.
@@ -26,6 +29,7 @@ pub async fn begin(
     actor: GrantActor<'_>,
     require_operator: bool,
 ) -> Result<BeginAdminWrite> {
+    let account = actor.account_id();
     let mut tx = crate::begin_write(pool).await?;
     let status = if require_operator {
         crate::grant_authority::current_operator(&mut tx, actor).await?
@@ -37,7 +41,7 @@ pub async fn begin(
         GrantStatus::AuthorityRevoked => return Ok(BeginAdminWrite::AuthorityRevoked),
         GrantStatus::Current => {}
     }
-    Ok(BeginAdminWrite::Granted(AdminWrite { tx }))
+    Ok(BeginAdminWrite::Granted(AdminWrite { tx, actor: account }))
 }
 
 impl AdminWrite {
@@ -306,6 +310,27 @@ impl AdminWrite {
             self.set(key, value).await?;
         }
         Ok(entries.len())
+    }
+
+    /// Write an audit row by the checked actor in this transaction, so it
+    /// commits with the settings write or not at all.
+    pub async fn audit(
+        &mut self,
+        action: &str,
+        resource_type: Option<&str>,
+        resource_id: Option<&str>,
+        detail: Option<&str>,
+    ) -> Result<()> {
+        crate::audit::log_in(
+            &mut self.tx,
+            self.actor,
+            action,
+            resource_type,
+            resource_id,
+            detail,
+            None,
+        )
+        .await
     }
 
     /// Publish all writes and release the user's row lock.

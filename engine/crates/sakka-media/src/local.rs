@@ -441,6 +441,50 @@ impl MediaBackend for LocalBackend {
         Some(&self.media_dir)
     }
 
+    async fn free_space(&self) -> Option<u64> {
+        let dir = self.media_dir.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut probe = dir.as_path();
+            loop {
+                match std::fs::metadata(probe) {
+                    Ok(metadata) => {
+                        if !metadata.is_dir() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::NotADirectory,
+                                "media path is not a directory",
+                            ));
+                        }
+                        return fs2::available_space(probe);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        let Some(parent) = probe.parent() else {
+                            return Err(error);
+                        };
+                        if parent == probe {
+                            return Err(error);
+                        }
+                        probe = parent;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        })
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|result| result);
+        match result {
+            Ok(free_space) => Some(free_space),
+            Err(error) => {
+                tracing::warn!(
+                    directory = %self.media_dir.display(),
+                    %error,
+                    "could not read free space for the media directory"
+                );
+                None
+            }
+        }
+    }
+
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
         crate::local_identity::validate(self, filename).await?;
         let is_structured =
@@ -586,6 +630,8 @@ fn verbatim(path: &Path) -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod free_space_tests;
 #[cfg(test)]
 mod identity_tests;
 #[cfg(test)]

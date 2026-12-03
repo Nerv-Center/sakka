@@ -35,13 +35,13 @@ pub(crate) fn variant_path(
     frame: i64,
 ) -> Option<String> {
     match (kind, fmt) {
-        (JobKind::Avif, "avif") => Some(media::convert::image_variant_paths(media_filename).avif),
-        (JobKind::Jxl, "jxl") => Some(media::convert::image_variant_paths(media_filename).jxl),
+        (JobKind::Avif, "avif") => Some(media::variants::image_variant_paths(media_filename).avif),
+        (JobKind::Jxl, "jxl") => Some(media::variants::image_variant_paths(media_filename).jxl),
         (JobKind::Video, "mp4") | (JobKind::Video, "av1") => Some(
-            media::convert::video::video_variant_path(media_filename, fmt),
+            sakka_content::video_paths::video_variant_path(media_filename, fmt),
         ),
         (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => Some(
-            media::convert::blender::blender_variant_path(media_filename, frame, fmt),
+            media::variants::blender_variant_path(media_filename, frame, fmt),
         ),
         _ => None,
     }
@@ -221,7 +221,8 @@ pub(crate) async fn submit(
     media_row: &sakka_db::media::MediaRow,
     request: JobRequest<'_>,
 ) -> anyhow::Result<Admit> {
-    prepare_source(state, media_row, request.kind, request.params_json).await?;
+    let expected_version =
+        prepare_source(state, media_row, request.kind, request.params_json).await?;
     // Opt-in cutover: with a remote hub configured, the job runs there.
     // Unset (the default): the in-tree queue.
     #[cfg(feature = "serve")]
@@ -245,6 +246,8 @@ pub(crate) async fn submit(
             kind: request.kind.as_str(),
             quality: request.quality,
             params_json: request.params_json,
+            expected_version: expected_version.as_deref(),
+            expected_source: Some(media_row),
             retry_of: request.retry_of,
             route,
         },
@@ -389,7 +392,7 @@ async fn prepare_source(
     media_row: &sakka_db::media::MediaRow,
     kind: JobKind,
     params_json: Option<&str>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Option<String>> {
     let media_filename = media_row.filename.as_str();
 
     // Refuse paths that could escape the backend even if a caller forgot to
@@ -401,39 +404,9 @@ async fn prepare_source(
     if derive_outputs(kind, media_filename, params_json).is_empty() {
         anyhow::bail!("invalid encoding output specification");
     }
-    current_source_version(state, media_row).await
-}
-
-pub(crate) async fn current_source_version(
-    state: &AppState,
-    media_row: &sakka_db::media::MediaRow,
-) -> anyhow::Result<String> {
-    let media_filename = media_row.filename.as_str();
-    let source_version = sakka_db::media::versions::ensure(&state.pool, media_filename).await?;
-    let current = sakka_db::media::find(&state.pool, media_filename)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("media is no longer indexed"))?;
-    anyhow::ensure!(
-        current.backend == media_row.backend
-            && current.sha256 == media_row.sha256
-            && current.uploaded_by == media_row.uploaded_by
-            && current.uploaded_at == media_row.uploaded_at
-            && current.is_private == media_row.is_private,
-        "media changed before job submission"
-    );
-    anyhow::ensure!(
-        !sakka_db::media::uploads::read_blocked(&state.pool, media_filename).await?,
-        "media storage outcome is not verified"
-    );
-    anyhow::ensure!(
-        sakka_db::media::versions::get(&state.pool, media_filename)
-            .await?
-            .as_deref()
-            == Some(source_version.as_str()),
-        "media changed before job submission"
-    );
-
-    Ok(source_version)
+    // Admission compares this row and checks its storage outcome, after the
+    // credential holds.
+    sakka_db::media::versions::get(&state.pool, media_filename).await
 }
 
 #[cfg(test)]

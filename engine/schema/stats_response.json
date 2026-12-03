@@ -99,22 +99,31 @@
           "format": "uint64",
           "minimum": 0
         },
-        "quota": {
-          "description": "Storage quota in bytes. 0 = unlimited (self-hosted).",
+        "total_bytes": {
+          "description": "Total of the measured sizes; sizes that were not measured are left out.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
         },
-        "total_bytes": {
-          "description": "Total of the measured sizes; sizes that were not measured are left out.",
+        "upload_bytes": {
+          "description": "Bytes of original uploads on the site.",
           "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "upload_cap_bytes": {
+          "description": "Upload cap in bytes; null when no cap is set.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint64",
           "minimum": 0
         }
       },
       "required": [
         "total_bytes",
-        "quota"
+        "upload_bytes"
       ]
     },
     "MediaTypeBreakdown": {

@@ -452,23 +452,15 @@ async fn put_appearance(
     } else {
         writer.set_theme_config(name, scope, key, &body).await?;
     }
-    writer.commit().await?;
-
-    let pool = state.pool.clone();
-    let uid = auth.id;
-    let detail = format!("{name} {key} [{scope}]");
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
+    writer
+        .audit(
             sakka_db::audit::actions::THEME_UPDATE,
             Some("theme"),
-            Some(&detail),
-            None,
+            Some(&format!("{name} {key} [{scope}]")),
             None,
         )
-        .await;
-    });
+        .await?;
+    writer.commit().await?;
 
     state.build_queue.build_background();
     Ok(Json(SavedFlagScope {

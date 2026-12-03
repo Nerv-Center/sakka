@@ -105,23 +105,15 @@ pub async fn create(
             authority.copy_theme_configs(base, &slug).await?;
         }
         operation.install_tree(&target, &staging, false).await?;
-        operation.finish(authority.commit().await).await?;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let slug_audit = slug.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
+        authority
+            .audit(
                 sakka_db::audit::actions::THEME_CREATE,
                 Some("theme"),
-                Some(&slug_audit),
-                None,
+                Some(&slug),
                 None,
             )
-            .await;
-        });
+            .await?;
+        operation.finish(authority.commit().await).await?;
 
         let build_id = start_site_rebuild(&state);
 
@@ -248,23 +240,15 @@ pub async fn delete(
             .await?;
         authority.delete_theme_configs(&name).await?;
         operation.remove(&target).await?;
-        operation.finish(authority.commit().await).await?;
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        let name_audit = name.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
+        authority
+            .audit(
                 sakka_db::audit::actions::THEME_DELETE,
                 Some("theme"),
-                Some(&name_audit),
-                None,
+                Some(&name),
                 None,
             )
-            .await;
-        });
+            .await?;
+        operation.finish(authority.commit().await).await?;
 
         Ok(Json(DeletedName { deleted: name }))
     })

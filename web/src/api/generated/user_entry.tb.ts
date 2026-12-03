@@ -30,7 +30,38 @@ export const UserEntry = /* @__PURE__ */ (() => (Type.Object(
     }),
     role: Type.String(),
     updated_at: Type.Number({ format: "int64" }),
+    upload_allowance: Type.Object({
+      bytes: Type.Optional(
+        Type.Union([
+          Type.Number({ format: "uint64", minimum: 0 }),
+          Type.Null({ format: "uint64", minimum: 0 }),
+        ])
+      ),
+      kind: Type.Union([
+        Type.Literal("default"),
+        Type.Literal("none"),
+        Type.Literal("bytes"),
+      ]),
+    }),
+    upload_used_bytes: Type.Number({ format: "uint64", minimum: 0 }),
     username: Type.String(),
   },
-  { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "UserEntry" }
+  {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $defs: {
+      UploadAllowance: {
+        type: "object",
+        properties: {
+          bytes: { type: ["integer", "null"], format: "uint64", minimum: 0 },
+          kind: { type: "string", enum: ["default", "none", "bytes"] },
+        },
+        required: ["kind"],
+      },
+      UploadAllowanceKind: {
+        type: "string",
+        enum: ["default", "none", "bytes"],
+      },
+    },
+    $id: "UserEntry",
+  }
 )))();

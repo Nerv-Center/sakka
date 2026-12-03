@@ -110,6 +110,7 @@ pub mod theme_configs_handler;
 pub mod themes;
 pub mod totp_handler;
 pub mod trash;
+pub mod upload_allowance_handler;
 pub mod user_profile_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
@@ -233,6 +234,10 @@ mod tests;
 mod admin_read_auth_tests;
 #[cfg(test)]
 mod admission_attacks;
+#[cfg(test)]
+mod audit_lock_order_tests;
+#[cfg(test)]
+mod audit_write_tests;
 #[cfg(test)]
 mod auth_enforcement;
 #[cfg(test)]

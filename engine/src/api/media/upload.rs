@@ -1,7 +1,13 @@
 //! Validated media uploads and follow-up conversion scheduling.
 
 use crate::api::media::*;
+use sakka_db::media::upload_limits::UploadLimits;
 
+pub(crate) mod limits;
+#[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
+mod limits_upload_tests;
 mod store;
 
 mod cpu;
@@ -35,6 +41,7 @@ pub async fn upload(
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
     let mut reuse_config = None;
+    let mut upload_limits: Option<(UploadLimits, u64)> = None;
 
     while let Some(field) = multipart.next_field().await? {
         // Check for the optional "space" text field
@@ -174,6 +181,26 @@ pub async fn upload(
             drop(permit);
             continue;
         }
+        let (limits, floor) = match upload_limits {
+            Some(pair) => pair,
+            None => {
+                let limits = limits::load_limits(&state.pool)
+                    .await
+                    .map_err(limits::upload_limits_error)?;
+                let floor = limits::load_floor(&state.pool)
+                    .await
+                    .map_err(limits::upload_limits_error)?;
+                *upload_limits.insert((limits, floor))
+            }
+        };
+        limits::check_floor(
+            media_backend.as_ref(),
+            &file_name,
+            data.len() as u64,
+            floor,
+            "upload",
+        )
+        .await?;
         let now = sakka_content::dates::now_seconds();
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
@@ -199,20 +226,10 @@ pub async fn upload(
             permit,
             &auth_user,
             presenting_hash.clone(),
+            limits,
         )
         .await?;
         let scoped_name = media_row.filename.clone();
-
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            sakka_db::audit::actions::MEDIA_UPLOAD,
-            Some("media"),
-            Some(&scoped_name),
-            None,
-            None,
-        )
-        .await;
 
         // Follow-up encodes act under the uploader's authority, rechecked when
         // they are queued and whenever they act. The global token has no
@@ -226,11 +243,11 @@ pub async fn upload(
         // WebP runs locally in admitted blocking work. AVIF/JXL go to the
         // standalone baitai worker via the job queue — the main process
         // never spends CPU on them. No worker connected → those jobs simply wait.
-        if media::convert::is_image_convertible(&scoped_name) {
+        if baitai_media::is_image_convertible(&scoped_name) {
             let full_config = load_convert_config(&state.pool).await;
 
             if full_config.webp_enabled {
-                followup.webp = Some(media::convert::ConvertConfig {
+                followup.webp = Some(baitai_media::ConvertConfig {
                     avif_enabled: false,
                     jxl_enabled: false,
                     ..full_config.clone()
@@ -255,7 +272,7 @@ pub async fn upload(
         }
 
         // Generate video thumbnail in the background (same semaphore).
-        if media::convert::is_video_convertible(&scoped_name) {
+        if baitai_media::is_video_convertible(&scoped_name) {
             let config = load_convert_config(&state.pool).await;
             followup.thumbnail = config.generate_video_thumbnails;
             followup.probe = true;

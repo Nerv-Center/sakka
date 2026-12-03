@@ -251,8 +251,8 @@ pub(super) async fn serve_media(
     // Content negotiation: serve the best format the browser accepts.
     // Priority: AVIF > WebP > JXL > original (AVIF has best compression
     // with broadest modern browser support; JXL has none).
-    if media::convert::is_image_convertible(&path) {
-        let variants = media::convert::image_variant_paths(&path);
+    if baitai_media::is_image_convertible(&path) {
+        let variants = media::variants::image_variant_paths(&path);
 
         let candidates: &[(&str, &str, &str)] = &[
             ("image/avif", &variants.avif, "image/avif"),
@@ -297,7 +297,7 @@ pub(super) async fn serve_media(
                 .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
             let mut res = (StatusCode::OK, data).into_response();
             res.headers_mut().insert(header::CONTENT_TYPE, ct);
-            if media::convert::is_image_convertible(&path) {
+            if baitai_media::is_image_convertible(&path) {
                 res.headers_mut()
                     .insert(header::VARY, HeaderValue::from_static("Accept"));
             }
@@ -364,7 +364,7 @@ pub(super) async fn honeypot_trap(
 
     tracing::warn!(ip = %ip, ua = %ua, "honeypot trap triggered — IP auto-blocked");
 
-    // Record in DB (persistent across restarts)
+    // Record in DB (persistent across restarts), with its audit row.
     if let Err(error) = db::honeypot::record_hit(&state.pool, &ip, &ua).await {
         tracing::error!(%error, "could not persist honeypot hit");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -375,19 +375,6 @@ pub(super) async fn honeypot_trap(
         .await
         .honeypot_ips
         .insert(ip.clone());
-
-    // Audit log
-    let detail = format!("honeypot: ip={ip} ua={ua}");
-    let _ = db::audit::log(
-        &state.pool,
-        None,
-        "crawler.honeypot_hit",
-        None,
-        None,
-        Some(&detail),
-        None,
-    )
-    .await;
 
     StatusCode::FORBIDDEN.into_response()
 }

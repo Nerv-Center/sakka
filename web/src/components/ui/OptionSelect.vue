@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, nextTick, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, inject, nextTick, watch, onMounted, onUnmounted, useId } from 'vue'
 import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useI18n } from 'vue-i18n'
 
@@ -19,6 +19,8 @@ const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
   clearable?: boolean
   disabled?: boolean
+  /** Accessible name of the control, read before the chosen option. */
+  ariaLabel?: string
 }>(), {
   placeholder: 'Select...',
   label: '',
@@ -26,6 +28,7 @@ const props = withDefaults(defineProps<{
   size: 'md',
   clearable: true,
   disabled: false,
+  ariaLabel: '',
 })
 
 const emit = defineEmits<{
@@ -40,6 +43,8 @@ const open = ref(false)
 const { listId, listEl, activeIndex: highlightIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => props.options, o => o.label)
 const rootEl = ref<HTMLElement | null>(null)
 const triggerEl = ref<HTMLButtonElement | null>(null)
+const nameId = useId()
+const triggerId = useId()
 
 const selectedLabel = computed(() => {
   if (props.label) return props.label
@@ -193,9 +198,12 @@ const sz = computed(() => {
 
   <!-- ══ Dropdown mode (default) ══ -->
   <div v-else ref="rootEl" class="relative inline-flex" @focusout="_handleFocusOut" @keydown.esc="_handleEscape">
+    <span v-if="ariaLabel" :id="nameId" class="sr-only">{{ ariaLabel }}</span>
     <button
+      :id="triggerId"
       ref="triggerEl"
       type="button"
+      :aria-labelledby="ariaLabel ? `${nameId} ${triggerId}` : undefined"
       class="select-trigger"
       :class="[sz.trigger, open ? 'ring-admin-accent' : '', { 'has-clear': showClear }]"
       :disabled="disabled"
@@ -230,7 +238,7 @@ const sz = computed(() => {
         class="absolute left-0 top-full mt-1 select-dropdown z-50 p-1 min-w-full w-max"
         :class="sz.dropdown"
       >
-        <div ref="listEl" :id="listId" role="listbox" tabindex="0" :aria-label="placeholder"
+        <div ref="listEl" :id="listId" role="listbox" tabindex="0" :aria-label="ariaLabel || placeholder"
           :aria-activedescendant="activeId"
           class="max-h-48 overflow-y-auto" @keydown="handleKeydown">
           <div

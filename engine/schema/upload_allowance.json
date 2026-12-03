@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UploadAllowance",
+  "type": "object",
+  "properties": {
+    "bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "kind": {
+      "$ref": "#/$defs/UploadAllowanceKind"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "$defs": {
+    "UploadAllowanceKind": {
+      "type": "string",
+      "enum": [
+        "default",
+        "none",
+        "bytes"
+      ]
+    }
+  }
+}

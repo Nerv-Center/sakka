@@ -315,6 +315,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: Admin,
     },
     RoutePolicy {
+        method: Method::PUT,
+        path: "/admin/users/{id}/upload-allowance",
+        auth: Admin,
+    },
+    RoutePolicy {
         method: Method::GET,
         path: "/admin/users/{id}/permissions",
         auth: Admin,

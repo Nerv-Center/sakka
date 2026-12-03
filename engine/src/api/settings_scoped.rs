@@ -32,6 +32,7 @@ use super::settings_manifest::{
     MANIFEST, SettingDef, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, find,
     validate_patch,
 };
+use super::write_authority::WriteAuthority;
 use crate::serve::{AppState, CrawlerCache};
 
 mod instance_apply;
@@ -40,7 +41,9 @@ mod space_apply;
 
 use space_apply::{apply_space_fields, check_space_theme};
 
-use instance_apply::{apply_instance, apply_instance_authorized, prepare_instance};
+#[cfg(test)]
+use instance_apply::apply_instance;
+use instance_apply::{apply_instance_authorized, prepare_instance};
 pub(crate) use instance_apply::{apply_toml_field, check_theme_values};
 
 use reputation::REPUTATION_KEYS;
@@ -339,13 +342,16 @@ pub(crate) fn decode(ty: &SettingType, raw: &str) -> serde_json::Value {
 
 // ── apply engine (PATCH write side) ─────────────────────────────────────
 
-/// Persist an already-validated PATCH onto whichever store(s) back `scope`.
+/// Persist an already-validated PATCH onto whichever store(s) back `scope`,
+/// for store-level tests. Requests write through the authorized paths:
+/// `apply_instance_authorized`, `apply_space_authorized` and `apply_user`.
 ///
 /// `entries` must come from `settings_manifest::validate_patch` called with
 /// the *same* `scope` — this function trusts the invariants that validation
 /// already established (every canonical string really does parse as its
 /// declared type; `value: None` only ever occurs for a non-`Required` `Space`
 /// key) rather than re-checking them.
+#[cfg(test)]
 pub async fn apply_patch(
     state: &AppState,
     scope: ScopeRef<'_>,
@@ -353,13 +359,8 @@ pub async fn apply_patch(
 ) -> Result<(), ApiError> {
     match scope {
         ScopeRef::Instance => apply_instance(state, entries).await,
-        #[cfg(test)]
         ScopeRef::Space(slug) => apply_space(state, slug, entries).await,
-        #[cfg(not(test))]
-        ScopeRef::Space(_) => Err(ApiError::forbidden(
-            "Space writes require current authority",
-        )),
-        ScopeRef::User(user_id) => apply_user(state, user_id, entries).await,
+        ScopeRef::User(_) => Err(ApiError::forbidden("User writes require current authority")),
     }
 }
 
@@ -398,15 +399,14 @@ async fn apply_space(
     Ok(())
 }
 
-/// User scope: every entry's canonical string goes straight into
-/// `user_preferences`. `validate_patch` never emits `value: None` for `User`
-/// scope (the null-clears-an-override branch is scope-gated to `Space`), so
-/// no entry is ever skipped here — the `if let Some` is a defensive read of
-/// that invariant, not an expected no-op path. User settings never require
-/// a restart.
+/// User scope: every entry's canonical string goes straight into the acting
+/// user's `user_preferences`, under its credential write. `validate_patch`
+/// never emits `value: None` for `User` scope (the null-clears-an-override
+/// branch is scope-gated to `Space`), so no entry is ever skipped here — the
+/// `if let Some` is a defensive read of that invariant, not an expected no-op
+/// path. User settings never require a restart.
 async fn apply_user(
-    state: &AppState,
-    user_id: i64,
+    write: &mut sakka_db::authorized::Authorized,
     entries: Vec<ValidatedEntry>,
 ) -> Result<(), ApiError> {
     let mut prefs = HashMap::with_capacity(entries.len());
@@ -415,7 +415,7 @@ async fn apply_user(
             prefs.insert(entry.def.key.to_string(), v);
         }
     }
-    sakka_db::user_preferences::set_batch(&state.pool, user_id, &prefs).await?;
+    sakka_db::user_preferences::set_batch(write, &prefs).await?;
     Ok(())
 }
 
@@ -529,6 +529,9 @@ pub async fn patch_instance_settings(
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
         let effects = apply_instance_authorized(&state, entries, &mut writer, &operation).await?;
+        writer
+            .audit(sakka_db::audit::actions::SETTINGS_UPDATE, None, None, None)
+            .await?;
         operation.finish(writer.commit().await).await?;
         let sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
@@ -543,17 +546,6 @@ pub async fn patch_instance_settings(
         } else {
             None
         };
-
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            sakka_db::audit::actions::SETTINGS_UPDATE,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
 
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
@@ -619,22 +611,19 @@ pub async fn put_instance_secret(
     let mut writer =
         begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
     writer.set(&key, &body.value).await?;
+    writer
+        .audit(
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("setting"),
+            Some(&key),
+            None,
+        )
+        .await?;
     writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
     }
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"),
-        Some(&key),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -661,22 +650,19 @@ pub async fn delete_instance_secret(
     let mut writer =
         begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
     writer.delete(&key).await?;
+    writer
+        .audit(
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("setting"),
+            Some(&key),
+            None,
+        )
+        .await?;
     writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
     }
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"),
-        Some(&key),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -700,13 +686,15 @@ pub async fn get_user_settings(
 /// consistency with the instance endpoint.
 pub async fn patch_user_settings(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
+    authority: WriteAuthority,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::User, &patch).map_err(ApiError::bad_request)?;
-    apply_patch(&state, ScopeRef::User(auth_user.id), entries).await?;
+    let mut write = authority.begin(&state).await?;
+    apply_user(&mut write, entries).await?;
+    write.commit().await?;
 
-    let settings = read_scope(&state, ScopeRef::User(auth_user.id), false).await?;
+    let settings = read_scope(&state, ScopeRef::User(authority.user().id), false).await?;
     Ok(Json(PatchResponse {
         settings,
         restart_required: Vec::new(),
@@ -731,14 +719,14 @@ pub async fn get_space_settings(
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
-/// patch against the manifest, applies it, triggers the commit/rebuild
-/// pipeline, audits the write as `audit::actions::SPACE_UPDATE` against the
-/// space (mirroring `spaces.rs`'s `update_settings` handler — the legacy
-/// per-space settings endpoint this one parallels, including its
-/// persist-then-commit-then-rebuild ordering), then returns a fresh
-/// `read_scope`. A missing space surfaces as `ApiError::not_found` straight
-/// from `apply_patch` — the handler does not duplicate that check, so a bad
-/// slug 404s before the commit/rebuild/audit calls ever run. Space settings
+/// patch against the manifest, applies it with its
+/// `audit::actions::SPACE_UPDATE` row in the same transaction, triggers the
+/// commit/rebuild pipeline (mirroring `spaces.rs`'s `update_settings`
+/// handler — the legacy per-space settings endpoint this one parallels,
+/// including its persist-then-commit-then-rebuild ordering), then returns a
+/// fresh `read_scope`. A missing space surfaces as `ApiError::not_found`
+/// straight from `apply_patch` — the handler does not duplicate that check,
+/// so a bad slug 404s before anything is written. Space settings
 /// never require a restart, but the response shape stays `PatchResponse` for
 /// consistency with the instance/user endpoints.
 pub async fn patch_space_settings_authorized(
@@ -758,23 +746,12 @@ pub async fn patch_space_settings_authorized(
     // Space settings (theme, name, sections, cover, ...) shape the rendered
     // static site — persisting them to the DB alone would leave the public
     // site stale. Mirrors `spaces.rs`'s `update_settings` legacy handler:
-    // commit the change, then kick a background rebuild, before auditing.
+    // commit the change, then kick a background rebuild.
     state
         .commit_queue
         .commit(format!("Update space settings {}", space))
         .await;
     let build = state.build_queue.build_background_tracked();
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SPACE_UPDATE,
-        Some("space"),
-        Some(&space),
-        None,
-        None,
-    )
-    .await;
 
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
@@ -880,7 +857,7 @@ async fn apply_space_authorized(
     }
     let mut row = writer.row().clone();
     let theme: ThemeChange = apply_space_fields(&mut row, &entries)?;
-    writer.save(&row, theme).await?;
+    writer.save(&row, theme, auth_user.account_id()).await?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "space-scope-committed",
@@ -928,6 +905,18 @@ pub(crate) async fn test_headers_for(state: &AppState, user_id: i64) -> HeaderMa
         format!("Bearer {token}").parse().unwrap(),
     );
     headers
+}
+
+/// The credential write of `user` presenting a fresh session of its own, as
+/// the router hands it to a user-scope handler.
+#[cfg(test)]
+pub(crate) async fn test_user_write(state: &AppState, user: AuthUser) -> WriteAuthority {
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(&state.pool, &token, user.id, 3600)
+        .await
+        .unwrap();
+    let hash = sakka_auth::sha256_hex(&token);
+    WriteAuthority::for_test(user, Some(hash), super::policy::AuthLevel::Auth, None)
 }
 
 // ── HTTP handlers (instance + user + space scope) ───────────────────────

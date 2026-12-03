@@ -1,8 +1,8 @@
-pub mod convert;
 pub mod local;
 pub mod local_identity;
 #[cfg(feature = "s3")]
 pub mod s3;
+pub mod variants;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -111,6 +111,13 @@ pub trait MediaBackend: Send + Sync {
         None
     }
 
+    /// Free bytes on the volume that holds this backend's stored originals,
+    /// or `None` when the backend cannot measure it (remote storage) or the
+    /// reading failed.
+    async fn free_space(&self) -> Option<u64> {
+        None
+    }
+
     /// Upload a file, returning the created entry.
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry>;
 
@@ -213,7 +220,7 @@ pub use sakka_content::media_scope::{is_scoped_path, scoped_prefix};
 /// starting with `.` followed by something, and `.variants` is the only
 /// `.`-prefixed segment we accept.
 pub fn is_variant_path(name: &str) -> bool {
-    use crate::convert::VARIANTS_DIR; // ".variants"
+    use crate::variants::VARIANTS_DIR; // ".variants"
 
     // Flat: ".variants/{filename}"
     if let Some(rest) = name.strip_prefix(&format!("{}/", VARIANTS_DIR)) {

@@ -420,28 +420,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "baitai"
-version = "1.0.0-rc.29"
-dependencies = [
- "anyhow",
- "baitai-types",
- "clap",
- "image",
- "sakka-media",
- "serde_json",
- "ureq",
- "url",
-]
-
-[[package]]
 name = "baitai-hub"
-version = "1.0.0-rc.29"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/baitai?rev=887ddfbec99fc459a1cdd03e8de1d228dc2d2960#887ddfbec99fc459a1cdd03e8de1d228dc2d2960"
 dependencies = [
  "anyhow",
  "axum",
  "baitai-types",
  "clap",
- "http-body-util",
  "rand 0.10.2",
  "serde",
  "serde_json",
@@ -449,12 +435,30 @@ dependencies = [
  "sqlx",
  "tokio",
  "tokio-stream",
- "tower",
+]
+
+[[package]]
+name = "baitai-media"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/baitai?rev=887ddfbec99fc459a1cdd03e8de1d228dc2d2960#887ddfbec99fc459a1cdd03e8de1d228dc2d2960"
+dependencies = [
+ "anyhow",
+ "image",
+ "landlock",
+ "libc",
+ "rand 0.10.2",
+ "serde",
+ "serde_json",
+ "wait-timeout",
+ "webp",
+ "zune-core",
+ "zune-jpegxl",
 ]
 
 [[package]]
 name = "baitai-types"
-version = "1.0.0-rc.29"
+version = "0.1.0"
+source = "git+https://codeberg.org/0xdev/baitai?rev=887ddfbec99fc459a1cdd03e8de1d228dc2d2960#887ddfbec99fc459a1cdd03e8de1d228dc2d2960"
 dependencies = [
  "schemars",
  "serde",
@@ -5387,6 +5391,7 @@ dependencies = [
  "async-trait",
  "axum",
  "baitai-hub",
+ "baitai-media",
  "baitai-types",
  "banpei",
  "brotli",
@@ -5573,9 +5578,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "criterion",
- "image",
- "landlock",
- "libc",
+ "fs2",
  "proptest",
  "rand 0.10.2",
  "rust-s3",
@@ -5586,10 +5589,7 @@ dependencies = [
  "sha2 0.11.0",
  "tempfile",
  "tokio",
- "wait-timeout",
- "webp",
- "zune-core",
- "zune-jpegxl",
+ "tracing",
 ]
 
 [[package]]

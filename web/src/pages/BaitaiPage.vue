@@ -193,7 +193,7 @@ function mediaUrl(job: BaitaiJobView): string {
 
 /**
  * URL for the video poster thumbnail. Mirrors the backend's
- * `sakka_media::convert::video::thumbnail_path`: the poster sits next to the
+ * `sakka_media::variants::thumbnail_path`: the poster sits next to the
  * source under `.variants/` as `<full-filename>.thumb.jpg`
  * (e.g. `films/clip.mp4` → `films/.variants/clip.mp4.thumb.jpg`;
  * flat `clip.mp4` → `.variants/clip.mp4.thumb.jpg`).

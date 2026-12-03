@@ -107,19 +107,16 @@ pub async fn set_invite_policy(
             &payload.role_ceiling,
         )
         .await?;
-    writer.commit().await?;
-
     let detail = format!("role_ceiling set to {}", payload.role_ceiling);
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SPACE_CEILING_UPDATE,
-        Some("space"),
-        Some(&space),
-        Some(&detail),
-        None,
-    )
-    .await;
+    writer
+        .audit(
+            sakka_db::audit::actions::SPACE_CEILING_UPDATE,
+            Some("space"),
+            Some(&space),
+            Some(&detail),
+        )
+        .await?;
+    writer.commit().await?;
 
     Ok(Json(InvitePolicyResponse {
         role_ceiling: payload.role_ceiling,

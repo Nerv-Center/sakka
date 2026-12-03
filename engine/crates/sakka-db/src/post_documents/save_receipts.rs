@@ -18,6 +18,25 @@ pub async fn save_document_once(
     mode: SaveMode,
     title_slug: Option<String>,
 ) -> Result<PostDocumentState, DocumentError> {
+    save_document_once_audited(
+        pool, actor, post, expected, request, document, mode, title_slug, None,
+    )
+    .await
+}
+
+/// [`save_document_once`] that also commits `audit`, by the checked actor,
+/// with a new revision. A replayed request changes nothing and writes no row.
+pub async fn save_document_once_audited(
+    pool: &Pool,
+    actor: GrantActor<'_>,
+    post: &str,
+    expected: &str,
+    request: &str,
+    document: DocumentDraft,
+    mode: SaveMode,
+    title_slug: Option<String>,
+    audit: Option<crate::audit::Entry<'_>>,
+) -> Result<PostDocumentState, DocumentError> {
     valid_id(post)?;
     valid_id(request)?;
     let expected = revision(expected)?;
@@ -70,6 +89,12 @@ pub async fn save_document_once(
         .map_err(|e| DocumentError::Storage(e.into()))?;
     sqlx::query(sq("INSERT INTO post_document_save_receipts(post_id,actor_id,request_id,request_hash,revision,published_revision,schedule_json,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)"))
   .bind(post).bind(actor.user_id()).bind(request).bind(request_hash).bind(head.draft_revision).bind(head.published_revision).bind(schedule).bind(sakka_content::dates::now_seconds()).execute(&mut **tx).await?;
+    if let Some(entry) = audit {
+        entry
+            .log_in(&mut tx, actor.account_id())
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     tx.commit().await?;
     Ok(result)
 }

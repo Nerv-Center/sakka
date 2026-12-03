@@ -348,6 +348,7 @@ pub async fn create(
             theme: payload.theme.as_deref(),
             message: payload.message.as_deref(),
         },
+        None,
     )
     .await?;
 
@@ -418,6 +419,19 @@ pub async fn create_for_space(
     let token_hash = sha256_hex(&raw_token);
     let expires_at = sakka_content::dates::now_seconds() + ttl_secs;
 
+    // Pillar 2 audit: who created what, where, for whom.
+    let detail = serde_json::json!({
+        "space":    space,
+        "role":     role,
+        "max_uses": max_uses,
+        "ttl_hours": ttl_hours,
+        "email":    payload.email,
+        "identity_type":  payload.identity_type,
+        "identity_value": payload.identity_value,
+        "message":  payload.message,
+    })
+    .to_string();
+
     create_with_current_credential(
         &state,
         &auth_user,
@@ -441,31 +455,9 @@ pub async fn create_for_space(
             theme: payload.theme.as_deref(),
             message: payload.message.as_deref(),
         },
+        Some(&detail),
     )
     .await?;
-
-    // Pillar 2 audit: who created what, where, for whom.
-    let detail = serde_json::json!({
-        "space":    space,
-        "role":     role,
-        "max_uses": max_uses,
-        "ttl_hours": ttl_hours,
-        "email":    payload.email,
-        "identity_type":  payload.identity_type,
-        "identity_value": payload.identity_value,
-        "message":  payload.message,
-    })
-    .to_string();
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::INVITE_CREATE,
-        Some("invitation"),
-        Some(&token_hash),
-        Some(&detail),
-        None,
-    )
-    .await;
 
     Ok(Json(CreateInvitationResponse {
         token: raw_token,
@@ -479,6 +471,7 @@ async fn create_with_current_credential(
     auth_user: &AuthUser,
     headers: &HeaderMap,
     params: &sakka_db::invitations::CreateParams<'_>,
+    audit_detail: Option<&str>,
 ) -> Result<(), ApiError> {
     use sakka_db::grant_authority::{GrantActor, GrantStatus};
     let hash = if auth_user.id == 0 {
@@ -497,7 +490,9 @@ async fn create_with_current_credential(
     } else {
         GrantActor::GlobalToken
     };
-    match sakka_db::invitations::create_if_authorized(&state.pool, params, actor).await? {
+    match sakka_db::invitations::create_if_authorized(&state.pool, params, actor, audit_detail)
+        .await?
+    {
         GrantStatus::Current => Ok(()),
         GrantStatus::CredentialRevoked => Err(ApiError(
             StatusCode::UNAUTHORIZED,

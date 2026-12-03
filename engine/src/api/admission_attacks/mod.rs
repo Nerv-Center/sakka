@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;
 
+mod audit_rows;
 mod coverage;
 mod credential_zones;
 mod inviter_authority;

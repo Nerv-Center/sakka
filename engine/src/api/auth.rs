@@ -249,22 +249,18 @@ pub async fn login(
             tokio::time::sleep(failure_delay).await;
         }
 
-        // Fire-and-forget audit event: failed login (user_id unknown)
-        let pool = state.pool.clone();
-        let ip_clone = ip.clone();
-        let username = body.username.clone();
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                None,
-                sakka_db::audit::actions::USER_LOGIN_FAIL,
-                Some("auth"),
-                Some(&username),
-                None,
-                ip_clone.as_deref(),
-            )
-            .await;
-        });
+        // The row is written before the refusal; a lost row would hide a
+        // password-guessing run, so a failed insert answers 500.
+        sakka_db::audit::log(
+            &state.pool,
+            None,
+            sakka_db::audit::actions::USER_LOGIN_FAIL,
+            Some("auth"),
+            Some(&body.username),
+            None,
+            ip.as_deref(),
+        )
+        .await?;
 
         return Err(ApiError(
             StatusCode::UNAUTHORIZED,
@@ -320,6 +316,7 @@ pub async fn login(
                 role: &user.role,
             },
             ttl_secs: SESSION_TTL_SECS,
+            audit_login: true,
         },
     )
     .await?;
@@ -337,22 +334,6 @@ pub async fn login(
             };
         }
     };
-
-    // Fire-and-forget audit event: successful login
-    let pool = state.pool.clone();
-    let uid = user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::USER_LOGIN,
-            None,
-            None,
-            None,
-            ip.as_deref(),
-        )
-        .await;
-    });
 
     let cookie = session_cookie(&session, state.is_https);
     Ok((
@@ -440,7 +421,9 @@ pub(crate) fn sign_in_refusal(refusal: sakka_db::admission::Refusal) -> ApiError
 /// `POST /auth/logout`
 ///
 /// Invalidates the current session token. Accepts token from cookie
-/// or Bearer header (dual-path for backward compat).
+/// or Bearer header (dual-path for backward compat). Answers 204 for any
+/// credential or none; an error only when the project gate cannot be taken
+/// or the delete fails.
 pub async fn logout(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -460,32 +443,20 @@ pub async fn logout(
     });
 
     if let Some(token) = &token {
-        let user_id = sakka_db::sessions::find_for_user(&state.pool, token)
-            .await
-            .ok()
-            .flatten();
         let pool = state.pool.clone();
         let revoked_token = token.clone();
+        // The audit row commits with the delete, and only when a session was
+        // removed; a session already gone answers 204 with no write.
         if let Err(error) = state
             .session_cache
             .revoke_token_after(sha256_hex(token), async move {
-                sakka_db::sessions::delete(&pool, &revoked_token).await
+                sakka_db::sessions::logout(&pool, &revoked_token).await
             })
             .await
         {
             tracing::error!(%error, "Failed to delete logout session");
             return ApiError::internal("Logout failed; retry").into_response();
         }
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            user_id,
-            sakka_db::audit::actions::USER_LOGOUT,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
     }
 
     let cookie = clear_session_cookie(state.is_https);

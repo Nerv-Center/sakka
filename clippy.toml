@@ -1,2 +1,19 @@
 # unwrap is allowed in #[test] functions and #[cfg(test)] modules.
 allow-unwrap-in-tests = true
+
+# ureq's free functions run on a use-once agent with ureq's default config,
+# which sets no timeout: a server that accepts the connection and never
+# answers holds the calling thread forever.
+disallowed-methods = [
+    { path = "ureq::get", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::post", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::put", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::delete", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::head", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::patch", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::options", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::trace", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::connect", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::run", reason = "no timeout; send it through an agent built with ureq::Agent::config_builder().timeout_global(...)" },
+    { path = "ureq::Agent::new_with_defaults", reason = "no timeout; build the agent with ureq::Agent::config_builder().timeout_global(...)" },
+]

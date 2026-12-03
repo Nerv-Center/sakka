@@ -266,3 +266,134 @@ async fn unknown_or_inconsistent_authority_parses_to_a_refusal() {
         assert_eq!(row.authority(), None, "{authority} {created_by:?}");
     }
 }
+
+/// An unversioned source is stamped by the admission that queues its job,
+/// and only once the credential holds: a refused admission leaves no
+/// revision row behind.
+#[tokio::test]
+async fn unversioned_source_is_stamped_only_by_an_admitted_job() {
+    let pool = test_database().await;
+    space(&pool, "news", "private").await;
+    let author = user(&pool, "author", false).await;
+    grant(&pool, author, "news", "author").await;
+    media(&pool, "news/photo.png", Some(author), true).await;
+    sqlx::query(crate::sq("DELETE FROM media_versions WHERE filename = $1"))
+        .bind("news/photo.png")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let refused = admit(
+        &pool,
+        avif(
+            JobAuthority::Uploader(author),
+            Some("not-a-presented-credential"),
+            "news/photo.png",
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused, Admit::Revoked(Revocation::Credential));
+    assert_eq!(
+        crate::media::versions::get(&pool, "news/photo.png")
+            .await
+            .unwrap(),
+        None
+    );
+
+    let presented = session(&pool, author).await;
+    let Admit::Admitted(id) = admit(
+        &pool,
+        avif(
+            JobAuthority::Uploader(author),
+            Some(&presented),
+            "news/photo.png",
+        ),
+    )
+    .await
+    .unwrap() else {
+        panic!("the author's job was not admitted");
+    };
+    let stamped = crate::media::versions::get(&pool, "news/photo.png")
+        .await
+        .unwrap();
+    assert!(stamped.is_some());
+    assert_eq!(
+        get(&pool, id).await.unwrap().unwrap().source_version,
+        stamped
+    );
+}
+
+/// A job checked against one source revision is not queued once the source
+/// has another.
+#[tokio::test]
+async fn admission_refuses_a_source_whose_revision_moved() {
+    let pool = test_database().await;
+    space(&pool, "news", "private").await;
+    let author = user(&pool, "author", false).await;
+    grant(&pool, author, "news", "author").await;
+    media(&pool, "news/photo.png", Some(author), true).await;
+    let presented = session(&pool, author).await;
+
+    let outcome = admit(
+        &pool,
+        Admission {
+            expected_version: Some("an-earlier-revision"),
+            ..avif(
+                JobAuthority::Uploader(author),
+                Some(&presented),
+                "news/photo.png",
+            )
+        },
+    )
+    .await;
+    assert!(
+        outcome.is_err(),
+        "admitted against a moved revision: {outcome:?}"
+    );
+    assert_eq!(jobs(&pool).await, 0);
+}
+
+/// A revoked credential is refused as revoked even when the revocation also
+/// changed the source row the caller checked; a current credential is
+/// refused with an error for the same change.
+#[tokio::test]
+async fn source_is_checked_after_the_credential() {
+    let pool = test_database().await;
+    space(&pool, "news", "private").await;
+    let author = user(&pool, "author", false).await;
+    grant(&pool, author, "news", "author").await;
+    media(&pool, "news/photo.png", Some(author), true).await;
+    let checked = crate::media::find(&pool, "news/photo.png")
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE media SET uploaded_by = NULL WHERE filename = $1",
+    ))
+    .bind("news/photo.png")
+    .execute(&pool)
+    .await
+    .unwrap();
+    let presented = session(&pool, author).await;
+    for (credential, revoked) in [("not-a-presented-credential", true), (&*presented, false)] {
+        let outcome = admit(
+            &pool,
+            Admission {
+                expected_source: Some(&checked),
+                ..avif(
+                    JobAuthority::Uploader(author),
+                    Some(credential),
+                    "news/photo.png",
+                )
+            },
+        )
+        .await;
+        if revoked {
+            assert_eq!(outcome.unwrap(), Admit::Revoked(Revocation::Credential));
+        } else {
+            assert!(outcome.is_err(), "admitted a changed source: {outcome:?}");
+        }
+    }
+    assert_eq!(jobs(&pool).await, 0);
+}

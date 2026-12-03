@@ -16,9 +16,10 @@ import {
   SetVisibilityResponse as SetVisibilityResponseSchema,
   MigrateResponse as MigrateResponseSchema,
   MediaConfigResponse as MediaConfigResponseSchema,
+  UploadUsageResponse as UploadUsageResponseSchema,
 } from './generated'
 import type {
-  MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage,
+  MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, UploadUsage,
   MediaConfigResponse, UpsertBackendConfig, DeleteBackendRequest, ApiError,
 } from './types'
 
@@ -91,6 +92,12 @@ export function listAdminMedia(space?: string, backend?: string, filters?: { pos
   if (backend) params.set('backend', backend)
   if (filters?.post) params.set('post', filters.post)
   return request(`/admin/media?${params}`, {}, Type.Array(AdminMediaEntrySchema))
+}
+
+/** The caller's upload total and allowance; the site total, cap and floor
+ *  are filled in for instance admins only. */
+export function getUploadUsage(): Promise<UploadUsage> {
+  return request('/media/upload-usage', {}, UploadUsageResponseSchema)
 }
 
 export function getMediaUsage(filename: string): Promise<MediaUsage[]> {

@@ -5,6 +5,7 @@ use super::{Pool, q};
 use anyhow::Result;
 
 mod listing;
+pub mod upload_limits;
 pub mod uploads;
 pub mod versions;
 pub use listing::{list_filtered, list_in_space};
@@ -52,10 +53,13 @@ pub async fn upsert(
     Ok(())
 }
 
-pub async fn find(pool: &Pool, filename: &str) -> Result<Option<MediaRow>> {
+pub async fn find<'e>(
+    executor: impl sqlx::Executor<'e, Database = crate::Db>,
+    filename: &str,
+) -> Result<Option<MediaRow>> {
     let row = sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))
         .bind(filename)
-        .fetch_optional(pool)
+        .fetch_optional(executor)
         .await?;
     Ok(row)
 }

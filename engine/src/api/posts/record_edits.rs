@@ -67,7 +67,16 @@ pub(super) async fn save_draft(
     next.body = body;
     let credential = crate::api::post_documents::writer(state, user, headers)
         .map_err(|_| ApiError::from_auth(sakka_auth::AuthError::InvalidCredentials))?;
-    let saved = post_documents::save_document_once(
+    let resource_id = format!("{}/{}/{slug}", location.space, location.category);
+    let audit = |action| sakka_db::audit::Entry {
+        action,
+        resource_type: Some("post"),
+        resource_id: Some(&resource_id),
+        detail: None,
+    };
+    // The draft save and the publication commit separately, so each writes
+    // its own row with its change.
+    let saved = post_documents::save_document_once_audited(
         &state.pool,
         credential.actor(),
         &document.post_id,
@@ -79,6 +88,7 @@ pub(super) async fn save_draft(
             edit_session: None,
         },
         None,
+        Some(audit(sakka_db::audit::actions::POST_UPDATE)),
     )
     .await
     .map_err(managed::record_write_error)?;
@@ -93,6 +103,7 @@ pub(super) async fn save_draft(
             sakka_db::publications::posts::PublishOptions {
                 expected_live_version: document.live_version,
                 note: payload.note.as_deref(),
+                audit: Some(audit(sakka_db::audit::actions::POST_PUBLISH)),
             },
         )
         .await
@@ -101,18 +112,12 @@ pub(super) async fn save_draft(
             state.build_queue.build_background();
         }
     }
-    let audit_action = if is_publishing {
-        sakka_db::audit::actions::POST_PUBLISH
-    } else {
-        sakka_db::audit::actions::POST_UPDATE
-    };
-    crate::api::posts::mutations::record_contributor_and_audit(
+    crate::api::posts::mutations::record_contributor(
         state,
         user,
         &location.space,
         &location.category,
         &slug,
-        audit_action,
     )
     .await;
     let path = state

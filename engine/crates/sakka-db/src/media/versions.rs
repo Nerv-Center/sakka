@@ -19,21 +19,28 @@ pub async fn get(pool: &Pool, filename: &str) -> Result<Option<String>> {
 /// Stamp previously unversioned media before issuing source-bound capabilities.
 pub async fn ensure(pool: &Pool, filename: &str) -> Result<String> {
     let mut tx = pool.begin().await?;
+    let version = ensure_in(&mut tx, filename).await?;
+    tx.commit().await?;
+    Ok(version)
+}
+
+/// [`ensure`] inside the caller's transaction, so the stamp commits with the
+/// write that needs it or not at all.
+pub(crate) async fn ensure_in(tx: &mut Transaction<'_, Db>, filename: &str) -> Result<String> {
     sqlx::query(crate::sq(
         "INSERT INTO media_versions (filename, version) VALUES ($1, $2)
          ON CONFLICT(filename) DO NOTHING",
     ))
     .bind(filename)
     .bind(uuid::Uuid::new_v4().to_string())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     let row: (String,) = sqlx::query_as(crate::sq(
         "SELECT version FROM media_versions WHERE filename = $1",
     ))
     .bind(filename)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(row.0)
 }
 
