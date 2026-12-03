@@ -10,39 +10,45 @@
  * package.json cannot be read fails the build instead of being left out.
  */
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { Plugin } from 'vite'
 
 const HEADER = 'Third-party code included in the sakka web frontend, with its licences.'
 const RULE = '='.repeat(64)
 const NO_LICENCE_FILE = 'No licence file in the package.'
 const NODE_MODULES = /[\\/]node_modules[\\/]/
-const LICENCE_FILE = /^(licen[cs]e|copying)/i
-/** Licence file names that stand alone when present, in order of preference. */
+/**
+ * Licence files: the word alone, with .md, .txt or .markdown, or with a `-`,
+ * `.` or `_` suffix of letters and digits (LICENSE-MIT), but not code or data files.
+ */
+const LICENCE_FILE = /^(?:licen[cs]e|copying)(?:\.(?:md|txt|markdown)|[-._](?!(?:[cm]?js|[jt]sx?|map|json|css|html?|ya?ml|xml|wasm)$)[a-z0-9]+)?$/i
+const NOTICE_FILE = /^notice(?:\.(?:md|txt))?$/i
+/** Licence file names that come first when present, in this order. */
 const PREFERRED = ['license', 'license.md', 'license.txt']
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const
 const SOURCE_NOTICE = /\/\*![\s\S]*?\*\//g
-/** Files whose `/*!` comments are notices; wasm and assets imported as `?raw` or `?url` are not. */
+/**
+ * Files whose `/*!` comments are notices, judged by the extension after the
+ * query is removed, so a stylesheet imported with `?raw` counts; wasm does not.
+ */
 const SOURCE_FILE = /\.(?:[cm]?js|tsx?|vue|css)$/
 
 type Manifest = { name?: unknown, version?: unknown, license?: unknown, licenses?: unknown, [field: string]: unknown }
 
-/** The package.json in the directory; throws when it is missing, unreadable or not JSON. A byte order mark is accepted. */
-const readManifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8').replace(/^\uFEFF/, '')) as Manifest
-
-const isFile = (path: string): boolean => {
-  try {
-    return statSync(path).isFile()
-  } catch {
-    return false
-  }
+/** The package.json in the directory; throws when it is missing, unreadable, not JSON or not an object. A byte order mark is accepted. */
+function readManifest(dir: string): Manifest {
+  const manifest: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''))
+  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) throw new Error('package.json is not an object')
+  return manifest
 }
 
-const isDirectory = (path: string): boolean => {
+/** What the path is, or undefined when it does not exist. */
+const kindOf = (path: string): 'file' | 'directory' | undefined => {
   try {
-    return statSync(path).isDirectory()
+    const stats = statSync(path)
+    return stats.isFile() ? 'file' : stats.isDirectory() ? 'directory' : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -54,8 +60,14 @@ const resolved = (path: string): string => {
   }
 }
 
-/** The module id as a path: no `\0` prefix, no `?query`, symlinks resolved when the file exists. */
-const modulePath = (id: string): string => resolved(id.replace(/^\0/, '').replace(/\?.*$/, ''))
+/**
+ * The module id as a path without its `?query`, symlinks resolved when the
+ * file exists; undefined for virtual modules (`\0` prefix) and ids that are not absolute paths.
+ */
+function modulePath(id: string): string | undefined {
+  const path = id.replace(/\?.*$/, '')
+  return id.startsWith('\0') || !isAbsolute(path) ? undefined : resolved(path)
+}
 
 /** Names of the packages web/package.json takes from a directory with a `file:` spec; these are the project's own. */
 function ownPackages(webDir: string): Set<string> {
@@ -70,7 +82,7 @@ function ownPackages(webDir: string): Set<string> {
     const dependencies = manifest[field]
     if (typeof dependencies !== 'object' || dependencies === null) continue
     for (const [name, spec] of Object.entries(dependencies)) {
-      if (typeof spec === 'string' && spec.startsWith('file:') && isDirectory(resolve(webDir, spec.slice('file:'.length)))) names.add(name)
+      if (typeof spec === 'string' && spec.startsWith('file:') && kindOf(resolve(webDir, spec.slice('file:'.length))) === 'directory') names.add(name)
     }
   }
   return names
@@ -100,12 +112,25 @@ function licenceField(manifest: Manifest): string {
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 const fileText = (path: string): string => readFileSync(path, 'utf8').replace(/\r\n?/g, '\n').trim()
 
-/** The package's licence text: its LICENSE file when it has one, else every licence-named file; or the line saying it has none. */
+const preferenceOf = (name: string): number => {
+  const index = PREFERRED.indexOf(name.toLowerCase())
+  return index === -1 ? PREFERRED.length : index
+}
+
+/**
+ * The package's licence text: every licence file, LICENSE, LICENSE.md and
+ * LICENSE.txt first and the rest sorted, or the line saying it has none; then
+ * its NOTICE file text under a `NOTICE:` line when it has one.
+ */
 function licenceText(root: string): string {
-  const names = readdirSync(root).filter(name => LICENCE_FILE.test(name) && isFile(join(root, name))).sort(byText)
-  const exact = PREFERRED.map(preferred => names.find(name => name.toLowerCase() === preferred)).find(name => name !== undefined)
-  const chosen = exact === undefined ? names : [exact]
-  return chosen.length === 0 ? NO_LICENCE_FILE : chosen.map(name => fileText(join(root, name))).join('\n\n')
+  const files = readdirSync(root).filter(name => kindOf(join(root, name)) === 'file')
+  const read = (names: string[]): string[] => names.map(name => fileText(join(root, name)))
+  const licences = files.filter(name => LICENCE_FILE.test(name)).sort((a, b) => preferenceOf(a) - preferenceOf(b) || byText(a, b))
+  const notices = files.filter(name => NOTICE_FILE.test(name)).sort(byText)
+  return [
+    ...(licences.length === 0 ? [NO_LICENCE_FILE] : read(licences)),
+    ...(notices.length === 0 ? [] : [`NOTICE:\n${read(notices).join('\n\n')}`]),
+  ].join('\n\n')
 }
 
 /** The comment without its `/*!` and `*` markers, and without the ` * ` that starts each line when every line has one. */
@@ -118,6 +143,7 @@ function noticeText(comment: string): string {
 /**
  * The notices file for these module ids: an entry per npm package, sorted by
  * name, then an entry per own source file with a `/*!` comment, sorted by path.
+ * Virtual modules and ids that are not absolute paths are left out.
  * The text does not depend on the order of the ids, the date or the checkout path.
  * Throws, naming the module id, when a module of a package has no readable package.json for that package.
  */
@@ -129,6 +155,7 @@ export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string): 
   const sources = new Set<string>()
   for (const id of moduleIds) {
     const path = modulePath(id)
+    if (path === undefined) continue
     if (NODE_MODULES.test(path)) {
       const found = packageOf(path)
       if (found === undefined) throw new Error(`third-party-licenses: module ${id} is in node_modules but not in a package.`)
@@ -145,7 +172,7 @@ export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string): 
       }
       const key = `${found.name} ${typeof manifest.version === 'string' ? manifest.version : 'unknown version'}`
       if (!packages.has(key)) packages.set(key, `${key}\nLicense: ${licenceField(manifest)}\n\n${licenceText(found.root)}`)
-    } else if (SOURCE_FILE.test(path) && isFile(path)) {
+    } else if (SOURCE_FILE.test(path) && kindOf(path) === 'file') {
       sources.add(path)
     }
   }
@@ -167,9 +194,9 @@ const chunkModules = (bundle: Record<string, { type: string, modules?: object }>
 /**
  * The plugin that emits third-party-licenses.txt at the root of the build
  * output, and the worker plugins to register as `worker.plugins`. Vite bundles
- * a worker in its own Rollup build while the main build transforms the module
- * that imports it, which finishes before the main build's generateBundle, so
- * the worker plugins have recorded their modules by then.
+ * a worker in its own Rollup build while the main build loads or transforms
+ * the module that imports it, which finishes before the main build's
+ * generateBundle, so the worker plugins have recorded their modules by then.
  */
 export function thirdPartyLicenses(webDir: string): { plugin: Plugin, workerPlugins: () => Plugin[] } {
   const ids = new Set<string>()
@@ -177,6 +204,10 @@ export function thirdPartyLicenses(webDir: string): { plugin: Plugin, workerPlug
     plugin: {
       name: 'third-party-licenses',
       apply: 'build',
+      // Worker builds run inside the main build, after it has started.
+      buildStart() {
+        ids.clear()
+      },
       generateBundle(_, bundle) {
         for (const id of chunkModules(bundle)) ids.add(id)
         this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: thirdPartyNotices(ids, webDir) })

@@ -1,8 +1,9 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import type { Plugin } from 'vite'
+import { dirname, isAbsolute, join, relative } from 'node:path'
+import { build, type Plugin, type UserConfig } from 'vite'
 import { thirdPartyLicenses, thirdPartyNotices } from './third-party-licenses'
 
 const HEADER = 'Third-party code included in the sakka web frontend, with its licences.'
@@ -39,6 +40,29 @@ function installPackage(name: string, files: Record<string, string>, manifest: o
   return join(dir, 'dist', 'index.js')
 }
 
+/** Writes a package in pnpm's store layout under web/node_modules/.pnpm and returns its directory. */
+function pnpmPackage(name: string, storeName: string, licence: string): string {
+  const store = join(web, 'node_modules', '.pnpm', storeName, 'node_modules', name)
+  mkdirSync(join(store, 'dist'), { recursive: true })
+  writeFileSync(join(store, 'package.json'), JSON.stringify({ name, version: '1.0.0', license: 'MIT' }))
+  writeFileSync(join(store, 'LICENSE'), licence)
+  writeFileSync(join(store, 'dist', 'index.js'), '')
+  return store
+}
+
+/** Whether this machine lets the tests create directory symlinks (Windows without developer mode does not). */
+const symlinksWork = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'symlink-probe-'))
+  try {
+    symlinkSync(dir, join(dir, 'link'), 'dir')
+    return true
+  } catch {
+    return false
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})()
+
 describe('thirdPartyNotices', () => {
   it('finds the package root through a nested package.json that has no name', () => {
     const module = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '', 'dist/package.json': '{"type":"module"}' })
@@ -46,21 +70,35 @@ describe('thirdPartyNotices', () => {
     expect(text).toContain(`${RULE}\nvue 1.0.0\nLicense: MIT\n\nVue licence text\n`)
   })
 
-  it('strips the query and the virtual module prefix from module ids', () => {
+  it('strips the query from module ids', () => {
     const module = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
-    expect(thirdPartyNotices([`\0${module}?commonjs-proxy`], web)).toContain('vue 1.0.0')
+    expect(thirdPartyNotices([`${module}?commonjs-proxy`], web)).toContain('vue 1.0.0')
   })
 
-  it.each(['LICENSE', 'LICENSE.md', 'licence.txt', 'COPYING'])('reads the licence text from %s', (file) => {
+  it.each(['LICENSE', 'LICENSE.md', 'licence.txt', 'COPYING', 'LICENSE-MIT', 'LICENSE-APACHE'])('reads the licence text from %s', (file) => {
     const module = installPackage('pkg', { [file]: `text of ${file}`, 'dist/index.js': '' })
     expect(thirdPartyNotices([module], web)).toContain(`text of ${file}`)
   })
 
-  it('prefers an exact LICENSE over other licence-like names', () => {
-    const module = installPackage('pkg', { 'LICENSE-APACHE': 'apache', LICENSE: 'plain', 'dist/index.js': '' })
+  it.each(['licenses.json', 'license.d.ts', 'LICENSE.map', 'license-checker-config.js', 'license.js'])('does not read %s as a licence file', (file) => {
+    const module = installPackage('pkg', { [file]: `text of ${file}`, 'dist/index.js': '' })
     const text = thirdPartyNotices([module], web)
-    expect(text).toContain('plain')
-    expect(text).not.toContain('apache')
+    expect(text).not.toContain(`text of ${file}`)
+    expect(text).toContain('No licence file in the package.')
+  })
+
+  it('writes the exact LICENSE first, then the other licence files sorted', () => {
+    const module = installPackage('pkg', { 'LICENSE-MIT': 'mit', 'LICENSE-APACHE': 'apache', LICENSE: 'plain', 'dist/index.js': '' })
+    expect(thirdPartyNotices([module], web)).toContain('plain\n\napache\n\nmit\n')
+  })
+
+  it('writes NOTICE, NOTICE.md and NOTICE.txt after the licence text under a NOTICE line', () => {
+    const module = installPackage('apache', { LICENSE: 'licence', notice: 'the notice', 'dist/index.js': '' })
+    expect(thirdPartyNotices([module], web)).toContain('\n\nlicence\n\nNOTICE:\nthe notice\n')
+    const other = installPackage('other', { LICENSE: 'licence two', 'NOTICE.txt': 'notice two', 'dist/index.js': '' })
+    expect(thirdPartyNotices([other], web)).toContain('licence two\n\nNOTICE:\nnotice two\n')
+    const none = installPackage('none', { LICENSE: 'licence three', 'NOTICE.json': '{}', 'dist/index.js': '' })
+    expect(thirdPartyNotices([none], web)).not.toContain('NOTICE:')
   })
 
   it('names the licence field when the package has no licence file', () => {
@@ -117,6 +155,12 @@ describe('thirdPartyNotices', () => {
     expect(() => thirdPartyNotices([renamed], web)).toThrow(renamed)
   })
 
+  it.each(['null', '[]', '"text"', '42'])('fails with the module id when a package.json holds %s', (json) => {
+    const module = installPackage('odd', { 'dist/index.js': '' })
+    writeFileSync(join(web, 'node_modules', 'odd', 'package.json'), json)
+    expect(() => thirdPartyNotices([module], web)).toThrow(module)
+  })
+
   it('reads a package.json that starts with a byte order mark', () => {
     const module = installPackage('bom', { LICENSE: 'bom text', 'dist/index.js': '' })
     writeFileSync(join(web, 'node_modules', 'bom', 'package.json'), '﻿{"name":"bom","version":"2.0.0","license":"MIT"}')
@@ -135,35 +179,30 @@ describe('thirdPartyNotices', () => {
     expect(thirdPartyNotices([`${module}?foo=a/b`], web)).toContain('vue 1.0.0')
   })
 
-  it('reads scoped packages in the pnpm store layout, also through a symlinked module id', () => {
-    const store = join(web, 'node_modules', '.pnpm', '@scope+name@1.0.0', 'node_modules', '@scope', 'name')
-    mkdirSync(join(store, 'dist'), { recursive: true })
-    writeFileSync(join(store, 'package.json'), JSON.stringify({ name: '@scope/name', version: '1.0.0', license: 'MIT' }))
-    writeFileSync(join(store, 'LICENSE'), 'scoped text')
-    writeFileSync(join(store, 'dist', 'index.js'), '')
+  it('reads scoped packages in the pnpm store layout', () => {
+    const store = pnpmPackage('@scope/name', '@scope+name@1.0.0', 'scoped text')
     expect(thirdPartyNotices([join(store, 'dist', 'index.js')], web)).toContain('@scope/name 1.0.0\nLicense: MIT\n\nscoped text')
+  })
+
+  it.skipIf(!symlinksWork)('reads a scoped package through a symlinked module id', () => {
+    const store = pnpmPackage('@scope/name', '@scope+name@1.0.0', 'scoped text')
     mkdirSync(join(web, 'node_modules', '@scope'), { recursive: true })
-    try {
-      symlinkSync(store, join(web, 'node_modules', '@scope', 'name'), 'dir')
-    } catch {
-      return
-    }
+    symlinkSync(store, join(web, 'node_modules', '@scope', 'name'), 'dir')
     expect(thirdPartyNotices([join(web, 'node_modules', '@scope', 'name', 'dist', 'index.js')], web)).toContain('@scope/name 1.0.0')
   })
 
-  it('writes every licence file of a dual-licensed package when none is named exactly LICENSE', () => {
-    const module = installPackage('dual', { 'LICENSE-MIT': 'mit text', 'LICENSE-APACHE': 'apache text', 'dist/index.js': '' })
-    expect(thirdPartyNotices([module], web)).toContain('apache text\n\nmit text\n')
+  it.skipIf(!symlinksWork)('names a package by its real directory when a differently named alias links to it', () => {
+    const store = pnpmPackage('bar', 'bar@1.0.0', 'bar text')
+    symlinkSync(store, join(web, 'node_modules', 'foo'), 'dir')
+    const text = thirdPartyNotices([join(web, 'node_modules', 'foo', 'dist', 'index.js')], web)
+    expect(text).toContain('bar 1.0.0\nLicense: MIT\n\nbar text')
+    expect(text).not.toContain('foo')
   })
 
-  it('names own source files relative to web/ when web/ is reached through a symlink', () => {
+  it.skipIf(!symlinksWork)('names own source files relative to web/ when web/ is reached through a symlink', () => {
     writeFileSync(join(web, 'src', 'webauthn.ts'), '/*! Notice */\nexport const x = 1\n')
     const link = join(root, 'web-link')
-    try {
-      symlinkSync(web, link, 'dir')
-    } catch {
-      return
-    }
+    symlinkSync(web, link, 'dir')
     expect(thirdPartyNotices([join(link, 'src', 'webauthn.ts')], link)).toContain(`${RULE}\nsrc/webauthn.ts\n\nNotice\n`)
   })
 
@@ -187,8 +226,19 @@ describe('thirdPartyNotices', () => {
     expect(text).toContain('src/App.vue\n\nvue notice')
   })
 
-  it('ignores virtual modules that are not files', () => {
-    expect(thirdPartyNotices(['\0vite/preload-helper.js'], web)).toBe(`${HEADER}\n`)
+  it('lists the notice of a stylesheet imported with a ?raw query', () => {
+    const css = join(web, 'src', 'preview.css')
+    writeFileSync(css, '/*! css notice */\n.a { color: red }\n')
+    expect(thirdPartyNotices([`${css}?raw`], web)).toContain('src/preview.css\n\ncss notice')
+  })
+
+  it('skips virtual modules and ids that are not absolute paths without looking at the file system', () => {
+    const file = join(web, 'src', 'real.ts')
+    writeFileSync(file, '/*! a notice */\n')
+    // A relative id would be found through the current directory.
+    const relativeId = relative(process.cwd(), file)
+    expect(isAbsolute(relativeId)).toBe(false)
+    expect(thirdPartyNotices([relativeId, `\0${file}`, `\0${file}?commonjs-proxy`, '\0vite/preload-helper.js'], web)).toBe(`${HEADER}\n`)
   })
 })
 
@@ -212,6 +262,56 @@ describe('thirdPartyLicenses', () => {
     expect(emitted).toHaveLength(1)
     expect(emitted[0]).toMatchObject({ type: 'asset', fileName: 'third-party-licenses.txt' })
     expect(emitted[0].source).toContain('vue 1.0.0')
+  })
+
+  it('lists only the packages of the current build when one result serves two builds', () => {
+    const { plugin } = thirdPartyLicenses(web)
+    const first = installPackage('first-only', { LICENSE: 'first', 'dist/index.js': '' })
+    const shared = installPackage('shared', { LICENSE: 'shared', 'dist/index.js': '' })
+    const buildStart = plugin.buildStart as unknown as () => void
+    buildStart.call({})
+    run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [first]: {}, [shared]: {} } } })
+    buildStart.call({})
+    const second = run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [shared]: {} } } })[0].source
+    expect(second).toContain('shared 1.0.0')
+    expect(second).not.toContain('first-only')
+  })
+
+  it('is registered in web/vite.config.ts for the main build and for worker builds', async () => {
+    const { default: config } = await import('../vite.config')
+    const resolved = (config as unknown as (env: { command: string, mode: string }) => UserConfig)({ command: 'build', mode: 'production' })
+    const names = (plugins: unknown): string[] => (Array.isArray(plugins) ? plugins.flat(Infinity) : []).map(plugin => (plugin as { name?: string }).name ?? '')
+    expect(names(resolved.plugins)).toContain('third-party-licenses')
+    expect(names((resolved.worker?.plugins as (() => unknown) | undefined)?.())).toContain('third-party-licenses-worker')
+  })
+
+  describe('in a Vite build', () => {
+    /** Builds `entry` in the temp web directory the way web/vite.config.ts wires the plugin, and returns the notices file. */
+    async function noticesOf(entry: string): Promise<string> {
+      installPackage('fake-worker-dep', { LICENSE: 'fake worker licence', 'index.js': 'export const x = 1' }, { type: 'module', main: 'index.js' })
+      writeFileSync(join(web, 'worker.js'), "import { x } from 'fake-worker-dep'\nself.postMessage(x)\n")
+      writeFileSync(join(web, 'entry.js'), entry)
+      const { plugin, workerPlugins } = thirdPartyLicenses(web)
+      const result = await build({
+        root: web,
+        configFile: false,
+        logLevel: 'silent',
+        mode: 'production',
+        plugins: [plugin],
+        worker: { format: 'es', plugins: workerPlugins },
+        build: { write: false, outDir: join(root, 'out'), rollupOptions: { input: join(web, 'entry.js') } },
+      }) as { output: { fileName: string, source?: string | Uint8Array }[] } | { output: { fileName: string, source?: string | Uint8Array }[] }[]
+      const outputs = Array.isArray(result) ? result.flatMap(entry => entry.output) : result.output
+      return String(outputs.find(file => file.fileName === 'third-party-licenses.txt')?.source)
+    }
+
+    it('lists a package imported only by a ?worker&url worker', async () => {
+      expect(await noticesOf("import url from './worker.js?worker&url'\nconsole.log(url)\n")).toContain('fake-worker-dep 1.0.0\nLicense: MIT\n\nfake worker licence')
+    }, 60_000)
+
+    it('lists a package imported only by a new Worker(new URL()) worker', async () => {
+      expect(await noticesOf("console.log(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }))\n")).toContain('fake-worker-dep 1.0.0\nLicense: MIT\n\nfake worker licence')
+    }, 60_000)
   })
 
   it('lists packages that only a worker build imports', () => {
