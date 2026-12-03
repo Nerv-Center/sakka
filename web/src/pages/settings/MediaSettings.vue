@@ -249,6 +249,10 @@ async function runMigration() {
 <template>
   <LoadingPlaceholder v-if="loading" :text="t('settings.mediaSettings.loadingSettings')" />
 
+  <div v-else-if="!config && error" class="max-w-3xl">
+    <ErrorBanner :message="error" :dismissible="false" />
+  </div>
+
   <template v-else-if="config">
     <div class="max-w-3xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />

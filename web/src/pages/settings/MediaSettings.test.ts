@@ -5,6 +5,7 @@ import en from '@/i18n/locales/en.json'
 import { getEncodingCatalog, getInstanceSettings, patchInstanceSettings } from '@/api/client'
 import { getMediaConfig, getUploadUsage } from '@/api/media'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
@@ -82,6 +83,12 @@ describe('MediaSettings', () => {
     expect(w.find('[data-setting-id="media.convert.quality"]').exists()).toBe(true)
     expect(w.text()).toContain('WebP quality')
     expect(w.text()).toContain('AVIF uses the selected encoding preset')
+  })
+  it('shows the load error when the media config fails to load', async () => {
+    vi.mocked(getMediaConfig).mockRejectedValue(new Error('Media config is unavailable.'))
+    const w = mount(MediaSettings); await flushPromises()
+    expect(w.findComponent(ErrorBanner).exists()).toBe(true)
+    expect(w.findComponent(ErrorBanner).props('message')).toBe('Media config is unavailable.')
   })
   describe('upload limits', () => {
     const row = (w: ReturnType<typeof mount>, key: string) => w.get(`[data-setting-id="${key}"]`)
