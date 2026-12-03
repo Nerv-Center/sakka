@@ -404,8 +404,8 @@ async fn prepare_source(
     if derive_outputs(kind, media_filename, params_json).is_empty() {
         anyhow::bail!("invalid encoding output specification");
     }
-    // The row and its storage outcome are checked again inside admission,
-    // after the credential holds.
+    // Admission compares this row and checks its storage outcome, after the
+    // credential holds.
     sakka_db::media::versions::get(&state.pool, media_filename).await
 }
 

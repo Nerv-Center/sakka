@@ -440,7 +440,9 @@ pub(crate) fn sign_in_refusal(refusal: sakka_db::admission::Refusal) -> ApiError
 /// `POST /auth/logout`
 ///
 /// Invalidates the current session token. Accepts token from cookie
-/// or Bearer header (dual-path for backward compat). Always 204.
+/// or Bearer header (dual-path for backward compat). Answers 204 for any
+/// credential or none; an error only when the project gate cannot be taken
+/// or the delete fails.
 pub async fn logout(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
