@@ -69,6 +69,20 @@ async fn fixture() -> (TempDir, Arc<crate::serve::AppState>, String, String) {
 #[tokio::test]
 async fn upload_usage_reports_own_usage_and_allowance() {
     let (_tmp, state, writer_session, admin_session) = fixture().await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_SITE_CAP_BYTES,
+        "4000",
+    )
+    .await
+    .unwrap();
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_FREE_SPACE_FLOOR_BYTES,
+        "8000",
+    )
+    .await
+    .unwrap();
     let app = crate::api::router(state);
 
     let writer_response = app
@@ -107,12 +121,10 @@ async fn upload_usage_reports_own_usage_and_allowance() {
             "used_bytes": 0,
             "allowance_bytes": null,
             "site_used_bytes": 300,
-            "site_cap_bytes": null,
-            "free_space_floor_bytes": null,
+            "site_cap_bytes": 4000,
+            "free_space_floor_bytes": 8000,
         })
     );
-
-    let _response_type: Option<crate::api::media::UploadUsageResponse> = None;
 }
 
 #[tokio::test]
