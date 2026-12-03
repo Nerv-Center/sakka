@@ -814,3 +814,80 @@ async fn claim_transaction_names_no_account_once_its_account_is_deleted() {
             .is_none()
     );
 }
+
+/// Publishing an upload locks its owner's and its requester's account rows;
+/// the expired-session sweep locks every account it sweeps in id order. With
+/// the requester's id below the owner's and both swept, the two must not
+/// deadlock, in either start order.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    const ROUNDS: usize = 200;
+    let pool = crate::test_support::pool().await;
+    let mut failures = Vec::new();
+    for (order, publish_first) in [("publish", true), ("sweep", false)] {
+        for round in 0..ROUNDS {
+            let requester = owner(&pool, &format!("requester-{order}-{round}")).await;
+            let claimed = owner(&pool, &format!("owner-{order}-{round}")).await;
+            assert!(requester < claimed);
+            for (user, token) in [(requester, "r"), (claimed, "o")] {
+                crate::sessions::create(&pool, &format!("{order}-{round}-{token}"), user, -10)
+                    .await
+                    .unwrap();
+            }
+            let row = MediaRow {
+                filename: format!("sweep-{order}-{round}.pdf"),
+                ..media_row(claimed)
+            };
+            let (claim, _) = reserve(&pool, &row, Some(claimed), false)
+                .await
+                .unwrap()
+                .unwrap();
+            let barrier = Arc::new(tokio::sync::Barrier::new(2));
+            let publish = {
+                let barrier = barrier.clone();
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    if !publish_first {
+                        tokio::task::yield_now().await;
+                    }
+                    let result = tokio::time::timeout(Duration::from_secs(15), async {
+                        let (row, claim) = publish_held(claim, &row, Some(requester)).await?;
+                        claim.finish().await?;
+                        anyhow::Ok(row)
+                    })
+                    .await;
+                    result.map(|result| result.map(|_| ()).map_err(|error| format!("{error:#}")))
+                })
+            };
+            let sweep = {
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    if publish_first {
+                        tokio::task::yield_now().await;
+                    }
+                    tokio::time::timeout(
+                        Duration::from_secs(15),
+                        crate::sessions::delete_expired(&pool),
+                    )
+                    .await
+                    .map(|result| result.map_err(|error| format!("{error:#}")))
+                })
+            };
+            match (publish.await.unwrap(), sweep.await.unwrap()) {
+                (Ok(Ok(())), Ok(Ok(()))) => {}
+                other => failures.push(format!("{order} first, round {round}: {other:?}")),
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} pairs failed:\n{}",
+        failures.len(),
+        2 * ROUNDS,
+        failures.join("\n")
+    );
+}

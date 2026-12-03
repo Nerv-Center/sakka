@@ -840,15 +840,22 @@ pub async fn publish_held(
     let mut tx = crate::begin_write(&claim.pool).await?;
     // Lock the owner and the audited account before the claim's rows, which
     // an account delete's cascade also updates; then read the owner again,
-    // cleared if its account was deleted before the lock.
+    // cleared if its account was deleted before the lock. The two accounts
+    // are locked lowest id first, the order the expired-session sweep and
+    // other multi-account writes take, so neither waits on the other in turn.
     let claimed: Option<Option<i64>> = sqlx::query_scalar(crate::sq(owner_sql))
         .bind(&row.filename)
         .bind(&claim.token)
         .fetch_optional(&mut **tx)
         .await?;
-    let claimed = claimed.flatten();
-    crate::audit::lock_actor(&mut tx, claimed).await?;
-    let requester = crate::audit::lock_actor(&mut tx, requester).await?;
+    let mut accounts: Vec<i64> = claimed.flatten().into_iter().chain(requester).collect();
+    accounts.sort_unstable();
+    accounts.dedup();
+    let mut locked = Vec::new();
+    for account in accounts {
+        locked.extend(crate::audit::lock_actor(&mut tx, Some(account)).await?);
+    }
+    let requester = requester.filter(|id| locked.contains(id));
     claim.verify(&mut tx).await?;
     let mut row = row.clone();
     row.uploaded_by = sqlx::query_scalar(crate::sq(owner_sql))
