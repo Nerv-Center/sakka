@@ -131,8 +131,11 @@ impl Entry<'_> {
 /// Call this before the transaction touches any row the account delete's
 /// cascade updates: the delete locks the account row first, so on PostgreSQL
 /// taking it later, at the audit insert's key check, deadlocks with it.
-pub async fn lock_actor(
-    tx: &mut sqlx::Transaction<'_, crate::Db>,
+///
+/// It takes a [`crate::WriteTransaction`]: on SQLite the lock is the
+/// transaction's own `BEGIN IMMEDIATE` write lock, and the read is plain.
+pub(crate) async fn lock_actor(
+    tx: &mut crate::WriteTransaction,
     user_id: Option<i64>,
 ) -> Result<Option<i64>> {
     let Some(user_id) = user_id else {
@@ -144,7 +147,7 @@ pub async fn lock_actor(
     let sql = "SELECT id FROM users WHERE id = $1";
     Ok(sqlx::query_scalar(crate::sq(sql))
         .bind(user_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut ***tx)
         .await?)
 }
 
