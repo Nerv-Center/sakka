@@ -75,16 +75,22 @@ describe('thirdPartyNotices', () => {
     expect(thirdPartyNotices([`${module}?commonjs-proxy`], web)).toContain('vue 1.0.0')
   })
 
-  it.each(['LICENSE', 'LICENSE.md', 'licence.txt', 'COPYING', 'LICENSE-MIT', 'LICENSE-APACHE'])('reads the licence text from %s', (file) => {
+  it.each(['LICENSE', 'LICENSE.md', 'licence.txt', 'COPYING', 'LICENSE-MIT', 'LICENSE-APACHE', 'LICENSE-MIT.txt', 'LICENSE-2.0.txt'])('reads the licence text from %s', (file) => {
     const module = installPackage('pkg', { [file]: `text of ${file}`, 'dist/index.js': '' })
     expect(thirdPartyNotices([module], web)).toContain(`text of ${file}`)
   })
 
-  it.each(['licenses.json', 'license.d.ts', 'LICENSE.map', 'license-checker-config.js', 'license.js'])('does not read %s as a licence file', (file) => {
+  it.each(['licenses.json', 'license.d.ts', 'LICENSE.map', 'license-checker-config.js', 'license.js', 'license.mts', 'license.py'])('does not read %s as a licence file', (file) => {
     const module = installPackage('pkg', { [file]: `text of ${file}`, 'dist/index.js': '' })
     const text = thirdPartyNotices([module], web)
     expect(text).not.toContain(`text of ${file}`)
     expect(text).toContain('No licence file in the package.')
+  })
+
+  it('writes identical licence texts of one package once', () => {
+    const module = installPackage('twin', { LICENSE: 'same text', 'LICENSE-MIT': 'same text', 'LICENSE-APACHE': 'other text', 'dist/index.js': '' })
+    expect(thirdPartyNotices([module], web).match(/same text/g)).toHaveLength(1)
+    expect(thirdPartyNotices([module], web)).toContain('same text\n\nother text')
   })
 
   it('writes the exact LICENSE first, then the other licence files sorted', () => {
@@ -238,7 +244,16 @@ describe('thirdPartyNotices', () => {
     // A relative id would be found through the current directory.
     const relativeId = relative(process.cwd(), file)
     expect(isAbsolute(relativeId)).toBe(false)
-    expect(thirdPartyNotices([relativeId, `\0${file}`, `\0${file}?commonjs-proxy`, '\0vite/preload-helper.js'], web)).toBe(`${HEADER}\n`)
+    expect(thirdPartyNotices([relativeId, '\0vite/preload-helper.js', '\0plugin-vue:export-helper'], web)).toBe(`${HEADER}\n`)
+  })
+
+  it('reads a virtual id that is the prefixed path of a real module', () => {
+    const file = join(web, 'src', 'real.ts')
+    writeFileSync(file, '/*! a notice */\n')
+    const module = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
+    const text = thirdPartyNotices([`\0${file}`, `\0${module}?commonjs-proxy`], web)
+    expect(text).toContain('src/real.ts\n\na notice')
+    expect(text).toContain('vue 1.0.0')
   })
 })
 
@@ -268,24 +283,40 @@ describe('thirdPartyLicenses', () => {
     const { plugin } = thirdPartyLicenses(web)
     const first = installPackage('first-only', { LICENSE: 'first', 'dist/index.js': '' })
     const shared = installPackage('shared', { LICENSE: 'shared', 'dist/index.js': '' })
-    const buildStart = plugin.buildStart as unknown as () => void
-    buildStart.call({})
     run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [first]: {}, [shared]: {} } } })
-    buildStart.call({})
     const second = run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [shared]: {} } } })[0].source
     expect(second).toContain('shared 1.0.0')
     expect(second).not.toContain('first-only')
   })
 
+  it('keeps the packages of a worker that a later build does not rebuild, and replaces those of one that it does', () => {
+    const { plugin, workerPlugins } = thirdPartyLicenses(web)
+    const main = installPackage('vue', { LICENSE: 'Vue licence text', 'dist/index.js': '' })
+    const cached = installPackage('cached-worker', { LICENSE: 'cached', 'dist/index.js': '' })
+    const rebuilt = installPackage('rebuilt-worker', { LICENSE: 'rebuilt', 'dist/index.js': '' })
+    const replacement = installPackage('replacement', { LICENSE: 'replacement', 'dist/index.js': '' })
+    const worker = (entry: string, module: string): object => ({ 'assets/w.js': { type: 'chunk', isEntry: true, facadeModuleId: entry, modules: { [module]: {} } } })
+    run(workerPlugins()[0], worker('/src/cached.js', cached))
+    run(workerPlugins()[0], worker('/src/rebuilt.js', rebuilt))
+    run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [main]: {} } } })
+    run(workerPlugins()[0], worker('/src/rebuilt.js', replacement))
+    const second = run(plugin, { 'assets/a.js': { type: 'chunk', modules: { [main]: {} } } })[0].source
+    expect(second).toContain('cached-worker 1.0.0')
+    expect(second).toContain('replacement 1.0.0')
+    expect(second).not.toContain('rebuilt-worker')
+  })
+
   it('is registered in web/vite.config.ts for the main build and for worker builds', async () => {
     const { default: config } = await import('../vite.config')
-    const resolved = (config as unknown as (env: { command: string, mode: string }) => UserConfig)({ command: 'build', mode: 'production' })
+    const resolved = await (config as unknown as (env: { command: string, mode: string }) => UserConfig | Promise<UserConfig>)({ command: 'build', mode: 'production' })
     const names = (plugins: unknown): string[] => (Array.isArray(plugins) ? plugins.flat(Infinity) : []).map(plugin => (plugin as { name?: string }).name ?? '')
     expect(names(resolved.plugins)).toContain('third-party-licenses')
     expect(names((resolved.worker?.plugins as (() => unknown) | undefined)?.())).toContain('third-party-licenses-worker')
-  })
+  }, 60_000)
 
   describe('in a Vite build', () => {
+    type BuildResult = { output: { fileName: string, source?: string | Uint8Array }[] }
+
     /** Builds `entry` in the temp web directory the way web/vite.config.ts wires the plugin, and returns the notices file. */
     async function noticesOf(entry: string): Promise<string> {
       installPackage('fake-worker-dep', { LICENSE: 'fake worker licence', 'index.js': 'export const x = 1' }, { type: 'module', main: 'index.js' })
@@ -300,8 +331,8 @@ describe('thirdPartyLicenses', () => {
         plugins: [plugin],
         worker: { format: 'es', plugins: workerPlugins },
         build: { write: false, outDir: join(root, 'out'), rollupOptions: { input: join(web, 'entry.js') } },
-      }) as { output: { fileName: string, source?: string | Uint8Array }[] } | { output: { fileName: string, source?: string | Uint8Array }[] }[]
-      const outputs = Array.isArray(result) ? result.flatMap(entry => entry.output) : result.output
+      }) as BuildResult | BuildResult[]
+      const outputs = Array.isArray(result) ? result.flatMap(one => one.output) : result.output
       return String(outputs.find(file => file.fileName === 'third-party-licenses.txt')?.source)
     }
 

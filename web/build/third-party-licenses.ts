@@ -17,11 +17,11 @@ const HEADER = 'Third-party code included in the sakka web frontend, with its li
 const RULE = '='.repeat(64)
 const NO_LICENCE_FILE = 'No licence file in the package.'
 const NODE_MODULES = /[\\/]node_modules[\\/]/
-/**
- * Licence files: the word alone, with .md, .txt or .markdown, or with a `-`,
- * `.` or `_` suffix of letters and digits (LICENSE-MIT), but not code or data files.
- */
-const LICENCE_FILE = /^(?:licen[cs]e|copying)(?:\.(?:md|txt|markdown)|[-._](?!(?:[cm]?js|[jt]sx?|map|json|css|html?|ya?ml|xml|wasm)$)[a-z0-9]+)?$/i
+const DOCUMENT_EXTENSION = /\.(?:md|txt|markdown|rst)$/i
+/** The part of a licence file name after the word: separated parts of letters and digits (`-MIT`, `-2.0`, `.APACHE`). */
+const LICENCE_SUFFIX = /^(?:[-._][a-z0-9]+)*$/i
+const LICENCE_WORD = /^(?:licen[cs]e|copying)/i
+const CODE_OR_DATA_EXTENSION = /\.(?:[cm]?[jt]sx?|map|json|css|html?|ya?ml|xml|wasm|py|rs|go|sh)$/i
 const NOTICE_FILE = /^notice(?:\.(?:md|txt))?$/i
 /** Licence file names that come first when present, in this order. */
 const PREFERRED = ['license', 'license.md', 'license.txt']
@@ -35,11 +35,22 @@ const SOURCE_FILE = /\.(?:[cm]?js|tsx?|vue|css)$/
 
 type Manifest = { name?: unknown, version?: unknown, license?: unknown, licenses?: unknown, [field: string]: unknown }
 
+const isManifest = (value: unknown): value is Manifest => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /** The package.json in the directory; throws when it is missing, unreadable, not JSON or not an object. A byte order mark is accepted. */
 function readManifest(dir: string): Manifest {
   const manifest: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''))
-  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) throw new Error('package.json is not an object')
+  if (!isManifest(manifest)) throw new Error('package.json is not an object')
   return manifest
+}
+
+/** Whether the file name is a licence file: the word alone, or with separated letters and digits, then an optional document extension; never code or data. */
+function isLicenceFile(name: string): boolean {
+  const stem = name.replace(DOCUMENT_EXTENSION, '')
+  const word = LICENCE_WORD.exec(stem)?.[0]
+  if (word === undefined) return false
+  const suffix = stem.slice(word.length)
+  return LICENCE_SUFFIX.test(suffix) && !CODE_OR_DATA_EXTENSION.test(suffix)
 }
 
 /** What the path is, or undefined when it does not exist. */
@@ -61,12 +72,14 @@ const resolved = (path: string): string => {
 }
 
 /**
- * The module id as a path without its `?query`, symlinks resolved when the
- * file exists; undefined for virtual modules (`\0` prefix) and ids that are not absolute paths.
+ * The module id as a path: one leading `\0` (the prefix of a plugin's proxy
+ * for a real file) and the `?query` removed, symlinks resolved when the file
+ * exists. Undefined when what is left is not an absolute path, as with
+ * `\0vite/preload-helper.js` and `\0plugin-vue:export-helper`.
  */
 function modulePath(id: string): string | undefined {
-  const path = id.replace(/\?.*$/, '')
-  return id.startsWith('\0') || !isAbsolute(path) ? undefined : resolved(path)
+  const path = id.replace(/^\0/, '').replace(/\?.*$/, '')
+  return isAbsolute(path) ? resolved(path) : undefined
 }
 
 /** Names of the packages web/package.json takes from a directory with a `file:` spec; these are the project's own. */
@@ -118,18 +131,19 @@ const preferenceOf = (name: string): number => {
 }
 
 /**
- * The package's licence text: every licence file, LICENSE, LICENSE.md and
- * LICENSE.txt first and the rest sorted, or the line saying it has none; then
- * its NOTICE file text under a `NOTICE:` line when it has one.
+ * The text to ship for a package: every licence file (LICENSE, LICENSE.md and
+ * LICENSE.txt first, the rest sorted), or the line saying it has none; then
+ * its NOTICE file text under a `NOTICE:` line when it has one. A text that
+ * several files share is written once.
  */
-function licenceText(root: string): string {
-  const files = readdirSync(root).filter(name => kindOf(join(root, name)) === 'file')
-  const read = (names: string[]): string[] => names.map(name => fileText(join(root, name)))
-  const licences = files.filter(name => LICENCE_FILE.test(name)).sort((a, b) => preferenceOf(a) - preferenceOf(b) || byText(a, b))
-  const notices = files.filter(name => NOTICE_FILE.test(name)).sort(byText)
+function licenceAndNoticeText(root: string): string {
+  const names = readdirSync(root)
+  const read = (wanted: string[]): string[] => [...new Set(wanted.filter(name => kindOf(join(root, name)) === 'file').map(name => fileText(join(root, name))))]
+  const licences = read(names.filter(isLicenceFile).sort((a, b) => preferenceOf(a) - preferenceOf(b) || byText(a, b)))
+  const notices = read(names.filter(name => NOTICE_FILE.test(name)).sort(byText))
   return [
-    ...(licences.length === 0 ? [NO_LICENCE_FILE] : read(licences)),
-    ...(notices.length === 0 ? [] : [`NOTICE:\n${read(notices).join('\n\n')}`]),
+    ...(licences.length === 0 ? [NO_LICENCE_FILE] : licences),
+    ...(notices.length === 0 ? [] : [`NOTICE:\n${notices.join('\n\n')}`]),
   ].join('\n\n')
 }
 
@@ -171,7 +185,7 @@ export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string): 
         manifests.set(found.root, manifest)
       }
       const key = `${found.name} ${typeof manifest.version === 'string' ? manifest.version : 'unknown version'}`
-      if (!packages.has(key)) packages.set(key, `${key}\nLicense: ${licenceField(manifest)}\n\n${licenceText(found.root)}`)
+      if (!packages.has(key)) packages.set(key, `${key}\nLicense: ${licenceField(manifest)}\n\n${licenceAndNoticeText(found.root)}`)
     } else if (SOURCE_FILE.test(path) && kindOf(path) === 'file') {
       sources.add(path)
     }
@@ -188,8 +202,14 @@ export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string): 
   return [HEADER, ...entries.map(entry => `${RULE}\n${entry}`)].join('\n\n') + '\n'
 }
 
-const chunkModules = (bundle: Record<string, { type: string, modules?: object }>): string[] =>
+type Chunks = Record<string, { type: string, isEntry?: boolean, facadeModuleId?: string | null, modules?: object }>
+
+const chunkModules = (bundle: Chunks): string[] =>
   Object.values(bundle).flatMap(output => (output.type === 'chunk' && output.modules !== undefined ? Object.keys(output.modules) : []))
+
+/** What names a worker build: the module its entry chunk was made from, or else its first output file. */
+const workerKey = (bundle: Chunks): string =>
+  Object.values(bundle).find(output => output.type === 'chunk' && output.isEntry === true)?.facadeModuleId ?? Object.keys(bundle)[0] ?? ''
 
 /**
  * The plugin that emits third-party-licenses.txt at the root of the build
@@ -197,26 +217,24 @@ const chunkModules = (bundle: Record<string, { type: string, modules?: object }>
  * a worker in its own Rollup build while the main build loads or transforms
  * the module that imports it, which finishes before the main build's
  * generateBundle, so the worker plugins have recorded their modules by then.
+ * The modules are kept per worker entry: `vite build --watch` reuses a worker
+ * it did not need to rebuild, and then its worker plugins do not run again.
  */
 export function thirdPartyLicenses(webDir: string): { plugin: Plugin, workerPlugins: () => Plugin[] } {
-  const ids = new Set<string>()
+  const workerModules = new Map<string, string[]>()
   return {
     plugin: {
       name: 'third-party-licenses',
       apply: 'build',
-      // Worker builds run inside the main build, after it has started.
-      buildStart() {
-        ids.clear()
-      },
       generateBundle(_, bundle) {
-        for (const id of chunkModules(bundle)) ids.add(id)
+        const ids = [...chunkModules(bundle), ...[...workerModules.values()].flat()]
         this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: thirdPartyNotices(ids, webDir) })
       },
     },
     workerPlugins: () => [{
       name: 'third-party-licenses-worker',
       generateBundle(_, bundle) {
-        for (const id of chunkModules(bundle)) ids.add(id)
+        workerModules.set(workerKey(bundle), chunkModules(bundle))
       },
     }],
   }
