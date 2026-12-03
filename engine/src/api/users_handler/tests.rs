@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::upload_allowance_handler::{UploadAllowance, UploadAllowanceKind};
 use axum::http::StatusCode;
 use tempfile::TempDir;
 
@@ -596,6 +597,128 @@ async fn test_list_returns_users_with_providers() {
 
     assert_eq!(resp.users.len(), 2);
     assert_eq!(resp.total, 2);
+}
+
+#[tokio::test]
+async fn users_list_includes_upload_usage_and_allowance() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    sakka_db::settings::set(
+        &state.pool,
+        sakka_db::settings::MEDIA_UPLOAD_DEFAULT_ALLOWANCE_BYTES,
+        "1000",
+    )
+    .await
+    .unwrap();
+
+    let default_id = sakka_db::users::create(
+        &state.pool,
+        "upload-default",
+        "*",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let unlimited_id = sakka_db::users::create(
+        &state.pool,
+        "upload-unlimited",
+        "*",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    let bytes_id = sakka_db::users::create(
+        &state.pool,
+        "upload-bytes",
+        "*",
+        sakka_db::users::Role::User,
+    )
+    .await
+    .unwrap();
+    use sakka_db::grant_authority::GrantActor;
+    use sakka_db::media::upload_limits::{Allowance, set_allowance_authorized};
+    set_allowance_authorized(
+        &state.pool,
+        unlimited_id,
+        Allowance::Unlimited,
+        GrantActor::GlobalToken,
+    )
+    .await
+    .unwrap();
+    set_allowance_authorized(
+        &state.pool,
+        bytes_id,
+        Allowance::Bytes(2_097_152),
+        GrantActor::GlobalToken,
+    )
+    .await
+    .unwrap();
+
+    for (id, filename, size) in [
+        (default_id, "upload-default.png", 111),
+        (unlimited_id, "upload-unlimited.png", 222),
+        (bytes_id, "upload-bytes.png", 333),
+    ] {
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: filename.to_owned(),
+                content_type: "image/png".to_owned(),
+                size,
+                sha256: format!("sha-{filename}"),
+                uploaded_at: 1,
+                uploaded_by: Some(id),
+                backend: "local".to_owned(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let Json(response) = list(
+        State(state),
+        Query(PaginationQuery {
+            limit: None,
+            offset: None,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(response.default_upload_allowance_bytes, Some(1000));
+
+    let entry = |username: &str| {
+        response
+            .users
+            .iter()
+            .find(|user| user.username == username)
+            .unwrap()
+    };
+    assert_eq!(entry("upload-default").upload_used_bytes, 111);
+    assert_eq!(
+        entry("upload-default").upload_allowance,
+        UploadAllowance {
+            kind: UploadAllowanceKind::Default,
+            bytes: None,
+        }
+    );
+    assert_eq!(entry("upload-unlimited").upload_used_bytes, 222);
+    assert_eq!(
+        entry("upload-unlimited").upload_allowance,
+        UploadAllowance {
+            kind: UploadAllowanceKind::None,
+            bytes: None,
+        }
+    );
+    assert_eq!(entry("upload-bytes").upload_used_bytes, 333);
+    assert_eq!(
+        entry("upload-bytes").upload_allowance,
+        UploadAllowance {
+            kind: UploadAllowanceKind::Bytes,
+            bytes: Some(2_097_152),
+        }
+    );
 }
 
 /// `?limit=-1` must clamp to the floor (1), not fall through to SQLite's

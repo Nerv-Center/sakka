@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_page;
+use crate::api::upload_allowance_handler::UploadAllowance;
 use crate::serve::AppState;
+use sakka_db::media::upload_limits::Allowance;
 
 use super::ApiError;
 use super::responses::DeletedId;
@@ -24,10 +26,17 @@ pub struct UserEntry {
     pub updated_at: i64,
     /// OIDC provider names linked to this user (empty = local-only).
     pub providers: Vec<String>,
+    pub upload_used_bytes: u64,
+    pub upload_allowance: UploadAllowance,
 }
 
 impl UserEntry {
-    fn from_row(r: sakka_db::users::UserRow, providers: Vec<String>) -> Self {
+    fn from_row(
+        r: sakka_db::users::UserRow,
+        providers: Vec<String>,
+        upload_used_bytes: u64,
+        upload_allowance: UploadAllowance,
+    ) -> Self {
         UserEntry {
             id: r.id,
             username: r.username,
@@ -37,6 +46,8 @@ impl UserEntry {
             created_at: r.created_at,
             updated_at: r.updated_at,
             providers,
+            upload_used_bytes,
+            upload_allowance,
         }
     }
 }
@@ -51,6 +62,7 @@ pub struct PaginationQuery {
 pub struct UserListResponse {
     pub users: Vec<UserEntry>,
     pub total: i64,
+    pub default_upload_allowance_bytes: Option<u64>,
 }
 
 /// `GET /api/admin/users[?limit=100&offset=0]`
@@ -63,15 +75,36 @@ pub async fn list(
     let total = sakka_db::users::count(&state.pool).await?;
     let user_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let mut providers_map = sakka_db::oidc::providers_for_users(&state.pool, &user_ids).await?;
+    let used_map = sakka_db::media::upload_limits::used_by(&state.pool, &user_ids).await?;
+    let allowance_map =
+        sakka_db::media::upload_limits::allowances_for(&state.pool, &user_ids).await?;
+    let limits = crate::api::media::load_limits(&state.pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "could not read upload limits");
+            ApiError::internal("could not read upload limits")
+        })?;
     Ok(Json(UserListResponse {
         users: rows
             .into_iter()
             .map(|r| {
                 let providers = providers_map.remove(&r.id).unwrap_or_default();
-                UserEntry::from_row(r, providers)
+                let upload_used_bytes = used_map.get(&r.id).copied().unwrap_or_default();
+                let upload_allowance = allowance_map
+                    .get(&r.id)
+                    .copied()
+                    .unwrap_or(Allowance::Default);
+                UserEntry::from_row(
+                    r,
+                    providers,
+                    upload_used_bytes,
+                    UploadAllowance::from(upload_allowance),
+                )
             })
             .collect(),
         total,
+        default_upload_allowance_bytes: (limits.default_allowance_bytes > 0)
+            .then_some(limits.default_allowance_bytes),
     }))
 }
 
@@ -162,8 +195,15 @@ pub async fn update_role(
         .into_iter()
         .map(|r| r.provider)
         .collect();
+    let upload_used_bytes = sakka_db::media::upload_limits::used_by_user(&state.pool, id).await?;
+    let upload_allowance = sakka_db::media::upload_limits::allowance(&state.pool, id).await?;
 
-    Ok(Json(UserEntry::from_row(user, providers)))
+    Ok(Json(UserEntry::from_row(
+        user,
+        providers,
+        upload_used_bytes,
+        UploadAllowance::from(upload_allowance),
+    )))
 }
 
 /// `DELETE /api/admin/users/:id`

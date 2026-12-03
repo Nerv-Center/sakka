@@ -20,6 +20,12 @@ import { Value } from "@sinclair/typebox/value";
 export type UserListResponse = Static<typeof UserListResponse>;
 export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
   {
+    default_upload_allowance_bytes: Type.Optional(
+      Type.Union([
+        Type.Number({ format: "uint64", minimum: 0 }),
+        Type.Null({ format: "uint64", minimum: 0 }),
+      ])
+    ),
     total: Type.Number({ format: "int64" }),
     users: Type.Array(
       Type.Object({
@@ -33,6 +39,20 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
         }),
         role: Type.String(),
         updated_at: Type.Number({ format: "int64" }),
+        upload_allowance: Type.Object({
+          bytes: Type.Optional(
+            Type.Union([
+              Type.Number({ format: "uint64", minimum: 0 }),
+              Type.Null({ format: "uint64", minimum: 0 }),
+            ])
+          ),
+          kind: Type.Union([
+            Type.Literal("default"),
+            Type.Literal("none"),
+            Type.Literal("bytes"),
+          ]),
+        }),
+        upload_used_bytes: Type.Number({ format: "uint64", minimum: 0 }),
         username: Type.String(),
       })
     ),
@@ -40,6 +60,18 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $defs: {
+      UploadAllowance: {
+        type: "object",
+        properties: {
+          bytes: { type: ["integer", "null"], format: "uint64", minimum: 0 },
+          kind: { type: "string", enum: ["default", "none", "bytes"] },
+        },
+        required: ["kind"],
+      },
+      UploadAllowanceKind: {
+        type: "string",
+        enum: ["default", "none", "bytes"],
+      },
       UserEntry: {
         type: "object",
         properties: {
@@ -55,6 +87,19 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
           },
           role: { type: "string" },
           updated_at: { type: "integer", format: "int64" },
+          upload_allowance: {
+            type: "object",
+            properties: {
+              bytes: {
+                type: ["integer", "null"],
+                format: "uint64",
+                minimum: 0,
+              },
+              kind: { type: "string", enum: ["default", "none", "bytes"] },
+            },
+            required: ["kind"],
+          },
+          upload_used_bytes: { type: "integer", format: "uint64", minimum: 0 },
           username: { type: "string" },
         },
         required: [
@@ -64,6 +109,8 @@ export const UserListResponse = /* @__PURE__ */ (() => (Type.Object(
           "created_at",
           "updated_at",
           "providers",
+          "upload_used_bytes",
+          "upload_allowance",
         ],
       },
     },

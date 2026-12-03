@@ -3,6 +3,14 @@
   "title": "UserListResponse",
   "type": "object",
   "properties": {
+    "default_upload_allowance_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
     "total": {
       "type": "integer",
       "format": "int64"
@@ -19,6 +27,33 @@
     "total"
   ],
   "$defs": {
+    "UploadAllowance": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "kind": {
+          "$ref": "#/$defs/UploadAllowanceKind"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "UploadAllowanceKind": {
+      "type": "string",
+      "enum": [
+        "default",
+        "none",
+        "bytes"
+      ]
+    },
     "UserEntry": {
       "type": "object",
       "properties": {
@@ -56,6 +91,14 @@
           "type": "integer",
           "format": "int64"
         },
+        "upload_allowance": {
+          "$ref": "#/$defs/UploadAllowance"
+        },
+        "upload_used_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
         "username": {
           "type": "string"
         }
@@ -66,7 +109,9 @@
         "role",
         "created_at",
         "updated_at",
-        "providers"
+        "providers",
+        "upload_used_bytes",
+        "upload_allowance"
       ]
     }
   }

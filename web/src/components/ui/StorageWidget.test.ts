@@ -13,7 +13,7 @@ function stats(disk: Partial<DiskUsage>): StatsResponse {
   return {
     disk: {
       media_bytes: 1024, content_bytes: 2048, output_bytes: 4096, db_bytes: 0,
-      total_bytes: 7168, disk_free: 1_000_000, quota: 0,
+      total_bytes: 7168, disk_free: 1_000_000, upload_bytes: 0,
       ...disk,
     },
     media_types: { images: 1024, video: 0, audio: 0, other: 0 },

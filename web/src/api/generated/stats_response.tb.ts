@@ -108,17 +108,31 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
           }),
         ])
       ),
-      quota: Type.Number({
-        description: "Storage quota in bytes. 0 = unlimited (self-hosted).",
-        format: "uint64",
-        minimum: 0,
-      }),
       total_bytes: Type.Number({
         description:
           "Total of the measured sizes; sizes that were not measured are left out.",
         format: "uint64",
         minimum: 0,
       }),
+      upload_bytes: Type.Number({
+        description: "Bytes of original uploads on the site.",
+        format: "uint64",
+        minimum: 0,
+      }),
+      upload_cap_bytes: Type.Optional(
+        Type.Union([
+          Type.Number({
+            description: "Upload cap in bytes; null when no cap is set.",
+            format: "uint64",
+            minimum: 0,
+          }),
+          Type.Null({
+            description: "Upload cap in bytes; null when no cap is set.",
+            format: "uint64",
+            minimum: 0,
+          }),
+        ])
+      ),
     }),
     media_file_count: Type.Number({ format: "uint64", minimum: 0 }),
     media_types: Type.Object({
@@ -178,12 +192,6 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
             format: "uint64",
             minimum: 0,
           },
-          quota: {
-            description: "Storage quota in bytes. 0 = unlimited (self-hosted).",
-            type: "integer",
-            format: "uint64",
-            minimum: 0,
-          },
           total_bytes: {
             description:
               "Total of the measured sizes; sizes that were not measured are left out.",
@@ -191,8 +199,20 @@ export const StatsResponse = /* @__PURE__ */ (() => (Type.Object(
             format: "uint64",
             minimum: 0,
           },
+          upload_bytes: {
+            description: "Bytes of original uploads on the site.",
+            type: "integer",
+            format: "uint64",
+            minimum: 0,
+          },
+          upload_cap_bytes: {
+            description: "Upload cap in bytes; null when no cap is set.",
+            type: ["integer", "null"],
+            format: "uint64",
+            minimum: 0,
+          },
         },
-        required: ["total_bytes", "quota"],
+        required: ["total_bytes", "upload_bytes"],
       },
       MediaTypeBreakdown: {
         type: "object",

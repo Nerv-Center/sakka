@@ -807,8 +807,10 @@ export interface DiskUsage {
   total_bytes: number
   /** Free space on the disk volume; null when it could not be read. */
   disk_free?: number | null
-  /** Storage quota in bytes. 0 = unlimited (self-hosted). */
-  quota: number
+  /** Upload cap in bytes; null when no cap is set. */
+  upload_cap_bytes?: number | null
+  /** Bytes of original uploads on the site. */
+  upload_bytes: number
 }
 
 export interface MediaTypeBreakdown {

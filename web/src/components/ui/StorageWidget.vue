@@ -60,10 +60,9 @@ function barWidth(seg: Segment): string {
 /** Free space on the volume; null when the server could not read it. */
 const diskFree = computed(() => props.stats.disk.disk_free ?? null)
 
-/** The quota, or used plus free space; null when free space is unknown. */
+/** Used plus free space; null when free space is unknown. */
 const capacity = computed(() => {
   const d = props.stats.disk
-  if (d.quota > 0) return d.quota
   return diskFree.value === null ? null : d.total_bytes + diskFree.value
 })
 
@@ -177,7 +176,6 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
       </div>
       <div class="text-xs text-admin-muted">
         <template v-if="filteredSeg"><template v-if="filteredSeg.bytes !== null">{{ Math.round(filteredSeg.pct) }}%</template></template>
-        <template v-else-if="stats.disk.quota > 0">{{ t('ui.storageWidget.pctUsed', { pct: Math.round(usedPct) }) }}</template>
         <template v-else-if="diskFree === null">{{ t('ui.storageWidget.freeNotMeasured') }}</template>
         <template v-else>{{ t('ui.storageWidget.diskFree', { size: formatSize(diskFree) }) }}</template>
       </div>
