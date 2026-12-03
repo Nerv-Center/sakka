@@ -14,6 +14,11 @@
 //!
 //! `SILENT` fails the test, and so does a `LOUD` route not in
 //! `LOUD_BY_DESIGN` or a listed route that is no longer `LOUD`.
+//!
+//! The audit actions each route's control run writes are pinned in
+//! [`PINNED_ACTIONS`]; a route not listed there must write none. A route
+//! whose row goes missing, or is written after the response, then fails
+//! here even where the source scan in `audit_write_tests` cannot see why.
 
 use super::fixtures::{self, Fixture};
 use super::harness::{PreparedWorlds, build_request, run_world, send};
@@ -59,6 +64,98 @@ const LOUD_BY_DESIGN: &[(&str, &str, &str)] = &[
         "/admin/media/migrate",
         "files are copied and commit one by one; one row describes the whole batch",
     ),
+];
+
+/// The audit actions each route's control run writes, in order, as
+/// `(method, route, actions)`. Every other fixture's control run writes none.
+const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
+    ("PATCH", "/admin/users/{id}/role", &["user.role_change"]),
+    ("DELETE", "/admin/users/{id}", &["user.delete"]),
+    (
+        "PUT",
+        "/admin/spaces/{space}/invite-policy",
+        &["space.role_ceiling_update"],
+    ),
+    (
+        "PUT",
+        "/admin/spaces/{space}/customization-policy",
+        &["space.customization_policy_update"],
+    ),
+    ("POST", "/spaces/{space}/invitations", &["invite.create"]),
+    ("POST", "/admin/settings/import", &["settings.update"]),
+    ("POST", "/admin/git-remotes", &["git_remote.create"]),
+    (
+        "PUT",
+        "/admin/git-remotes/{codename}",
+        &["git_remote.update"],
+    ),
+    (
+        "DELETE",
+        "/admin/git-remotes/{codename}",
+        &["git_remote.delete"],
+    ),
+    (
+        "POST",
+        "/admin/git-remotes/{codename}/sync",
+        &["git_remote.sync"],
+    ),
+    ("POST", "/admin/media/bulk-delete", &["media.delete"]),
+    ("POST", "/admin/media/move", &["media.delete"]),
+    ("POST", "/admin/media/migrate", &["settings.update"]),
+    (
+        "DELETE",
+        "/admin/honeypot/{ip}",
+        &["crawler.honeypot_unblock"],
+    ),
+    ("POST", "/spaces", &["space.create"]),
+    ("PUT", "/spaces/{space}", &["space.update"]),
+    ("POST", "/spaces/{space}/categories", &["category.create"]),
+    (
+        "PUT",
+        "/spaces/{space}/categories/{slug}",
+        &["category.update"],
+    ),
+    (
+        "DELETE",
+        "/spaces/{space}/categories/{slug}",
+        &["category.delete"],
+    ),
+    ("POST", "/spaces/{space}/{category}/posts", &["post.create"]),
+    (
+        "PUT",
+        "/spaces/{space}/{category}/posts/{slug}",
+        &["post.update"],
+    ),
+    ("POST", "/media", &["media.upload"]),
+    ("DELETE", "/media/{*filename}", &["media.delete"]),
+    ("PATCH", "/settings/instance", &["settings.update"]),
+    (
+        "PUT",
+        "/settings/instance/secrets/{key}",
+        &["settings.update"],
+    ),
+    (
+        "DELETE",
+        "/settings/instance/secrets/{key}",
+        &["settings.update"],
+    ),
+    ("PATCH", "/settings/space/{space}", &["space.update"]),
+    ("POST", "/themes", &["theme.create"]),
+    ("DELETE", "/themes/{name}", &["theme.delete"]),
+    ("PUT", "/themes/{name}/files/{*path}", &["theme.update"]),
+    ("PUT", "/themes/{name}/tokens", &["theme.update"]),
+    ("PUT", "/themes/{name}/structure", &["theme.update"]),
+    ("PUT", "/themes/{name}/background", &["theme.update"]),
+    ("PUT", "/auth/password", &["user.password_change"]),
+    ("POST", "/auth/logout", &["user.logout"]),
+    ("DELETE", "/auth/passkeys/{id}", &["passkey.delete"]),
+    ("DELETE", "/auth/totp", &["user.totp.remove"]),
+    ("PUT", "/lib/{name}", &["lib.update"]),
+    ("DELETE", "/lib/{name}", &["lib.delete"]),
+    ("PUT", "/git/config", &["git.config"]),
+    ("POST", "/git/sync", &["git.sync"]),
+    ("PUT", "/themes/{name}/decoration", &["theme.update"]),
+    ("POST", "/themes/import", &["theme.import"]),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,8 +291,13 @@ async fn classify_all() -> Vec<Row> {
 }
 
 /// Failures in `rows`: every `SILENT` or broken run, every `LOUD` route not
-/// in `loud_by_design`, and every listed route that is not `LOUD`.
-fn failures(rows: &[Row], loud_by_design: &[(&str, &str, &str)]) -> Vec<String> {
+/// in `loud_by_design`, every listed route that is not `LOUD`, every control
+/// run whose actions differ from `pinned`, and every pinned route no row has.
+fn failures(
+    rows: &[Row],
+    loud_by_design: &[(&str, &str, &str)],
+    pinned: &[(&str, &str, &[&str])],
+) -> Vec<String> {
     let listed = |row: &Row| {
         loud_by_design
             .iter()
@@ -203,6 +305,18 @@ fn failures(rows: &[Row], loud_by_design: &[(&str, &str, &str)]) -> Vec<String> 
     };
     let mut failed = Vec::new();
     for row in rows {
+        if !matches!(row.class, Class::Broken(_)) {
+            let expected = pinned
+                .iter()
+                .find(|(method, route, _)| *method == row.method && *route == row.route)
+                .map_or(&[][..], |(_, _, actions)| *actions);
+            if row.actions != expected {
+                failed.push(format!(
+                    "{} {}: the control run wrote {:?}, pinned {expected:?}",
+                    row.method, row.route, row.actions
+                ));
+            }
+        }
         match &row.class {
             Class::Silent => failed.push(format!(
                 "{} {}: SILENT, answered {} with audit inserts failing",
@@ -222,6 +336,14 @@ fn failures(rows: &[Row], loud_by_design: &[(&str, &str, &str)]) -> Vec<String> 
                 row.class.name()
             )),
             _ => {}
+        }
+    }
+    for (method, route, _) in pinned {
+        if !rows
+            .iter()
+            .any(|row| row.method == *method && row.route == *route)
+        {
+            failed.push(format!("{method} {route}: pinned, but no fixture sends it"));
         }
     }
     failed
@@ -252,7 +374,7 @@ async fn a_failed_audit_insert_never_answers_success() {
     let rows = classify_all().await;
     let table = render(&rows);
     println!("{table}");
-    let failed = failures(&rows, LOUD_BY_DESIGN);
+    let failed = failures(&rows, LOUD_BY_DESIGN, PINNED_ACTIONS);
     assert!(
         failed.is_empty(),
         "audit insert failure:\n{}\n\n{table}",
