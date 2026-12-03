@@ -20,6 +20,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EncodingDefaults from '@/components/encoding/EncodingDefaults.vue'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
 import { formatSize } from '@/components/media/media-file'
+import { MIN_ALLOWANCE_BYTES } from '@/components/media/upload-usage'
 
 const { t } = useI18n()
 
@@ -31,8 +32,6 @@ const FREE_SPACE_FLOOR_DEFAULT = 2 * 1073741824
 /** Upload limits are stored in bytes; 0 means no limit. */
 const UPLOAD_LIMIT_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes'] as const
 
-/** The server refuses a default allowance between 0 and 1 MB; 0 means no limit. */
-const MIN_DEFAULT_ALLOWANCE_BYTES = 1048576
 const DEFAULT_ALLOWANCE_KEY = 'media.upload.default_allowance_bytes'
 /** The typed default allowance is above 0 and below the minimum; nothing was saved for it. */
 const allowanceTooSmall = ref(false)
@@ -41,7 +40,7 @@ const allowanceErrorId = useId()
 /** Saves a typed limit, except a default allowance below the minimum. An emptied input saves 0. */
 function commitUploadLimit(key: typeof UPLOAD_LIMIT_KEYS[number], bytes: number | null, commit: (next: unknown) => unknown) {
   if (key === DEFAULT_ALLOWANCE_KEY) {
-    allowanceTooSmall.value = bytes !== null && bytes > 0 && bytes < MIN_DEFAULT_ALLOWANCE_BYTES
+    allowanceTooSmall.value = bytes !== null && bytes > 0 && bytes < MIN_ALLOWANCE_BYTES
     if (allowanceTooSmall.value) return
   }
   commit(bytes ?? 0)
@@ -490,7 +489,7 @@ async function runMigration() {
             <div class="flex flex-col items-end gap-1">
               <ByteSizeInput
                 :model-value="typeof value === 'number' ? value : null"
-                :min="key === DEFAULT_ALLOWANCE_KEY ? MIN_DEFAULT_ALLOWANCE_BYTES : 0"
+                :min="key === DEFAULT_ALLOWANCE_KEY ? MIN_ALLOWANCE_BYTES : 0"
                 :placeholder="t('settings.mediaSettings.uploadLimits.noLimit')"
                 :disabled="disabled"
                 :invalid="controlAttrs['aria-invalid'] === 'true' || (key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall)"

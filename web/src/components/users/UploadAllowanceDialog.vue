@@ -10,11 +10,10 @@ import { useI18n } from 'vue-i18n'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
 import { formatSize } from '@/components/media/media-file'
+import { MIN_ALLOWANCE_BYTES } from '@/components/media/upload-usage'
 import { updateUploadAllowance } from '@/api/users'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
-
-const MIN_BYTES = 1024 * 1024
 
 type Choice = UploadAllowance['kind']
 
@@ -71,7 +70,7 @@ function onCustomBytes(value: number | null) {
 async function handleSave() {
   let allowance: 'default' | 'none' | number
   if (choice.value === 'bytes') {
-    if (customInvalid.value || customBytes.value === null || customBytes.value < MIN_BYTES) {
+    if (customInvalid.value || customBytes.value === null || customBytes.value < MIN_ALLOWANCE_BYTES) {
       error.value = t('pages.usersPage.allowanceDialog.minimum')
       return
     }
@@ -115,7 +114,7 @@ async function handleSave() {
         <div class="ml-6 mt-0.5">
           <ByteSizeInput
             :model-value="customBytes"
-            :min="MIN_BYTES"
+            :min="MIN_ALLOWANCE_BYTES"
             empty-unit="MB"
             :disabled="choice !== 'bytes'"
             :invalid="inputError"

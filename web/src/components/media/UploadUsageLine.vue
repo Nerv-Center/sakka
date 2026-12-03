@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The viewer's upload usage at the top of the media library's upload panel:
+ * The viewer's upload usage, in the media library's upload panel and in MediaBrowser's row (with `flush`):
  * their total against their allowance, or for an admin the site total
  * against the site cap. Renders nothing when neither limit applies or the
  * first load fails. The page calls `reload()` after each upload; a failed
