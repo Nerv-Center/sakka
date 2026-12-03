@@ -364,7 +364,7 @@ pub(super) async fn honeypot_trap(
 
     tracing::warn!(ip = %ip, ua = %ua, "honeypot trap triggered — IP auto-blocked");
 
-    // Record in DB (persistent across restarts)
+    // Record in DB (persistent across restarts), with its audit row.
     if let Err(error) = db::honeypot::record_hit(&state.pool, &ip, &ua).await {
         tracing::error!(%error, "could not persist honeypot hit");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -375,19 +375,6 @@ pub(super) async fn honeypot_trap(
         .await
         .honeypot_ips
         .insert(ip.clone());
-
-    // Audit log
-    let detail = format!("honeypot: ip={ip} ua={ua}");
-    let _ = db::audit::log(
-        &state.pool,
-        None,
-        "crawler.honeypot_hit",
-        None,
-        None,
-        Some(&detail),
-        None,
-    )
-    .await;
 
     StatusCode::FORBIDDEN.into_response()
 }
