@@ -484,17 +484,13 @@ def describe_directories(directories: tuple[str, ...]) -> str:
 
 def installed_lockfile_error(prefix: list[str], volume: str, expected: InstallState) -> str | None:
     """Say which install input changed since the volume was installed, or None when none did."""
-    exists = subprocess.run([*prefix, 'podman', 'volume', 'exists', volume], capture_output=True)
-    if exists.returncode != 0:
-        return f'No node_modules volume for this checkout. {INSTALL_HINT}'
     inspect = subprocess.run([*prefix, 'podman', 'volume', 'inspect', '--format', '{{.Mountpoint}}', volume],
-                             capture_output=True, text=True)
-    marker: list[str] = []
-    if inspect.returncode == 0:
-        read = subprocess.run([*prefix, 'sh', '-c', READ_MARKER_SCRIPT, 'sh', f'{inspect.stdout.strip()}/{MARKER}'],
-                              capture_output=True, **DECODE)
-        if read.returncode == 0:
-            marker = read.stdout.split()
+                             capture_output=True, **DECODE)
+    if inspect.returncode != 0:
+        return f'No node_modules volume for this checkout. {INSTALL_HINT}'
+    read = subprocess.run([*prefix, 'sh', '-c', READ_MARKER_SCRIPT, 'sh', f'{inspect.stdout.strip()}/{MARKER}'],
+                          capture_output=True, **DECODE)
+    marker = read.stdout.split() if read.returncode == 0 else []
     if not marker:
         return f'node_modules volume has no completed install. {INSTALL_HINT}'
     if marker[0] != expected.lockfile:

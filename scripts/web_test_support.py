@@ -68,10 +68,10 @@ class FakeSubprocess:
             return subprocess.CompletedProcess(argv, 0, 'podman version 4.9.3\n', '')
         if tail[:3] == ['podman', 'image', 'exists']:
             return subprocess.CompletedProcess(argv, 0 if self.image else 1, '', '')
-        if tail[:3] == ['podman', 'volume', 'exists']:
-            return subprocess.CompletedProcess(argv, 0 if self.volume else 1, '', '')
         if tail[:3] == ['podman', 'volume', 'inspect']:
-            return subprocess.CompletedProcess(argv, 0, MOUNTPOINT + '\n', '')
+            if not self.volume:
+                return self.output(argv, 125, b'', b'Error: no such volume ' + tail[-1].encode() + b'\n', kwargs)
+            return self.output(argv, 0, MOUNTPOINT.encode() + b'\n', b'', kwargs)
         if tail[:2] == ['sh', '-c'] and 'realpath' in tail[2]:
             if self.on_link_check:
                 self.on_link_check()

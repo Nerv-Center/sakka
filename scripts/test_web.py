@@ -645,11 +645,17 @@ class RunTests(WebRunTestCase):
         self.assertEqual(0, self.run_web(fake))
         self.assertEqual(1, len(fake.container_runs()))
 
-    def test_empty_volume_names_just_web_install(self):
+    def test_missing_volume_names_just_web_install(self):
         fake = FakeSubprocess(volume=False)
         self.assertNotEqual(0, self.run_web(fake))
-        self.assertIn('just web install', self.stderr.getvalue())
+        self.assertEqual('No node_modules volume for this checkout. Run: just web install\n', self.stderr.getvalue())
         self.assertEqual([], fake.container_runs())
+
+    def test_the_volume_is_found_by_inspect_alone(self):
+        fake = FakeSubprocess(marker=good_marker())
+        self.assertEqual(0, self.run_web(fake))
+        volume_calls = [c[len(PREFIX) + 2] for c in fake.calls if c[len(PREFIX):len(PREFIX) + 2] == ['podman', 'volume']]
+        self.assertEqual(['inspect'], volume_calls)
 
     def test_volume_without_marker_names_just_web_install(self):
         fake = FakeSubprocess(marker=None)
