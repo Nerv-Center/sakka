@@ -77,8 +77,10 @@ const usedPct = computed(() => {
   return Math.min(100, usedBytes.value / capacity.value * 100)
 })
 
-/** The site upload cap; null when none is set. */
-const uploadCap = computed(() => props.stats.disk.upload_cap_bytes || null)
+/** The site upload cap; null when none is set. Only the md widget shows
+ *  the cap: lg has no header to label its bar, and the sm legend names
+ *  the disk segments, so both keep the disk display. */
+const uploadCap = computed(() => (props.size === 'md' ? props.stats.disk.upload_cap_bytes || null : null))
 
 const uploadPct = computed(() =>
   uploadCap.value === null ? 0 : Math.min(100, props.stats.disk.upload_bytes / uploadCap.value * 100))

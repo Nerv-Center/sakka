@@ -22,7 +22,7 @@ function stats(disk: Partial<DiskUsage>): StatsResponse {
   }
 }
 
-function render(disk: Partial<DiskUsage>, size: 'md' | 'lg' = 'md') {
+function render(disk: Partial<DiskUsage>, size: 'sm' | 'md' | 'lg' = 'md') {
   return mount(StorageWidget, {
     props: { stats: stats(disk), size, storageKey: 'storage-widget-test' },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
@@ -118,6 +118,15 @@ describe('StorageWidget site upload cap', () => {
     const w = render({ total_bytes: 9700, disk_free: 300, upload_bytes: 10 * GB, upload_cap_bytes: 100 * GB })
     expect(w.text()).toContain('Almost out of space')
     expect(w.get('.font-bold.text-xl').classes()).toContain('text-red-600')
+  })
+
+  it.each(['sm', 'lg'] as const)('shows the disk display at %s with a cap set', (size) => {
+    const w = render({ upload_bytes: 18.4 * GB, upload_cap_bytes: 50 * GB }, size)
+    // No upload bar: the sm legend and the lg rows name the disk segments.
+    expect(w.find('[role="progressbar"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('% used')
+    expect(w.text()).not.toContain('Uploads')
+    expect(w.text()).not.toContain('of 50.0 GB')
   })
 
   it('keeps the location and type rows with a cap set', async () => {
