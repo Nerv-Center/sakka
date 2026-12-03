@@ -529,6 +529,15 @@ pub async fn patch_instance_settings(
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
         let effects = apply_instance_authorized(&state, entries, &mut writer, &operation).await?;
+        writer
+            .audit(
+                auth_user.account_id(),
+                sakka_db::audit::actions::SETTINGS_UPDATE,
+                None,
+                None,
+                None,
+            )
+            .await?;
         operation.finish(writer.commit().await).await?;
         let sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
@@ -543,17 +552,6 @@ pub async fn patch_instance_settings(
         } else {
             None
         };
-
-        let _ = sakka_db::audit::log(
-            &state.pool,
-            Some(auth_user.id).filter(|&id| id != 0),
-            sakka_db::audit::actions::SETTINGS_UPDATE,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
 
         let _sources =
             crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
@@ -619,22 +617,20 @@ pub async fn put_instance_secret(
     let mut writer =
         begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
     writer.set(&key, &body.value).await?;
+    writer
+        .audit(
+            auth_user.account_id(),
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("setting"),
+            Some(&key),
+            None,
+        )
+        .await?;
     writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
     }
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"),
-        Some(&key),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
@@ -661,22 +657,20 @@ pub async fn delete_instance_secret(
     let mut writer =
         begin_current_admin_write(&state, &auth_user, &headers, requires_operator).await?;
     writer.delete(&key).await?;
+    writer
+        .audit(
+            auth_user.account_id(),
+            sakka_db::audit::actions::SETTINGS_UPDATE,
+            Some("setting"),
+            Some(&key),
+            None,
+        )
+        .await?;
     writer.commit().await?;
 
     if REPUTATION_KEYS.contains(&key.as_str()) {
         rebuild_ip_reputation(&state).await;
     }
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        Some("setting"),
-        Some(&key),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
