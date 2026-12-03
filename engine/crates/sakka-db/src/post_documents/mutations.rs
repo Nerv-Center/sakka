@@ -213,6 +213,11 @@ pub(super) async fn save_authorized_in(
     if base.draft().frontmatter != document.frontmatter {
         return Err(DocumentError::Conflict);
     }
+    sakka_content::content::publish_at::check_change(
+        base.metadata().publish_at.as_deref(),
+        document.metadata.publish_at.as_deref(),
+    )
+    .map_err(|message| DocumentError::Invalid(message.into()))?;
     let next = base.apply(&document)?;
     validate_bindings(tx, actor, &head.space, &post, draft_session, &next.draft()).await?;
     mode.validate()?;

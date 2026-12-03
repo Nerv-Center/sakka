@@ -12,6 +12,17 @@ fn validate_publication_date(value: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The publication time a request sets: none for an empty value, else a time
+/// the content parser accepts. Text it refuses would hide the post until fixed.
+fn requested_publish_at(value: &str) -> Result<Option<String>, ApiError> {
+    if sakka_content::content::publish_at::is_invalid(value) {
+        return Err(ApiError::bad_request(
+            sakka_content::content::publish_at::INVALID_PUBLISH_AT,
+        ));
+    }
+    Ok(Some(value.to_owned()).filter(|value| !value.is_empty()))
+}
+
 /// The visibility a request asks for: exactly `public`, `unlisted` or `private`.
 fn parse_requested_visibility(value: &str) -> Result<PostVisibility, ApiError> {
     PostVisibility::parse(value)
@@ -144,6 +155,10 @@ pub async fn create(
             .clone()
             .unwrap_or_else(sakka_content::dates::local_today);
         validate_publication_date(&today)?;
+        let publish_at = match payload.publish_at.as_deref() {
+            Some(value) => requested_publish_at(value)?,
+            None => None,
+        };
         let tags = payload.tags.unwrap_or_default();
         let draft = payload.draft.unwrap_or(true);
 
@@ -191,7 +206,7 @@ pub async fn create(
             series: None,
             episode: None,
             deleted_at: None,
-            publish_at: payload.publish_at,
+            publish_at,
             visibility,
             sticky: payload.sticky.unwrap_or(false),
             parent_category: payload.parent_category.filter(|s| !s.is_empty()),
@@ -649,12 +664,11 @@ pub(super) fn apply_update(
         fm.date = date.clone();
     }
     if let Some(ref publish_at) = payload.publish_at {
-        let new_val = if publish_at.is_empty() {
-            None
-        } else {
-            Some(publish_at.clone())
-        };
+        let new_val = Some(publish_at.clone()).filter(|value| !value.is_empty());
+        // Unchanged text is not checked, so a post that already stores text
+        // that is not a time can still be edited in its other fields.
         if new_val != fm.publish_at {
+            requested_publish_at(publish_at)?;
             if new_val.is_some() {
                 changes.push("schedule");
             } else {

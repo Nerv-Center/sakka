@@ -30,6 +30,37 @@ async fn noop_restore_fills_a_missing_draft_publish_hash() {
     cleanup(p).await;
 }
 
+/// A save that changes publish_at to text that is not a time is refused and
+/// stores no revision. A post that already stores such text still saves.
+#[tokio::test]
+async fn a_save_refuses_a_new_publication_time_that_is_not_a_time() {
+    let (p, a) = fixture().await;
+    let first = create_document(&p, a.grant(), request()).await.unwrap();
+    let mut document = first.document.clone();
+    document.metadata.publish_at = Some("soon".into());
+    let refused = save_document(&p, a.grant(), &first.post_id, "1", document, None).await;
+    assert!(matches!(refused, Err(DocumentError::Invalid(_))));
+    assert_eq!(count(&p).await, 1);
+
+    let mut stored = request();
+    stored.slug = Some("stored".into());
+    stored.document = SourceEnvelope::parse(RAW.replacen(
+        "custom = 17",
+        "publish_at = \"soon\"\r\ncustom = 17",
+        1,
+    ))
+    .unwrap()
+    .draft();
+    let second = create_document(&p, a.grant(), stored).await.unwrap();
+    let mut document = second.document.clone();
+    assert_eq!(document.metadata.publish_at.as_deref(), Some("soon"));
+    document.metadata.title = "Edited".into();
+    save_document(&p, a.grant(), &second.post_id, "1", document, None)
+        .await
+        .unwrap();
+    cleanup(p).await;
+}
+
 #[tokio::test]
 async fn revision_numbers_never_repeat_after_the_newest_revision_is_pruned() {
     let (p, a) = fixture().await;
