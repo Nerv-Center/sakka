@@ -95,6 +95,14 @@ describe('StorageWidget site upload cap', () => {
     expect(bar.findAll('div')).toHaveLength(1)
   })
 
+  it('states the real percent over the cap and stops the bar at 100', () => {
+    const w = render({ upload_bytes: 52 * GB, upload_cap_bytes: 50 * GB })
+    expect(header(w).text()).toContain('104% used')
+    const bar = w.get('[role="progressbar"]')
+    expect(bar.attributes('aria-valuenow')).toBe('100')
+    expect(bar.get('div').attributes('style')).toContain('width: 100%')
+  })
+
   it('shows the disk display with no percent figure when no cap is set', () => {
     for (const cap of [null, undefined]) {
       const w = render({ upload_bytes: 18.4 * GB, upload_cap_bytes: cap })

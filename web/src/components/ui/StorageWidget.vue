@@ -82,8 +82,11 @@ const usedPct = computed(() => {
  *  the disk segments, so both keep the disk display. */
 const uploadCap = computed(() => (props.size === 'md' ? props.stats.disk.upload_cap_bytes || null : null))
 
+/** Uploads as a share of the cap; above 100 once uploads pass the cap. */
 const uploadPct = computed(() =>
-  uploadCap.value === null ? 0 : Math.min(100, props.stats.disk.upload_bytes / uploadCap.value * 100))
+  uploadCap.value === null ? 0 : props.stats.disk.upload_bytes / uploadCap.value * 100)
+/** The bar and its aria value stop at full. */
+const uploadBarPct = computed(() => Math.min(100, uploadPct.value))
 
 /** A cap does not stop content, build output or the database filling the disk, so warn on the higher figure. */
 const warning = computed(() => {
@@ -242,13 +245,13 @@ const headlineSize = computed(() => {
       v-if="uploadCap !== null"
       role="progressbar"
       :aria-label="t('ui.storageWidget.uploads')"
-      :aria-valuenow="Math.round(uploadPct)"
+      :aria-valuenow="Math.round(uploadBarPct)"
       aria-valuemin="0"
       aria-valuemax="100"
       class="bg-admin-accent-soft rounded-full overflow-hidden flex"
       :class="size === 'sm' ? 'h-1.5 my-2' : 'h-2 my-3'"
     >
-      <div class="h-full bg-admin-accent" :style="{ width: `${uploadPct}%` }"></div>
+      <div class="h-full bg-admin-accent" :style="{ width: `${uploadBarPct}%` }"></div>
     </div>
 
     <!-- Segmented bar -->
