@@ -18,7 +18,8 @@ pub enum AuthorizedDelete {
     AuthorityRevoked,
 }
 
-/// Delete an account only while the presenting administrator remains current.
+/// Delete an account only while the presenting administrator remains current,
+/// with the USER_DELETE audit row naming the actor in the same transaction.
 /// Operator targets require current operator assignment as well.
 pub async fn delete_preserving_admin_authorized(
     pool: &Pool,
@@ -50,6 +51,16 @@ pub async fn delete_preserving_admin_authorized(
         return Ok(AuthorizedDelete::LastAdmin);
     }
     let revoked = delete_user_row(&mut tx, id).await?;
+    crate::audit::log_in(
+        &mut tx,
+        actor.account_id(),
+        crate::audit::actions::USER_DELETE,
+        Some("user"),
+        Some(&id.to_string()),
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(AuthorizedDelete::Deleted(revoked))
 }

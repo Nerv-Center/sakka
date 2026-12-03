@@ -142,18 +142,6 @@ pub async fn update_role(
         }
     }
 
-    let detail = format!("role changed to {}", payload.role);
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id),
-        sakka_db::audit::actions::ROLE_CHANGE,
-        Some("user"),
-        Some(&id.to_string()),
-        Some(&detail),
-        None,
-    )
-    .await;
-
     let user = sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
@@ -234,17 +222,6 @@ pub async fn delete(
     }
     // Cascade: remove any space-level permissions for the deleted user.
     let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
-
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&i| i != 0),
-        sakka_db::audit::actions::USER_DELETE,
-        Some("user"),
-        Some(&id.to_string()),
-        None,
-        None,
-    )
-    .await;
 
     Ok(Json(DeletedId { deleted: id }))
 }
