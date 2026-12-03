@@ -147,7 +147,7 @@ describe('UsersPage uploads', () => {
     const loads = vi.mocked(getUserList).mock.calls.length
     await wrapper.get('tbody tr button[aria-label="Upload allowance"]').trigger('click')
     await flushPromises()
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    const dialog = document.querySelector('dialog') as HTMLElement
     expect(dialog.textContent).toContain('Upload allowance for a_really_long_username_for_layout_testing')
     const none = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
       .find(r => r.closest('label')!.textContent!.trim() === 'No limit')!
@@ -158,7 +158,7 @@ describe('UsersPage uploads', () => {
     await flushPromises()
 
     expect(updateUploadAllowance).toHaveBeenCalledWith(2, 'none')
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('dialog')).toBeNull()
     const row = wrapper.get('tbody tr')
     expect(row.text()).toContain('1.2 GB')
     expect(row.text()).toContain('No limit')

@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { UploadAllowance, UserEntry } from '@/api/types'
+import { dialogCall, fakeUseDialog } from '../../../test/fake-use-dialog'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 vi.mock('@/api/users', () => ({
   updateUploadAllowance: vi.fn(),
 }))
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
 
 import { updateUploadAllowance } from '@/api/users'
 import UploadAllowanceDialog from './UploadAllowanceDialog.vue'
@@ -21,6 +24,8 @@ const update = vi.mocked(updateUploadAllowance)
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   update.mockReset()
+  useDialog.mockReset()
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
   document.body.innerHTML = ''
 })
 
@@ -47,7 +52,7 @@ function open(u = user(), defaultAllowanceBytes: number | null = 2 * GB) {
   return wrapper
 }
 
-const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement
+const dialog = () => document.querySelector('dialog') as HTMLElement
 const radios = () => Array.from(dialog().querySelectorAll<HTMLInputElement>('input[type="radio"]'))
 const radioLabels = () => radios().map(r => r.closest('label')!.textContent!.trim())
 const sizeInput = () => dialog().querySelector<HTMLInputElement>('input[aria-label="Custom size"]')!
@@ -223,14 +228,22 @@ describe('UploadAllowanceDialog', () => {
     update.mockReturnValue(new Promise<UploadAllowance>(r => { resolve = r }))
     const wrapper = open()
     await choose('No limit')
+    expect(dialogCall(useDialog).options().dismissible).toBe(true)
     button('Save').click()
     await flushPromises()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    await flushPromises()
-    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(dialogCall(useDialog).options().dismissible).toBe(false)
     resolve({ kind: 'none', bytes: null })
     await flushPromises()
     expect(wrapper.emitted('saved')).toEqual([[{ kind: 'none', bytes: null }]])
+    expect(dialogCall(useDialog).options().dismissible).toBe(true)
+  })
+
+  it('closes on Escape', async () => {
+    const wrapper = open()
+    dialogCall(useDialog).options().onRequestClose?.('escape')
+    await flushPromises()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('closes on Cancel without saving', async () => {
