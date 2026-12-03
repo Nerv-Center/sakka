@@ -82,6 +82,36 @@ pub async fn log(
     Ok(())
 }
 
+/// An audit row that a sakka-db write records in its own transaction, by
+/// the actor that write checked.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry<'a> {
+    pub action: &'a str,
+    pub resource_type: Option<&'a str>,
+    pub resource_id: Option<&'a str>,
+    pub detail: Option<&'a str>,
+}
+
+impl Entry<'_> {
+    /// Record this row inside `tx` for `user_id`.
+    pub async fn log_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, crate::Db>,
+        user_id: Option<i64>,
+    ) -> Result<()> {
+        log_in(
+            tx,
+            user_id,
+            self.action,
+            self.resource_type,
+            self.resource_id,
+            self.detail,
+            None,
+        )
+        .await
+    }
+}
+
 /// Record an audit row inside the caller's transaction, so it commits with
 /// the write it describes or not at all.
 pub async fn log_in(

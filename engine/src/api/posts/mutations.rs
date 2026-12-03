@@ -562,27 +562,6 @@ pub async fn update(
     .await
 }
 
-pub(super) async fn record_contributor_and_audit(
-    state: &AppState,
-    user: &AuthUser,
-    space: &str,
-    category: &str,
-    slug: &str,
-    action: &'static str,
-) -> anyhow::Result<()> {
-    record_contributor(state, user, space, category, slug).await;
-    sakka_db::audit::log(
-        &state.pool,
-        user.account_id(),
-        action,
-        Some("post"),
-        Some(&format!("{space}/{category}/{slug}")),
-        None,
-        None,
-    )
-    .await
-}
-
 pub(crate) async fn record_contributor(
     state: &AppState,
     user: &AuthUser,

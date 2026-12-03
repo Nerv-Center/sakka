@@ -431,3 +431,100 @@ async fn creating_a_post_at_a_record_address_is_refused() {
     assert_eq!(document(&state, owner, &first.post_id).await, first);
     assert!(!tmp.path().join("content/news/articles/entry.typ").exists());
 }
+
+async fn audit_actions(state: &AppState) -> Vec<String> {
+    sqlx::query_scalar("SELECT action FROM audit_log ORDER BY id")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap()
+}
+
+async fn publications(state: &AppState) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM publication_operations")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn draft_save_of_a_record_without_its_row_keeps_the_old_draft() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+    sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+    let response = quick_edit(&state, &token, serde_json::json!({"title":"Edited"})).await;
+    // A storage failure answers 503 on this route.
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    sakka_db::test_support::allow_write(&state.pool, "audit_log", "INSERT").await;
+    let head = document(&state, owner, &first.post_id).await;
+    assert_eq!(
+        (
+            head.draft_revision,
+            head.document.metadata.title,
+            audit_actions(&state).await
+        ),
+        (
+            first.draft_revision,
+            "Entry".to_owned(),
+            Vec::<String>::new()
+        ),
+        "(draft revision, draft title, audit rows)"
+    );
+}
+
+#[tokio::test]
+async fn publishing_a_record_without_its_rows_queues_nothing() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+    sakka_db::test_support::reject_write(&state.pool, "audit_log", "INSERT").await;
+    let response = quick_edit(
+        &state,
+        &token,
+        serde_json::json!({"title":"Edited","draft":false}),
+    )
+    .await;
+    // A storage failure answers 503 on this route.
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    sakka_db::test_support::allow_write(&state.pool, "audit_log", "INSERT").await;
+    let head = document(&state, owner, &first.post_id).await;
+    assert_eq!(
+        (
+            head.draft_revision,
+            publications(&state).await,
+            audit_actions(&state).await
+        ),
+        (first.draft_revision, 0, Vec::<String>::new()),
+        "(draft revision, queued publications, audit rows)"
+    );
+}
+
+#[tokio::test]
+async fn draft_save_of_a_record_commits_its_row() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _owner, token, _first) = fixture(&tmp, "public", false).await;
+    let response = quick_edit(&state, &token, serde_json::json!({"title":"Edited"})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        audit_actions(&state).await,
+        [sakka_db::audit::actions::POST_UPDATE]
+    );
+}
+
+#[tokio::test]
+async fn publishing_a_record_commits_a_row_with_each_write() {
+    let tmp = TempDir::new().unwrap();
+    let (state, _owner, token, _first) = fixture(&tmp, "public", false).await;
+    let response = quick_edit(
+        &state,
+        &token,
+        serde_json::json!({"title":"Edited","draft":false}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        audit_actions(&state).await,
+        [
+            sakka_db::audit::actions::POST_UPDATE,
+            sakka_db::audit::actions::POST_PUBLISH
+        ]
+    );
+}

@@ -19,6 +19,8 @@ type Tx<'a> = sqlx::Transaction<'a, Db>;
 pub struct PublishOptions<'a> {
     pub expected_live_version: Option<i64>,
     pub note: Option<&'a str>,
+    /// An audit row committed with the admission, by the checked actor.
+    pub audit: Option<crate::audit::Entry<'a>>,
 }
 
 pub fn normalize_note(note: Option<&str>) -> Result<Option<String>, DocumentError> {
@@ -184,6 +186,12 @@ pub async fn enqueue_post_with(
         },
     )
     .await?;
+    if let Some(entry) = options.audit {
+        entry
+            .log_in(&mut tx, Some(actor.user_id()).filter(|id| *id != 0))
+            .await
+            .map_err(DocumentError::Storage)?;
+    }
     tx.commit().await?;
     Ok(operation)
 }
