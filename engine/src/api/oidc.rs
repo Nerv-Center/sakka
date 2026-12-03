@@ -804,6 +804,7 @@ async fn complete_callback(
                 subject: &sub,
             },
             ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
         },
     )
     .await;
@@ -940,6 +941,7 @@ pub async fn exchange(
                 subject: &pending.subject,
             },
             ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
         },
     )
     .await?;

@@ -465,6 +465,7 @@ async fn finish_verified_passkey_login(
                 credential_id_hex,
             },
             ttl_secs: crate::api::auth::SESSION_TTL_SECS,
+            audit_login: false,
         },
     )
     .await?;

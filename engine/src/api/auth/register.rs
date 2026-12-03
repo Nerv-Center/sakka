@@ -267,6 +267,7 @@ pub async fn register(
         sakka_db::admission::Grant::Session {
             proof,
             ttl_secs: SESSION_TTL_SECS,
+            audit_login: false,
         },
     )
     .await?;
@@ -282,22 +283,6 @@ pub async fn register(
             return Err(sign_in_refusal(refusal));
         }
     };
-
-    // Fire-and-forget audit event: new user created
-    let pool_clone = state.pool.clone();
-    let username_owned = username.to_string();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool_clone,
-            Some(user_id),
-            sakka_db::audit::actions::USER_CREATE,
-            Some("user"),
-            Some(&username_owned),
-            None,
-            ip.as_deref(),
-        )
-        .await;
-    });
 
     let cookie = session_cookie(&session, state.is_https);
     Ok((

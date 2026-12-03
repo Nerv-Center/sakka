@@ -17,6 +17,9 @@ pub(super) struct ClearedSession {
     user_id: i64,
     ttl_secs: i64,
     second_factor: Option<SecondFactor>,
+    /// The client address of a sign-in whose `USER_LOGIN` row the insert
+    /// writes, or `None` when the flow records no sign-in row.
+    login_row: Option<Option<String>>,
 }
 
 impl ClearedSession {
@@ -33,6 +36,18 @@ impl ClearedSession {
         .bind(self.second_factor.map(SecondFactor::as_str))
         .execute(&mut ***tx)
         .await?;
+        if let Some(client) = &self.login_row {
+            crate::audit::log_in(
+                tx,
+                Some(self.user_id),
+                crate::audit::actions::USER_LOGIN,
+                None,
+                None,
+                None,
+                client.as_deref(),
+            )
+            .await?;
+        }
         Ok(AdmittedSession {
             token,
             user_id: self.user_id,
@@ -47,6 +62,7 @@ pub(super) async fn clear(
     origin: Origin,
     proof: Proof<'_>,
     ttl_secs: i64,
+    audit_login: bool,
 ) -> Result<Result<ClearedSession, Refusal>> {
     let zone = origin.zone();
     let (user_id, role) = match proof {
@@ -168,6 +184,7 @@ pub(super) async fn clear(
         user_id,
         ttl_secs,
         second_factor,
+        login_row: audit_login.then(|| origin.client().map(|ip| ip.to_string())),
     }))
 }
 
