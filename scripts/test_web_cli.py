@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import _web
+import _web_cli
 from _web import NODE_IMAGE, volumes
 from web_test_support import CHECKOUT, PLAYWRIGHT_VERSION, PREFIX, FakeSubprocess, WebRunTestCase
 
@@ -23,7 +24,7 @@ def free(amount: int) -> mock.Mock:
 class CliTests(WebRunTestCase):
     def main(self, *argv: str, run_code: int = 0, platform: str = 'win32') -> tuple[int, mock.Mock]:
         with mock.patch.object(_web, 'run', return_value=run_code) as run:
-            code = _web.main(list(argv), repo=self.repo, platform=platform, environ={})
+            code = _web_cli.main(list(argv), repo=self.repo, platform=platform, environ={})
         return code, run
 
     INSTALL = ['pnpm', 'install', '--frozen-lockfile', '--config.engine-strict=true']
@@ -66,7 +67,7 @@ class CliTests(WebRunTestCase):
 
     def test_a_failed_install_after_a_dependency_change_returns_its_code(self):
         with mock.patch.object(_web, 'run', side_effect=[0, 5]) as run:
-            code = _web.main(['add', 'x'], repo=self.repo, platform='win32', environ={})
+            code = _web_cli.main(['add', 'x'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(5, code)
         self.assertEqual(['deps', 'install'], [call.args[0] for call in run.call_args_list])
 
@@ -101,7 +102,7 @@ class CliTests(WebRunTestCase):
         with mock.patch.object(_web.subprocess, 'run', side_effect=record), \
                 mock.patch.object(_web, 'run', side_effect=lint), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            code = _web.main(['lint-fix'], repo=self.repo, platform='win32', environ={})
+            code = _web_cli.main(['lint-fix'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(0, code)
         self.assertEqual([('lint-fix', ['pnpm', 'run', 'lint:fix']),
                           ['git', '-C', str(self.repo), 'diff', '--stat', '--', 'web/src'],
@@ -132,13 +133,13 @@ class CliTests(WebRunTestCase):
 
     def test_forget_windows_goes_through_main(self):
         with mock.patch.object(_web, 'forget_windows', return_value=7) as forget:
-            code = _web.main(['forget-windows'], repo=self.repo, platform='win32', environ={})
+            code = _web_cli.main(['forget-windows'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(7, code)
         forget.assert_called_once_with(self.repo, 'win32')
 
     def build_image(self, fake, platform: str = 'win32', environ=None) -> int:
         with mock.patch.object(_web.subprocess, 'run', side_effect=fake):
-            return _web.main(['image'], repo=self.repo, platform=platform, environ=environ or {})
+            return _web_cli.main(['image'], repo=self.repo, platform=platform, environ=environ or {})
 
     def test_image_builds_the_playwright_image_through_the_wsl_prefix(self):
         fake = FakeSubprocess()
@@ -194,7 +195,7 @@ class CliTests(WebRunTestCase):
                 ran(pnpm_code)
             return run_code
         with mock.patch.object(_web, 'run', side_effect=fake_run):
-            return _web.main(['install'], repo=self.repo, platform='win32', environ={})
+            return _web_cli.main(['install'], repo=self.repo, platform='win32', environ={})
 
     def test_a_failed_pnpm_install_names_just_web_lock(self):
         self.assertEqual(1, self.install(1, 1))
@@ -212,7 +213,7 @@ class CliTests(WebRunTestCase):
 
     def test_every_container_run_gets_a_callback(self):
         for argv in (('pnpm', 'test'), ('lint-fix',), ('add', 'x')):
-            with self.subTest(argv=argv), mock.patch.object(_web, 'show_lint_fix_changes'):
+            with self.subTest(argv=argv), mock.patch.object(_web_cli, 'show_lint_fix_changes'):
                 _, run = self.main(*argv)
                 for call in run.call_args_list:
                     self.assertTrue(callable(call.kwargs.get('ran')), call)
@@ -238,7 +239,7 @@ class CliTests(WebRunTestCase):
         for argv in (('add', 'x'), ('remove', 'x'), ('update', 'x'), ('lock',)):
             with self.subTest(argv=argv), mock.patch.object(_web, 'run', side_effect=fake_run):
                 codes = iter((0, 5))
-                self.assertEqual(5, _web.main(list(argv), repo=self.repo, platform='win32', environ={}))
+                self.assertEqual(5, _web_cli.main(list(argv), repo=self.repo, platform='win32', environ={}))
                 self.assertEqual('', self.stderr.getvalue())
 
 
@@ -294,7 +295,7 @@ class VolumesTests(WebRunTestCase):
     def volumes(self, fake, platform: str = 'win32', environ=None) -> tuple[int, str]:
         out = io.StringIO()
         with mock.patch.object(_web.subprocess, 'run', side_effect=fake), contextlib.redirect_stdout(out):
-            code = _web.main(['volumes'], repo=self.repo, platform=platform, environ=environ or {})
+            code = _web_cli.main(['volumes'], repo=self.repo, platform=platform, environ=environ or {})
         return code, out.getvalue()
 
     def test_volumes_print_name_and_size(self):

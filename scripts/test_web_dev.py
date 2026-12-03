@@ -16,6 +16,7 @@ from unittest import mock
 import _dev
 import _processes
 import _web
+import _web_cli
 import _web_dev
 from _web import KINDS, checkout_hash, podman_args
 from web_test_support import CHECKOUT, PREFIX, FakeSubprocess, WebRunTestCase, good_marker
@@ -520,7 +521,7 @@ class ServeTests(DevTestCase):
         fake.process.wait.side_effect = [KeyboardInterrupt, 0]
         self.patched(fake)
         with mock.patch('sys.stdout', io.StringIO()) as out:
-            code = _web.main(['dev'], repo=self.repo, platform='win32', environ={})
+            code = _web_cli.main(['dev'], repo=self.repo, platform='win32', environ={})
         self.assertEqual(130, code)
         self.assertEqual(1, len(fake.started))
         self.assertEqual(['podman', 'rm', '-f', '-t', '0', NAME], fake.removals()[-1])
@@ -536,7 +537,7 @@ class ServeTests(DevTestCase):
                 mock.patch('sys.stdout', io.StringIO()):
             order.attach_mock(set_handler, 'signal')
             order.attach_mock(stop, 'stop_dev')
-            self.assertEqual(130, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+            self.assertEqual(130, _web_cli.main(['dev'], repo=self.repo, platform='win32', environ={}))
         self.assertEqual(mock.call.signal(signal.SIGINT, signal.SIG_IGN), order.mock_calls[0])
         self.assertEqual('stop_dev', order.mock_calls[1][0])
 
@@ -549,7 +550,7 @@ class ServeTests(DevTestCase):
                 mock.patch.object(_web_dev, 'remove', wraps=_web_dev.remove) as remove:
             order.attach_mock(set_handler, 'signal')
             order.attach_mock(remove, 'remove')
-            self.assertEqual(130, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+            self.assertEqual(130, _web_cli.main(['dev'], repo=self.repo, platform='win32', environ={}))
         self.assertEqual(['signal', 'remove'], [name for name, _a, _k in order.mock_calls])
         self.assertEqual(mock.call.signal(signal.SIGINT, signal.SIG_IGN), order.mock_calls[0])
 
@@ -557,7 +558,7 @@ class ServeTests(DevTestCase):
         fake.process.wait.return_value = code
         self.patched(fake)
         with mock.patch('sys.stdout', io.StringIO()):
-            return _web.main(['dev'], repo=self.repo, platform='win32', environ={})
+            return _web_cli.main(['dev'], repo=self.repo, platform='win32', environ={})
 
     def test_web_dev_returns_the_container_exit_code_and_removes_the_container(self):
         fake = FakeDev(kept=True)
@@ -585,12 +586,12 @@ class ServeTests(DevTestCase):
     def test_web_dev_prints_a_start_failure(self):
         fake = FakeDev(volume=False)
         self.patched(fake)
-        self.assertEqual(1, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+        self.assertEqual(1, _web_cli.main(['dev'], repo=self.repo, platform='win32', environ={}))
         self.assertEqual('No node_modules volume for this checkout. Run: just web install\n', self.stderr.getvalue())
 
     def test_dev_goes_through_a_subcommand_handler(self):
-        self.assertIsNotNone(_web.SUBCOMMANDS['dev'].handler)
-        self.assertEqual('', _web.SUBCOMMANDS['dev'].kind)
+        self.assertIsNotNone(_web_cli.SUBCOMMANDS['dev'].handler)
+        self.assertEqual('', _web_cli.SUBCOMMANDS['dev'].kind)
 
 
 class CallerTests(unittest.TestCase):

@@ -56,7 +56,7 @@ test scope="all":
 
 # Run web commands (pnpm, lint fixes, generated files) in a podman container.
 web *args:
-    {{python}} scripts/_web.py {{args}}
+    {{python}} scripts/_web_cli.py {{args}}
 
 # `just check release` (default) runs the complete local Woodpecker release
 # checks before creating a tag. `just check clippy` runs clippy with each
