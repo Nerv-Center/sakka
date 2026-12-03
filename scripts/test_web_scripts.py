@@ -230,5 +230,38 @@ class ScratchScriptTests(unittest.TestCase):
         self.assertEqual(0, self.run_script('grep -q engine-strict .npmrc'))
 
 
+class MarkerScriptTests(unittest.TestCase):
+    """Run the install kind's marker script with the real sh: the marker appears only after success."""
+
+    LOCK = 'a' * 64
+    LOCAL = 'b' * 64
+
+    def setUp(self):
+        self.sh = shutil.which('sh')
+        if self.sh is None:
+            self.skipTest('sh is not available')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.web = Path(tmp.name)
+        (self.web / 'node_modules').mkdir()
+        self.marker = self.web / 'node_modules' / _web.MARKER
+        self.marker.write_text('old\n', encoding='utf-8')
+
+    def run_script(self, command: str) -> int:
+        return subprocess.run([self.sh, '-c', _web.MARKER_SCRIPT, 'sh', self.LOCK, self.LOCAL, 'sh', '-c', command],
+                              cwd=self.web, capture_output=True).returncode
+
+    def test_success_writes_both_hashes(self):
+        self.assertEqual(0, self.run_script('true'))
+        self.assertEqual(f'{self.LOCK} {self.LOCAL}\n', self.marker.read_text(encoding='utf-8'))
+
+    def test_a_failed_install_removes_the_old_marker_and_writes_none(self):
+        self.assertEqual(4, self.run_script('exit 4'))
+        self.assertFalse(self.marker.exists())
+
+    def test_the_old_marker_is_gone_while_the_install_runs(self):
+        self.assertEqual(0, self.run_script('test ! -e node_modules/.sakka-lockfile'))
+
+
 if __name__ == '__main__':
     unittest.main()

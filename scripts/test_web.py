@@ -16,6 +16,7 @@ from web_test_support import (CHECKOUT, MOUNTPOINT, PLAYWRIGHT_VERSION, PREFIX, 
                               good_marker)
 
 NETWORK_KINDS = {'install', 'deps', 'audit'}
+STATE = _web.InstallState('a' * 64, 'b' * 64, ('cards/', 'effects/'))
 # Puts a `pnpm` that package scripts can call first on PATH, then runs the command.
 PNPM_ON_PATH = ('mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
                 'export PATH="/tmp/pnpm-bin:$PATH" && exec "$@"')
@@ -83,7 +84,7 @@ class PodmanArgsTests(unittest.TestCase):
     def test_every_kind_drops_capabilities_and_mounts_root_read_only(self):
         for kind in KINDS.values():
             with self.subTest(kind=kind.name):
-                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {})
+                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
                 for flag in ('--cap-drop=all', '--security-opt=no-new-privileges', '--read-only',
                              '--http-proxy=false'):
                     self.assertIn(flag, args)
@@ -96,18 +97,18 @@ class PodmanArgsTests(unittest.TestCase):
     def test_kinds_that_write_the_checkout_may_set_file_modes_and_nothing_else(self):
         for kind in KINDS.values():
             with self.subTest(kind=kind.name):
-                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {})
+                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
                 added = [a for a in args if a.startswith('--cap-add')]
                 self.assertEqual(['--cap-add=FOWNER'] if kind.writable else [], added)
                 if added:
                     self.assertEqual('--cap-add=FOWNER', args[args.index('--cap-drop=all') + 1])
         for name in ('install', 'audit'):
-            self.assertNotIn('--cap-add=FOWNER', podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {}))
+            self.assertNotIn('--cap-add=FOWNER', podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE))
 
     def test_only_kinds_with_network_may_write_the_corepack_volume(self):
         for kind in KINDS.values():
             with self.subTest(kind=kind.name):
-                corepack = [m for m in mounts(podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}))
+                corepack = [m for m in mounts(podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE))
                             if m.startswith('sakka-corepack:')]
                 expected = 'sakka-corepack:/corepack' if kind.network else 'sakka-corepack:/corepack:ro'
                 self.assertEqual([expected], corepack)
@@ -116,35 +117,35 @@ class PodmanArgsTests(unittest.TestCase):
         self.assertEqual(set(EXPECTED_MOUNTS), set(KINDS))
         for name, expected in EXPECTED_MOUNTS.items():
             with self.subTest(kind=name):
-                self.assertEqual(expected, mounts(podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {})))
+                self.assertEqual(expected, mounts(podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)))
 
     def test_only_install_deps_and_audit_have_network(self):
         for kind in KINDS.values():
             with self.subTest(kind=kind.name):
-                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {})
+                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
                 self.assertEqual(kind.name not in NETWORK_KINDS, '--network=none' in args)
                 self.assertFalse(any(a.startswith('--network') and a != '--network=none' for a in args))
 
     def test_only_install_may_pull_the_image(self):
         for kind in KINDS.values():
             with self.subTest(kind=kind.name):
-                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {})
+                args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
                 expected = '--pull=missing' if kind.name == 'install' else '--pull=never'
                 self.assertEqual([expected], [a for a in args if a.startswith('--pull')])
 
     def test_check_kind_has_no_network_and_writes_only_test_results(self):
-        args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {})
+        args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
         self.assertIn('--network=none', args)
         self.assertEqual([f'{CHECKOUT}/web/test-results'], checkout_binds(args))
 
     def test_install_kind_has_network_and_writes_nothing_in_the_checkout(self):
-        args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install'], 'n', {})
+        args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install'], 'n', {}, STATE)
         self.assertFalse(any(a.startswith('--network') for a in args))
         self.assertEqual([], checkout_binds(args))
         self.assertIn('sakka-pnpm-store:/pnpm-store', mounts(args))
 
     def test_deps_kind_mounts_package_json_and_lockfile_as_single_files(self):
-        args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'x'], 'n', {})
+        args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'x'], 'n', {}, STATE)
         self.assertEqual([bind('web/package.json'), bind('web/pnpm-lock.yaml')],
                          [m for m in mounts(args) if m.startswith(CHECKOUT) and not m.endswith(':ro')])
 
@@ -168,7 +169,7 @@ class PodmanArgsTests(unittest.TestCase):
                     self.assertEqual(key in passed, f'{key}={value}' in values, key)
 
     def test_pnpm_runs_with_a_pnpm_command_on_path_and_the_shared_store(self):
-        args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {})
+        args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {}, STATE)
         image = args.index(NODE_IMAGE)
         self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'pnpm', 'test'], args[image + 1:])
         self.assertIn('npm_config_store_dir=/pnpm-store', env_values(args))
@@ -176,7 +177,7 @@ class PodmanArgsTests(unittest.TestCase):
         self.assertNotIn('sakka-pnpm-store:/pnpm-store', mounts(args))
 
     def test_other_commands_run_without_the_pnpm_wrapper(self):
-        args = podman_args(KINDS['check'], CHECKOUT, ['node', '--version'], 'n', {})
+        args = podman_args(KINDS['check'], CHECKOUT, ['node', '--version'], 'n', {}, STATE)
         self.assertEqual([NODE_IMAGE, 'node', '--version'], args[args.index(NODE_IMAGE):])
         self.assertFalse(any(v.startswith('npm_config_') for v in env_values(args)))
 
@@ -186,15 +187,19 @@ class PodmanArgsTests(unittest.TestCase):
         self.assertIn('corepack enable --install-directory /tmp/pnpm-bin pnpm', PNPM_ON_PATH)
 
     def test_install_replaces_the_lockfile_marker_with_separate_arguments(self):
-        args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install', 'a b'], 'n', {})
+        args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install', 'a b'], 'n', {}, STATE)
         image = args.index(NODE_IMAGE)
-        script = ('rm -f node_modules/.sakka-lockfile && "$@" && '
-                  'sha256sum pnpm-lock.yaml > node_modules/.sakka-lockfile')
-        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', 'pnpm', 'install', 'a b'],
-                         args[image + 1:])
+        script = ('lockfile_hash=$1 local_hash=$2; shift 2; rm -f node_modules/.sakka-lockfile && "$@" && '
+                  'printf \'%s %s\\n\' "$lockfile_hash" "$local_hash" > node_modules/.sakka-lockfile')
+        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', STATE.lockfile, STATE.local,
+                          'pnpm', 'install', 'a b'], args[image + 1:])
+
+    def test_install_without_its_state_is_refused(self):
+        with self.assertRaises(ValueError):
+            podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install'], 'n', {})
 
     def test_deps_kind_runs_in_a_scratch_copy_of_web(self):
-        args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'a b'], 'n', {})
+        args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'a b'], 'n', {}, STATE)
         self.assertIn(f'{CHECKOUT}:/work:ro', mounts(args))
         self.assertIn(f'{CHECKOUT}/web/vendor:/work/web/vendor:ro', mounts(args))
         tmpfs = [args[i + 1] for i, arg in enumerate(args) if arg == '--tmpfs']
@@ -219,7 +224,7 @@ class PodmanArgsTests(unittest.TestCase):
 
     def test_checkout_path_with_a_space_stays_one_argument(self):
         path = '/mnt/d/my repo'
-        args = podman_args(KINDS['check'], path, ['pnpm', 'test'], 'n', {})
+        args = podman_args(KINDS['check'], path, ['pnpm', 'test'], 'n', {}, STATE)
         self.assertIn(f'{path}:{path}:ro', args)
         self.assertIn(f'{path}/web', args)
 

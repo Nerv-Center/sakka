@@ -12,7 +12,10 @@ writes only the checkout paths it names, gets network only when it names it,
 and receives only the caller variables it names. Kinds without network see
 the shared corepack volume read-only. node_modules lives in a volume per
 checkout; kinds other than install and deps refuse to start when
-that volume was not installed from the current web/pnpm-lock.yaml.
+that volume was not installed from the current web/pnpm-lock.yaml and the
+current files of the local packages that web/package.json names with file:
+(pnpm copies those into the volume, and the lockfile records nothing of their
+content).
 
 The deps kind changes web/package.json and web/pnpm-lock.yaml without
 writing anywhere else in web/: pnpm runs in a scratch copy of web/ on a
@@ -30,6 +33,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, replace
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -89,7 +93,13 @@ PNPM_BIN = '/tmp/pnpm-bin'
 # directory also holds npm, npx and yarn.
 PNPM_ON_PATH_SCRIPT = (f'mkdir -p {PNPM_BIN} && corepack enable --install-directory {PNPM_BIN} pnpm && '
                        f'export PATH="{PNPM_BIN}:$PATH" && exec "$@"')
-MARKER_SCRIPT = f'rm -f node_modules/{MARKER} && "$@" && sha256sum pnpm-lock.yaml > node_modules/{MARKER}'
+# Takes the lockfile hash ($1) and the local packages hash ($2), then the
+# command; writes both to the marker only after the command succeeded.
+MARKER_SCRIPT = ('lockfile_hash=$1 local_hash=$2; shift 2; '
+                 f'rm -f node_modules/{MARKER} && "$@" && '
+                 f'printf \'%s %s\\n\' "$lockfile_hash" "$local_hash" > node_modules/{MARKER}')
+# Fields of web/package.json whose file: specs can name a local package directory.
+DEPENDENCY_FIELDS = ('dependencies', 'devDependencies', 'optionalDependencies')
 # Prints the marker only when it is a regular file, never following a link
 # and never reading more than a hash line's worth.
 READ_MARKER_SCRIPT = '[ -f "$1" ] && [ ! -L "$1" ] && head -c 200 -- "$1"'
@@ -211,8 +221,11 @@ def volumes(linux_checkout: str) -> dict[str, str]:
 
 
 def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
-                env: Mapping[str, str]) -> list[str]:
-    """Build everything after `podman` for running `command` in web/."""
+                env: Mapping[str, str], installed: InstallState | None = None) -> list[str]:
+    """Build everything after `podman` for running `command` in web/.
+
+    An installing kind needs `installed`, the state its marker records.
+    """
     root = linux_checkout
     named = volumes(root)
     args = ['run', '--rm', '--name', name, '--pull=missing' if kind.name == 'install' else '--pull=never']
@@ -251,7 +264,9 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     for variable in variables:
         args += ['-e', variable]
     if kind.name in INSTALLING_KINDS:
-        command = ['sh', '-c', MARKER_SCRIPT, 'sh', *command]
+        if installed is None:
+            raise ValueError(f'The {kind.name} kind needs the install state for its marker.')
+        command = ['sh', '-c', MARKER_SCRIPT, 'sh', installed.lockfile, installed.local, *command]
     if kind.scratch:
         command = ['sh', '-c', SCRATCH_SCRIPT, 'sh', f'{root}/web', *command]
     if runs_pnpm:
@@ -366,23 +381,110 @@ def image_error(prefix: list[str], image: str) -> str | None:
     return None
 
 
-def installed_lockfile_error(prefix: list[str], volume: str, lockfile: Path) -> str | None:
-    """Say why the node_modules volume does not match `lockfile`, or None when it does."""
+@dataclass(frozen=True)
+class InstallState:
+    """What an install depends on: the lockfile and the local packages pnpm copies.
+
+    `directories` are the repo-relative local package directories, each with a
+    trailing `/`; `local` hashes the paths and contents of their files.
+    """
+    lockfile: str
+    local: str
+    directories: tuple[str, ...]
+
+
+def local_package_directories(repo: Path) -> tuple[str, ...]:
+    """The directories web/package.json names with file:, repo-relative and sorted.
+
+    A file: spec naming a file (a packed .tgz) is left out: the lockfile records
+    its integrity. Raises ValueError with the line to show.
+    """
+    web = repo / 'web'
+    try:
+        package = json.loads((web / 'package.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        raise ValueError(f'Could not read web/package.json: {error}') from error
+    specs = [*(spec for field in DEPENDENCY_FIELDS for spec in package.get(field, {}).values()),
+             *package.get('pnpm', {}).get('overrides', {}).values()]
+    found = set()
+    for spec in specs:
+        if not isinstance(spec, str) or not spec.startswith('file:'):
+            continue
+        path = (web / spec.removeprefix('file:')).resolve()
+        if not path.is_dir():
+            continue
+        if not path.is_relative_to(repo):
+            raise ValueError(f'web/package.json names {spec}, which lies outside the checkout.')
+        found.add(path.relative_to(repo).as_posix() + '/')
+    return tuple(sorted(found))
+
+
+def local_packages_hash(repo: Path, directories: tuple[str, ...]) -> str:
+    """Hash the path and content of every tracked or untracked, not ignored, file under `directories`.
+
+    A tracked file deleted from the working tree counts with empty content
+    marked as missing. Raises ValueError with the line to show.
+    """
+    digest = hashlib.sha256()
+    if not directories:
+        return digest.hexdigest()
+    listed = subprocess.run(['git', '-C', str(repo), 'ls-files', '--cached', '--others', '--exclude-standard',
+                             '-z', '--', *directories], capture_output=True)
+    if listed.returncode != 0:
+        reason = listed.stderr.decode('utf-8', 'backslashreplace').strip()
+        raise ValueError(f'Could not list the files of {describe_directories(directories)}: {reason}')
+    for name in sorted(set(listed.stdout.split(b'\0')) - {b''}):
+        path = repo / os.fsdecode(name)
+        if path.is_dir():
+            continue
+        try:
+            content = hashlib.sha256(path.read_bytes()).digest()
+        except FileNotFoundError:
+            content = bytes(32)
+        except OSError as error:
+            raise ValueError(f'Could not read {os.fsdecode(name)}: {error}') from error
+        # Fixed-size entries, so no two file lists hash alike.
+        digest.update(hashlib.sha256(name).digest() + content)
+    return digest.hexdigest()
+
+
+def install_state(repo: Path) -> InstallState:
+    """Hash web/pnpm-lock.yaml and the local packages; raises ValueError with the line to show."""
+    try:
+        lockfile = hashlib.sha256((repo / 'web' / 'pnpm-lock.yaml').read_bytes()).hexdigest()
+    except OSError as error:
+        raise ValueError(f'Could not read web/pnpm-lock.yaml: {error}') from error
+    directories = local_package_directories(repo)
+    return InstallState(lockfile, local_packages_hash(repo, directories), directories)
+
+
+def describe_directories(directories: tuple[str, ...]) -> str:
+    """`a/`, `a/ or b/`, `a/, b/ or c/`."""
+    if len(directories) < 2:
+        return ''.join(directories)
+    return f'{", ".join(directories[:-1])} or {directories[-1]}'
+
+
+def installed_lockfile_error(prefix: list[str], volume: str, expected: InstallState) -> str | None:
+    """Say which install input changed since the volume was installed, or None when none did."""
     exists = subprocess.run([*prefix, 'podman', 'volume', 'exists', volume], capture_output=True)
     if exists.returncode != 0:
         return f'No node_modules volume for this checkout. {INSTALL_HINT}'
     inspect = subprocess.run([*prefix, 'podman', 'volume', 'inspect', '--format', '{{.Mountpoint}}', volume],
                              capture_output=True, text=True)
-    marker = None
+    marker: list[str] = []
     if inspect.returncode == 0:
         read = subprocess.run([*prefix, 'sh', '-c', READ_MARKER_SCRIPT, 'sh', f'{inspect.stdout.strip()}/{MARKER}'],
                               capture_output=True, **DECODE)
-        if read.returncode == 0 and read.stdout.split():
-            marker = read.stdout.split()[0]
-    if marker is None:
+        if read.returncode == 0:
+            marker = read.stdout.split()
+    if not marker:
         return f'node_modules volume has no completed install. {INSTALL_HINT}'
-    if marker != hashlib.sha256(lockfile.read_bytes()).hexdigest():
+    if marker[0] != expected.lockfile:
         return f'web/pnpm-lock.yaml changed since the last install. {INSTALL_HINT}'
+    # A marker from before the local packages were recorded has the lockfile's name here.
+    if marker[1:2] != [expected.local]:
+        return f'{describe_directories(expected.directories)} changed since the last install. {INSTALL_HINT}'
     return None
 
 
@@ -459,8 +561,15 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         error = image_error(prefix, spec.image)
         if error:
             return fail(error)
-    if kind not in INSTALLING_KINDS and not spec.scratch:
-        error = installed_lockfile_error(prefix, volumes(checkout)['node_modules'], repo / 'web' / 'pnpm-lock.yaml')
+    checks_install = kind not in INSTALLING_KINDS and not spec.scratch
+    installed = None
+    if kind in INSTALLING_KINDS or checks_install:
+        try:
+            installed = install_state(repo)
+        except ValueError as error:
+            return fail(str(error))
+    if checks_install:
+        error = installed_lockfile_error(prefix, volumes(checkout)['node_modules'], installed)
         if error:
             return fail(error)
 
@@ -481,7 +590,7 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         return fail(error)
 
     name = f'sakka-web-{kind}-{checkout_hash(checkout)}-{os.getpid()}'
-    args = podman_args(spec, checkout, command, name, passed)
+    args = podman_args(spec, checkout, command, name, passed, installed)
     try:
         code = subprocess.run([*prefix, 'podman', *args]).returncode
     except KeyboardInterrupt:

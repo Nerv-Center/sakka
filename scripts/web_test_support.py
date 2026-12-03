@@ -108,7 +108,8 @@ class FakeSubprocess:
 
 
 def good_marker() -> str:
-    return hashlib.sha256(LOCKFILE).hexdigest() + '  pnpm-lock.yaml\n'
+    """The marker an install of LOCKFILE writes; the test repository has no local packages."""
+    return f'{hashlib.sha256(LOCKFILE).hexdigest()} {hashlib.sha256().hexdigest()}\n'
 
 
 class WebRunTestCase(unittest.TestCase):
@@ -119,6 +120,7 @@ class WebRunTestCase(unittest.TestCase):
         self.repo = self.tmp / 'repo'
         (self.repo / 'web').mkdir(parents=True)
         (self.repo / 'web' / 'pnpm-lock.yaml').write_bytes(LOCKFILE)
+        (self.repo / 'web' / 'package.json').write_text('{}\n', encoding='utf-8')
         self.stderr = io.StringIO()
         for patcher in (mock.patch.object(_web, 'local_ci_config', return_value=CONFIG),
                         mock.patch.object(_web, 'linux_path', return_value=CHECKOUT),
