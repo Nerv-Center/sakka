@@ -9,8 +9,11 @@ import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
 import { lspHoverBelow } from './build/lsp-hover-patch'
 import { thirdPartyLicenses } from './build/third-party-licenses'
 import { devWatch } from './build/dev-watch'
+import { ICON_COLLECTIONS, iconPackage } from './build/icon-collections'
 
-const licenses = thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url)))
+// UnoCSS inlines the icon sets' SVGs into the CSS outside Rollup, so the
+// notices name their packages.
+const licenses = thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url)), { packages: ICON_COLLECTIONS.map(iconPackage) })
 
 /**
  * Proxy all non-SPA requests to the backend in dev mode.

@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { build, type Plugin, type UserConfig } from 'vite'
 import { thirdPartyLicenses, thirdPartyNotices } from './third-party-licenses'
+import { ICON_COLLECTIONS } from './icon-collections'
 
-const HEADER = 'Third-party code included in the sakka web frontend, with its licences.'
+const HEADER = 'Licences of the npm packages and source files bundled in the sakka web frontend.'
+const APACHE_TEXT = readFileSync(new URL('./licenses/Apache-2.0.txt', import.meta.url), 'utf8').replace(/\r\n?/g, '\n').trim()
 const RULE = '='.repeat(64)
 
 let root: string
@@ -110,6 +112,45 @@ describe('thirdPartyNotices', () => {
   it('names the licence field when the package has no licence file', () => {
     const module = installPackage('bare', { 'README.md': 'readme', 'dist/index.js': '' }, { license: 'ISC' })
     expect(thirdPartyNotices([module], web)).toContain(`${RULE}\nbare 1.0.0\nLicense: ISC\n\nNo licence file in the package.\n`)
+  })
+
+  it('writes the committed Apache-2.0 text for an Apache-2.0 package without a licence file', () => {
+    expect(APACHE_TEXT).toMatch(/^Apache License\s+Version 2\.0, January 2004\n/)
+    const module = installPackage('icons', { 'dist/index.js': '' }, { license: 'Apache-2.0' })
+    const text = thirdPartyNotices([module], web)
+    expect(text).toContain(`${RULE}\nicons 1.0.0\nLicense: Apache-2.0\n\n${APACHE_TEXT}\n`)
+    expect(text).not.toContain('No licence file in the package.')
+  })
+
+  it('keeps a package\'s own licence file over the committed text', () => {
+    const module = installPackage('own-apache', { LICENSE: 'own apache text', 'dist/index.js': '' }, { license: 'Apache-2.0' })
+    const text = thirdPartyNotices([module], web)
+    expect(text).toContain('License: Apache-2.0\n\nown apache text\n')
+    expect(text).not.toContain('Version 2.0, January 2004')
+  })
+
+  it.each([
+    ['a repository string', { repository: 'https://example.org/repo' }, 'https://example.org/repo'],
+    ['a repository object', { repository: { type: 'git', url: 'git+https://example.org/repo.git', directory: 'packages/x' } }, 'git+https://example.org/repo.git'],
+    ['only a homepage', { repository: undefined }, 'https://example.org/home'],
+  ])('names where the source is when the manifest has %s', (_, fields, source) => {
+    const module = installPackage('pkg', { LICENSE: 'text', 'dist/index.js': '' }, { homepage: 'https://example.org/home', ...fields })
+    expect(thirdPartyNotices([module], web)).toContain(`pkg 1.0.0\nLicense: MIT\nSource: ${source}\n\ntext\n`)
+  })
+
+  it('writes no source line when the manifest names no repository or homepage', () => {
+    const module = installPackage('pkg', { LICENSE: 'text', 'dist/index.js': '' })
+    expect(thirdPartyNotices([module], web)).toContain('pkg 1.0.0\nLicense: MIT\n\ntext\n')
+  })
+
+  it('lists named packages that have no module in the output', () => {
+    installPackage('@iconify-json/carbon', { 'icons.json': '{}' }, { version: '1.2.28', license: 'Apache-2.0' })
+    const text = thirdPartyNotices([], web, ['@iconify-json/carbon'])
+    expect(text).toContain(`${RULE}\n@iconify-json/carbon 1.2.28\nLicense: Apache-2.0\n\n${APACHE_TEXT}\n`)
+  })
+
+  it('fails naming a listed package that is not installed', () => {
+    expect(() => thirdPartyNotices([], web, ['@iconify-json/missing'])).toThrow('@iconify-json/missing')
   })
 
   it('skips packages that web/package.json takes from a directory and keeps the .tgz package', () => {
@@ -265,6 +306,23 @@ describe('thirdPartyLicenses', () => {
     generateBundle.call({ emitFile: file => emitted.push(file) }, {}, bundle)
     return emitted
   }
+
+  it('lists the packages it was given although no chunk has a module of theirs', () => {
+    const { plugin } = thirdPartyLicenses(web, { packages: ['extra'] })
+    installPackage('extra', { LICENSE: 'extra text' })
+    expect(run(plugin, { 'assets/a.css': { type: 'asset' } })[0].source).toContain('extra 1.0.0\nLicense: MIT\n\nextra text\n')
+  })
+
+  it('lists every icon collection of web/uno.config.ts, through web/vite.config.ts', async () => {
+    const { default: config } = await import('../vite.config')
+    const resolved = await (config as unknown as (env: { command: string, mode: string }) => UserConfig | Promise<UserConfig>)({ command: 'build', mode: 'production' })
+    const plugins = (resolved.plugins ?? []).flat(Infinity) as Plugin[]
+    const plugin = plugins.find(candidate => candidate.name === 'third-party-licenses')
+    expect(plugin).toBeDefined()
+    const source = run(plugin as Plugin, {})[0].source
+    expect(ICON_COLLECTIONS.length).toBeGreaterThan(0)
+    for (const name of ICON_COLLECTIONS) expect(source).toMatch(new RegExp(`^@iconify-json/${name} \\S+\nLicense: `, 'm'))
+  }, 60_000)
 
   it('emits third-party-licenses.txt for the modules of the output chunks, for builds only', () => {
     const { plugin } = thirdPartyLicenses(web)

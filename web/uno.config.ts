@@ -1,9 +1,15 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, presetWind, presetIcons, presetAttributify } from 'unocss'
-import { icons as carbonIcons } from '@iconify-json/carbon'
-import { icons as simpleIcons } from '@iconify-json/simple-icons'
+import { ICON_COLLECTIONS, iconPackage } from './build/icon-collections'
+
+type IconSet = typeof import('@iconify-json/carbon').icons
+
+const requireFromWeb = createRequire(import.meta.url)
+// The icon sets the licence notices list too; each loads when UnoCSS first needs it.
+const iconSets = Object.fromEntries(ICON_COLLECTIONS.map(name => [name, () => requireFromWeb(`${iconPackage(name)}/icons.json`) as IconSet]))
 
 // ComponentsPage.vue applies each component's icon from /api/components
 // through a dynamic :class, so no scanned source contains those names. Read
@@ -159,8 +165,7 @@ export default defineConfig({
       // on its own line takes the `block` utility.
       extraProperties: { display: 'inline-block', 'vertical-align': 'middle' },
       collections: {
-        carbon: () => carbonIcons,
-        'simple-icons': () => simpleIcons,
+        ...iconSets,
         // Diagonal parallel lines — used for the Blur spoiler mode icon.
         // Fill-based rects (not strokes) so UnoCSS mask-image rendering works.
         // Wrapped in a function so UnoCSS recognises it as an IconifyJSON resolver.

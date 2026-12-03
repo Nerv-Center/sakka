@@ -4,16 +4,23 @@
  * and the worker builds), and every `/*!` comment of the project's own
  * bundled source (ported code keeps its notice there). The production build
  * removes licence comments, so without this file no notice of bundled code
- * reaches web/dist. It does not cover files copied into the output without
- * passing through Rollup, and it skips the project's own packages that
- * web/package.json takes from a directory. A module of a package whose
- * package.json cannot be read fails the build instead of being left out.
+ * reaches web/dist. Packages whose code reaches the output without passing
+ * through Rollup, such as UnoCSS's icon sets, are listed when named to the
+ * plugin. It does not cover other files copied into the output, nor the Rust
+ * crates compiled into the WebAssembly modules, and it skips the project's
+ * own packages that web/package.json takes from a directory. A module of a
+ * package whose package.json cannot be read fails the build instead of being
+ * left out.
  */
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 
-const HEADER = 'Third-party code included in the sakka web frontend, with its licences.'
+const HEADER = 'Licences of the npm packages and source files bundled in the sakka web frontend.'
+/** Licence texts committed under web/build/licenses, by SPDX id, for packages that ship no licence file. */
+const COMMITTED_LICENCES: Record<string, string> = { 'Apache-2.0': 'Apache-2.0.txt' }
+const COMMITTED_LICENCES_DIR = fileURLToPath(new URL('./licenses/', import.meta.url))
 const RULE = '='.repeat(64)
 const NO_LICENCE_FILE = 'No licence file in the package.'
 const NODE_MODULES = /[\\/]node_modules[\\/]/
@@ -111,6 +118,15 @@ function packageOf(path: string): { root: string, name: string } | undefined {
   return { root: segments.slice(0, last + 1 + count).join('/'), name: segments.slice(last + 1, last + 1 + count).join('/') }
 }
 
+/** Where the package's source is: its repository URL, or else its homepage; undefined when it names neither. */
+function sourceField(manifest: Manifest): string | undefined {
+  const { repository, homepage } = manifest
+  if (typeof repository === 'string') return repository
+  const url = typeof repository === 'object' && repository !== null ? (repository as { url?: unknown }).url : undefined
+  if (typeof url === 'string') return url
+  return typeof homepage === 'string' ? homepage : undefined
+}
+
 function licenceField(manifest: Manifest): string {
   const { license, licenses } = manifest
   if (typeof license === 'string') return license
@@ -132,17 +148,19 @@ const preferenceOf = (name: string): number => {
 
 /**
  * The text to ship for a package: every licence file (LICENSE, LICENSE.md and
- * LICENSE.txt first, the rest sorted), or the line saying it has none; then
- * its NOTICE file text under a `NOTICE:` line when it has one. A text that
- * several files share is written once.
+ * LICENSE.txt first, the rest sorted); without one, the committed text of the
+ * licence its manifest names, or else the line saying it has none; then its
+ * NOTICE file text under a `NOTICE:` line when it has one. A text that several
+ * files share is written once.
  */
-function licenceAndNoticeText(root: string): string {
+function licenceAndNoticeText(root: string, licence: string): string {
   const names = readdirSync(root)
   const read = (wanted: string[]): string[] => [...new Set(wanted.filter(name => kindOf(join(root, name)) === 'file').map(name => fileText(join(root, name))))]
   const licences = read(names.filter(isLicenceFile).sort((a, b) => preferenceOf(a) - preferenceOf(b) || byText(a, b)))
   const notices = read(names.filter(name => NOTICE_FILE.test(name)).sort(byText))
+  const committed = Object.hasOwn(COMMITTED_LICENCES, licence) ? fileText(join(COMMITTED_LICENCES_DIR, COMMITTED_LICENCES[licence])) : NO_LICENCE_FILE
   return [
-    ...(licences.length === 0 ? [NO_LICENCE_FILE] : licences),
+    ...(licences.length === 0 ? [committed] : licences),
     ...(notices.length === 0 ? [] : [`NOTICE:\n${notices.join('\n\n')}`]),
   ].join('\n\n')
 }
@@ -155,37 +173,46 @@ function noticeText(comment: string): string {
 }
 
 /**
- * The notices file for these module ids: an entry per npm package, sorted by
- * name, then an entry per own source file with a `/*!` comment, sorted by path.
- * Virtual modules and ids that are not absolute paths are left out.
+ * The notices file for these module ids and the named packages: an entry per
+ * npm package, sorted by name, then an entry per own source file with a `/*!`
+ * comment, sorted by path. Virtual modules and ids that are not absolute paths
+ * are left out. `packageNames` are packages installed in web/node_modules whose
+ * code reaches the output without a module in it.
  * The text does not depend on the order of the ids, the date or the checkout path.
- * Throws, naming the module id, when a module of a package has no readable package.json for that package.
+ * Throws, naming the module id or package, when a package has no readable package.json for that package.
  */
-export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string): string {
+export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string, packageNames: Iterable<string> = []): string {
   const realWebDir = resolved(webDir)
   const own = ownPackages(realWebDir)
   const manifests = new Map<string, Manifest>()
   const packages = new Map<string, string>()
   const sources = new Set<string>()
+  /** Adds the entry of the package `found`; `reason` names what brought it in, for errors. */
+  const addPackage = (found: { root: string, name: string }, reason: string): void => {
+    let manifest = manifests.get(found.root)
+    if (manifest === undefined) {
+      try {
+        manifest = readManifest(found.root)
+      } catch (cause) {
+        throw new Error(`third-party-licenses: cannot read ${found.root}/package.json for ${reason}.`, { cause })
+      }
+      if (manifest.name !== found.name) throw new Error(`third-party-licenses: ${found.root}/package.json names "${String(manifest.name)}", not "${found.name}", for ${reason}.`)
+      manifests.set(found.root, manifest)
+    }
+    const key = `${found.name} ${typeof manifest.version === 'string' ? manifest.version : 'unknown version'}`
+    if (packages.has(key)) return
+    const licence = licenceField(manifest)
+    const source = sourceField(manifest)
+    packages.set(key, `${key}\nLicense: ${licence}\n${source === undefined ? '' : `Source: ${source}\n`}\n${licenceAndNoticeText(found.root, licence)}`)
+  }
+  for (const name of packageNames) addPackage({ root: resolved(join(realWebDir, 'node_modules', name)), name }, `package ${name}`)
   for (const id of moduleIds) {
     const path = modulePath(id)
     if (path === undefined) continue
     if (NODE_MODULES.test(path)) {
       const found = packageOf(path)
       if (found === undefined) throw new Error(`third-party-licenses: module ${id} is in node_modules but not in a package.`)
-      if (own.has(found.name)) continue
-      let manifest = manifests.get(found.root)
-      if (manifest === undefined) {
-        try {
-          manifest = readManifest(found.root)
-        } catch (cause) {
-          throw new Error(`third-party-licenses: cannot read ${found.root}/package.json for module ${id}.`, { cause })
-        }
-        if (manifest.name !== found.name) throw new Error(`third-party-licenses: ${found.root}/package.json names "${String(manifest.name)}", not "${found.name}", for module ${id}.`)
-        manifests.set(found.root, manifest)
-      }
-      const key = `${found.name} ${typeof manifest.version === 'string' ? manifest.version : 'unknown version'}`
-      if (!packages.has(key)) packages.set(key, `${key}\nLicense: ${licenceField(manifest)}\n\n${licenceAndNoticeText(found.root)}`)
+      if (!own.has(found.name)) addPackage(found, `module ${id}`)
     } else if (SOURCE_FILE.test(path) && kindOf(path) === 'file') {
       sources.add(path)
     }
@@ -213,14 +240,16 @@ const workerKey = (bundle: Chunks): string =>
 
 /**
  * The plugin that emits third-party-licenses.txt at the root of the build
- * output, and the worker plugins to register as `worker.plugins`. Vite bundles
+ * output, and the worker plugins to register as `worker.plugins`. `packages`
+ * are listed in every build, for code that reaches the output without passing
+ * through Rollup. Vite bundles
  * a worker in its own Rollup build while the main build loads or transforms
  * the module that imports it, which finishes before the main build's
  * generateBundle, so the worker plugins have recorded their modules by then.
  * The modules are kept per worker entry: `vite build --watch` reuses a worker
  * it did not need to rebuild, and then its worker plugins do not run again.
  */
-export function thirdPartyLicenses(webDir: string): { plugin: Plugin, workerPlugins: () => Plugin[] } {
+export function thirdPartyLicenses(webDir: string, { packages = [] }: { packages?: readonly string[] } = {}): { plugin: Plugin, workerPlugins: () => Plugin[] } {
   const workerModules = new Map<string, string[]>()
   return {
     plugin: {
@@ -228,7 +257,7 @@ export function thirdPartyLicenses(webDir: string): { plugin: Plugin, workerPlug
       apply: 'build',
       generateBundle(_, bundle) {
         const ids = [...chunkModules(bundle), ...[...workerModules.values()].flat()]
-        this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: thirdPartyNotices(ids, webDir) })
+        this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: thirdPartyNotices(ids, webDir, packages) })
       },
     },
     workerPlugins: () => [{
