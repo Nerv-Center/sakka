@@ -97,19 +97,17 @@ pub async fn set_customization_policy(
             },
         )
         .await?;
-    writer.commit().await?;
-
     let detail = format!("allow_space_admins set to {}", policy.allow_space_admins);
-    let _ = sakka_db::audit::log(
-        &state.pool,
-        Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SPACE_CUSTOMIZATION_POLICY_UPDATE,
-        Some("space"),
-        Some(&space),
-        Some(&detail),
-        None,
-    )
-    .await;
+    writer
+        .audit(
+            auth_user.account_id(),
+            sakka_db::audit::actions::SPACE_CUSTOMIZATION_POLICY_UPDATE,
+            Some("space"),
+            Some(&space),
+            Some(&detail),
+        )
+        .await?;
+    writer.commit().await?;
 
     Ok(Json(policy))
 }
