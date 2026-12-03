@@ -191,7 +191,7 @@ steps:
       - python3 -W error -m unittest discover -s scripts -p 'test_prebuilt.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_editor_syntax.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_wsl.py'
-      - python3 -W error -m unittest discover -s scripts -p 'test_web.py'
+      - python3 -W error -m unittest discover -s scripts -p 'test_web*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_helpers.py'
       - python3 scripts/_tests.py engine --no-bin-tests
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
