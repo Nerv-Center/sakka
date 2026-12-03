@@ -1,5 +1,7 @@
 //! Media management handlers, with scoped listing and upload topics.
 
+#[cfg(test)]
+mod account_delete_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod held_read_tests;
 mod listing;
@@ -413,6 +415,9 @@ pub async fn delete(
 
     operations::delete_variants(media_backend.as_ref(), &filename).await?;
 
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-delete-metadata", &auth_user.username)
+        .await;
     let (mut tx, actor) = claim.transaction_naming(auth_user.account_id()).await?;
     sakka_db::media::delete(&mut **tx, &filename).await?;
     sakka_db::audit::log_in(
@@ -506,6 +511,12 @@ pub async fn bulk_delete(
                 // A failed audit insert is a server fault, not a fault of this
                 // file: it stops the batch instead of being listed.
                 let mut audit_failed = false;
+                #[cfg(test)]
+                crate::api::auth::credential_race_tests::pause(
+                    "media-delete-metadata",
+                    &auth_user.username,
+                )
+                .await;
                 let result: anyhow::Result<()> = async {
                     let (mut tx, actor) = claim.transaction_naming(auth_user.account_id()).await?;
                     sakka_db::media::delete(&mut **tx, filename).await?;

@@ -764,3 +764,53 @@ async fn upload_whose_requester_is_deleted_before_publication_still_publishes() 
         .collect();
     assert_eq!(actors, [(crate::audit::actions::MEDIA_UPLOAD, None)]);
 }
+
+#[tokio::test]
+async fn claim_transaction_names_no_account_once_its_account_is_deleted() {
+    let pool = crate::test_support::pool().await;
+    let deleted = owner(&pool, "deleted-deleter").await;
+    let original = media_row(deleted);
+    let (claim, _) = reserve(&pool, &original, Some(deleted), false)
+        .await
+        .unwrap()
+        .unwrap();
+    publish(claim, &original, Some(deleted)).await.unwrap();
+    let mut claim = acquire(
+        &pool,
+        std::slice::from_ref(&original.filename),
+        Some(deleted),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    crate::users::delete(&pool, deleted).await.unwrap();
+
+    let (mut tx, actor) = claim.transaction_naming(Some(deleted)).await.unwrap();
+    assert_eq!(actor, None);
+    crate::media::delete(&mut **tx, &original.filename)
+        .await
+        .unwrap();
+    crate::audit::log_in(
+        &mut tx,
+        actor,
+        crate::audit::actions::MEDIA_DELETE,
+        Some("media"),
+        Some(&original.filename),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    claim.release(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    claim.committed();
+    assert!(
+        crate::media::find(&pool, &original.filename)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
