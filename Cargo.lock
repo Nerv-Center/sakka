@@ -422,11 +422,12 @@ dependencies = [
 [[package]]
 name = "baitai-hub"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/baitai?rev=887ddfbec99fc459a1cdd03e8de1d228dc2d2960#887ddfbec99fc459a1cdd03e8de1d228dc2d2960"
+source = "git+https://codeberg.org/0xdev/baitai?rev=102d006ae04ecb7cdfb31f8589ae6736ccb0bc35#102d006ae04ecb7cdfb31f8589ae6736ccb0bc35"
 dependencies = [
  "anyhow",
  "axum",
  "baitai-types",
+ "base64 0.22.1",
  "clap",
  "rand 0.10.2",
  "serde",
@@ -440,7 +441,7 @@ dependencies = [
 [[package]]
 name = "baitai-media"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/baitai?rev=887ddfbec99fc459a1cdd03e8de1d228dc2d2960#887ddfbec99fc459a1cdd03e8de1d228dc2d2960"
+source = "git+https://codeberg.org/0xdev/baitai?rev=102d006ae04ecb7cdfb31f8589ae6736ccb0bc35#102d006ae04ecb7cdfb31f8589ae6736ccb0bc35"
 dependencies = [
  "anyhow",
  "image",
@@ -458,7 +459,7 @@ dependencies = [
 [[package]]
 name = "baitai-types"
 version = "0.1.0"
-source = "git+https://codeberg.org/0xdev/baitai?rev=887ddfbec99fc459a1cdd03e8de1d228dc2d2960#887ddfbec99fc459a1cdd03e8de1d228dc2d2960"
+source = "git+https://codeberg.org/0xdev/baitai?rev=102d006ae04ecb7cdfb31f8589ae6736ccb0bc35#102d006ae04ecb7cdfb31f8589ae6736ccb0bc35"
 dependencies = [
  "schemars",
  "serde",

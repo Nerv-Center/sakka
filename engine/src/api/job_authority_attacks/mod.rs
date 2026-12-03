@@ -244,11 +244,16 @@ impl Harness {
 
     /// Anyone holding the URL reads `GET /media-cap/{cap}`.
     async fn cap_read(&self, url: &str) -> (StatusCode, Bytes) {
+        self.cap_read_claimed(url, None).await
+    }
+
+    /// As [`Self::cap_read`], with the claim token a worker sends.
+    async fn cap_read_claimed(&self, url: &str, claim: Option<&str>) -> (StatusCode, Bytes) {
         self.send(Self::request(
             "GET",
             url,
             Credential::None,
-            None,
+            claim,
             Body::empty(),
             None,
         ))
@@ -257,11 +262,16 @@ impl Harness {
 
     /// Anyone holding the URL writes `PUT /media-cap/{cap}`.
     async fn cap_write(&self, url: &str, bytes: &[u8]) -> StatusCode {
+        self.cap_write_claimed(url, bytes, None).await
+    }
+
+    /// As [`Self::cap_write`], with the claim token a worker sends.
+    async fn cap_write_claimed(&self, url: &str, bytes: &[u8], claim: Option<&str>) -> StatusCode {
         self.send(Self::request(
             "PUT",
             url,
             Credential::None,
-            None,
+            claim,
             Body::from(bytes.to_vec()),
             None,
         ))

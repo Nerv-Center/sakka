@@ -692,8 +692,9 @@ async fn every_submit_path_admits_hub_jobs_into_a_record() {
         super::hub::hub_key(&hub.pool, "inventory-hub-worker", "worker").await;
         let job = super::hub::hub_claim(&hub, "inventory-hub-worker").await;
         let source = super::hub::local(&job.download_url);
+        let claim = job.claim_token.as_deref();
         assert_eq!(
-            d.h.cap_read(&source).await.0,
+            d.h.cap_read_claimed(&source, claim).await.0,
             StatusCode::OK,
             "{authority:?}: live caps refused"
         );
@@ -703,7 +704,7 @@ async fn every_submit_path_admits_hub_jobs_into_a_record() {
             Authority::Admin | Authority::Uploader | Authority::SubmitKey => StatusCode::FORBIDDEN,
         };
         assert_eq!(
-            d.h.cap_read(&source).await.0,
+            d.h.cap_read_claimed(&source, claim).await.0,
             expected,
             "{authority:?}: after the authority was lost"
         );
