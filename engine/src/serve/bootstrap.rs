@@ -9,6 +9,8 @@ mod owned_restore_tests;
 mod private_output_gate_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod sandbox_mode_tests;
 
 async fn load_configuration(
     project: &std::path::Path,
@@ -17,6 +19,19 @@ async fn load_configuration(
     let gate = crate::mutation_store::recovery::acquire(project, pool).await?;
     let config = crate::site_config::load(project).await?;
     Ok((config, gate))
+}
+
+/// Sakka's sandbox setting as the encoders' type. `sakka.toml` is parsed into
+/// sakka-content's `SandboxMode`; baitai-media has its own type with the same
+/// variants and wire strings.
+fn sandbox_mode(mode: sakka_content::config::SandboxMode) -> baitai_media::confine::SandboxMode {
+    use baitai_media::confine::SandboxMode as Baitai;
+    use sakka_content::config::SandboxMode as Sakka;
+    match mode {
+        Sakka::Enforced => Baitai::Enforced,
+        Sakka::BestEffort => Baitai::BestEffort,
+        Sakka::Off => Baitai::Off,
+    }
 }
 
 /// Every server checks the shared publication state before leasing a public
@@ -112,7 +127,7 @@ pub fn run(
         // spawn an encoder. run_with_timeout reads this process-wide value; in
         // 'enforced' mode on a kernel without landlock it will refuse render
         // jobs rather than run untrusted media tools unconfined.
-        media::convert::confine::set_sandbox_mode(config.media.sandbox);
+        baitai_media::confine::set_sandbox_mode(sandbox_mode(config.media.sandbox));
 
         // Fail-closed: a missing api_token_hash means the auth middleware
         // would inject __dev__ admin for unauthenticated requests. Refuse to

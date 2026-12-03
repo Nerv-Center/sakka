@@ -71,7 +71,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
                   },
                   {
                     description:
-                      "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. `sakka_db::baitai_jobs::mark_failed_detailed` is the sole writer;\n`sakka_db::baitai_jobs::AttemptFailure` re-exports this type so storage code\nand the admin wire contract share one definition.",
+                      "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. The hub's `db::jobs` appends one when an attempt fails and re-exports\nthis type, so storage code and the admin wire contract share one\ndefinition.",
                   }
                 ),
                 {
@@ -133,7 +133,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
                   },
                   {
                     description:
-                      "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe shape `sakka_media::convert::video::VideoProbe` writes into\n`media.probe_json` at upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `sakka-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
+                      "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe JSON shape of `baitai_media::video::VideoProbe`, which a client stores\nat upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `baitai-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
                   }
                 ),
                 Type.Null(),
@@ -155,7 +155,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
             ],
             {
               description:
-                "Lifecycle status of a job as the admin queue sees it. `sakka_db::baitai_jobs`\nis the sole writer of the `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+                "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
             }
           ),
         },
@@ -169,11 +169,11 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description:
-      "`GET /api/admin/baitai/jobs` response: recent jobs + an encoder-online flag.",
+      "A client's admin job list (sakka's `GET /api/admin/baitai/jobs`): recent\njobs + an encoder-online flag.",
     $defs: {
       AttemptFailure: {
         description:
-          "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. `sakka_db::baitai_jobs::mark_failed_detailed` is the sole writer;\n`sakka_db::baitai_jobs::AttemptFailure` re-exports this type so storage code\nand the admin wire contract share one definition.",
+          "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. The hub's `db::jobs` appends one when an attempt fails and re-exports\nthis type, so storage code and the admin wire contract share one\ndefinition.",
         type: "object",
         properties: {
           at: { type: "integer", format: "int64" },
@@ -222,7 +222,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
             type: ["array", "null"],
             items: {
               description:
-                "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. `sakka_db::baitai_jobs::mark_failed_detailed` is the sole writer;\n`sakka_db::baitai_jobs::AttemptFailure` re-exports this type so storage code\nand the admin wire contract share one definition.",
+                "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. The hub's `db::jobs` appends one when an attempt fails and re-exports\nthis type, so storage code and the admin wire contract share one\ndefinition.",
               type: "object",
               properties: {
                 at: { type: "integer", format: "int64" },
@@ -278,7 +278,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
             anyOf: [
               {
                 description:
-                  "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe shape `sakka_media::convert::video::VideoProbe` writes into\n`media.probe_json` at upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `sakka-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
+                  "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe JSON shape of `baitai_media::video::VideoProbe`, which a client stores\nat upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `baitai-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
                 type: "object",
                 properties: {
                   codec: { type: "string" },
@@ -295,7 +295,7 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
           space: { type: ["string", "null"] },
           status: {
             description:
-              "Lifecycle status of a job as the admin queue sees it. `sakka_db::baitai_jobs`\nis the sole writer of the `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+              "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
             type: "string",
             enum: ["pending", "processing", "done", "failed", "canceled"],
           },
@@ -313,13 +313,13 @@ export const BaitaiJobsResponse = /* @__PURE__ */ (() => (Type.Object(
       },
       JobStatus: {
         description:
-          "Lifecycle status of a job as the admin queue sees it. `sakka_db::baitai_jobs`\nis the sole writer of the `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+          "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
         type: "string",
         enum: ["pending", "processing", "done", "failed", "canceled"],
       },
       VideoSourceSpecs: {
         description:
-          "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe shape `sakka_media::convert::video::VideoProbe` writes into\n`media.probe_json` at upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `sakka-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
+          "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe JSON shape of `baitai_media::video::VideoProbe`, which a client stores\nat upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `baitai-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
         type: "object",
         properties: {
           codec: { type: "string" },

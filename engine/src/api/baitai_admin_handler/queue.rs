@@ -106,7 +106,7 @@ pub async fn list_jobs(
                 .and_then(|s| serde_json::from_str(s).ok());
 
             // For video jobs, parse probe_json from the batched media map into the
-            // same typed shape `sakka_media::convert::video::VideoProbe` wrote it in.
+            // same typed shape `baitai_media::video::VideoProbe` wrote it in.
             let source_specs: Option<VideoSourceSpecs> = if r.kind == "video" {
                 media_map
                     .get(&r.media_filename)

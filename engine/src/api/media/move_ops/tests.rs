@@ -488,7 +488,7 @@ async fn migration_does_not_publish_after_an_uncertain_derivative_copy() {
         .upload("private.png", data, "image/png")
         .await
         .unwrap();
-    let variants = sakka_media::convert::image_variant_paths("private.png");
+    let variants = sakka_media::variants::image_variant_paths("private.png");
     source
         .upload(variants.all()[0], b"old private derivative", "image/webp")
         .await
@@ -569,7 +569,7 @@ async fn moving_private_original_removes_derivatives_before_releasing_old_name()
             .upload("private.png", b"private original", "image/png")
             .await
             .unwrap();
-        let derivative = sakka_media::convert::image_variant_paths("private.png").webp;
+        let derivative = sakka_media::variants::image_variant_paths("private.png").webp;
         backend
             .upload(&derivative, b"old private derivative", "image/webp")
             .await

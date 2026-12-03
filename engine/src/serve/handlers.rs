@@ -251,8 +251,8 @@ pub(super) async fn serve_media(
     // Content negotiation: serve the best format the browser accepts.
     // Priority: AVIF > WebP > JXL > original (AVIF has best compression
     // with broadest modern browser support; JXL has none).
-    if media::convert::is_image_convertible(&path) {
-        let variants = media::convert::image_variant_paths(&path);
+    if baitai_media::is_image_convertible(&path) {
+        let variants = media::variants::image_variant_paths(&path);
 
         let candidates: &[(&str, &str, &str)] = &[
             ("image/avif", &variants.avif, "image/avif"),
@@ -297,7 +297,7 @@ pub(super) async fn serve_media(
                 .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
             let mut res = (StatusCode::OK, data).into_response();
             res.headers_mut().insert(header::CONTENT_TYPE, ct);
-            if media::convert::is_image_convertible(&path) {
+            if baitai_media::is_image_convertible(&path) {
                 res.headers_mut()
                     .insert(header::VARY, HeaderValue::from_static("Accept"));
             }

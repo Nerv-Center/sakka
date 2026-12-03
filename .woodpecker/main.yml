@@ -266,8 +266,6 @@ steps:
       CARGO_TARGET_DIR: target/amd64
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
-      # Only the sakka package: the release does not ship the workspace's
-      # baitai and baitai-hub binaries.
       - cargo build --release --locked -p sakka --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/amd64/release/sakka dist/sakka-linux-x86_64

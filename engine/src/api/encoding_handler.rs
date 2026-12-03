@@ -84,8 +84,8 @@ fn input_extensions() -> BTreeMap<String, Vec<String>> {
 
 fn accepts(kind: JobKind, filename: &str) -> bool {
     match kind {
-        JobKind::Avif | JobKind::Jxl => sakka_media::convert::is_image_convertible(filename),
-        JobKind::Video => sakka_media::convert::is_video_convertible(filename),
+        JobKind::Avif | JobKind::Jxl => baitai_media::is_image_convertible(filename),
+        JobKind::Video => baitai_media::is_video_convertible(filename),
         JobKind::Blender => filename.to_ascii_lowercase().ends_with(".blend"),
     }
 }

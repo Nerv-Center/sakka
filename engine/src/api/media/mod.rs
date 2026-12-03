@@ -47,7 +47,7 @@ pub async fn list_backends(
 }
 
 /// Load media conversion settings from DB, falling back to defaults.
-async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertConfig {
+async fn load_convert_config(pool: &sakka_db::Pool) -> baitai_media::ConvertConfig {
     use sakka_db::settings as s;
 
     let bool_setting =
@@ -69,7 +69,7 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
                 quality as u8
             }
         };
-    media::convert::ConvertConfig {
+    baitai_media::ConvertConfig {
         webp_enabled: bool_setting(
             s::get(pool, s::MEDIA_CONVERT_WEBP).await.ok().flatten(),
             true,
@@ -160,7 +160,7 @@ async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
 /// Decide which heavy variants to enqueue for an image upload, given the
 /// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
 /// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).
-fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str, i64)> {
+fn jobs_to_enqueue(config: &baitai_media::ConvertConfig) -> Vec<(&'static str, i64)> {
     let mut jobs = Vec::new();
     if config.avif_enabled {
         jobs.push(("avif", i64::from(config.avif_quality)));
@@ -256,8 +256,8 @@ mod enqueue_policy_tests {
         );
     }
 
-    fn cfg(avif: bool, jxl: bool) -> media::convert::ConvertConfig {
-        media::convert::ConvertConfig {
+    fn cfg(avif: bool, jxl: bool) -> baitai_media::ConvertConfig {
+        baitai_media::ConvertConfig {
             webp_enabled: true,
             webp_quality: 80.0,
             avif_enabled: avif,

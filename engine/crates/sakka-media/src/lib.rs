@@ -1,8 +1,8 @@
-pub mod convert;
 pub mod local;
 pub mod local_identity;
 #[cfg(feature = "s3")]
 pub mod s3;
+pub mod variants;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -220,7 +220,7 @@ pub use sakka_content::media_scope::{is_scoped_path, scoped_prefix};
 /// starting with `.` followed by something, and `.variants` is the only
 /// `.`-prefixed segment we accept.
 pub fn is_variant_path(name: &str) -> bool {
-    use crate::convert::VARIANTS_DIR; // ".variants"
+    use crate::variants::VARIANTS_DIR; // ".variants"
 
     // Flat: ".variants/{filename}"
     if let Some(rest) = name.strip_prefix(&format!("{}/", VARIANTS_DIR)) {

@@ -117,7 +117,7 @@ async fn upload_delete_rename_and_eviction_share_manifest_admission() {
         .upload_new("rename.bin", b"rename", "application/octet-stream")
         .await
         .unwrap();
-    let variant = crate::convert::image_variant_paths("source.png").webp;
+    let variant = crate::variants::image_variant_paths("source.png").webp;
     backend
         .upload_new(&variant, b"old-variant", "image/webp")
         .await
