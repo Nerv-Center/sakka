@@ -7,7 +7,8 @@
 //! tail of its block, and each one inside a `spawn`, `spawn_blocking` or
 //! `spawn_local` call whose handle is not awaited and propagated the same way.
 //! Audit writes are `audit::log`, `audit::log_in`, the writers' `.audit(`
-//! methods and `audit::Entry::log_in`. A function in [`ALLOWED`] is exempt, with its reason.
+//! methods and `audit::Entry::log_in`. A write named in [`ALLOWED`] is exempt,
+//! with its reason.
 
 use std::path::{Path, PathBuf};
 
@@ -26,11 +27,14 @@ const SPAWNS: [&str; 3] = ["spawn", "spawn_blocking", "spawn_local"];
 /// propagates it.
 const TRANSFORMS: [&str; 4] = ["map_err", "context", "with_context", "inspect_err"];
 
-/// Functions whose audit writes may end without reaching the request, as
-/// `(file, function, why)`.
-const ALLOWED: &[(&str, &str, &str)] = &[(
+/// Audit writes that may end without reaching the request, as `(file,
+/// function, marker, why)`. An entry matches the writes in that function whose
+/// argument list names `marker`, and it must match exactly one.
+type Allowed<'a> = (&'a str, &'a str, &'a str, &'a str);
+const ALLOWED: &[Allowed] = &[(
     "src/serve/crawler_observer.rs",
     "spawn_workers",
+    "AUDIT_ACTION",
     "the row is the crawler observation itself: no change and no request \
      waits on it, and a failed insert is counted as a delivery failure",
 )];
@@ -56,6 +60,8 @@ struct Found {
     line: usize,
     finding: Finding,
     function: String,
+    /// The text of the call's argument list.
+    args: String,
 }
 
 /// One open `(`, `[` or `{`.
@@ -414,15 +420,22 @@ fn scan(source: &str) -> Vec<Found> {
                             line: at,
                             finding: Finding::Discarded,
                             function: enclosing(&stack),
+                            args: source[open + 1..i].to_owned(),
                         });
                     }
                     if !frame.spawned.is_empty() && propagated(src, i) != Some(true) {
                         for at in frame.spawned {
+                            let args = found
+                                .iter()
+                                .find(|f| f.line == at)
+                                .map(|f| f.args.clone())
+                                .unwrap_or_default();
                             found.retain(|f| f.line != at);
                             found.push(Found {
                                 line: at,
                                 finding: Finding::Spawned,
                                 function: enclosing(&stack),
+                                args,
                             });
                         }
                     }
@@ -485,6 +498,54 @@ fn sources(root: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
+/// Every audit write in `files`, as `(path, source)`, whose result can be
+/// lost and that `allowed` does not exempt, and the allowed entries that
+/// match no write.
+fn check(files: &[(String, String)], allowed: &[Allowed]) -> (Vec<String>, Vec<String>) {
+    let mut matched = vec![0usize; allowed.len()];
+    let mut lost = Vec::new();
+    for (shown, source) in files {
+        for found in scan(source) {
+            if let Some(entry) = allowed.iter().position(|(path, function, marker, _)| {
+                path == shown && *function == found.function && names(&found.args, marker)
+            }) {
+                matched[entry] += 1;
+                continue;
+            }
+            lost.push(format!(
+                "{shown}:{}: {}",
+                found.line,
+                found.finding.describe()
+            ));
+        }
+    }
+    for ((path, function, marker, _), count) in allowed.iter().zip(&matched) {
+        if *count > 1 {
+            lost.push(format!(
+                "{path} {function} {marker}: the allowed entry matches {count} audit writes, not 1"
+            ));
+        }
+    }
+    lost.sort();
+    let stale = allowed
+        .iter()
+        .zip(matched)
+        .filter(|(_, count)| *count == 0)
+        .map(|((path, function, marker, _), _)| format!("{path} {function} {marker}"))
+        .collect();
+    (lost, stale)
+}
+
+/// Does `text` name `word` as a whole identifier?
+fn names(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
 #[test]
 fn no_audit_write_can_be_lost() {
     let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -495,51 +556,32 @@ fn no_audit_write_can_be_lost() {
             roots.push(src);
         }
     }
-    let mut files = Vec::new();
+    let mut paths = Vec::new();
     for root in &roots {
-        sources(root, &mut files);
+        sources(root, &mut paths);
     }
-    let mut used = vec![false; ALLOWED.len()];
-    let mut lost = Vec::new();
-    for file in files {
-        let source = std::fs::read_to_string(&file).expect("source file");
-        let shown = file
-            .strip_prefix(engine)
-            .unwrap_or(&file)
-            .display()
-            .to_string()
-            .replace('\\', "/");
-        for found in scan(&source) {
-            if let Some(entry) = ALLOWED
-                .iter()
-                .position(|(path, function, _)| *path == shown && *function == found.function)
-            {
-                used[entry] = true;
-                continue;
-            }
-            lost.push(format!(
-                "{shown}:{}: {}",
-                found.line,
-                found.finding.describe()
-            ));
-        }
-    }
-    lost.sort();
+    let files: Vec<(String, String)> = paths
+        .iter()
+        .map(|file| {
+            let shown = file
+                .strip_prefix(engine)
+                .unwrap_or(file)
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            (shown, std::fs::read_to_string(file).expect("source file"))
+        })
+        .collect();
+    let (lost, stale) = check(&files, ALLOWED);
     assert!(
         lost.is_empty(),
         "{} audit writes can be lost while their change stands:\n{}",
         lost.len(),
         lost.join("\n")
     );
-    let stale: Vec<_> = ALLOWED
-        .iter()
-        .zip(used)
-        .filter(|(_, used)| !used)
-        .map(|((path, function, _), _)| format!("{path} {function}"))
-        .collect();
     assert!(
         stale.is_empty(),
-        "allowed functions with no audit write: {stale:?}"
+        "allowed entries that match no audit write: {stale:?}"
     );
 }
 
@@ -634,6 +676,39 @@ mod tests {{
 "
     );
     assert_eq!(findings(&source), []);
+}
+
+#[test]
+fn an_allowed_entry_exempts_only_the_call_it_names() {
+    let call = CALLS[1];
+    let source = format!(
+        "fn spawn_workers() {{
+    if let Err(e) = {call}&p, ACTION).await {{ warn(e); }}
+    if let Err(e) = {call}&p, OTHER).await {{ warn(e); }}
+}}
+"
+    );
+    let allowed = [("src/a.rs", "spawn_workers", "ACTION", "why")];
+    let (lost, stale) = check(&[("src/a.rs".to_owned(), source)], &allowed);
+    assert_eq!(
+        (lost, stale),
+        (
+            vec!["src/a.rs:3: audit write whose error does not reach the request".to_owned()],
+            Vec::<String>::new()
+        )
+    );
+    let twice = format!(
+        "fn spawn_workers() {{
+    if let Err(e) = {call}&p, ACTION).await {{ warn(e); }}
+    if let Err(e) = {call}&p, ACTION).await {{ warn(e); }}
+}}
+"
+    );
+    let (lost, _) = check(&[("src/a.rs".to_owned(), twice)], &allowed);
+    assert_eq!(
+        lost,
+        ["src/a.rs spawn_workers ACTION: the allowed entry matches 2 audit writes, not 1"]
+    );
 }
 
 #[test]
