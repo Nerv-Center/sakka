@@ -16,6 +16,41 @@ async fn owner(pool: &Pool, name: &str) -> i64 {
         .unwrap()
 }
 
+#[test]
+fn effective_allowance_uses_role_override_and_default() {
+    let limits = UploadLimits {
+        site_cap_bytes: 10_000,
+        default_allowance_bytes: 2_000,
+    };
+    assert_eq!(
+        effective_allowance(Role::Admin.as_str(), Allowance::Bytes(1), limits),
+        None
+    );
+    assert_eq!(
+        effective_allowance("user", Allowance::Bytes(1_234), limits),
+        Some(1_234)
+    );
+    assert_eq!(
+        effective_allowance("user", Allowance::Unlimited, limits),
+        None
+    );
+    assert_eq!(
+        effective_allowance("user", Allowance::Default, limits),
+        Some(2_000)
+    );
+    assert_eq!(
+        effective_allowance(
+            "user",
+            Allowance::Default,
+            UploadLimits {
+                default_allowance_bytes: 0,
+                ..limits
+            }
+        ),
+        None
+    );
+}
+
 fn media_row(owner: Option<i64>, filename: &str, size: i64) -> MediaRow {
     MediaRow {
         filename: filename.into(),
@@ -605,6 +640,70 @@ async fn site_cap_check_waits_for_a_reservation_in_flight() {
 }
 
 #[tokio::test]
+async fn site_cap_admits_at_the_boundary_and_refuses_one_byte_over() {
+    let pool = crate::test_support::pool().await;
+    crate::media::upsert(&pool, &media_row(None, "site-boundary-existing", 900))
+        .await
+        .unwrap();
+    let limits = UploadLimits {
+        site_cap_bytes: 1_000,
+        default_allowance_bytes: 0,
+    };
+
+    let equal = media_row(None, "site-boundary-equal", 100);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    assert_eq!(admit(&mut tx, limits, &equal, None).await.unwrap(), None);
+    drop(tx);
+
+    let over = media_row(None, "site-boundary-over", 101);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    assert_eq!(
+        admit(&mut tx, limits, &over, None).await.unwrap(),
+        Some(LimitRefusal {
+            kind: LimitKind::Site,
+            used_bytes: 900,
+            limit_bytes: 1_000,
+            file_bytes: 101,
+        })
+    );
+    drop(tx);
+}
+
+#[tokio::test]
+async fn account_allowance_admits_at_the_boundary_and_refuses_one_byte_over() {
+    let pool = crate::test_support::pool().await;
+    let user_id = owner(&pool, "allowance-boundary").await;
+    crate::media::upsert(
+        &pool,
+        &media_row(Some(user_id), "allowance-boundary-existing", 900),
+    )
+    .await
+    .unwrap();
+    let limits = UploadLimits {
+        site_cap_bytes: 0,
+        default_allowance_bytes: 1_000,
+    };
+
+    let equal = media_row(Some(user_id), "allowance-boundary-equal", 100);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    assert_eq!(admit(&mut tx, limits, &equal, None).await.unwrap(), None);
+    drop(tx);
+
+    let over = media_row(Some(user_id), "allowance-boundary-over", 101);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    assert_eq!(
+        admit(&mut tx, limits, &over, None).await.unwrap(),
+        Some(LimitRefusal {
+            kind: LimitKind::Account,
+            used_bytes: 900,
+            limit_bytes: 1_000,
+            file_bytes: 101,
+        })
+    );
+    drop(tx);
+}
+
+#[tokio::test]
 async fn admin_is_exempt_from_allowance_but_not_cap() {
     let pool = crate::test_support::pool().await;
     let admin_id = crate::users::create(&pool, "upload-admin", "*", Role::Admin)
@@ -794,34 +893,49 @@ async fn retained_replacement_counts_the_size_difference() {
         },
     );
 
-    let (account_user, _) = writer(&pool, "retained-account").await;
-    let (claim_user, claim_hash) = writer(&pool, "retained-claim-owner").await;
-    crate::media::upsert(
-        &pool,
-        &media_row(Some(account_user), "retained-account-existing", 300),
-    )
-    .await
-    .unwrap();
+    let (claim_user, _) = writer(&pool, "retained-claim-owner").await;
+    let admin_user = crate::users::create(&pool, "retained-admin", "*", Role::Admin)
+        .await
+        .unwrap();
+    let admin_hash = session_hash(&pool, admin_user, "retained-admin-session").await;
     let previous = media_row(Some(claim_user), "retained-other-owner", 800);
     retain_existing(&pool, &previous, claim_user).await;
-    let cross_owner = media_row(Some(account_user), "retained-other-owner", 800);
+
+    // The retained writer is already over the allowance, but the instance
+    // admin is exempt from account allowances while still subject to the cap.
+    let replacement = media_row(Some(admin_user), "retained-other-owner", 900);
+    let admitted = reserve_personal(
+        &pool,
+        &replacement,
+        admin_user,
+        &admin_hash,
+        UploadLimits {
+            site_cap_bytes: 0,
+            default_allowance_bytes: 500,
+        },
+    )
+    .await;
+    assert!(matches!(&admitted, AuthorizedReserve::Reserved(..)));
+    reject_reserved(admitted).await;
+
+    let too_large = media_row(Some(admin_user), "retained-other-owner", 1_100);
     assert_limit_refusal(
         reserve_personal(
             &pool,
-            &cross_owner,
-            claim_user,
-            &claim_hash,
+            &too_large,
+            admin_user,
+            &admin_hash,
             UploadLimits {
-                site_cap_bytes: 0,
-                default_allowance_bytes: 1_000,
+                site_cap_bytes: 1_000,
+                default_allowance_bytes: 500,
             },
         )
         .await,
         LimitRefusal {
-            kind: LimitKind::Account,
-            used_bytes: 300,
+            kind: LimitKind::Site,
+            used_bytes: 800,
             limit_bytes: 1_000,
-            file_bytes: 800,
+            file_bytes: 1_100,
         },
     );
 }
@@ -868,7 +982,7 @@ async fn lowered_allowance_refuses_new_uploads_and_keeps_files() {
 }
 
 #[tokio::test]
-async fn no_limits_skip_the_sums() {
+async fn admit_with_no_limits_refuses_nothing() {
     let pool = crate::test_support::pool().await;
     let row = media_row(None, "no-limits", 10 * 1_073_741_824);
     let mut tx = crate::begin_write(&pool).await.unwrap();
@@ -878,6 +992,31 @@ async fn no_limits_skip_the_sums() {
             .unwrap(),
         None
     );
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn admit_with_no_limits_does_not_wait_for_the_site_lock() {
+    let pool = crate::test_support::pool().await;
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query(crate::sq("SELECT pg_advisory_xact_lock($1)"))
+        .bind(UPLOAD_LIMIT_LOCK_KEY)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+
+    let row = media_row(None, "no-limits-lock", 10);
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        admit(&mut tx, UploadLimits::default(), &row, None),
+    )
+    .await
+    .expect("no-limit admission waited for the advisory lock")
+    .unwrap();
+    assert_eq!(result, None);
+    drop(tx);
+    holder.rollback().await.unwrap();
 }
 
 fn assert_limit_refusal(result: AuthorizedReserve, expected: LimitRefusal) {
