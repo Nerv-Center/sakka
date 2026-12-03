@@ -63,9 +63,24 @@ SCRATCH_COPIED_IN = ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.
 SCRATCH_COPIED_BACK = ('package.json', 'pnpm-lock.yaml')
 # Copied in but never written back; a change to one stops the write-back.
 SCRATCH_NOT_COPIED_BACK = tuple(name for name in SCRATCH_COPIED_IN if name not in SCRATCH_COPIED_BACK)
-# Takes web/'s path ($1) and the command. Nothing is written back unless no
-# file in SCRATCH_NOT_COPIED_BACK changed, appeared or disappeared (the diff
-# goes to stderr, since the scratch copy goes with the container), and every
+# Runs the command ("$@") as a child and sets `status` to its exit code. The
+# scripts below run as the container's first process, which the kernel never
+# stops for a signal it has no handler for, so they pass INT and TERM on to the
+# child, wait for it to end and exit with its code (128 + the signal's number
+# when the child exited 0). `wait` returns early when a trapped signal arrives,
+# so it repeats until the child is gone.
+RUN_CHILD = ("sig=; child=; "
+             "trap 'sig=INT; [ -z \"$child\" ] || kill -INT \"$child\" 2>/dev/null' INT; "
+             "trap 'sig=TERM; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM; "
+             '"$@" & child=$!; '
+             '[ -z "$sig" ] || kill -"$sig" "$child" 2>/dev/null; '
+             'while :; do wait "$child"; status=$?; kill -0 "$child" 2>/dev/null || break; done; '
+             'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || { [ "$sig" = INT ] && status=130 || status=143; }; '
+             'exit "$status"; fi; ')
+# Takes web/'s path ($1) and the command. Nothing is written back after a
+# failed or interrupted command, nor unless no file in SCRATCH_NOT_COPIED_BACK
+# changed, appeared or disappeared (the diff goes to stderr, since the scratch
+# copy goes with the container), and every
 # file to copy back is a regular file, not a link, that the shell can open for
 # reading. `true <` opens it; the special builtin `:` would end the shell on a
 # failed redirection before the message. `cat >` writes in place, which the
@@ -73,7 +88,7 @@ SCRATCH_NOT_COPIED_BACK = tuple(name for name in SCRATCH_COPIED_IN if name not i
 SCRATCH_SCRIPT = ('src=$1; shift; '
                   f'for f in {" ".join(SCRATCH_COPIED_IN)}; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
-                  '"$@" || exit $?; '
+                  f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                   f'for f in {" ".join(SCRATCH_NOT_COPIED_BACK)}; do '
                   'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
                   '{ diff -u -- "$src/$f" "$f" >&2; '
@@ -94,9 +109,11 @@ PNPM_BIN = '/tmp/pnpm-bin'
 PNPM_ON_PATH_SCRIPT = (f'mkdir -p {PNPM_BIN} && corepack enable --install-directory {PNPM_BIN} pnpm && '
                        f'export PATH="{PNPM_BIN}:$PATH" && exec "$@"')
 # Takes the lockfile hash ($1) and the local packages hash ($2), then the
-# command; writes both to the marker only after the command succeeded.
+# command; writes both to the marker only after the command succeeded and
+# was not interrupted.
 MARKER_SCRIPT = ('lockfile_hash=$1 local_hash=$2; shift 2; '
-                 f'rm -f node_modules/{MARKER} && "$@" && '
+                 f'rm -f node_modules/{MARKER} || exit 1; '
+                 f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                  f'printf \'%s %s\\n\' "$lockfile_hash" "$local_hash" > node_modules/{MARKER}')
 # Fields of web/package.json whose file: specs can name a local package directory.
 DEPENDENCY_FIELDS = ('dependencies', 'devDependencies', 'optionalDependencies')

@@ -4,8 +4,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 import _web
@@ -228,6 +231,87 @@ class ScratchScriptTests(unittest.TestCase):
     def test_npmrc_is_copied_in_when_present(self):
         (self.web / '.npmrc').write_text('engine-strict=true\n', encoding='utf-8')
         self.assertEqual(0, self.run_script('grep -q engine-strict .npmrc'))
+
+
+# Stands in for pnpm: records the signal it gets and then exits 0, the hardest
+# case for a script that must not treat an interrupted run as a success.
+SIGNALLED_CHILD = r"""
+import signal, sys, time
+from pathlib import Path
+record, ready = Path(sys.argv[1]), Path(sys.argv[2])
+def stop(number, frame):
+    record.write_text(signal.Signals(number).name)
+    sys.exit(0)
+signal.signal(signal.SIGINT, stop)
+signal.signal(signal.SIGTERM, stop)
+for name in sys.argv[3:]:
+    Path(name).write_text('changed by the interrupted run\n')
+ready.write_text('')
+time.sleep(30)
+sys.exit(0)
+"""
+
+
+class SignalForwardingCase(unittest.TestCase):
+    """Send a signal to a script whose child stands in for pnpm and see the child get it."""
+
+    def setUp(self):
+        if os.name == 'nt':
+            self.skipTest('POSIX signals between processes are not available on Windows')
+        self.sh = shutil.which('sh')
+        if self.sh is None:
+            self.skipTest('sh is not available')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.record = self.base / 'signal'
+        self.ready = self.base / 'ready'
+
+    def interrupt(self, script: str, args: list[str], cwd: Path, number: int, *changed: str) -> int:
+        """Run `script` with the stand-in child, send `number` once the child runs, and return the exit code."""
+        child = [sys.executable, '-c', SIGNALLED_CHILD, str(self.record), str(self.ready), *changed]
+        process = subprocess.Popen([self.sh, '-c', script, 'sh', *args, *child], cwd=cwd,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        deadline = time.monotonic() + 10
+        while not self.ready.exists():
+            self.assertIsNone(process.poll(), 'the script ended before its child started')
+            self.assertLess(time.monotonic(), deadline, 'the child did not start')
+            time.sleep(0.02)
+        process.send_signal(number)
+        code = process.wait(timeout=5)
+        self.assertEqual(signal.Signals(number).name, self.record.read_text())
+        return code
+
+
+class MarkerSignalTests(SignalForwardingCase):
+    def test_a_signal_reaches_pnpm_and_writes_no_marker(self):
+        web = self.base / 'web'
+        (web / 'node_modules').mkdir(parents=True)
+        for number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=number.name):
+                self.ready.unlink(missing_ok=True)
+                code = self.interrupt(_web.MARKER_SCRIPT, ['a' * 64, 'b' * 64], web, number)
+                self.assertNotEqual(0, code)
+                self.assertFalse((web / 'node_modules' / _web.MARKER).exists())
+
+
+class ScratchSignalTests(SignalForwardingCase):
+    def test_a_signal_reaches_pnpm_and_writes_nothing_back(self):
+        web = self.base / 'web'
+        scratch = self.base / 'scratch'
+        web.mkdir()
+        scratch.mkdir()
+        for name in ('package.json', 'pnpm-lock.yaml'):
+            (web / name).write_text('original\n', encoding='utf-8')
+        for number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=number.name):
+                self.ready.unlink(missing_ok=True)
+                code = self.interrupt(_web.SCRATCH_SCRIPT, [str(web)], scratch, number,
+                                      'package.json', 'pnpm-lock.yaml')
+                self.assertNotEqual(0, code)
+                for name in ('package.json', 'pnpm-lock.yaml'):
+                    self.assertEqual('original\n', (web / name).read_text(encoding='utf-8'))
 
 
 class MarkerScriptTests(unittest.TestCase):

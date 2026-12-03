@@ -20,12 +20,22 @@ STATE = _web.InstallState('a' * 64, 'b' * 64, ('cards/', 'effects/'))
 # Puts a `pnpm` that package scripts can call first on PATH, then runs the command.
 PNPM_ON_PATH = ('mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
                 'export PATH="/tmp/pnpm-bin:$PATH" && exec "$@"')
+# Runs the command as a child, passes INT and TERM on to it and sets its
+# exit code in `status`; exits after a signal.
+RUN_CHILD = ("sig=; child=; "
+             "trap 'sig=INT; [ -z \"$child\" ] || kill -INT \"$child\" 2>/dev/null' INT; "
+             "trap 'sig=TERM; [ -z \"$child\" ] || kill -TERM \"$child\" 2>/dev/null' TERM; "
+             '"$@" & child=$!; '
+             '[ -z "$sig" ] || kill -"$sig" "$child" 2>/dev/null; '
+             'while :; do wait "$child"; status=$?; kill -0 "$child" 2>/dev/null || break; done; '
+             'if [ -n "$sig" ]; then [ "$status" -ne 0 ] || { [ "$sig" = INT ] && status=130 || status=143; }; '
+             'exit "$status"; fi; ')
 # Copies web/'s package files into the scratch web/, runs the command and
 # writes back the files it changed.
 SCRATCH_SCRIPT = ('src=$1; shift; '
                   'for f in package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
-                  '"$@" || exit $?; '
+                  f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                   'for f in pnpm-workspace.yaml .npmrc; do '
                   'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
                   '{ diff -u -- "$src/$f" "$f" >&2; '
@@ -189,7 +199,8 @@ class PodmanArgsTests(unittest.TestCase):
     def test_install_replaces_the_lockfile_marker_with_separate_arguments(self):
         args = podman_args(KINDS['install'], CHECKOUT, ['pnpm', 'install', 'a b'], 'n', {}, STATE)
         image = args.index(NODE_IMAGE)
-        script = ('lockfile_hash=$1 local_hash=$2; shift 2; rm -f node_modules/.sakka-lockfile && "$@" && '
+        script = ('lockfile_hash=$1 local_hash=$2; shift 2; rm -f node_modules/.sakka-lockfile || exit 1; '
+                  f'{RUN_CHILD}[ "$status" -eq 0 ] || exit "$status"; '
                   'printf \'%s %s\\n\' "$lockfile_hash" "$local_hash" > node_modules/.sakka-lockfile')
         self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', STATE.lockfile, STATE.local,
                           'pnpm', 'install', 'a b'], args[image + 1:])
