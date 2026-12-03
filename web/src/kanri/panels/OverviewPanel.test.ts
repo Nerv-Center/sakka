@@ -67,10 +67,18 @@ describe('space overview recent posts', () => {
   })
 })
 
+describe('space overview invalid publish time', () => {
+  it('labels the post with a warning badge and the stored value in its title', async () => {
+    const badge = (await render([post('bad', { publish_at: 'soon' })])).getComponent(Badge)
+    expect([badge.props('variant'), badge.text(), badge.attributes('title')])
+      .toEqual(['warning', 'Invalid publish time', 'Stored value: soon'])
+  })
+})
+
 describe('space overview counts', () => {
   it('does not count a live post with a saved draft as a draft', async () => {
     const wrapper = await render([
-      post('live', { draft: true, status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: 1, live: null } }),
+      post('live', { draft: true, status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: 1, live: null } }),
       post('draft', { draft: true }),
     ])
     const drafts = wrapper.findAllComponents(StatCard).find(card => card.props('label') === 'Drafts')!

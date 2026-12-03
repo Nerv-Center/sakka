@@ -372,12 +372,13 @@ async fn version_constraints_refuse_invalid_origin_long_note_and_foreign_revisio
 
 #[test]
 fn file_status_uses_the_draft_flag_and_future_publish_time() {
-    for (draft, at, now, state, scheduled) in [
+    for (draft, at, now, state, scheduled, invalid) in [
         (
             true,
             Some("2030-01-01T00:00:00Z"),
             0,
             PostState::Draft,
+            None,
             None,
         ),
         (
@@ -386,6 +387,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             0,
             PostState::Scheduled,
             Some("2030-01-01T00:00:00Z"),
+            None,
         ),
         (
             false,
@@ -393,6 +395,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             1_893_456_000,
             PostState::Published,
             None,
+            None,
         ),
         (
             false,
@@ -400,6 +403,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             1_893_456_000,
             PostState::Scheduled,
             Some("2030-01-01T00:00:00.5Z"),
+            None,
         ),
         (
             false,
@@ -407,6 +411,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             1_893_456_000,
             PostState::Published,
             None,
+            None,
         ),
         (
             false,
@@ -414,6 +419,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             1_893_456_000,
             PostState::Scheduled,
             Some("9999-12-31T00:00:00Z"),
+            None,
         ),
         (
             false,
@@ -421,6 +427,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             1_893_456_000,
             PostState::Scheduled,
             Some("9999-12-31T23:59:60.5-23:59"),
+            None,
         ),
         (
             false,
@@ -428,6 +435,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             59,
             PostState::Scheduled,
             Some("1970-01-01T00:00:60Z"),
+            None,
         ),
         (
             false,
@@ -435,6 +443,7 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             -1,
             PostState::Scheduled,
             Some("1969-12-31T23:59:59.5Z"),
+            None,
         ),
         (
             false,
@@ -442,15 +451,34 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             0,
             PostState::Published,
             None,
+            None,
         ),
-        (false, Some("invalid"), 0, PostState::Published, None),
-        (false, None, 0, PostState::Published, None),
+        (
+            false,
+            Some("invalid"),
+            0,
+            PostState::InvalidPublishAt,
+            None,
+            Some("invalid"),
+        ),
+        (
+            false,
+            Some("2030-01-01"),
+            0,
+            PostState::InvalidPublishAt,
+            None,
+            Some("2030-01-01"),
+        ),
+        (true, Some("invalid"), 0, PostState::Draft, None, None),
+        (false, Some(""), 0, PostState::Published, None, None),
+        (false, None, 0, PostState::Published, None, None),
     ] {
         assert_eq!(
             file_status(draft, at, now),
             PostStatus {
                 state,
                 scheduled_for: scheduled.map(str::to_owned),
+                invalid_publish_at: invalid.map(str::to_owned),
                 draft_differs: false,
                 live_changed: false,
                 live: None,
@@ -458,6 +486,38 @@ fn file_status_uses_the_draft_flag_and_future_publish_time() {
             }
         );
     }
+}
+
+/// A waiting schedule shows the post as scheduled, even when its live
+/// version stores a publish time that is not a time.
+#[test]
+fn a_waiting_schedule_shows_over_an_invalid_publish_time() {
+    let input = |waiting_due_at| crate::post_documents::status::StatusInput {
+        live: Some(crate::post_documents::status::LiveStatusInput {
+            version: 1,
+            draft: false,
+            publish_at: Some("soon"),
+            publish_hash: "hash",
+            published_at: 0,
+            published_by: None,
+        }),
+        draft_publish_hash: Some("hash"),
+        live_version: Some(1),
+        base_version: Some(1),
+        waiting_due_at,
+        draft_saved_at: None,
+    };
+    let invalid = crate::post_documents::status::status_from(input(None), 0);
+    assert_eq!(invalid.state, PostState::InvalidPublishAt);
+    assert_eq!(invalid.invalid_publish_at.as_deref(), Some("soon"));
+    let waiting =
+        crate::post_documents::status::status_from(input(Some("2030-01-01T00:00:00Z")), 0);
+    assert_eq!(waiting.state, PostState::Scheduled);
+    assert_eq!(
+        waiting.scheduled_for.as_deref(),
+        Some("2030-01-01T00:00:00Z")
+    );
+    assert_eq!(waiting.invalid_publish_at, None);
 }
 
 #[tokio::test]

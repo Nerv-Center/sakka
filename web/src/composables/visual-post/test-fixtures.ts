@@ -8,7 +8,7 @@ export function documentFixture(body = 'Hello'): DocumentDraft {
 }
 export function postFixture(document = documentFixture(), revision = '1'): PostDocumentState {
   return { postId: ids.post, location: { space: 'blog', category: 'journal', slug: 'a-story' }, document, draftRevision: revision, publishedRevision: null, schedule: null,
-    status: { state: 'draft', scheduledFor: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }
+    status: { state: 'draft', scheduledFor: null, invalidPublishAt: null, draftDiffers: false, liveChanged: false, live: null, draftSavedAt: 0 }, liveVersion: null, addressFollowsTitle: false }
 }
 /** `records` lists what is stored; `clear` removes it all, as a sign-out in another tab does. */
 export function memoryStorage(): RecoveryStorage & { records(): RecoveryRecord[]; clear(): void } {

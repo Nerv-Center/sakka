@@ -16,7 +16,7 @@ if (params.has('stored')) initial = await getPostDocument(ids.post)
 if (params.has('published')) {
   // Published, with a saved draft that differs from the live post.
   initial = { ...postFixture(documentFixture('The draft text, not yet published.')), publishedRevision: '1', liveVersion: 1,
-    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
+    status: { state: 'published', draftDiffers: true, liveChanged: false, scheduledFor: null, invalidPublishAt: null, draftSavedAt: Math.floor(Date.now() / 1000) - 120,
       live: { version: 1, publishedAt: Math.floor(Date.now() / 1000) - 86_400, publishedBy: { id: 7, name: 'Lea Sørensen' } } } }
   // The live post was changed outside the editor, to version 2.
   if (params.has('liveChanged')) {

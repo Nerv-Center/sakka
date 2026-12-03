@@ -32,7 +32,7 @@ function recordSaves(slug?: string) {
 }
 function publishedState(state: 'published' | 'scheduled' = 'published'): PostDocumentState {
   return { ...postFixture(documentFixture('Draft text')), publishedRevision: '1', liveVersion: 3,
-    status: { state, draftDiffers: false, liveChanged: false, scheduledFor: state === 'scheduled' ? '2026-12-01T09:00:00Z' : null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
+    status: { state, draftDiffers: false, liveChanged: false, scheduledFor: state === 'scheduled' ? '2026-12-01T09:00:00Z' : null, invalidPublishAt: null, draftSavedAt: 100, live: { version: 3, publishedAt: 100, publishedBy: null } } }
 }
 const settings = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'ManagedArticleSettings' })
 const addressField = (wrapper: VueWrapper) => settings(wrapper).get('input')

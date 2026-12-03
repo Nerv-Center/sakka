@@ -7,7 +7,7 @@ import DeleteCategoryModal from './DeleteCategoryModal.vue'
 
 vi.mock('@/api/client', () => ({ listCategories: vi.fn(async () => []) }))
 enableAutoUnmount(afterEach)
-const status = (state: 'published' | 'draft') => ({ state, scheduledFor: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
+const status = (state: 'published' | 'draft') => ({ state, scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: false, live: null, draftSavedAt: 0 })
 const post = (slug: string, fields: Partial<PostEntry>) => ({ slug, title: slug, summary: null, date: '2026-01-01', tags: [], draft: false, sticky: false,
   content_type: 'post', publish_at: null, visibility: 'public', parent_category: null, parent_slug: null, license: null, cover: null, ...fields })
 

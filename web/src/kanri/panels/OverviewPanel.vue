@@ -12,7 +12,7 @@ import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { usePublicationClock } from '@/composables/usePublicationClock'
-import { postStatus, type PostState } from '@/utils/post-status'
+import { postStatus, statusVariant, storedPublishAt, type PostState } from '@/utils/post-status'
 import StatCard from '@/components/ui/StatCard.vue'
 import Badge from '@/components/ui/Badge.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -39,8 +39,12 @@ const statusLabels = computed<Record<PostState, string>>(() => ({
   draft: t('kanri.panels.overviewPanel.draft'),
   scheduled: t('content.postTable.statusScheduled'),
   published: t('kanri.panels.overviewPanel.published'),
+  invalidPublishAt: t('content.postTable.statusInvalidPublishAt'),
 }))
 const statusOf = (post: PostEntry) => postStatus(post, publicationNow.value)
+const statusTitle = (post: PostEntry) => statusOf(post) === 'invalidPublishAt'
+  ? t('content.postTable.storedValue', { value: storedPublishAt(post) ?? '' })
+  : undefined
 
 const postCount = computed(() => posts.value.length)
 const draftCount = computed(() => posts.value.filter(p => statusOf(p) === 'draft').length)
@@ -86,7 +90,7 @@ function handleNewPostConfirm(space: string, category: string) {
           <span class="row-title">{{ p.title || p.slug }}</span>
           <span class="row-sub">{{ p.category }}, {{ formatDate(p.date) }}</span>
         </span>
-        <Badge :variant="statusOf(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
+        <Badge :variant="statusVariant(statusOf(p))" :title="statusTitle(p)" class="shrink-0">{{ statusLabels[statusOf(p)] }}</Badge>
       </button>
     </section>
 

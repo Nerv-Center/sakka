@@ -391,7 +391,10 @@ export default defineConfig({
           fg: 'var(--admin-accent-fg)',
         },
         danger: 'var(--admin-danger)',
-        warning: 'var(--admin-warning)',
+        warning: {
+          DEFAULT: 'var(--admin-warning)',
+          strong: 'var(--admin-warning-strong)',
+        },
         success: 'var(--admin-success)',
       },
     },
