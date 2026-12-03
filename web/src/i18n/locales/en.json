@@ -806,6 +806,10 @@
       "notUsed": "Not used",
       "post": "Post",
       "allPosts": "All posts"
+    },
+    "uploadUsage": {
+      "yours": "Your uploads: {used} of {limit}",
+      "site": "Site uploads: {used} of {limit}"
     }
   },
   "roles": {
@@ -3496,6 +3500,8 @@
       "ofTotal": "of {size} total",
       "diskFree": "{size} free",
       "pctUsed": "{pct}% used",
+      "uploads": "Uploads",
+      "ofCap": "of {size}",
       "notMeasured": "Not measured",
       "freeNotMeasured": "Free space not measured",
       "showing": "Showing",
