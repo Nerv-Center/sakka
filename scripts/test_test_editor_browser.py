@@ -106,8 +106,8 @@ class EditorBrowserRun(unittest.TestCase):
         self.assertEqual(work / "syntax", env["SAKKA_EDITOR_SYNTAX_FIXTURE"])
         self.assertEqual(work / "editor-browser-timing.json", env["PLAYWRIGHT_JSON_OUTPUT_FILE"])
         self.assertFalse(work.exists())
-        self.assertEqual(_editor_browser.PARSER_ASSETS, env["SAKKA_EDITOR_SYNTAX_ASSETS"])
-        self.assertEqual(_editor_browser.POST_FILE_ASSETS, env["SAKKA_POST_FILE_ASSETS"])
+        self.assertEqual(_editor_browser.REPO_ROOT / "target" / "editor-syntax", env["SAKKA_EDITOR_SYNTAX_ASSETS"])
+        self.assertEqual(_editor_browser.REPO_ROOT / "target" / "post-file", env["SAKKA_POST_FILE_ASSETS"])
         # Each Vite build gets the variable its config reads.
         for _, command, build_env in calls[:3]:
             variable = dict(_editor_browser.FIXTURE_BUILDS)[command[command.index("-c") + 1]]

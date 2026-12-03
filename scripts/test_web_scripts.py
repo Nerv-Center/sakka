@@ -124,8 +124,41 @@ class ScratchScriptTests(unittest.TestCase):
                                      capture_output=True, text=True, check=True).stdout.strip()
 
     def run_script(self, command: str) -> int:
-        return subprocess.run([self.sh, '-c', _web.SCRATCH_SCRIPT, 'sh', self.sh_web, 'sh', '-c', command],
-                              cwd=self.scratch, capture_output=True).returncode
+        return self.run_with_stderr(command)[0]
+
+    def run_with_stderr(self, command: str) -> tuple[int, str]:
+        result = subprocess.run([self.sh, '-c', _web.SCRATCH_SCRIPT, 'sh', self.sh_web, 'sh', '-c', command],
+                                cwd=self.scratch, capture_output=True, encoding='utf-8')
+        return result.returncode, result.stderr
+
+    def assert_nothing_written(self) -> None:
+        self.assertEqual('{"name": "web"}\n', (self.web / 'package.json').read_text(encoding='utf-8'))
+        self.assertEqual("lockfileVersion: '9.0'\n", (self.web / 'pnpm-lock.yaml').read_text(encoding='utf-8'))
+
+    def test_a_missing_scratch_file_writes_nothing_back(self):
+        code, stderr = self.run_with_stderr('echo changed > pnpm-lock.yaml; rm package.json')
+        self.assertEqual(1, code)
+        self.assertEqual('pnpm left no readable package.json in the scratch copy; nothing was written.\n', stderr)
+        self.assert_nothing_written()
+
+    def test_a_scratch_file_that_is_not_a_regular_file_writes_nothing_back(self):
+        code, stderr = self.run_with_stderr('echo changed > package.json; rm pnpm-lock.yaml; mkdir pnpm-lock.yaml')
+        self.assertEqual(1, code)
+        self.assertEqual('pnpm left no readable pnpm-lock.yaml in the scratch copy; nothing was written.\n', stderr)
+        self.assert_nothing_written()
+
+    def test_a_changed_workspace_file_writes_nothing_back(self):
+        code, stderr = self.run_with_stderr('echo changed > package.json; echo "catalog: {}" >> pnpm-workspace.yaml')
+        self.assertEqual(1, code)
+        self.assertEqual('pnpm changed pnpm-workspace.yaml, which just web does not write back; nothing was '
+                         'written. Make that change by hand, then run: just web lock\n', stderr)
+        self.assert_nothing_written()
+
+    def test_a_new_npmrc_writes_nothing_back(self):
+        code, stderr = self.run_with_stderr('echo changed > package.json; echo x=1 > .npmrc')
+        self.assertEqual(1, code)
+        self.assertIn('pnpm changed .npmrc,', stderr)
+        self.assert_nothing_written()
 
     def test_a_changed_package_json_is_written_back_and_an_unchanged_lockfile_is_left_alone(self):
         lock = self.web / 'pnpm-lock.yaml'

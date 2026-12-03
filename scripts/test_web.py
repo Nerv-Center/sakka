@@ -25,6 +25,14 @@ SCRATCH_SCRIPT = ('src=$1; shift; '
                   'for f in package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
                   '"$@" || exit $?; '
+                  'for f in pnpm-workspace.yaml .npmrc; do '
+                  'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
+                  "{ printf 'pnpm changed %s, which just web does not write back; nothing was written. "
+                  "Make that change by hand, then run: just web lock\\n' \"$f\" >&2; exit 1; }; done; "
+                  'for f in package.json pnpm-lock.yaml; do '
+                  '[ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || '
+                  "{ printf 'pnpm left no readable %s in the scratch copy; nothing was written.\\n' \"$f\" >&2; "
+                  'exit 1; }; done; '
                   'for f in package.json pnpm-lock.yaml; do '
                   'cmp -s -- "$f" "$src/$f" || cat -- "$f" > "$src/$f" || exit 1; done')
 
@@ -83,7 +91,7 @@ class PodmanArgsTests(unittest.TestCase):
                 self.assertIn(f'{CHECKOUT}:{CHECKOUT}:ro', mounts(args))
                 self.assertNotIn('--privileged', args)
 
-    def test_kinds_that_write_the_checkout_may_change_file_owners_modes_and_nothing_else(self):
+    def test_kinds_that_write_the_checkout_may_set_file_modes_and_nothing_else(self):
         for kind in KINDS.values():
             with self.subTest(kind=kind.name):
                 args = podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {})

@@ -5,7 +5,7 @@ runs under podman in the WSL distribution named in sakka-local-ci.json; on
 Linux under local podman; in CI, whose steps already run inside the node
 image, the command runs directly in web/.
 
-Every container drops all capabilities (a kind that writes the checkout keeps
+Every container drops all capabilities (a kind that writes the checkout gets
 CAP_FOWNER), cannot gain privileges, has a read-only root and sees the
 checkout read-only at its own Linux path. A kind
 writes only the checkout paths it names, gets network only when it names it,
@@ -57,12 +57,24 @@ SCRATCH_BOUND = ('vendor',)
 SCRATCH_COPIED_IN = ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc')
 # Written back to web/ when the command succeeded and changed them.
 SCRATCH_COPIED_BACK = ('package.json', 'pnpm-lock.yaml')
-# Takes web/'s path ($1) and the command; `cat >` writes in place, which the
-# single-file binds allow, and an unchanged file is not rewritten.
+# Copied in but never written back; a change to one stops the write-back.
+SCRATCH_NOT_COPIED_BACK = tuple(name for name in SCRATCH_COPIED_IN if name not in SCRATCH_COPIED_BACK)
+# Takes web/'s path ($1) and the command. Nothing is written back unless every
+# file to copy back is a readable regular file and no file in
+# SCRATCH_NOT_COPIED_BACK changed, appeared or disappeared. `cat >` writes in
+# place, which the single-file binds allow; an unchanged file is not rewritten.
 SCRATCH_SCRIPT = ('src=$1; shift; '
                   f'for f in {" ".join(SCRATCH_COPIED_IN)}; do '
                   'if [ -e "$src/$f" ]; then cp -- "$src/$f" "$f" || exit 1; fi; done; '
                   '"$@" || exit $?; '
+                  f'for f in {" ".join(SCRATCH_NOT_COPIED_BACK)}; do '
+                  'if [ -e "$src/$f" ]; then cmp -s -- "$f" "$src/$f"; else [ ! -e "$f" ]; fi || '
+                  "{ printf 'pnpm changed %s, which just web does not write back; nothing was written. "
+                  "Make that change by hand, then run: just web lock\\n' \"$f\" >&2; exit 1; }; done; "
+                  f'for f in {" ".join(SCRATCH_COPIED_BACK)}; do '
+                  '[ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || '
+                  "{ printf 'pnpm left no readable %s in the scratch copy; nothing was written.\\n' \"$f\" >&2; "
+                  'exit 1; }; done; '
                   f'for f in {" ".join(SCRATCH_COPIED_BACK)}; do '
                   'cmp -s -- "$f" "$src/$f" || cat -- "$f" > "$src/$f" || exit 1; done')
 # Where corepack puts the `pnpm` launcher that package scripts call; /tmp is
