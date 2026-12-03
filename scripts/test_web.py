@@ -1,6 +1,7 @@
 """Check the podman command lines built for web/ commands and the checks run makes before them."""
 from __future__ import annotations
 
+import ast
 import contextlib
 import hashlib
 import json
@@ -859,6 +860,15 @@ class ScratchCopyTests(unittest.TestCase):
                 self.assertTrue(path.is_relative_to(_web.REPO_ROOT), target)
                 if path.is_relative_to(web):
                     self.assertIn(path.relative_to(web).parts[0], _web.SCRATCH_BOUND, target)
+
+
+class ImportTests(unittest.TestCase):
+    def test_web_does_not_import_the_dev_server_module(self):
+        """_web_dev imports _web, so an import back, even inside a function, makes a cycle."""
+        tree = ast.parse(Path(_web.__file__).read_text(encoding='utf-8'))
+        imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        self.assertNotIn('_web_dev', imported)
 
 
 if __name__ == '__main__':
