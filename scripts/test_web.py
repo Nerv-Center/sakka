@@ -762,6 +762,24 @@ class RunTests(WebRunTestCase):
         self.assertEqual(1, len(fake.scripts('find')))
         self.assertEqual('', self.stderr.getvalue())
 
+    def test_ran_gets_the_command_exit_code_only_when_the_container_ran(self):
+        fake = FakeSubprocess(marker=good_marker())
+        original = fake.__call__
+
+        def failing_run(argv, **kwargs):
+            result = original(argv, **kwargs)
+            return subprocess.CompletedProcess(argv, 3) if argv in fake.container_runs() else result
+        codes = []
+        with mock.patch.object(_web.subprocess, 'run', side_effect=failing_run):
+            self.assertEqual(3, _web.run('check', ['pnpm', 'test'], repo=self.repo, platform='win32', environ={},
+                                         ran=codes.append))
+        self.assertEqual([3], codes)
+        codes.clear()
+        with mock.patch.object(_web.subprocess, 'run', side_effect=FakeSubprocess(image=False)):
+            self.assertEqual(1, _web.run('check', ['pnpm', 'test'], repo=self.repo, platform='win32', environ={},
+                                         ran=codes.append))
+        self.assertEqual([], codes)
+
     def test_interrupt_removes_the_container_by_name(self):
         fake = FakeSubprocess(marker=good_marker(), interrupt=True)
         self.assertEqual(130, self.run_web(fake))

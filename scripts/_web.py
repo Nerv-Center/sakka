@@ -560,11 +560,14 @@ def checkout_relative(repo: Path, env: Mapping[str, str | Path]) -> dict[str, st
 
 
 def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[str, str | Path] | None = None,
-        platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int:
+        platform: str = sys.platform, environ: Mapping[str, str] = os.environ,
+        ran: Callable[[int], None] | None = None) -> int:
     """Run `command` in web/ as `kind` and return its exit code.
 
     `env` values given as a Path inside the checkout reach the command as the
-    path the command sees there; str values pass unchanged.
+    path the command sees there; str values pass unchanged. `ran`, when given,
+    gets the command's exit code once the command has run; it is not called
+    when a check stops the run before that.
     """
     spec = KINDS[kind]
     repo = repo.resolve()
@@ -576,7 +579,10 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
         return fail(setup)
     if setup.mode == 'direct':
         passed = {key: str(repo / value) if isinstance(value, Path) else value for key, value in named.items()}
-        return subprocess.run(command, cwd=repo / 'web', env={**environ, **passed}).returncode
+        code = subprocess.run(command, cwd=repo / 'web', env={**environ, **passed}).returncode
+        if ran:
+            ran(code)
+        return code
     mode, prefix, checkout = setup.mode, setup.prefix, setup.checkout
     passed = {key: '/'.join([checkout, *value.parts]) if isinstance(value, Path) else value
               for key, value in named.items()}
@@ -625,6 +631,8 @@ def run(kind: str, command: list[str], *, repo: Path = REPO_ROOT, env: Mapping[s
     except KeyboardInterrupt:
         subprocess.run([*prefix, 'podman', 'rm', '-f', name], capture_output=True)
         code = 130
+    if ran:
+        ran(code)
     error = left_links_error(prefix, spec, checkout)
     if error:
         fail(error)
@@ -820,9 +828,13 @@ def main(argv: list[str] | None = None, *, repo: Path = REPO_ROOT, platform: str
     if args.command == 'forget-windows':
         return forget_windows(repo, platform)
     spec = SUBCOMMANDS[args.command]
-    code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ)
-    if args.command == 'install' and code != 0:
-        # pnpm's own advice for an outdated lockfile is to run it on the host.
+    pnpm_codes: list[int] = []
+    code = run(spec.kind, [*spec.command, *rest], repo=repo, platform=platform, environ=environ,
+               **({'ran': pnpm_codes.append} if args.command == 'install' else {}))
+    # pnpm's own advice for an outdated lockfile is to run it on the host. Not
+    # after a check that stopped the run (its line names the action) or an
+    # interrupt.
+    if pnpm_codes and pnpm_codes[0] not in (0, 130, 143):
         print('If you edited web/package.json, run: just web lock', file=sys.stderr)
     if args.command == 'lint-fix':
         show_lint_fix_changes(repo)

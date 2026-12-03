@@ -186,13 +186,31 @@ class CliTests(WebRunTestCase):
         self.assertEqual(1, code)
         self.assertEqual(2, len(git_calls))
 
-    def test_a_failed_install_names_just_web_lock(self):
-        code, _ = self.main('install', run_code=1)
-        self.assertEqual(1, code)
+    def install(self, pnpm_code: int | None, run_code: int) -> int:
+        """Run `just web install` where pnpm exits `pnpm_code` (None: no container ran) and run returns `run_code`."""
+        def fake_run(kind, command, *, ran=None, **kwargs):
+            if pnpm_code is not None and ran is not None:
+                ran(pnpm_code)
+            return run_code
+        with mock.patch.object(_web, 'run', side_effect=fake_run):
+            return _web.main(['install'], repo=self.repo, platform='win32', environ={})
+
+    def test_a_failed_pnpm_install_names_just_web_lock(self):
+        self.assertEqual(1, self.install(1, 1))
         self.assertEqual('If you edited web/package.json, run: just web lock\n', self.stderr.getvalue())
 
+    def test_a_setup_failure_before_the_container_does_not_name_just_web_lock(self):
+        self.assertEqual(1, self.install(None, 1))
+        self.assertEqual('', self.stderr.getvalue())
+
+    def test_an_interrupted_install_does_not_name_just_web_lock(self):
+        for code in (130, 143):
+            with self.subTest(code=code):
+                self.assertEqual(code, self.install(code, code))
+                self.assertEqual('', self.stderr.getvalue())
+
     def test_a_successful_install_prints_nothing_more(self):
-        self.assertEqual(0, self.main('install')[0])
+        self.assertEqual(0, self.install(0, 0))
         self.assertEqual('', self.stderr.getvalue())
 
     def test_a_failed_install_after_a_dependency_change_does_not_name_just_web_lock(self):
