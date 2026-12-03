@@ -108,7 +108,7 @@ class CliTests(WebRunTestCase):
                            '--', 'web/src']], events)
         self.assertEqual('', out.getvalue())
 
-    def test_lint_fix_lists_new_files_after_the_diff(self):
+    def test_lint_fix_lists_untracked_files_after_the_diff(self):
         def record(argv, **kwargs):
             if 'ls-files' in argv:
                 return subprocess.CompletedProcess(argv, 0, 'web/src/a.ts\0web/src/new dir/b.ts\0', '')
@@ -117,7 +117,7 @@ class CliTests(WebRunTestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code, _ = self.main('lint-fix')
         self.assertEqual(0, code)
-        self.assertEqual('New files:\n web/src/a.ts\n web/src/new dir/b.ts\n', out.getvalue())
+        self.assertEqual('Untracked files:\n web/src/a.ts\n web/src/new dir/b.ts\n', out.getvalue())
 
     def test_unknown_subcommand_is_rejected(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:

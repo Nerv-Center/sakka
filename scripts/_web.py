@@ -788,14 +788,18 @@ SUBCOMMANDS: dict[str, Subcommand] = {
 
 
 def show_lint_fix_changes(repo: Path) -> None:
-    """Print the changed files under web/src, then the new ones, when there are any."""
+    """Print the changed files under web/src, then the untracked ones, when there are any.
+
+    Untracked files that existed before lint-fix are listed too: a rewrite of
+    one shows nowhere else.
+    """
     subprocess.run(['git', '-C', str(repo), 'diff', '--stat', '--', 'web/src'])
     listed = subprocess.run(['git', '-C', str(repo), 'ls-files', '--others', '--exclude-standard', '-z',
                              '--', 'web/src'], capture_output=True, **DECODE)
-    new = [name for name in listed.stdout.split('\0') if name]
-    if new:
-        print('New files:')
-        for name in new:
+    untracked = [name for name in listed.stdout.split('\0') if name]
+    if untracked:
+        print('Untracked files:')
+        for name in untracked:
             print(f' {name}')
 
 
