@@ -31,6 +31,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const group = useId()
+const errorId = useId()
 
 const choice = ref<Choice>(props.user.upload_allowance.kind)
 const customBytes = ref<number | null>(props.user.upload_allowance.kind === 'bytes' ? props.user.upload_allowance.bytes ?? null : null)
@@ -38,6 +39,10 @@ const customBytes = ref<number | null>(props.user.upload_allowance.kind === 'byt
 const customInvalid = ref(false)
 const error = ref('')
 const saving = ref(false)
+/** An error belongs to the size input while Custom is chosen, otherwise to
+ *  the choice as a whole. */
+const inputError = computed(() => !!error.value && choice.value === 'bytes')
+const groupError = computed(() => !!error.value && choice.value !== 'bytes')
 
 const title = computed(() => t('pages.usersPage.allowanceDialog.title', { username: props.user.username }))
 
@@ -95,7 +100,7 @@ async function handleSave() {
   >
     <div class="px-5 py-4 text-sm">
       <p class="text-admin-muted mt-0 mb-3">{{ t('pages.usersPage.allowanceDialog.uses', { size: formatSize(user.upload_used_bytes) }) }}</p>
-      <fieldset class="m-0 p-0 border-0 min-w-0">
+      <fieldset class="m-0 p-0 border-0 min-w-0" :aria-describedby="groupError ? errorId : undefined">
         <legend class="sr-only">{{ title }}</legend>
         <label v-for="opt in options" :key="opt.value" class="flex items-center gap-2 py-1.5 cursor-pointer">
           <input
@@ -113,14 +118,16 @@ async function handleSave() {
             :min="MIN_BYTES"
             empty-unit="MB"
             :disabled="choice !== 'bytes'"
-            :invalid="choice === 'bytes' && !!error"
+            :invalid="inputError"
             :aria-label="t('pages.usersPage.allowanceDialog.customSize')"
+            :aria-describedby="inputError ? errorId : undefined"
             @update:model-value="onCustomBytes"
             @update:invalid="customInvalid = $event"
           />
+          <div v-if="inputError" :id="errorId" role="alert" class="mt-1 text-xs text-admin-danger">{{ error }}</div>
         </div>
       </fieldset>
-      <div v-if="error" role="alert" class="ml-6 mt-1 text-xs text-admin-danger">{{ error }}</div>
+      <div v-if="groupError" :id="errorId" role="alert" class="mt-1 text-xs text-admin-danger">{{ error }}</div>
     </div>
     <template #footer>
       <button type="button" class="btn-secondary" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</button>

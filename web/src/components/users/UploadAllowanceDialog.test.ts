@@ -191,6 +191,33 @@ describe('UploadAllowanceDialog', () => {
     expect(wrapper.emitted('saved')).toBeUndefined()
   })
 
+  it('shows a server error for Custom under the size input', async () => {
+    update.mockRejectedValue(new Error('Allowance is too large.'))
+    open()
+    await choose('Custom')
+    await type('9000')
+    await save()
+    const alert = dialog().querySelector<HTMLElement>('[role="alert"]')!
+    expect(sizeInput().getAttribute('aria-describedby')).toBe(alert.id)
+    expect(sizeInput().getAttribute('aria-invalid')).toBe('true')
+    expect(dialog().querySelector('fieldset')!.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it.each(['No limit', 'Default (2.0 GB)'])('shows a server error for %s under the radio group', async (label) => {
+    update.mockRejectedValue(new Error('Could not save.'))
+    open(user({ kind: 'bytes', bytes: 3 * GB }))
+    await choose(label)
+    await save()
+    const alert = dialog().querySelector<HTMLElement>('[role="alert"]')!
+    expect(alert.textContent).toContain('Could not save.')
+    const fieldset = dialog().querySelector('fieldset')!
+    expect(alert.previousElementSibling).toBe(fieldset)
+    expect(fieldset.getAttribute('aria-describedby')).toBe(alert.id)
+    expect(alert.classList.contains('ml-6')).toBe(false)
+    expect(sizeInput().hasAttribute('aria-describedby')).toBe(false)
+    expect(sizeInput().hasAttribute('aria-invalid')).toBe(false)
+  })
+
   it('stays open on Escape while a save is in flight', async () => {
     let resolve!: (a: UploadAllowance) => void
     update.mockReturnValue(new Promise<UploadAllowance>(r => { resolve = r }))
