@@ -105,6 +105,7 @@ function onUnit(next: string) {
       :model-value="unit"
       :options="UNIT_OPTIONS"
       :placeholder="t('ui.byteSizeInput.unit')"
+      :aria-label="t('ui.byteSizeInput.unit')"
       :clearable="false"
       :disabled="disabled"
       @update:model-value="onUnit"
