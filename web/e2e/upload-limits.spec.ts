@@ -96,12 +96,19 @@ async function saveSiteCap(page: Page, text: string) {
   await expect(row).toHaveAttribute('data-state', 'idle')
 }
 
-/** Open the media library's Upload files panel. */
-async function openUploadPanel(page: Page): Promise<Locator> {
+/**
+ * Open the media library's Upload files panel and wait for the usage the
+ * panel's usage line fetches on opening, so an absent line is checked
+ * against the server's answer rather than before it arrives.
+ */
+async function openUploadPanel(page: Page): Promise<{ panel: Locator; usage: { site_cap_bytes: number | null } }> {
+  const fetched = page.waitForResponse(r => new URL(r.url()).pathname === '/api/media/upload-usage' && r.request().method() === 'GET')
   await page.getByRole('button', { name: 'Upload', exact: true }).click()
+  const response = await fetched
+  expect(response.ok()).toBe(true)
   const title = page.getByText('Upload files', { exact: true })
   await expect(title).toBeVisible()
-  return title.locator('..')
+  return { panel: title.locator('..'), usage: await response.json() as { site_cap_bytes: number | null } }
 }
 
 test.describe.serial('Upload limits', () => {
@@ -200,7 +207,7 @@ test.describe.serial('Upload limits', () => {
     await expect(row).toContainText('GB')
 
     await page.goto('/_kanri/media')
-    let panel = await openUploadPanel(page)
+    let { panel } = await openUploadPanel(page)
     const line = panel.getByText(/^Site uploads: .+ of 50\.0 GB$/)
     await expect(line).toBeVisible()
     await expect(panel.getByRole('progressbar', { name: /^Site uploads: .+ of 50\.0 GB$/ })).toBeVisible()
@@ -212,7 +219,9 @@ test.describe.serial('Upload limits', () => {
     await expect(input).toHaveValue('')
 
     await page.goto('/_kanri/media')
-    panel = await openUploadPanel(page)
+    const cleared = await openUploadPanel(page)
+    panel = cleared.panel
+    expect(cleared.usage.site_cap_bytes).toBeNull()
     await expect(panel.getByText(/^Site uploads:/)).toHaveCount(0)
     await expect(panel.getByRole('progressbar')).toHaveCount(0)
   })
