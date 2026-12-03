@@ -301,7 +301,8 @@ fn scan(source: &str) -> Vec<Found> {
         function: None,
         spawned: Vec::new(),
     }];
-    let mut test_item_pending = false;
+    // A `#[cfg(test)]` item starts at this depth.
+    let mut test_item_pending: Option<usize> = None;
     // A `fn` whose body is the next `{` at this depth.
     let mut function_pending: Option<(String, usize)> = None;
     let mut line = 1;
@@ -357,7 +358,7 @@ fn scan(source: &str) -> Vec<Found> {
                 }
             }
             b'#' if source[i..].starts_with("#[cfg(test)]") => {
-                test_item_pending = true;
+                test_item_pending = Some(stack.len());
                 i += "#[cfg(test)]".len();
                 continue;
             }
@@ -374,10 +375,10 @@ fn scan(source: &str) -> Vec<Found> {
             }
             b'(' | b'[' | b'{' => {
                 let parent_test = stack.last().is_some_and(|frame| frame.test);
-                let test = parent_test || (byte == b'{' && test_item_pending);
+                let test = parent_test || (byte == b'{' && test_item_pending.is_some());
                 let mut function = None;
                 if byte == b'{' {
-                    test_item_pending = false;
+                    test_item_pending = None;
                     if function_pending
                         .as_ref()
                         .is_some_and(|(_, depth)| *depth == stack.len())
@@ -441,25 +442,29 @@ fn scan(source: &str) -> Vec<Found> {
                     }
                 }
                 if byte == b'}' {
-                    test_item_pending = false;
+                    test_item_pending = None;
                     if let Some(parent) = stack.last_mut() {
                         parent.statement = i + 1;
                     }
                 }
             }
-            b';' | b',' => {
-                test_item_pending = false;
+            b';' => {
+                test_item_pending = None;
                 if function_pending
                     .as_ref()
                     .is_some_and(|(_, depth)| *depth == stack.len())
                 {
                     function_pending = None;
                 }
-                if byte == b';'
-                    && let Some(frame) = stack.last_mut()
-                {
+                if let Some(frame) = stack.last_mut() {
                     frame.statement = i + 1;
                 }
+            }
+            // A comma ends a test-only field or variant. In a `fn` signature
+            // (generics, return type, `where`) it ends neither the item nor
+            // the signature.
+            b',' if function_pending.is_none() && test_item_pending == Some(stack.len()) => {
+                test_item_pending = None;
             }
             _ => {}
         }
@@ -729,6 +734,22 @@ fn g() {{ let _ = {call}&p).await; }}
         findings(&source),
         [(6, Finding::Discarded), (8, Finding::Discarded)]
     );
+}
+
+#[test]
+fn a_test_only_function_with_commas_in_its_signature_is_skipped() {
+    let call = CALLS[1];
+    let source = format!(
+        "#[cfg(test)]
+fn helper(a: u8, b: u8) -> Result<(), E> {{ let _ = {call}&p).await; }}
+impl W {{
+    #[cfg(test)]
+    fn other<A, B>(a: A) where A: X, B: Y {{ let _ = {call}&p).await; }}
+    fn next(&self) {{ let _ = {call}&p).await; }}
+}}
+"
+    );
+    assert_eq!(findings(&source), [(6, Finding::Discarded)]);
 }
 
 #[test]
