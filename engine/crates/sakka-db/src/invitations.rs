@@ -66,11 +66,14 @@ pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
 }
 
 /// Create an invitation only while its credential and current scope authority
-/// remain valid. Both checks share the grant transaction with insertion.
+/// remain valid. Both checks share the grant transaction with insertion. With
+/// `audit_detail`, the `invite.create` audit row, carrying it as its detail,
+/// commits in that transaction too.
 pub async fn create_if_authorized(
     pool: &Pool,
     p: &CreateParams<'_>,
     actor: crate::grant_authority::GrantActor<'_>,
+    audit_detail: Option<&str>,
 ) -> Result<crate::grant_authority::GrantStatus> {
     use crate::grant_authority::GrantStatus;
     let Some(scope_space) = authority_space(p.scope_type, p.scope_value) else {
@@ -82,6 +85,18 @@ pub async fn create_if_authorized(
         return Ok(status);
     }
     insert(&mut tx, p).await?;
+    if let Some(detail) = audit_detail {
+        crate::audit::log_in(
+            &mut tx,
+            actor.account_id(),
+            crate::audit::actions::INVITE_CREATE,
+            Some("invitation"),
+            Some(p.token_hash),
+            Some(detail),
+            None,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(GrantStatus::Current)
 }

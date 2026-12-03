@@ -140,7 +140,8 @@ async fn active_personal_token_can_create_invitation() {
             GrantActor::Personal {
                 user_id,
                 presenting_hash: &presenting_hash
-            }
+            },
+            None
         )
         .await
         .unwrap(),
@@ -196,7 +197,8 @@ async fn demoted_admin_cannot_finish_prior_invitation_with_personal_token() {
             GrantActor::Personal {
                 user_id,
                 presenting_hash: &presenting_hash
-            }
+            },
+            None
         )
         .await
         .unwrap(),
@@ -251,7 +253,8 @@ async fn removed_space_admin_cannot_finish_prior_space_invitation() {
             GrantActor::Personal {
                 user_id: actor_id,
                 presenting_hash: &hash
-            }
+            },
+            None
         )
         .await
         .unwrap(),
@@ -271,7 +274,8 @@ async fn removed_space_admin_cannot_finish_prior_space_invitation() {
             GrantActor::Personal {
                 user_id: actor_id,
                 presenting_hash: &hash
-            }
+            },
+            None
         )
         .await
         .unwrap(),
@@ -308,7 +312,8 @@ async fn system_admin_without_private_membership_cannot_create_space_invitation(
             GrantActor::Personal {
                 user_id: actor_id,
                 presenting_hash: &hash
-            }
+            },
+            None
         )
         .await
         .unwrap(),
@@ -335,7 +340,7 @@ async fn configured_global_token_keeps_public_but_not_private_invitation_authori
         ..default_params("global-public-space-invitation")
     };
     assert_eq!(
-        create_if_authorized(&pool, &public, GrantActor::GlobalToken)
+        create_if_authorized(&pool, &public, GrantActor::GlobalToken, None)
             .await
             .unwrap(),
         GrantStatus::Current
@@ -346,14 +351,14 @@ async fn configured_global_token_keeps_public_but_not_private_invitation_authori
         ..default_params("global-private-space-invitation")
     };
     assert_eq!(
-        create_if_authorized(&pool, &private, GrantActor::GlobalToken)
+        create_if_authorized(&pool, &private, GrantActor::GlobalToken, None)
             .await
             .unwrap(),
         GrantStatus::AuthorityRevoked
     );
     let site = default_params("global-site-invitation");
     assert_eq!(
-        create_if_authorized(&pool, &site, GrantActor::GlobalToken)
+        create_if_authorized(&pool, &site, GrantActor::GlobalToken, None)
             .await
             .unwrap(),
         GrantStatus::Current
