@@ -196,7 +196,11 @@
     "empty": "No images in this space yet.",
     "noMatches": "No matches",
     "loadFailed": "Could not load images.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "usage": {
+      "yours": "Your uploads: {used} of {limit}",
+      "site": "Site uploads: {used} of {limit}"
+    }
   },
   "imageControls": {
     "close": "Close",
