@@ -1,7 +1,13 @@
 //! Validated media uploads and follow-up conversion scheduling.
 
 use crate::api::media::*;
+use sakka_db::media::upload_limits::UploadLimits;
 
+pub(crate) mod limits;
+#[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
+mod limits_upload_tests;
 mod store;
 
 mod cpu;
@@ -35,6 +41,7 @@ pub async fn upload(
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;
     let mut reuse_config = None;
+    let mut upload_limits: Option<(UploadLimits, u64)> = None;
 
     while let Some(field) = multipart.next_field().await? {
         // Check for the optional "space" text field
@@ -174,6 +181,26 @@ pub async fn upload(
             drop(permit);
             continue;
         }
+        let (limits, floor) = match upload_limits {
+            Some(pair) => pair,
+            None => {
+                let limits = limits::load_limits(&state.pool)
+                    .await
+                    .map_err(limits::upload_limits_error)?;
+                let floor = limits::load_floor(&state.pool)
+                    .await
+                    .map_err(limits::upload_limits_error)?;
+                *upload_limits.insert((limits, floor))
+            }
+        };
+        limits::check_floor(
+            media_backend.as_ref(),
+            &file_name,
+            data.len() as u64,
+            floor,
+            "upload",
+        )
+        .await?;
         let now = sakka_content::dates::now_seconds();
         // Keep the row around: it is the mint authority's source of truth for the
         // job's backend, so the encode-job enqueues below pass it to `submit`.
@@ -199,6 +226,7 @@ pub async fn upload(
             permit,
             &auth_user,
             presenting_hash.clone(),
+            limits,
         )
         .await?;
         let scoped_name = media_row.filename.clone();

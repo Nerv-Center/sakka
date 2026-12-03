@@ -721,6 +721,33 @@
     }
   },
   {
+    "flags": [],
+    "key": "media.upload.site_cap_bytes",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "uint"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.upload.free_space_floor_bytes",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "uint"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.upload.default_allowance_bytes",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "uint"
+    }
+  },
+  {
     "flags": [
       "required",
       "presentation"

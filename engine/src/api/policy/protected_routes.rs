@@ -230,6 +230,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: HandlerGated("require_any_space_writer + conditional space-write"),
     },
     RoutePolicy {
+        method: Method::GET,
+        path: "/media/upload-usage",
+        auth: HandlerGated("require_any_space_writer"),
+    },
+    RoutePolicy {
         method: Method::DELETE,
         path: "/media/{*filename}",
         auth: HandlerGated("owner-or-admin + scoped space-write"),

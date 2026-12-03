@@ -110,6 +110,7 @@ pub mod theme_configs_handler;
 pub mod themes;
 pub mod totp_handler;
 pub mod trash;
+pub mod upload_allowance_handler;
 pub mod user_profile_handler;
 pub mod users_handler;
 pub mod webauthn_handler;

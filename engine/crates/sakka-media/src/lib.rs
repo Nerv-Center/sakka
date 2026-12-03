@@ -111,6 +111,13 @@ pub trait MediaBackend: Send + Sync {
         None
     }
 
+    /// Free bytes on the volume that holds this backend's stored originals,
+    /// or `None` when the backend cannot measure it (remote storage) or the
+    /// reading failed.
+    async fn free_space(&self) -> Option<u64> {
+        None
+    }
+
     /// Upload a file, returning the created entry.
     async fn upload(&self, filename: &str, data: &[u8], content_type: &str) -> Result<MediaEntry>;
 

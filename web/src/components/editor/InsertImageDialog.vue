@@ -2,8 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useModalDialog } from '../../composables/useModalDialog'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
-import { MediaUploadError, type EditorMediaOperations, type MediaItem } from '../../editor/visual/editor-host'
+import { MediaUploadError, serverDetailReason, type EditorMediaOperations, type MediaItem, type UploadUsageFigure } from '../../editor/visual/editor-host'
 import { formatFileSize } from '../../utils/file-size'
+import { formatSize, formatSizeDown } from '../media/media-file'
+import UploadUsageMeter from '../media/UploadUsageMeter.vue'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import EmptyState from '../ui/EmptyState.vue'
 import ErrorBanner from '../ui/ErrorBanner.vue'
@@ -19,7 +21,9 @@ const listed = shallowRef<MediaItem[]>([]), uploaded = shallowRef<MediaItem[]>([
 const state = ref<'loading' | 'failed' | 'ready'>('loading')
 const filter = ref<'post' | 'all'>('all'), search = ref(''), selectedName = ref<string>()
 const upload = ref<{ name: string; loaded: number; total: number }>(), uploadError = ref('')
+const usage = shallowRef<UploadUsageFigure>()
 const controller = new AbortController()
+let usageLoads = 0
 
 /** Uploads first, each replacing a listed file of the same name; otherwise the order `list` gave. */
 const items = computed(() => [...uploaded.value, ...listed.value.filter(item => !uploaded.value.some(added => added.name === item.name))])
@@ -36,6 +40,18 @@ const filters = computed(() => [
   { value: 'all', label: t('imageDialog.allMedia', { n: items.value.length }) },
 ])
 watch(shown, () => { if (!selected.value) selectedName.value = undefined })
+const usageText = computed(() => usage.value
+  ? t(usage.value.scope === 'account' ? 'imageDialog.usage.yours' : 'imageDialog.usage.site', { used: formatSizeDown(usage.value.used), limit: formatSize(usage.value.limit) })
+  : '')
+
+/** The upload usage, when the host reports one; a failed load hides the line, and a load that finishes after a newer one is ignored. */
+async function loadUsage() {
+  if (!props.media.uploadUsage) return
+  const load = ++usageLoads
+  let next: UploadUsageFigure | undefined
+  try { next = await props.media.uploadUsage(controller.signal) } catch { next = undefined }
+  if (load === usageLoads) usage.value = next
+}
 
 async function load() {
   state.value = 'loading'
@@ -59,17 +75,26 @@ async function uploadFile(event: Event) {
     filter.value = 'all'; search.value = ''; selectedName.value = item.name
   } catch (error) {
     // An abort is the dialog closing, and a cancel says nothing. A failure the host did not classify reads as a server error.
-    if (!controller.signal.aborted) uploadError.value = t('upload.failed', { reason: error instanceof MediaUploadError ? reason(error) : t('upload.reason.server') })
-  } finally { upload.value = undefined }
+    if (!controller.signal.aborted) uploadError.value = failure(error)
+  } finally {
+    upload.value = undefined
+    // A closed dialog loads nothing more.
+    if (!controller.signal.aborted) void loadUsage()
+  }
+}
+/** A limit refusal as the server wrote it; any other failure with its reason. */
+function failure(error: unknown): string {
+  if (error instanceof MediaUploadError && error.code === 'over_limit' && error.detail) return error.detail
+  return t('upload.failed', { reason: error instanceof MediaUploadError ? reason(error) : t('upload.reason.server') })
 }
 function reason(error: MediaUploadError): string {
-  return error.code === 'server' && error.detail ? error.detail : t(`upload.reason.${error.code}`)
+  return error.code === 'server' && error.detail ? serverDetailReason(error.detail) : t(`upload.reason.${error.code}`)
 }
 function insert() { if (selected.value && !upload.value) emit('insert', selected.value) }
 
 // Open while mounted; Escape closes it, a backdrop click does not.
 useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, initialFocus: searchInput.value }))
-onMounted(() => { void load() })
+onMounted(() => { void load(); void loadUsage() })
 onBeforeUnmount(() => { controller.abort() })
 </script>
 
@@ -78,6 +103,10 @@ onBeforeUnmount(() => { controller.abort() })
     <div class="modal-heading">
       <h2 :id="titleId">{{ title }}</h2>
       <button type="button" class="close-button" :aria-label="t('imageDialog.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button>
+    </div>
+    <div v-if="usage" class="upload-usage">
+      <div class="upload-usage-text">{{ usageText }}</div>
+      <UploadUsageMeter class="upload-usage-meter" :used="usage.used" :limit="usage.limit" :label="usageText" />
     </div>
     <div class="pickbar">
       <label class="search-field"><span class="i-carbon-search" aria-hidden="true"></span><input ref="searchInput" v-model="search" type="search" :placeholder="t('imageDialog.search')" :aria-label="t('imageDialog.search')"></label>
@@ -124,6 +153,9 @@ button span[class^='i-'] { display: inline-block; width: 16px; height: 16px; }
 .close-button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; background: transparent; color: var(--admin-muted); }
 .close-button span[class^='i-'] { width: 20px; height: 20px; }
 .close-button:hover { background: var(--admin-accent-soft); }
+.upload-usage { max-width: 360px; margin-bottom: 14px; }
+.upload-usage-text { margin-bottom: 4px; color: var(--admin-fg); font-size: 13px; }
+.upload-usage-meter { height: 6px; }
 .pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pickbar .grow { flex: 1; }
 .search-field { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 260px; max-width: 100%; min-height: 40px; padding: 0 11px; border: 1px solid var(--admin-control-border); border-radius: 4px; background: var(--admin-bg); color: var(--admin-muted); }

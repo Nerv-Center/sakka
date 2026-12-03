@@ -3,11 +3,17 @@ import { uploadMedia } from '@/api/media'
 import { classifyMedia } from '@/utils/mediaTypes'
 import type { EditorView } from '@codemirror/view'
 
+/**
+ * Drops files into the code editor: a `.typ` file is read as text, any other files are uploaded and their snippets
+ * inserted at the drop point. A refused upload inserts nothing and goes to `onUploadError`; `onUploaded` runs after
+ * every upload attempt, since files stored before a refused one in the same drop are in the library.
+ */
 export function useMediaDragDrop(
   editorView: Ref<EditorView | null>,
   selectedSpace: Ref<string>,
   onUploaded?: () => void,
   onTypImport?: (content: string) => void,
+  onUploadError?: (error: unknown) => void,
 ) {
   const draggingFile = ref(false)
   let dragCounter = 0
@@ -64,8 +70,10 @@ export function useMediaDragDrop(
         selection: { anchor: insertAt + text.length },
       })
       editorView.value.focus()
-      onUploaded?.()
-    } catch { /* upload errors handled by the API layer */ }
+    } catch (error) {
+      onUploadError?.(error)
+    }
+    onUploaded?.()
   }
 
   return {

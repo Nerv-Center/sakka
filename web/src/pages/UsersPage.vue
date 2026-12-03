@@ -11,12 +11,15 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
+import UploadUsageCell from '@/components/users/UploadUsageCell.vue'
+import UploadAllowanceDialog from '@/components/users/UploadAllowanceDialog.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
-import { listUsers, updateUserRole, deleteUser } from '@/api/client'
-import type { UserEntry } from '@/api/types'
+import { updateUserRole, deleteUser } from '@/api/client'
+import { getUserList } from '@/api/users'
+import type { UploadAllowance, UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
@@ -24,10 +27,14 @@ const { t } = useI18n()
 const roleLabel = useRoleLabel()
 
 const users = ref<UserEntry[]>([])
+/** The site default upload allowance in bytes; null when there is none. */
+const defaultAllowanceBytes = ref<number | null>(null)
 const error = ref('')
 
 const { loading } = usePageLoad(async () => {
-  users.value = await listUsers()
+  const list = await getUserList()
+  users.value = list.users
+  defaultAllowanceBytes.value = list.default_upload_allowance_bytes ?? null
 }, error)
 
 // ── Filters ────────────────────────────────────────────────────────────────
@@ -88,6 +95,7 @@ const columns: ColumnDef[] = [
   { key: 'role', label: 'Role', sortable: true },
   { key: 'email', label: 'Email', sortable: true },
   { key: 'providers', label: 'Origin', sortable: false },
+  { key: 'upload_used_bytes', label: t('pages.usersPage.uploads.column'), sortable: false },
   { key: 'created_at', label: 'Created', sortable: true },
   { key: '_actions', label: '', sortable: false },
 ]
@@ -103,6 +111,16 @@ const table = useDataTable<UserEntry>({
 
 const pendingDelete = ref<UserEntry | null>(null)
 const deleting = ref(false)
+
+const allowanceFor = ref<UserEntry | null>(null)
+
+function handleAllowanceSaved(allowance: UploadAllowance) {
+  const user = allowanceFor.value
+  allowanceFor.value = null
+  if (!user) return
+  const idx = users.value.findIndex(u => u.id === user.id)
+  if (idx !== -1) users.value[idx] = { ...users.value[idx]!, upload_allowance: allowance }
+}
 
 function roleBadgeVariant(role: string): string {
   const map: Record<string, string> = { admin: 'red', user: 'indigo' }
@@ -202,7 +220,7 @@ function formatDate(ts: number): string {
 
         <template #row="{ row }">
           <td class="px-4 py-2.5">
-            <div class="font-medium text-admin-fg">{{ row.username }}</div>
+            <div class="font-medium text-admin-fg max-w-[200px] [overflow-wrap:anywhere]">{{ row.username }}</div>
             <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
@@ -215,6 +233,14 @@ function formatDate(ts: number): string {
               <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
             </div>
           </td>
+          <td class="px-4 py-2.5">
+            <UploadUsageCell
+              :used-bytes="row.upload_used_bytes"
+              :allowance="row.upload_allowance"
+              :role="row.role"
+              :default-allowance-bytes="defaultAllowanceBytes"
+            />
+          </td>
           <td class="px-4 py-2.5 text-admin-muted">{{ formatDate(row.created_at) }}</td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">
@@ -225,6 +251,11 @@ function formatDate(ts: number): string {
               >
                 <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
               </select>
+              <IconButton
+                icon="i-carbon-data-base"
+                :label="t('pages.usersPage.uploads.action')"
+                @click="allowanceFor = row"
+              />
               <IconButton
                 icon="i-carbon-trash-can"
                 label="Delete user"
@@ -253,22 +284,37 @@ function formatDate(ts: number): string {
                 <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
               </span>
             </span>
+            <span class="data-card-label">{{ t('pages.usersPage.uploads.column') }}</span>
+            <span class="data-card-value">
+              <UploadUsageCell
+                :used-bytes="row.upload_used_bytes"
+                :allowance="row.upload_allowance"
+                :role="row.role"
+                :default-allowance-bytes="defaultAllowanceBytes"
+              />
+            </span>
             <span class="data-card-label">Created</span>
             <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
           </div>
-          <div class="flex flex-wrap gap-2 mt-2.5 pt-2 border-t border-admin-border">
+          <div class="mt-2.5 pt-2 border-t border-admin-border">
             <select
               :value="row.role"
-              class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
+              class="w-full text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
               @click.stop
               @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
             >
               <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
             </select>
-            <button
-              class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
-              @click.stop="pendingDelete = row"
-            >Delete</button>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-admin-accent-soft text-admin-fg border border-admin-border cursor-pointer"
+                @click.stop="allowanceFor = row"
+              >{{ t('pages.usersPage.uploads.action') }}</button>
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+                @click.stop="pendingDelete = row"
+              >Delete</button>
+            </div>
           </div>
         </template>
 
@@ -280,6 +326,14 @@ function formatDate(ts: number): string {
       </DataTable>
     </template>
   </div>
+
+  <UploadAllowanceDialog
+    v-if="allowanceFor"
+    :user="allowanceFor"
+    :default-allowance-bytes="defaultAllowanceBytes"
+    @saved="handleAllowanceSaved"
+    @close="allowanceFor = null"
+  />
 
   <ConfirmModal
     v-if="pendingDelete"

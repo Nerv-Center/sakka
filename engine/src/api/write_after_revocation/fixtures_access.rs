@@ -1,6 +1,6 @@
 //! Fixtures for access administration: investigations, invitations, user
-//! roles and deletion, space permissions, members and policies, and post
-//! access and share links.
+//! roles, upload allowances and deletion, space permissions, members and
+//! policies, and post access and share links.
 
 use super::fixtures::{Fixture, SetupFuture, body, empty, fixture, refuses, writes_nothing};
 use super::world::{
@@ -284,6 +284,24 @@ fn user_role_change() -> Fixture {
     )
 }
 
+fn user_upload_allowance_set() -> Fixture {
+    fixture(
+        Method::PUT,
+        "/admin/users/{id}/upload-allowance",
+        Actor::Admin,
+        None,
+        |world| {
+            body(
+                format!(
+                    "/admin/users/{}/upload-allowance",
+                    world.account(Actor::Target).id
+                ),
+                json!({"allowance": 5_242_880}),
+            )
+        },
+    )
+}
+
 fn user_delete() -> Fixture {
     fixture(
         Method::DELETE,
@@ -519,6 +537,7 @@ pub(super) fn all() -> Vec<Fixture> {
         invitation_update(),
         invitation_delete(),
         user_role_change(),
+        user_upload_allowance_set(),
         user_delete(),
         space_permission_set(),
         space_permission_delete(),

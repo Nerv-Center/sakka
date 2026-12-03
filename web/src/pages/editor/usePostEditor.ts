@@ -362,7 +362,8 @@ export function usePostEditor() {
   const {
     draggingFile,
     onEditorDragEnter, onEditorDragLeave, onEditorDragOver, onEditorDrop,
-  } = useMediaDragDrop(editorView, selectedSpace, handleMediaChanged, handleImportFile)
+  } = useMediaDragDrop(editorView, selectedSpace, handleMediaChanged, handleImportFile,
+    e => { error.value = toErrorMessage(e, 'Could not upload the file.') })
 
   // --- Save ---
   const {

@@ -13,7 +13,7 @@ function stats(disk: Partial<DiskUsage>): StatsResponse {
   return {
     disk: {
       media_bytes: 1024, content_bytes: 2048, output_bytes: 4096, db_bytes: 0,
-      total_bytes: 7168, disk_free: 1_000_000, quota: 0,
+      total_bytes: 7168, disk_free: 1_000_000, upload_bytes: 0,
       ...disk,
     },
     media_types: { images: 1024, video: 0, audio: 0, other: 0 },
@@ -22,7 +22,7 @@ function stats(disk: Partial<DiskUsage>): StatsResponse {
   }
 }
 
-function render(disk: Partial<DiskUsage>, size: 'md' | 'lg' = 'md') {
+function render(disk: Partial<DiskUsage>, size: 'sm' | 'md' | 'lg' = 'md') {
   return mount(StorageWidget, {
     props: { stats: stats(disk), size, storageKey: 'storage-widget-test' },
     global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
@@ -75,5 +75,78 @@ describe('StorageWidget folder sizes', () => {
   it('shows a folder that was not measured as not measured, not as 0 B', () => {
     const w = render({ media_bytes: null, total_bytes: 2048 + 4096 })
     expect(rowText(w, 'Media')).toBe('MediaNot measured')
+  })
+})
+
+describe('StorageWidget site upload cap', () => {
+  const GB = 1024 ** 3
+  /** The header: heading, value and the figure on the right. */
+  const header = (w: VueWrapper) => w.get('.items-baseline')
+
+  it('shows uploads against the cap with a percent figure and one bar', () => {
+    const w = render({ upload_bytes: 18.4 * GB, upload_cap_bytes: 50 * GB })
+    const head = header(w)
+    expect(head.find('.uppercase').text()).toBe('Uploads')
+    expect(head.find('.font-bold').text()).toBe('18.4 GB of 50.0 GB')
+    expect(head.text()).toContain('37% used')
+    expect(head.text()).not.toContain('free')
+    const bar = w.get('[role="progressbar"]')
+    expect(bar.attributes('aria-valuenow')).toBe('37')
+    expect(bar.findAll('div')).toHaveLength(1)
+  })
+
+  it('rounds the used figure down against the cap', () => {
+    const w = render({ upload_bytes: 2093796557, upload_cap_bytes: 2 * GB })
+    expect(header(w).find('.font-bold').text()).toBe('1.9 GB of 2.0 GB')
+  })
+
+  it('states the real percent over the cap and stops the bar at 100', () => {
+    const w = render({ upload_bytes: 52 * GB, upload_cap_bytes: 50 * GB })
+    expect(header(w).text()).toContain('104% used')
+    const bar = w.get('[role="progressbar"]')
+    expect(bar.attributes('aria-valuenow')).toBe('100')
+    expect(bar.get('div').attributes('style')).toContain('width: 100%')
+  })
+
+  it('shows the disk display with no percent figure when no cap is set', () => {
+    for (const cap of [null, undefined]) {
+      const w = render({ upload_bytes: 18.4 * GB, upload_cap_bytes: cap })
+      const head = header(w)
+      expect(head.find('.uppercase').text()).toBe('Storage')
+      expect(head.text()).not.toContain('% used')
+      expect(head.text()).toContain('free')
+      expect(w.find('[role="progressbar"]').exists()).toBe(false)
+    }
+  })
+
+  it('warns when uploads are nearly at the cap and the disk is roomy', () => {
+    // Disk at 10 percent, uploads at 97 percent of the cap.
+    const w = render({ total_bytes: 1000, disk_free: 9000, upload_bytes: 97 * GB, upload_cap_bytes: 100 * GB })
+    expect(w.text()).toContain('Almost out of space')
+    expect(w.get('.font-bold.text-xl').classes()).toContain('text-red-600')
+  })
+
+  it('keeps the disk warning when the disk is nearly full and uploads are under the cap', () => {
+    // Disk at 97 percent, uploads at 10 percent of the cap.
+    const w = render({ total_bytes: 9700, disk_free: 300, upload_bytes: 10 * GB, upload_cap_bytes: 100 * GB })
+    expect(w.text()).toContain('Almost out of space')
+    expect(w.get('.font-bold.text-xl').classes()).toContain('text-red-600')
+  })
+
+  it.each(['sm', 'lg'] as const)('shows the disk display at %s with a cap set', (size) => {
+    const w = render({ upload_bytes: 18.4 * GB, upload_cap_bytes: 50 * GB }, size)
+    // No upload bar: the sm legend and the lg rows name the disk segments.
+    expect(w.find('[role="progressbar"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('% used')
+    expect(w.text()).not.toContain('Uploads')
+    expect(w.text()).not.toContain('of 50.0 GB')
+  })
+
+  it('keeps the location and type rows with a cap set', async () => {
+    const w = render({ upload_bytes: 18.4 * GB, upload_cap_bytes: 50 * GB, db_bytes: 2 * 1024 * 1024 })
+    expect(rowText(w, 'Media')).toBe('Media1.0 KB')
+    expect(rowText(w, 'Database')).toBe('Database2.0 MB')
+    await w.findAll('button').find(b => b.text() === 'By type')!.trigger('click')
+    expect(rowText(w, 'Images')).toBe('Images1.0 KB')
   })
 })

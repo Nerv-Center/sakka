@@ -38,6 +38,7 @@ vi.mock('@/api/client', () => ({
 }))
 vi.mock('@/api/media', () => ({
   getMediaConfig: vi.fn(),
+  getUploadUsage: vi.fn(),
   upsertBackendConfig: vi.fn(),
   deleteBackendConfig: vi.fn(),
   migrateMedia: vi.fn(),
@@ -48,7 +49,7 @@ import {
   getGitStatus, getGitConfig, updateGitConfig, listGitRemotes, getGitRemoteStatuses,
   getInstanceSettings, listHoneypot, getRobotsPreview,
 } from '@/api/client'
-import { getMediaConfig } from '@/api/media'
+import { getMediaConfig, getUploadUsage } from '@/api/media'
 import { buildInstanceIndex } from '@/settings/search-index'
 import GeneralSettings from './GeneralSettings.vue'
 import IdentitySettings from './IdentitySettings.vue'
@@ -204,6 +205,7 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
       default_backend: 'local',
       s3_available: false,
     } as never)
+    vi.mocked(getUploadUsage).mockResolvedValue({ used_bytes: 0, site_used_bytes: 0 })
     vi.mocked(updateSettings).mockResolvedValue(undefined as never)
 
     const { wrapper } = mountSection(MediaSettings, { SearchSelect: true })

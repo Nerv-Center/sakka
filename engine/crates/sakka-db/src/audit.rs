@@ -48,6 +48,7 @@ pub mod actions {
     pub const GIT_SYNC: &str = "git.sync";
     pub const GIT_CONFIG: &str = "git.config";
     pub const ROLE_CHANGE: &str = "user.role_change";
+    pub const UPLOAD_ALLOWANCE_CHANGE: &str = "user.upload_allowance_change";
     pub const PASSWORD_CHANGE: &str = "user.password_change";
     pub const PASSWORD_RESET_ADMIN: &str = "user.password_reset_by_admin";
     pub const INVITE_CREATE: &str = "invite.create";

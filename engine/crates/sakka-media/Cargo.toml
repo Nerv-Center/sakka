@@ -16,6 +16,7 @@ path = "src/lib.rs"
 sakka-content = { path = "../sakka-content" }
 
 sha2          = { workspace = true }
+fs2           = "0.4"
 image         = { workspace = true, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }
 webp          = "0.3"
 zune-jpegxl   = "0.5"
@@ -28,6 +29,7 @@ rand        = { workspace = true }
 wait-timeout = "0.2"
 async-trait = "0.1"
 tokio       = { workspace = true, features = ["fs", "rt", "sync"] }
+tracing     = { workspace = true }
 tempfile    = { workspace = true }
 
 rust-s3 = { version = "0.37", optional = true, default-features = false, features = ["tokio-rustls-tls"] }

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
+import { getMediaConfig, getUploadUsage, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/media'
 import { getInstanceSettings } from '@/api/client'
-import type { MediaConfigResponse } from '@/api/types'
+import type { MediaConfigResponse, UploadUsage } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { INSTANCE_SCOPE } from '@/settings/scope'
@@ -18,10 +18,43 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EncodingDefaults from '@/components/encoding/EncodingDefaults.vue'
+import ByteSizeInput from '@/components/ui/ByteSizeInput.vue'
+import { formatSize } from '@/components/media/media-file'
+import { MIN_ALLOWANCE_BYTES } from '@/components/media/upload-usage'
 
 const { t } = useI18n()
 
 const config = ref<MediaConfigResponse | null>(null)
+const uploadUsage = ref<UploadUsage | null>(null)
+
+/** The engine keeps 2 GiB free when the floor setting was never saved. */
+const FREE_SPACE_FLOOR_DEFAULT = 2 * 1073741824
+/** Upload limits are stored in bytes; 0 means no limit. */
+const UPLOAD_LIMIT_KEYS = ['media.upload.site_cap_bytes', 'media.upload.free_space_floor_bytes', 'media.upload.default_allowance_bytes'] as const
+
+const DEFAULT_ALLOWANCE_KEY = 'media.upload.default_allowance_bytes'
+/** The typed default allowance is above 0 and below the minimum; nothing was saved for it. */
+const allowanceTooSmall = ref(false)
+const allowanceErrorId = useId()
+
+/** Saves a typed limit, except a default allowance below the minimum. An emptied input saves 0. */
+function commitUploadLimit(key: typeof UPLOAD_LIMIT_KEYS[number], bytes: number | null, commit: (next: unknown) => unknown) {
+  if (key === DEFAULT_ALLOWANCE_KEY) {
+    allowanceTooSmall.value = bytes !== null && bytes > 0 && bytes < MIN_ALLOWANCE_BYTES
+    if (allowanceTooSmall.value) return
+  }
+  commit(bytes ?? 0)
+}
+
+/** A saved value, Undo included, replaces whatever was typed, so a refusal of the typed value no longer applies. */
+function onUploadLimitCommitted(key: typeof UPLOAD_LIMIT_KEYS[number]) {
+  if (key === DEFAULT_ALLOWANCE_KEY) allowanceTooSmall.value = false
+}
+
+function uploadLimitValue(key: typeof UPLOAD_LIMIT_KEYS[number]): unknown {
+  const v = values.value[key]
+  return v === undefined && key === 'media.upload.free_space_floor_bytes' ? FREE_SPACE_FLOOR_DEFAULT : v
+}
 const error = ref('')
 const saving = ref(false)
 
@@ -59,8 +92,11 @@ const newName = ref('')
 const newType = ref('s3')
 
 async function loadConfig() {
-  const [c] = await Promise.all([getMediaConfig(), loadConversionSettings()])
+  // The site upload total is an extra figure: without it the page still
+  // loads, and the line under the cap does not show.
+  const [c, usage] = await Promise.all([getMediaConfig(), getUploadUsage().catch(() => null), loadConversionSettings()])
   config.value = c
+  uploadUsage.value = usage
   // Init editing state per backend
   const ed: typeof editing.value = {}
   for (const b of c.backends) {
@@ -232,6 +268,10 @@ async function runMigration() {
 
 <template>
   <LoadingPlaceholder v-if="loading" :text="t('settings.mediaSettings.loadingSettings')" />
+
+  <div v-else-if="!config && error" class="max-w-3xl">
+    <ErrorBanner :message="error" :dismissible="false" />
+  </div>
 
   <template v-else-if="config">
     <div class="max-w-3xl space-y-4">
@@ -432,6 +472,41 @@ async function runMigration() {
             </button>
           </div>
         </div>
+      </SectionCard>
+
+      <!-- Upload limits -->
+      <SectionCard :title="t('settings.mediaSettings.uploadLimits.title')">
+        <SettingRow
+          v-for="key in UPLOAD_LIMIT_KEYS"
+          :key="key"
+          :key-name="key"
+          :scope="INSTANCE_SCOPE"
+          :initial-value="uploadLimitValue(key)"
+          undoable
+          @committed="onUploadLimitCommitted(key)"
+        >
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="flex flex-col items-end gap-1">
+              <ByteSizeInput
+                :model-value="typeof value === 'number' ? value : null"
+                :min="key === DEFAULT_ALLOWANCE_KEY ? MIN_ALLOWANCE_BYTES : 0"
+                :placeholder="t('settings.mediaSettings.uploadLimits.noLimit')"
+                :disabled="disabled"
+                :invalid="controlAttrs['aria-invalid'] === 'true' || (key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall)"
+                :aria-label="controlAttrs['aria-label']"
+                :aria-describedby="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall ? `${controlAttrs['aria-describedby']} ${allowanceErrorId}` : controlAttrs['aria-describedby']"
+                :aria-busy="controlAttrs['aria-busy']"
+                @update:model-value="commitUploadLimit(key, $event, commit)"
+              />
+              <p v-if="key === DEFAULT_ALLOWANCE_KEY && allowanceTooSmall" :id="allowanceErrorId" role="alert" class="m-0 text-xs text-admin-danger">
+                {{ t('pages.usersPage.allowanceDialog.minimum') }}
+              </p>
+              <p v-if="key === 'media.upload.site_cap_bytes' && uploadUsage?.site_used_bytes != null" class="text-xs text-admin-muted">
+                {{ t('settings.mediaSettings.uploadLimits.uploadsNow', { size: formatSize(uploadUsage.site_used_bytes) }) }}
+              </p>
+            </div>
+          </template>
+        </SettingRow>
       </SectionCard>
 
       <!-- Migration -->

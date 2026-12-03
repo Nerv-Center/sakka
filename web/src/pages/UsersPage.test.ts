@@ -8,20 +8,31 @@ import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 vi.mock('@/api/client', () => ({
-  listUsers: vi.fn(async () => [{
-    id: 2,
-    username: 'a_really_long_username_for_layout_testing',
-    display_name: 'A display name long enough to overflow a phone card',
-    email: null,
-    role: 'user',
-    providers: [],
-    created_at: 1_760_000_000,
-    updated_at: 1_760_000_000,
-  }]),
   updateUserRole: vi.fn(),
   deleteUser: vi.fn(),
 }))
 
+vi.mock('@/api/users', () => ({
+  getUserList: vi.fn(async () => ({
+    users: [{
+      id: 2,
+      username: 'a_really_long_username_for_layout_testing',
+      display_name: 'A display name long enough to overflow a phone card',
+      email: null,
+      role: 'user',
+      providers: [],
+      created_at: 1_760_000_000,
+      updated_at: 1_760_000_000,
+      upload_used_bytes: 1.2 * 1024 ** 3,
+      upload_allowance: { kind: 'default', bytes: null },
+    }],
+    total: 1,
+    default_upload_allowance_bytes: 2 * 1024 ** 3,
+  })),
+  updateUploadAllowance: vi.fn(async () => ({ kind: 'none', bytes: null })),
+}))
+
+import { getUserList, updateUploadAllowance } from '@/api/users'
 import UsersPage from './UsersPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -74,10 +85,16 @@ describe('UsersPage on a phone', () => {
     expect(names.nextElementSibling!.classList).toContain('shrink-0')
   })
 
-  it('wraps the card actions instead of pushing Delete out of a 320 px card', async () => {
+  it('puts the role select on its own line, with Upload allowance and Delete on the next', async () => {
     const wrapper = await mountOnPhone()
     const card = wrapper.get('.data-card')
-    const actions = card.findAll('button').find(b => b.text() === 'Delete')!.element.parentElement!
+    const select = card.get('select').element
+    const buttons = card.findAll('button').filter(b => ['Upload allowance', 'Delete'].includes(b.text()))
+    const actions = buttons[0]!.element.parentElement!
+    expect(buttons[1]!.element.parentElement).toBe(actions)
+    expect(select.parentElement).not.toBe(actions)
+    expect(select.classList).toContain('w-full')
+    expect(select.nextElementSibling).toBe(actions)
     expect(actions.classList).toContain('flex-wrap')
   })
 })
@@ -100,5 +117,62 @@ describe('UsersPage wording', () => {
     const wrapper = await mountOnPhone()
     const options = wrapper.get('.data-card select').findAll('option').map(option => option.text())
     expect(options).toEqual(['Admin', 'User'])
+  })
+})
+
+describe('UsersPage uploads', () => {
+  it('puts the Uploads column between Origin and Created', async () => {
+    const wrapper = await mountOnPhone(false)
+    const headers = wrapper.findAll('thead th').map(th => th.text())
+    const origin = headers.indexOf('Origin')
+    expect(headers.slice(origin, origin + 3)).toEqual(['Origin', 'Uploads', 'Created'])
+  })
+
+  it('shows usage against the site default allowance', async () => {
+    const wrapper = await mountOnPhone(false)
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).toContain('1.2 GB of 2.0 GB')
+    expect(row.find('[role="progressbar"]').exists()).toBe(true)
+  })
+
+  it('wraps a long username in the table', async () => {
+    const wrapper = await mountOnPhone(false)
+    const name = wrapper.get('tbody tr td').findAll('div').find(d => d.text() === 'a_really_long_username_for_layout_testing')!
+    expect(name.classes()).toContain('[overflow-wrap:anywhere]')
+    expect(name.classes()).toContain('max-w-[200px]')
+  })
+
+  it('sets an allowance from the row action and updates the row without a reload', async () => {
+    const wrapper = await mountOnPhone(false)
+    const loads = vi.mocked(getUserList).mock.calls.length
+    await wrapper.get('tbody tr button[aria-label="Upload allowance"]').trigger('click')
+    await flushPromises()
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(dialog.textContent).toContain('Upload allowance for a_really_long_username_for_layout_testing')
+    const none = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
+      .find(r => r.closest('label')!.textContent!.trim() === 'No limit')!
+    none.checked = true
+    none.dispatchEvent(new Event('change'))
+    await flushPromises()
+    Array.from(dialog.querySelectorAll('button')).find(b => b.textContent!.trim() === 'Save')!.click()
+    await flushPromises()
+
+    expect(updateUploadAllowance).toHaveBeenCalledWith(2, 'none')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    const row = wrapper.get('tbody tr')
+    expect(row.text()).toContain('1.2 GB')
+    expect(row.text()).toContain('No limit')
+    expect(row.find('[role="progressbar"]').exists()).toBe(false)
+    expect(getUserList).toHaveBeenCalledTimes(loads)
+  })
+
+  it('shows an Uploads line and an Upload allowance button on the phone card', async () => {
+    const wrapper = await mountOnPhone()
+    const card = wrapper.get('.data-card')
+    const labels = card.findAll('.data-card-label').map(l => l.text())
+    expect(labels).toEqual(['Email', 'Origin', 'Uploads', 'Created'])
+    expect(card.text()).toContain('1.2 GB of 2.0 GB')
+    const buttons = card.findAll('button').map(b => b.text())
+    expect(buttons).toEqual(['Upload allowance', 'Delete'])
   })
 })

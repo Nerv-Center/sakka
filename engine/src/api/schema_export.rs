@@ -57,7 +57,7 @@ mod export {
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
     use crate::api::media::{
         AdminMediaEntry, BulkDeleteResponse, MediaUsage, MediaUseSummary, SetVisibilityResponse,
-        SpaceMediaEntry,
+        SpaceMediaEntry, UploadUsageResponse,
     };
     use crate::api::media_config::MediaConfigResponse;
     use crate::api::oidc::OidcProviderInfo;
@@ -94,6 +94,7 @@ mod export {
     };
     use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
     use crate::api::trash::TrashedPost;
+    use crate::api::upload_allowance_handler::UploadAllowance;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
@@ -252,6 +253,11 @@ mod export {
             ("tag_info", schema_for_root::<TagInfo>()),
             ("user_entry", schema_for_root::<UserEntry>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
+            (
+                "upload_usage_response",
+                schema_for_root::<UploadUsageResponse>(),
+            ),
+            ("upload_allowance", schema_for_root::<UploadAllowance>()),
             (
                 "user_profile_response",
                 schema_for_root::<UserProfileResponse>(),

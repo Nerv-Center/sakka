@@ -13,6 +13,7 @@ import MediaBulkBar from '@/components/media/MediaBulkBar.vue'
 import MediaDetailPanel from '@/components/media/MediaDetailPanel.vue'
 import MediaPreviewModal from '@/components/media/MediaPreviewModal.vue'
 import MediaPageDialogs from '@/components/media/MediaPageDialogs.vue'
+import UploadUsageLine from '@/components/media/UploadUsageLine.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { useMediaUsageFilter } from '@/composables/useMediaUsageFilter'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -49,6 +50,7 @@ const spaceDropdownOpen = ref(false)
 const showUpload = ref(false)
 const uploading = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const usageLine = ref<InstanceType<typeof UploadUsageLine> | null>(null)
 
 // Drag-and-drop
 const dragging = ref(false)
@@ -403,11 +405,21 @@ async function onDrop(e: DragEvent) {
   error.value = ''
   try {
     await uploadMedia(dt.files, uploadTargetSpace(), uploadBackend.value || undefined)
-    files.value = await listAdminMedia()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
   } finally {
     uploading.value = false
+    void usageLine.value?.reload()
+  }
+  await reloadAfterUpload()
+}
+
+/** Files before a refused one in the same batch are stored, so the list reloads either way. */
+async function reloadAfterUpload() {
+  try {
+    files.value = await listAdminMedia()
+  } catch (e: unknown) {
+    error.value ||= toErrorMessage(e, 'Could not upload the files. Try again.')
   }
 }
 
@@ -423,14 +435,15 @@ async function handleFileSelect(e: Event) {
   error.value = ''
   try {
     await uploadMedia(input.files, uploadTargetSpace(), uploadBackend.value || undefined)
-    files.value = await listAdminMedia()
     showUpload.value = false
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
   } finally {
     uploading.value = false
     input.value = ''
+    void usageLine.value?.reload()
   }
+  await reloadAfterUpload()
 }
 
 async function executeDelete() {
@@ -788,6 +801,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <!-- Upload panel -->
       <div v-if="showUpload" class="mb-5 p-4 bg-admin-surface rounded-lg border border-admin-border">
         <div class="text-sm font-medium text-admin-fg mb-3">Upload files</div>
+        <UploadUsageLine ref="usageLine" />
         <div class="flex flex-wrap items-end gap-3">
           <div v-if="spaces.length > 0" class="flex flex-col gap-1">
             <label class="text-[11px] text-admin-muted">Space</label>

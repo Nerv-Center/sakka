@@ -65,6 +65,7 @@ async fn cancelled_request_keeps_data_admission_until_owned_storage_completes() 
         permit,
         &user,
         Some(hash),
+        UploadLimits::default(),
     ));
     tokio::select! {
         biased;
@@ -120,6 +121,7 @@ async fn failed_metadata_reservation_never_writes_backend_bytes() {
         permit,
         &user,
         Some(hash),
+        UploadLimits::default(),
     )
     .await;
     assert!(result.is_err());
@@ -152,6 +154,7 @@ async fn upload_rejects_existing_parent_case_alias_before_reservation() {
         permit,
         &user,
         Some(hash),
+        UploadLimits::default(),
     )
     .await;
     assert_eq!(
@@ -191,6 +194,7 @@ async fn upload_accepts_new_scoped_directory_and_canonical_spelling() {
             permit,
             &user,
             Some(hash.clone()),
+            UploadLimits::default(),
         )
         .await
         .unwrap();

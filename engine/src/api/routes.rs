@@ -11,7 +11,8 @@ use crate::api::{
     profile_handler, remix_handler, settings, settings_scoped, snippets,
     space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
     stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
-    unauthorized_response, user_profile_handler, users_handler, webauthn_handler,
+    unauthorized_response, upload_allowance_handler, user_profile_handler, users_handler,
+    webauthn_handler,
 };
 use axum::{
     Router,
@@ -340,6 +341,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
                 .layer(middleware::map_response(posts::private_inventory_response)),
         )
         .route("/media", get(media::list).post(media::upload))
+        .route("/media/upload-usage", get(media::upload_usage))
         .route("/media/{*filename}", axum::routing::delete(media::delete))
         .route(
             "/media/visibility/{*path}",
@@ -729,6 +731,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route(
             "/admin/users/{id}/role",
             axum::routing::patch(users_handler::update_role),
+        )
+        .route(
+            "/admin/users/{id}/upload-allowance",
+            axum::routing::put(upload_allowance_handler::update),
         )
         .route(
             "/admin/users/{id}/permissions",

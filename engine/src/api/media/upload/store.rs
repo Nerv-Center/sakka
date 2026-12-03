@@ -4,7 +4,7 @@ use crate::api::media::upload::names;
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use axum::body::Bytes;
-use sakka_db::media::{MediaRow, uploads};
+use sakka_db::media::{MediaRow, upload_limits::UploadLimits, uploads};
 use sakka_media::{MediaEntry, UploadNewError};
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
@@ -17,6 +17,7 @@ pub(super) async fn store_upload(
     permit: OwnedSemaphorePermit,
     user: &AuthUser,
     presenting_hash: Option<String>,
+    limits: UploadLimits,
 ) -> Result<
     (
         MediaEntry,
@@ -29,6 +30,7 @@ pub(super) async fn store_upload(
 > {
     let user_id = user.id;
     let requester = user.account_id();
+    let site_totals = super::limits::sees_site_totals(user);
     tokio::spawn(async move {
         let backend = state.backend(&original.backend).cloned()
             .ok_or_else(|| ApiError::internal("media backend is unavailable"))?;
@@ -50,11 +52,23 @@ pub(super) async fn store_upload(
                     presenting_hash,
                 }
             };
-            let (claim, previous, row) = match uploads::reserve_authorized(&state.pool, &row, actor)
-                .await?
+            let (claim, previous, row) = match uploads::reserve_authorized(
+                &state.pool,
+                &row,
+                actor,
+                limits,
+            )
+            .await?
             {
                 uploads::AuthorizedReserve::Reserved(claim, previous, row) => (claim, previous, row),
                 uploads::AuthorizedReserve::Conflict => continue,
+                uploads::AuthorizedReserve::OverLimit(refusal) => {
+                    return Err(super::limits::limit_error(
+                        super::limits::display_name(&original.filename),
+                        &refusal,
+                        site_totals,
+                    ));
+                }
                 uploads::AuthorizedReserve::CredentialRevoked => {
                     return Err(ApiError::from_auth(
                         crate::api::auth_core::AuthError::InvalidCredentials,
