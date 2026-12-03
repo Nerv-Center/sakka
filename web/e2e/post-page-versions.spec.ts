@@ -108,3 +108,42 @@ test('a 20,000-line rewrite shows within the comparison time limit and three tim
   console.log(shown)
   expect(long - comparisonLimitMs, shown).toBeLessThan(3 * shorter)
 })
+
+test('the More menu opens above the modal Versions dialog, and its items work', async ({ page }) => {
+  api.versions.published = [published(1)]
+  api.versions.drafts = [draft(1, '1')]
+  api.versions.documents['101'] = documentFixture('Historical 1')
+  const exports: string[] = []
+  await page.route('**/api/post-documents/*/export?**', async route => {
+    exports.push(new URL(route.request().url()).searchParams.get('format')!)
+    await route.fulfill({ body: '= Saved', contentType: 'text/plain' })
+  })
+  const { dialog, rows } = await openVersions(page)
+  await rows.last().click()
+  const more = dialog.getByRole('button', { name: 'More', exact: true })
+  const menu = page.getByRole('dialog', { name: 'More', exact: true })
+
+  // Escape closes the menu and leaves the dialog open.
+  await more.click()
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('button', { name: 'Download Typst' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(dialog).toBeVisible()
+  await expect(more).toBeFocused()
+
+  // A second press on the trigger closes it.
+  await more.click()
+  await expect(menu).toBeVisible()
+  await more.click()
+  await expect(menu).toBeHidden()
+
+  // An item takes the press: the menu is inside the dialog, not in the inert page behind it.
+  await more.click()
+  const download = page.waitForEvent('download')
+  await menu.getByRole('button', { name: 'Download Typst' }).click()
+  expect((await download).suggestedFilename()).toMatch(/^article-\d+\.typ$/)
+  expect(exports).toEqual(['source'])
+  await expect(menu).toBeHidden()
+  await expect(dialog).toBeVisible()
+})

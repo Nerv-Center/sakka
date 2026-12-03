@@ -51,8 +51,14 @@ for (const theme of ['dark', 'light'] as const) {
     const bounds = await dialog.boundingBox()
     expect(bounds!.height).toBeLessThanOrEqual(388)
     await page.getByTestId('fw-rule-modal-commit').focus()
+    // Tab never reaches the page behind the modal. After the last control
+    // Chromium hands focus to the browser chrome, leaving the body active;
+    // Shift+Tab brings it back to the last control.
     await page.keyboard.press('Tab')
-    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+    expect(await dialog.evaluate(el => {
+      const active = document.activeElement
+      return active === document.body || el.contains(active)
+    })).toBe(true)
     await page.keyboard.press('Shift+Tab')
     await expect(page.getByTestId('fw-rule-modal-commit')).toBeFocused()
     await page.keyboard.press('/')
@@ -95,8 +101,20 @@ test('firewall dialog locks a pending draft, preserves errors, and supports keyb
   await expect(note).toBeDisabled()
   await expect(allow).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeDisabled()
-  await page.keyboard.press('Escape')
+  // Escape is not a user activation, so the browser refuses to let a dialog
+  // keep a second Escape in a row: it closes even a busy one. mood-web opens
+  // it again. Three presses, since Chromium may drop the first one while
+  // focus sits on a control that just became disabled.
+  await dialog.evaluate(el => {
+    const cancels: boolean[] = []
+    ;(window as unknown as { cancels: boolean[] }).cancels = cancels
+    el.addEventListener('cancel', event => cancels.push(event.cancelable))
+  })
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape')
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)))
+  expect(await page.evaluate(() => (window as unknown as { cancels: boolean[] }).cancels)).toContain(false)
   await expect(dialog).toBeVisible()
+  expect(await dialog.evaluate(el => el.matches(':modal'))).toBe(true)
   release()
   const error = page.getByTestId('fw-rule-modal-error')
   await expect(error).toContainText('This address is already allowed')

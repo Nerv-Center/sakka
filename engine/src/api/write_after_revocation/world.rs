@@ -3,6 +3,8 @@
 //! temporary project directory. The harness builds one per fixture and
 //! preparation and restores it before each run (see `restore`).
 
+use super::restore::Pools;
+use super::snapshot::Source;
 use crate::api::rbac_http_test::{
     create_test_user, grant_space_role, make_state, seed_post_with_file, seed_space,
 };
@@ -125,6 +127,8 @@ pub(super) struct World {
     accounts: Vec<(Actor, Account)>,
     /// Values a fixture's setup records for its request, such as created ids.
     values: Mutex<HashMap<&'static str, String>>,
+    /// Where snapshots of this world read its databases.
+    snapshot_source: Source,
 }
 
 impl World {
@@ -198,23 +202,26 @@ impl World {
                 },
             ));
         }
+        let snapshot_source = Source::listing_each_time(Pools::of(&state));
         Self {
             directory,
             state,
             app,
             accounts,
             values: Mutex::default(),
+            snapshot_source,
         }
     }
 
     /// A world over a project directory and databases restored from a built
     /// one. `state` is new; the accounts and recorded values are the built
-    /// world's.
+    /// world's. Its snapshots read through `snapshot_source`.
     pub(super) fn restored(
         directory: TempDir,
         mut state: AppState,
         accounts: Vec<(Actor, Account)>,
         values: HashMap<&'static str, String>,
+        snapshot_source: Source,
     ) -> Self {
         add_other_backend(&mut state);
         let state = Arc::new(state);
@@ -225,6 +232,7 @@ impl World {
             app,
             accounts,
             values: Mutex::new(values),
+            snapshot_source,
         }
     }
 
@@ -234,6 +242,10 @@ impl World {
 
     pub(super) fn accounts(&self) -> &[(Actor, Account)] {
         &self.accounts
+    }
+
+    pub(super) fn snapshot_source(&self) -> &Source {
+        &self.snapshot_source
     }
 
     /// Every value the fixture's setup recorded.
@@ -410,6 +422,19 @@ fn copy_directory(source: &std::path::Path, destination: &std::path::Path, priva
             copy_directory(&entry.path(), &target, private);
         } else if kind.is_file() {
             std::fs::copy(entry.path(), &target).expect("copy file");
+            // `posts.file_mtime` holds each post file's modification time,
+            // and a sync rereads every file whose time differs. Windows
+            // copies keep the time; Unix copies get the current one.
+            let modified = entry
+                .metadata()
+                .expect("file metadata")
+                .modified()
+                .expect("modification time");
+            let copy = std::fs::File::open(&target).expect("open the copy");
+            if copy.metadata().and_then(|meta| meta.modified()).ok() != Some(modified) {
+                copy.set_modified(modified)
+                    .expect("keep the file's modification time");
+            }
         } else {
             panic!(
                 "{} is neither a file nor a directory",

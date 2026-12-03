@@ -95,7 +95,7 @@ test.describe('Snippets Page', () => {
 
     // Open editor and change name
     await page.getByText('keep-me').click()
-    const modal = page.locator('.fixed.inset-0')
+    const modal = page.getByRole('dialog')
     await modal.getByPlaceholder('Snippet name...').clear()
     await modal.getByPlaceholder('Snippet name...').fill('changed-name')
 

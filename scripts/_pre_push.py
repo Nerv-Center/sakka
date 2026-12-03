@@ -7,7 +7,7 @@ For the Codeberg sakka remote it allows:
   passed, or when `just check release` passed for the exact tree pushed;
 - a release tag (a name starting with a digit) only when
   `just check release` passed for the tagged tree, and Woodpecker holds
-  every secret the tag pipeline of the tagged .woodpecker.yml uses, each
+  every secret the tag pipeline of the tagged commit's workflows uses, each
   allowed for tag events and for its step's image.
 
 `just check release` leaves out the publication steps, which are the ones
@@ -17,10 +17,13 @@ at setup. The secret check reads Woodpecker's secret list (names, events
 and image filters; the API sends no values) with the WOODPECKER_TOKEN from
 the monodev secret store, in a child process started through
 `just/secret.py run`. Without the token, the network or PyYAML, a release
-tag push is refused with the reason. So is a tagged commit with a
-.woodpecker/ folder or a .woodpecker.yaml, which Woodpecker reads before
-.woodpecker.yml. The check reads .woodpecker.yml as Woodpecker does when
-the repository's config path setting is empty, as it is for sakka.
+tag push is refused with the reason. The check reads the workflow files
+Woodpecker reads when the repository's config path setting is empty, as it
+is for sakka: every .yml and .yaml file directly in .woodpecker/, or when
+there is none, .woodpecker.yaml or else .woodpecker.yml.
+
+The status of a CI pipeline counts every workflow in it: Woodpecker reports
+success only when each workflow succeeded.
 
 Deleting main is refused. Other remotes and other branches are not
 checked. CI skips pushes whose head commit is a `docs:` or
@@ -40,18 +43,17 @@ import sys
 from typing import Any, Callable, Iterable
 import urllib.request
 
+from _ci_pipeline import WORKFLOW_PATHS, workflow_files
 from _woodpecker_secrets import REPO_ID, SETTINGS_URL, WOODPECKER, problems, secret_uses
 
 CI_PIPELINES = f'{WOODPECKER}/api/repos/{REPO_ID}/pipelines?page=1&perPage=50'
 CODEBERG_SAKKA = re.compile(r'codeberg\.org[:/]0xdev/sakka(\.git)?/?$')
-# Same pattern as the push filter in .woodpecker.yml.
+# Same pattern as the push filter of the Woodpecker workflows.
 CI_SKIPPED_SUBJECT = re.compile(r'^(docs:|chore[(]version[)]:)')
 EVIDENCE = Path('.superpowers/local-release-checks')
 HISTORY_LIMIT = 30
 ROOT = Path(__file__).resolve().parent.parent
 LISTING_TIMEOUT = 60
-# The workflow files Woodpecker looks for, in the order it reads them.
-WORKFLOW_PATHS = ('.woodpecker/', '.woodpecker.yaml', '.woodpecker.yml')
 
 
 @dataclass(frozen=True)
@@ -142,25 +144,27 @@ def check(updates: Iterable[Update], *, tree_of: Callable[[str], str | None],
     return refusals
 
 
-def workflow_secret_problems(text: str | None, list_secrets: Callable[[], list[dict[str, Any]]]) -> list[str]:
-    """Problems with the Woodpecker secrets a tag pipeline of this workflow uses.
+def workflow_secret_problems(files: dict[str, str], list_secrets: Callable[[], list[dict[str, Any]]]) -> list[str]:
+    """Problems with the Woodpecker secrets a tag pipeline of these workflows uses.
 
-    `text` is the tagged commit's .woodpecker.yml, None when it has none.
+    `files` maps each workflow file of the tagged commit to its text.
     Whatever stops the check is reported as a problem, so a tag push fails
     closed.
     """
-    if text is None:
+    if not files:
         return []
     try:
         import yaml
     except ImportError:
         return [f'PyYAML is not installed for {sys.executable}, so the Woodpecker secrets could not be checked. '
                 f'Run: {sys.executable} -m pip install pyyaml']
-    try:
-        workflow = yaml.safe_load(text)
-    except yaml.YAMLError as error:
-        return [f'.woodpecker.yml is not valid YAML, so the Woodpecker secrets could not be checked: {error}']
-    uses = secret_uses(workflow, 'tag')
+    uses = []
+    for path, text in files.items():
+        try:
+            workflow = yaml.safe_load(text)
+        except yaml.YAMLError as error:
+            return [f'{path} is not valid YAML, so the Woodpecker secrets could not be checked: {error}']
+        uses += secret_uses(workflow, 'tag')
     if not uses:
         return []
     try:
@@ -257,38 +261,20 @@ def read_woodpecker_secrets() -> list[dict[str, Any]] | SecretsUnreadable:
 
 
 def tag_secret_problems(commit: str) -> list[str]:
-    """workflow_secret_problems for the .woodpecker.yml of a tagged commit.
-
-    A commit with a workflow file Woodpecker reads before .woodpecker.yml
-    is refused: the check would read a file Woodpecker does not.
-    """
-    unreadable = [f'.woodpecker.yml of {short(commit)} could not be read, so the Woodpecker secrets '
+    """workflow_secret_problems for the workflow files of a tagged commit."""
+    unreadable = [f'the workflow files of {short(commit)} could not be read, so the Woodpecker secrets '
                   f'could not be checked.']
     # With the folder's trailing slash, ls-tree lists what is directly in it.
     listed = git('ls-tree', '-z', '--full-tree', commit, '--', *WORKFLOW_PATHS)
     if listed is None:
         return unreadable
-    present = set()
-    for entry in filter(None, listed.split('\0')):
-        info, path = entry.split('\t', 1)
-        if info.split()[1] != 'blob':
-            continue
-        # Woodpecker reads the folder only when it holds workflow files.
-        if path.startswith('.woodpecker/'):
-            if path.endswith(('.yml', '.yaml')):
-                present.add('.woodpecker/')
-        else:
-            present.add(path)
-    first = next((path for path in WORKFLOW_PATHS if path in present), None)
-    if first is not None and first != '.woodpecker.yml':
-        return [f'Woodpecker reads {first} before .woodpecker.yml, and this check reads only .woodpecker.yml, '
-                f'so the secrets could not be checked.']
-    text = None
-    if first is not None:
-        text = git('show', f'{commit}:.woodpecker.yml')
+    files = {}
+    for path in workflow_files(listed):
+        text = git('show', f'{commit}:{path}')
         if text is None:
             return unreadable
-    return workflow_secret_problems(text, woodpecker_secrets)
+        files[path] = text
+    return workflow_secret_problems(files, woodpecker_secrets)
 
 
 def fetch_pipelines() -> list[dict]:

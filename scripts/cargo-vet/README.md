@@ -36,7 +36,7 @@ RUSTSEC-2026-0543 (chrono is unmaintained, has no fixed release, and cargo-vet
 requires it).
 
 Lockfile SHA-256:
-`b93658ee51377d20cfa072daf1b543347c0f6bbfd4d7928b52a564602a9a54fa`.
+`2b6ec6c4f40920d3b9bfb709a1d9bc7f6d06e2161fcf328fa755b78e56a0c512`.
 
 When a supported cargo-vet release includes maintained dependencies, test that
 release on Linux and Windows, audit its own lockfile without exceptions, then

@@ -343,6 +343,22 @@ selectors and rejected sibling escapes pass. No blocking issue found. Upstream
 tests were read, not executed; the historical baseline remains an exemption.
 """
 
+[[audits.pin-project-lite]]
+who = "0xdev"
+criteria = "safe-to-deploy"
+delta = "0.2.17 -> 0.2.19"
+notes = """
+Reviewed the complete published delta. The crate stays macro_rules only: no
+build script, no proc macro, no I/O. The new macro arms reject PinnedDrop
+together with project_replace, a handwritten Drop when PinnedDrop is disabled
+by cfg, PinnedDrop for a different type, and unsupported trait names in
+#[project(!Unpin)]. They add a hidden unsafe marker trait implemented only by
+the generated pinned destructor and a never-called closure that type-checks
+it; neither runs code. The Drop-impl check now allows unsized types. The only
+dependency change is a dev-dependency (rustversion -> build-context). Every
+release up to 0.2.18 is yanked for the bugs this fixes.
+"""
+
 [[audits.quinn-proto]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"

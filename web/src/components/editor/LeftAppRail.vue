@@ -122,6 +122,7 @@ function cycleTheme() {
     </button>
 
     <button
+      type="button"
       data-testid="left-rail-prefs"
       class="rail-btn"
       :title="t('editor.rail.prefs')"

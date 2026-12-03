@@ -106,8 +106,7 @@ const previewRef = computed(() => fixtureRef.value?.previewRef ?? null)
 const editMode = ref<'light' | 'dark'>('light')
 
 // --- Color picker (shared composable) ---
-const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
-const pickerPosition = ref({ top: 0, left: 0 })
+const { openPicker, pickerPanel, togglePicker, handlePickerChange } = useColorPicker()
 
 // --- Media picker ---
 const mediaPickerVar = ref<string | null>(null)
@@ -174,18 +173,10 @@ function onEditStructure(key: string, val: string) {
   applyStructure(key, val)
 }
 
-// --- Color picker positioning ---
+// --- Color picker ---
 function openPickerAt(name: string, event: MouseEvent) {
   if (isReadOnly.value) return
-  const el = event.currentTarget as HTMLElement
-  const rect = el.getBoundingClientRect()
-  const pickerHeight = 230
-  const fitsBelow = rect.bottom + pickerHeight + 8 < window.innerHeight
-  pickerPosition.value = {
-    top: fitsBelow ? rect.bottom + 4 : rect.top - pickerHeight - 4,
-    left: rect.left,
-  }
-  togglePicker(name)
+  togglePicker(name, event.currentTarget as HTMLElement)
 }
 
 const pickerVar = computed(() => {
@@ -922,22 +913,6 @@ function resetAll() {
       </template>
     </UiEditor>
 
-    <!-- Color picker popover (teleported to body to avoid overflow clipping) -->
-    <Teleport to="body">
-      <div
-        v-if="pickerVar && !isReadOnly"
-        data-color-picker
-        class="fixed z-[9999]"
-        :style="{ top: pickerPosition.top + 'px', left: pickerPosition.left + 'px' }"
-        @mousedown.stop
-      >
-        <ChromePicker
-          :model-value="pickerColor"
-          @update:model-value="handlePickerChange(pickerVar.name, $event, tv.updateCssVar)"
-        />
-      </div>
-    </Teleport>
-
     <LeavePrompt
       v-if="leave.prompting.value"
       :save-label="t('ui.uiEditor.save')"
@@ -954,6 +929,15 @@ function resetAll() {
       @close="mediaPickerVar = null"
     />
   </template>
+
+  <!-- Color picker, shared by the color swatches; outside the loading switch so it is there from mount -->
+  <div ref="pickerPanel" data-color-picker class="color-picker-panel">
+    <ChromePicker
+      v-if="pickerVar && !isReadOnly"
+      :model-value="pickerColor"
+      @update:model-value="handlePickerChange(pickerVar.name, $event, tv.updateCssVar)"
+    />
+  </div>
 </template>
 
 <style scoped>

@@ -5,9 +5,9 @@ import sys
 import tempfile
 import unittest
 
-from _check_release import cache_lock, check_space, run_pipeline, check_candidate, prepare_results
+from _check_release import cache_lock, check_space, run_pipeline, check_candidate, prepare_results, tree_workflows
 from _ci_pipeline import CHECKS
-from _ci_snapshot import snapshot
+from _ci_snapshot import git, snapshot
 from test_ci_snapshot import repository
 
 
@@ -44,6 +44,31 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 check_candidate(repo, tree, root/'verify.tar')
             self.assertFalse((root/'verify.tar').exists())
+
+    def test_the_candidate_workflows_are_the_files_woodpecker_reads(self):
+        # Every .yml and .yaml file directly in .woodpecker/, by workflow name;
+        # Woodpecker then reads no .woodpecker.yml.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = repository(root/'input')
+            files = {'.woodpecker/main.yml': 'steps: {a: {image: alpine}}\n',
+                     '.woodpecker/postgres.yaml': 'steps: {b: {image: alpine}}\n',
+                     '.woodpecker/notes.md': 'not a workflow\n',
+                     '.woodpecker/old/main.yml': 'steps: {old: {image: alpine}}\n',
+                     '.woodpecker.yml': 'steps: {stale: {image: alpine}}\n'}
+            for path, text in files.items():
+                (repo/path).parent.mkdir(parents=True, exist_ok=True)
+                (repo/path).write_text(text)
+            git(repo, 'add', '.')
+            tree = snapshot(repo, root/'candidate.tar')
+            self.assertEqual({'main': {'steps': {'a': {'image': 'alpine'}}}, 'postgres': {'steps': {'b': {'image': 'alpine'}}}},
+                             tree_workflows(repo, tree))
+            git(repo, 'rm', '-q', '-r', '-f', '.woodpecker')
+            self.assertEqual({'woodpecker': {'steps': {'stale': {'image': 'alpine'}}}},
+                             tree_workflows(repo, snapshot(repo, root/'candidate.tar')))
+            git(repo, 'rm', '-q', '-f', '.woodpecker.yml')
+            with self.assertRaises(RuntimeError):
+                tree_workflows(repo, snapshot(repo, root/'candidate.tar'))
 
     def test_previous_success_cannot_satisfy_a_new_run(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,13 +1,18 @@
-//! Whole-state snapshots: every row of every table in each database pool of
-//! `AppState`, and every file under the project directory with a content
-//! hash, taken once the site build queue is idle. Rows are rendered as text
-//! by the database and sorted, so two dumps of the same state compare equal.
-//! A diff names the tables and files that changed.
+//! Whole-state snapshots: every row of every table in a world's main and
+//! firewall databases, and every file under the project directory with a
+//! content hash, taken once the site build queue is idle. Rows are rendered
+//! as text by the database and sorted, so two dumps of the same state
+//! compare equal. A diff names the tables and files that changed. On
+//! PostgreSQL the restored worlds of one fixture dump the tables of a list
+//! they share, which release checks (see [`TableLists`]).
 
-use crate::serve::AppState;
+use super::restore::Pools;
+use super::world::World;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 /// Columns left out of every dump, as `(table, column)`. An entry belongs
 /// here only when the column changes during a request whose write was
@@ -96,28 +101,107 @@ impl std::fmt::Display for Changes {
     }
 }
 
+/// Where the snapshots of a world read its databases, and the table lists
+/// they share, if any.
+#[derive(Clone)]
+pub(super) struct Source {
+    pools: Pools,
+    /// None: every snapshot lists the tables there are.
+    tables: Option<TableLists>,
+}
+
+impl Source {
+    /// A source reading `pools` whose every snapshot lists the tables there
+    /// are, for a built world.
+    pub(super) fn listing_each_time(pools: Pools) -> Self {
+        Self {
+            pools,
+            tables: None,
+        }
+    }
+}
+
+/// The tables of the main and firewall databases that the restored worlds
+/// of one fixture share on PostgreSQL, each listed by the first snapshot
+/// that reads it. Only migrations create tables, and they run when a world
+/// is built, so every world one fixture restores holds the tables of the
+/// first. Every restore writes into the same schemas and refills only the
+/// captured tables, so a table a run adds is still there when the fixture
+/// ends, and [`TableLists::changed`] finds it then.
+///
+/// SQLite fixtures share no lists: a SQLite snapshot reads the tables with
+/// their columns, in the query it needs anyway, and a SQLite restore makes
+/// new databases, so a table a run adds is gone before the fixture ends.
+#[derive(Clone, Default)]
+pub(super) struct TableLists {
+    main: Arc<OnceCell<Vec<String>>>,
+    firewall: Arc<OnceCell<Vec<String>>>,
+}
+
+impl TableLists {
+    /// A source reading `pools` with these table lists.
+    pub(super) fn source(&self, pools: &Pools) -> Source {
+        Source {
+            pools: pools.clone(),
+            tables: Some(self.clone()),
+        }
+    }
+
+    /// For each listed database whose tables in `pools` differ from its
+    /// list, a line naming both. A table added after the list was taken is
+    /// in no snapshot, so a write to it would pass unseen.
+    pub(super) async fn changed(&self, pools: &Pools) -> Vec<String> {
+        let mut changed = Vec::new();
+        for (name, listed, pool) in [
+            ("main", &self.main, &pools.main),
+            ("firewall", &self.firewall, &pools.firewall),
+        ] {
+            if let Some(listed) = listed.get() {
+                let now = table_names(pool).await;
+                if &now != listed {
+                    changed.push(format!("{name}: listed {listed:?}, now {now:?}"));
+                }
+            }
+        }
+        changed
+    }
+}
+
 impl Snapshot {
     /// Dump every table and file once no site build is running, so the
     /// files a background build writes and locks are settled first.
-    pub(super) async fn take(state: &AppState) -> Self {
-        Self::dump(state, Scope::Compared).await
+    pub(super) async fn take(world: &World) -> Self {
+        Self::dump(world, Scope::Compared).await
     }
 
     /// Dump everything: the ignored columns, tables and files, and each
     /// database's sequence positions.
-    pub(super) async fn complete(state: &AppState) -> Self {
-        Self::dump(state, Scope::Everything).await
+    pub(super) async fn complete(world: &World) -> Self {
+        Self::dump(world, Scope::Everything).await
     }
 
-    async fn dump(state: &AppState, scope: Scope) -> Self {
+    async fn dump(world: &World, scope: Scope) -> Self {
+        let state = &world.state;
         tokio::time::timeout(BUILD_IDLE_WAIT, state.build_queue.idle())
             .await
             .expect("site build finished before the snapshot");
+        let Source {
+            pools,
+            tables: lists,
+        } = world.snapshot_source();
         let mut tables = BTreeMap::new();
-        tables.insert("main".to_owned(), dump_pool(&state.pool, scope).await);
+        tables.insert(
+            "main".to_owned(),
+            dump_pool(&pools.main, lists.as_ref().map(|lists| &*lists.main), scope).await,
+        );
         tables.insert(
             "firewall".to_owned(),
-            dump_pool(&state.firewall_pool, scope).await,
+            dump_pool(
+                &pools.firewall,
+                lists.as_ref().map(|lists| &*lists.firewall),
+                scope,
+            )
+            .await,
         );
         let project = state.project_dir.clone();
         let files = tokio::task::spawn_blocking(move || dump_files(&project, scope))
@@ -199,19 +283,28 @@ pub(super) fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-async fn dump_pool(pool: &sakka_db::Pool, scope: Scope) -> BTreeMap<String, Vec<String>> {
-    let tables: Vec<String> = table_names(pool)
-        .await
-        .into_iter()
-        .filter(|table| scope == Scope::Everything || !IGNORED_TABLES.contains(&table.as_str()))
-        .collect();
-    let mut dump = table_rows(pool, &tables, scope).await;
+/// Every row of every table in the database `pool` reaches, and with
+/// [`Scope::Everything`] its sequence positions. `listed` is the table list
+/// the snapshot shares with others, if any.
+async fn dump_pool(
+    pool: &sakka_db::Pool,
+    listed: Option<&OnceCell<Vec<String>>>,
+    scope: Scope,
+) -> BTreeMap<String, Vec<String>> {
+    let mut dump = table_rows(pool, listed, scope).await;
     if scope == Scope::Everything {
         dump.insert(SEQUENCES.to_owned(), sequence_positions(pool).await);
     }
     dump
 }
 
+/// Whether a dump in `scope` reads `table`.
+fn dumped(table: &str, scope: Scope) -> bool {
+    scope == Scope::Everything || !IGNORED_TABLES.contains(&table)
+}
+
+/// On SQLite only [`TableLists::changed`] calls this, and SQLite fixtures
+/// share no table lists: it exists so that code builds for both databases.
 #[cfg(feature = "sqlite")]
 async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     sqlx::query_scalar(
@@ -223,46 +316,65 @@ async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     .expect("list tables")
 }
 
-/// Every row of each of `tables`, sorted.
+/// Every row of every table, sorted, in two queries: the columns of every
+/// table, which also says which tables there are, then the rows of every
+/// table. Each query is a round trip to the connection's worker thread, and
+/// two queries per table made the dumps the largest cost of a SQLite fixture
+/// run. `listed` is always None on SQLite (see [`TableLists`]).
 #[cfg(feature = "sqlite")]
 async fn table_rows(
     pool: &sakka_db::Pool,
-    tables: &[String],
+    _listed: Option<&OnceCell<Vec<String>>>,
     scope: Scope,
 ) -> BTreeMap<String, Vec<String>> {
-    let mut dump = BTreeMap::new();
-    for table in tables {
-        dump.insert(table.clone(), one_table_rows(pool, table, scope).await);
+    let columns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p \
+         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, p.cid",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("list columns");
+    let mut dump: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut rendered: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (table, column) in &columns {
+        if !dumped(table, scope) {
+            continue;
+        }
+        dump.entry(table.clone()).or_default();
+        if !ignored_columns(table, scope).contains(column) {
+            rendered
+                .entry(table)
+                .or_default()
+                .push(format!("quote({})", quote_ident(column)));
+        }
     }
-    dump
-}
-
-#[cfg(feature = "sqlite")]
-async fn one_table_rows(pool: &sakka_db::Pool, table: &str, scope: Scope) -> Vec<String> {
-    let ignored = ignored_columns(table, scope);
-    let columns: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
-            .bind(table)
-            .fetch_all(pool)
-            .await
-            .expect("list columns");
-    let rendered: Vec<String> = columns
-        .iter()
-        .filter(|column| !ignored.contains(column))
-        .map(|column| format!("quote({})", quote_ident(column)))
-        .collect();
     if rendered.is_empty() {
-        return Vec::new();
+        return dump;
     }
-    let sql = format!(
-        "SELECT {} AS r FROM {} ORDER BY r",
-        rendered.join(" || ',' || "),
-        quote_ident(table)
-    );
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+    let selects: Vec<String> = rendered
+        .iter()
+        .map(|(table, columns)| {
+            format!(
+                "SELECT {} AS n, {} AS r FROM {}",
+                quote_literal(table),
+                columns.join(" || ',' || "),
+                quote_ident(table)
+            )
+        })
+        .collect();
+    // Within each table the rows sort by `r` alone, as a query per table
+    // sorts them.
+    let sql = format!("{} ORDER BY n, r", selects.join(" UNION ALL "));
+    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
         .await
-        .expect("dump table")
+        .expect("dump tables");
+    for (table, row) in rows {
+        dump.get_mut(&table)
+            .expect("a table the columns named")
+            .push(row);
+    }
+    dump
 }
 
 /// `sqlite_sequence`, which exists once a table with `AUTOINCREMENT` does.
@@ -293,17 +405,27 @@ async fn table_names(pool: &sakka_db::Pool) -> Vec<String> {
     .expect("list tables")
 }
 
-/// Every row of each of `tables`, sorted, in one query: one round trip per
-/// database instead of one per table.
+/// Every row of every table, sorted, in one query: one round trip per
+/// database instead of one per table. The tables are the `listed` ones,
+/// which the first dump that reads them lists, or else listed now.
 #[cfg(feature = "postgres")]
 async fn table_rows(
     pool: &sakka_db::Pool,
-    tables: &[String],
+    listed: Option<&OnceCell<Vec<String>>>,
     scope: Scope,
 ) -> BTreeMap<String, Vec<String>> {
+    let listed_now;
+    let all: &[String] = match listed {
+        Some(listed) => listed.get_or_init(|| table_names(pool)).await,
+        None => {
+            listed_now = table_names(pool).await;
+            &listed_now
+        }
+    };
+    let tables: Vec<&String> = all.iter().filter(|table| dumped(table, scope)).collect();
     let mut dump: BTreeMap<String, Vec<String>> = tables
         .iter()
-        .map(|table| (table.clone(), Vec::new()))
+        .map(|table| ((*table).clone(), Vec::new()))
         .collect();
     if tables.is_empty() {
         return dump;
@@ -340,7 +462,6 @@ async fn table_rows(
     dump
 }
 
-#[cfg(feature = "postgres")]
 pub(super) fn quote_literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }

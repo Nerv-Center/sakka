@@ -377,12 +377,12 @@ async fn control(
     let target_space = target_space_visibility(&world, fixture, &built.uri).await;
     let description = describe_request(fixture, &built);
     let request = build_request(fixture, &world, credential, built);
-    let before = Snapshot::take(&world.state).await;
+    let before = Snapshot::take(&world).await;
     let armed = check_points::count(fixture.actor.username());
     let (status, body) = send(&world, request).await;
     let labels = armed.hits();
     drop(armed);
-    let after = Snapshot::take(&world.state).await;
+    let after = Snapshot::take(&world).await;
     let changes = before.diff(&after);
     let broken = if !status.is_success() {
         Some(format!("control returned {status}: {body}"))
@@ -640,7 +640,8 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
                 }
                 (RevocationWait::GateHeldExclusive, Err(error)) if error.contains(" 504 ") => {
                     line.changes = format!(
-                        "revocation timed out waiting for the project gate the held request                          owns exclusively: {error}"
+                        "revocation timed out waiting for the project gate the held request \
+                         owns exclusively: {error}"
                     );
                     finish(line, Outcome::Blocked)
                 }
@@ -683,7 +684,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
         line.changes = format!("revocation failed: {error}");
         return finish(line, Outcome::Other);
     }
-    let s1 = Snapshot::take(&world.state).await;
+    let s1 = Snapshot::take(&world).await;
     hold.release().await;
     let response = tokio::time::timeout(RESPONSE_WAIT, held)
         .await
@@ -691,7 +692,7 @@ async fn attack(attack: Attack<'_>) -> (Line, Outcome) {
         .expect("request task");
     drop(armed);
     let (status, body) = read_response(response).await;
-    let s2 = Snapshot::take(&world.state).await;
+    let s2 = Snapshot::take(&world).await;
     let changes: Changes = s1.diff(&s2);
     line.status = status.as_u16().to_string();
     let outcome = released_outcome(&fixture.method, fixture.route, status, !changes.is_empty());
@@ -841,9 +842,9 @@ pub(super) async fn check(fixture: &Fixture) {
             }
         }
     }
-    by_preparation.worlds.release().await;
     table.push_str(&render(&route, &lines));
     println!("{table}");
+    by_preparation.worlds.release().await;
     assert!(
         failed.is_empty(),
         "{route} ({level:?}) has failing runs: {failed:?}\n{table}"
@@ -859,9 +860,9 @@ pub(super) async fn check_no_write(fixture: &Fixture) {
     for credential in credentials(fixture.actor) {
         let world = run_world(fixture, &prepared.worlds, run).await;
         let request = build_request(fixture, &world, credential, (fixture.request)(&world));
-        let before = Snapshot::take(&world.state).await;
+        let before = Snapshot::take(&world).await;
         let (status, body) = send(&world, request).await;
-        let after = Snapshot::take(&world.state).await;
+        let after = Snapshot::take(&world).await;
         let changes = before.diff(&after);
         println!(
             "{route} | {} | no-write control | {} | {changes}",

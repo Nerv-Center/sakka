@@ -1,99 +1,120 @@
-import { afterEach, describe, it, expect } from 'vitest'
-import { mount, config, enableAutoUnmount, flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { mount, config, enableAutoUnmount, DOMWrapper } from '@vue/test-utils'
+import { toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import { createI18n } from 'vue-i18n'
+import type { DialogOptions } from 'mood-web'
 import en from '@/i18n/locales/en.json'
 import BaseModal from './BaseModal.vue'
+import { fakeUseDialog } from '../../../test/fake-use-dialog'
+
+// The dialog behaviour itself (focus trap, top-dialog Escape, focus return)
+// is mood-web's and tested there in real browsers; these tests check what
+// BaseModal hands it.
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 enableAutoUnmount(afterEach)
 
-function mountModal() {
+beforeEach(() => {
+  useDialog.mockReset()
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
+})
+
+function dialogCall() {
+  const call = useDialog.mock.calls.at(-1) as [Ref<HTMLDialogElement | null>, MaybeRefOrGetter<DialogOptions>]
+  return { target: call[0], options: () => toValue(call[1]) }
+}
+
+function mountModal(props: Record<string, unknown> = {}) {
   return mount(BaseModal, {
     attachTo: document.body,
-    props: { title: 'Reduce protection?' },
+    props: { title: 'Reduce protection?', ...props },
     slots: { default: '<p>Review this change.</p>' },
-    global: { stubs: { Teleport: true } },
   })
 }
 
-describe('BaseModal', () => {
-  it('exposes a modal dialog named by its visible heading', () => {
-    const w = mountModal()
-    const dialog = w.get('[role="dialog"]')
-    const heading = w.get('h2')
+// BaseModal teleports its <dialog> to <body>.
+function dialog() {
+  return new DOMWrapper(document.querySelector('dialog')!)
+}
 
-    expect(dialog.attributes('aria-modal')).toBe('true')
-    expect(dialog.attributes('aria-labelledby')).toBe(heading.attributes('id'))
+describe('BaseModal', () => {
+  it('renders its <dialog> at the end of <body>, out of the parent markup', () => {
+    mountModal()
+    expect(document.querySelector('dialog')?.parentElement).toBe(document.body)
+  })
+
+  it('centres its <dialog>, which the global margin reset would pin to the top left', () => {
+    mountModal()
+    expect(dialog().classes()).toContain('m-auto')
+  })
+
+  it('names its <dialog> by its visible heading', () => {
+    mountModal()
+    const heading = dialog().get('h2')
+
+    expect(dialog().attributes('aria-labelledby')).toBe(heading.attributes('id'))
     expect(heading.text()).toBe('Reduce protection?')
   })
 
   it('gives its icon-only close button an accessible name', () => {
-    const w = mountModal()
-    expect(w.get('button[aria-label]').attributes('aria-label')).toBe('Close')
+    mountModal()
+    expect(dialog().get('button[aria-label]').attributes('aria-label')).toBe('Close')
   })
 
-  it('preserves Escape dismissal', () => {
+  it('attaches mood-web to its <dialog>, dismissible by Escape and backdrop', () => {
+    mountModal({ initialFocus: '#address' })
+    const { target, options } = dialogCall()
+
+    expect(target.value).toBe(document.querySelector('dialog'))
+    expect(options()).toMatchObject({ dismissible: true, initialFocus: '#address' })
+    expect(options().closeOnBackdrop).not.toBe(false)
+  })
+
+  it('passes no initialFocus when the prop is absent', () => {
+    mountModal()
+    expect(dialogCall().options().initialFocus).toBeUndefined()
+  })
+
+  it('emits close when mood-web requests a close', () => {
     const w = mountModal()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    dialogCall().options().onRequestClose?.('escape')
     expect(w.emitted('close')).toHaveLength(1)
   })
-})
 
-describe('BaseModal keyboard lifecycle', () => {
-  it('focuses the requested field, wraps Tab, and restores the opener', async () => {
-    const opener = document.createElement('button')
-    document.body.append(opener)
-    opener.focus()
-    const w = mount(BaseModal, {
-      attachTo: document.body,
-      props: { title: 'Rule', initialFocus: '#address' },
-      slots: { default: '<input id="address">', footer: '<button id="save">Save</button>' },
-    })
-    await flushPromises()
-    const dialog = document.querySelector('[role="dialog"]')!
-    const address = dialog.querySelector<HTMLInputElement>('#address')!
-    const close = dialog.querySelector<HTMLButtonElement>('button')!
-    const save = dialog.querySelector<HTMLButtonElement>('#save')!
-    expect(document.activeElement).toBe(address)
-    save.focus()
-    save.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
-    expect(document.activeElement).toBe(close)
-    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
-    expect(document.activeElement).toBe(save)
-    w.unmount()
-    expect(document.activeElement).toBe(opener)
-    opener.remove()
+  it('emits close from its close button', async () => {
+    const w = mountModal()
+    await dialog().get('button[aria-label="Close"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
   })
 
-  it('does not dismiss a busy modal through Escape, backdrop, or its close button', async () => {
-    const w = mount(BaseModal, {
-      attachTo: document.body,
-      props: { title: 'Saving', dismissible: false },
-      global: { stubs: { Teleport: true } },
-    })
-    await flushPromises()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    await w.get('[data-modal-backdrop]').trigger('mousedown')
-    expect(w.get('button[aria-label="Close"]').attributes('disabled')).toBeDefined()
+  it('tells mood-web a busy modal is not dismissible and disables its close button', async () => {
+    const w = mountModal({ dismissible: false })
+    expect(dialogCall().options().dismissible).toBe(false)
+    const close = dialog().get('button[aria-label="Close"]')
+    expect(close.attributes('disabled')).toBeDefined()
+    await close.trigger('click')
     expect(w.emitted('close')).toBeUndefined()
   })
 
-  it('only dismisses the top dialog with Escape', async () => {
-    const first = mount(BaseModal, { attachTo: document.body, props: { title: 'First' } })
-    const second = mount(BaseModal, { attachTo: document.body, props: { title: 'Second' } })
-    await flushPromises()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    expect(first.emitted('close')).toBeUndefined()
-    expect(second.emitted('close')).toHaveLength(1)
+  // mood-web reads its options through the getter each time it uses one, so
+  // the getter must give the current prop: read it after each change.
+  it('follows dismissible when a busy modal turns idle and back', async () => {
+    const w = mountModal({ dismissible: false })
+    const { options } = dialogCall()
+    expect(options().dismissible).toBe(false)
+    await w.setProps({ dismissible: true })
+    expect(options().dismissible).toBe(true)
+    await w.setProps({ dismissible: false })
+    expect(options().dismissible).toBe(false)
   })
-})
 
-it('honors autofocus fields in existing modal consumers', async () => {
-  mount(BaseModal, {
-    attachTo: document.body,
-    props: { title: 'Preset' },
-    slots: { default: '<input autofocus aria-label="Preset name">' },
+  // mood-web keeps a non-dismissible dialog open through the close the
+  // browser forces on a second Escape, and its Vue adapter does not report
+  // the close that unmounting causes.
+  it('leaves forced closes and unmounting to mood-web', () => {
+    mountModal({ dismissible: false })
+    expect(dialogCall().options().onClose).toBeUndefined()
   })
-  await flushPromises()
-  expect(document.activeElement).toBe(document.querySelector('input[autofocus]'))
 })

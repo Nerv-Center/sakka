@@ -1,0 +1,31 @@
+/* web/src/styles/mood-aliases.css
+ *
+ * Maps the mood-web design tokens onto the admin tokens, so mood-web widgets
+ * follow the admin theme (light/dark and the user's accent seed). Declared on
+ * :root, where data-admin-theme is set, so the dark overrides flow through.
+ * Shadow, durations and easing are the mood-web flat preset values; the admin
+ * theme has no tokens for them. */
+
+:root {
+  --mood-surface: var(--admin-surface);
+  --mood-surface-raised: var(--admin-surface);
+  --mood-backdrop: rgb(0 0 0 / 0.4);
+  --mood-text: var(--admin-fg);
+  --mood-text-muted: var(--admin-muted);
+  --mood-accent: var(--admin-accent);
+  --mood-on-accent: var(--admin-accent-fg);
+  --mood-danger: var(--admin-danger);
+  --mood-warning: var(--admin-warning);
+  --mood-success: var(--admin-success);
+  --mood-border: var(--admin-border);
+  /* admin-tokens.css has no --admin-focus-ring; the accent is the fallback. */
+  --mood-focus-ring: var(--admin-focus-ring, var(--admin-accent));
+  --mood-focus-ring-width: 2px;
+  --mood-radius-m: 8px;
+  --mood-radius-l: 8px;
+  --mood-shadow-overlay: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --mood-blur-overlay: 0px;
+  --mood-duration-fast: 120ms;
+  --mood-duration-normal: 200ms;
+  --mood-easing: cubic-bezier(0.2, 0, 0, 1);
+}

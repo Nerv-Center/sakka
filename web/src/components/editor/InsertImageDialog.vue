@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { useModalDialog } from '../../composables/useModalDialog'
 import { useWritingEditorI18n } from '../../composables/useWritingEditorI18n'
 import { MediaUploadError, type EditorMediaOperations, type MediaItem } from '../../editor/visual/editor-host'
 import { formatFileSize } from '../../utils/file-size'
@@ -13,13 +14,12 @@ const emit = defineEmits<{ insert: [item: MediaItem]; close: [] }>()
 const { t, locale } = useWritingEditorI18n()
 const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml'
 const titleId = useId()
-const dialog = ref<HTMLDialogElement>(), fileInput = ref<HTMLInputElement>(), searchInput = ref<HTMLInputElement>()
+const dialog = ref<HTMLDialogElement | null>(null), fileInput = ref<HTMLInputElement>(), searchInput = ref<HTMLInputElement>()
 const listed = shallowRef<MediaItem[]>([]), uploaded = shallowRef<MediaItem[]>([])
 const state = ref<'loading' | 'failed' | 'ready'>('loading')
 const filter = ref<'post' | 'all'>('all'), search = ref(''), selectedName = ref<string>()
 const upload = ref<{ name: string; loaded: number; total: number }>(), uploadError = ref('')
 const controller = new AbortController()
-let returnFocus: HTMLElement | undefined
 
 /** Uploads first, each replacing a listed file of the same name; otherwise the order `list` gave. */
 const items = computed(() => [...uploaded.value, ...listed.value.filter(item => !uploaded.value.some(added => added.name === item.name))])
@@ -67,17 +67,14 @@ function reason(error: MediaUploadError): string {
 }
 function insert() { if (selected.value && !upload.value) emit('insert', selected.value) }
 
-onMounted(async () => {
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-  dialog.value?.showModal()
-  void load()
-  await nextTick(); searchInput.value?.focus()
-})
-onBeforeUnmount(() => { controller.abort(); dialog.value?.close(); if (returnFocus?.isConnected) returnFocus.focus() })
+// Open while mounted; Escape closes it, a backdrop click does not.
+useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, initialFocus: searchInput.value }))
+onMounted(() => { void load() })
+onBeforeUnmount(() => { controller.abort() })
 </script>
 
 <template>
-  <dialog ref="dialog" class="insert-image-dialog" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
+  <dialog ref="dialog" class="insert-image-dialog" :aria-labelledby="titleId">
     <div class="modal-heading">
       <h2 :id="titleId">{{ title }}</h2>
       <button type="button" class="close-button" :aria-label="t('imageDialog.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button>

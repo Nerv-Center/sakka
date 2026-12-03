@@ -10,8 +10,14 @@ vi.mock('@/api/client', () => ({
   patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
+// Opening, light dismiss, Escape and placement are mood-web's usePopover,
+// tested there in real browsers; these tests check what the popover hands it.
+const usePopover = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ usePopover }))
+
 import QuickSettingsPopover from './QuickSettingsPopover.vue'
 import { getUserPreferences, patchUserSettings } from '@/api/client'
+import { fakeUsePopover, popoverCall } from '../../../test/fake-use-popover'
 
 const patchMock = vi.mocked(patchUserSettings)
 
@@ -29,28 +35,22 @@ function makeLocalStorageMock(): Storage {
   }
 }
 
-// QuickSettingsPopover renders via <Teleport to="body">; stub it out so the
-// teleported content stays in the wrapper's own tree and is reachable via
-// w.find/get (see ConfirmModal.test.ts / EditorDialog.test.ts). RouterLink is
-// stubbed the same way CardStyleLibrary.test.ts does, so `to` falls through
-// as a plain attribute on the rendered <a> without needing a real router.
-//
-// Note: with Teleport stubbed, Vue does not preserve DOM node identity across
-// a reactive re-render the way it does under a real Teleport (verified: two
-// `w.find()` calls for the same element return different underlying nodes
-// after a state change). Tests below always re-query after an interaction
-// rather than reusing a wrapper captured beforehand — asserting through a
-// stale wrapper silently reads the pre-update attributes.
+// RouterLink is stubbed the same way CardStyleLibrary.test.ts does, so `to`
+// falls through as a plain attribute on the rendered <a> without needing a
+// real router.
 async function mountPopover(props: Record<string, unknown> = {}) {
   const w = mount(QuickSettingsPopover, {
     props: { top: 40, left: 60, ...props },
-    global: { stubs: { Teleport: true, RouterLink: { template: '<a><slot/></a>' } } },
+    attachTo: document.body,
+    global: { stubs: { RouterLink: { template: '<a><slot/></a>' } } },
   })
   await flushPromises()
   return w
 }
 
 beforeEach(() => {
+  usePopover.mockReset()
+  usePopover.mockImplementation(fakeUsePopover())
   vi.useFakeTimers()
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   vi.mocked(getUserPreferences).mockReset().mockResolvedValue({ preferences: {} })
@@ -177,34 +177,40 @@ describe('QuickSettingsPopover', () => {
     expect(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT)).toBe('tab')
   })
 
-  it('Escape closes the popover', async () => {
+  it('opens on mount at its anchor point, focusing the first control', async () => {
+    await mountPopover({ top: 40, left: 60 })
+    const call = popoverCall(usePopover)
+    expect(call.trigger.value).toBeNull()
+    expect(call.panel.value?.dataset.testid).toBe('quick-settings-popover')
+    expect(call.options()).toMatchObject({ initialFocus: 'first', offset: 0 })
+    expect(call.options().anchor).toBeTypeOf('function')
+    expect((call.options().anchor as () => unknown)()).toEqual({ x: 60, y: 40 })
+    expect(call.controller().isOpen).toBe(true)
+  })
+
+  it('opens from the button it is given, which then closes it and gets focus back', async () => {
+    const gear = document.createElement('button')
+    document.body.append(gear)
+    try {
+      await mountPopover({ source: gear })
+      expect(popoverCall(usePopover).controller().source).toBe(gear)
+      expect(gear.getAttribute('aria-expanded')).toBe('true')
+    } finally {
+      gear.remove()
+    }
+  })
+
+  it('reports a close from mood-web (Escape, a press outside) as close at once, so a press right after opens it again', async () => {
     const w = await mountPopover()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    popoverCall(usePopover).controller().close()
+    expect(w.emitted('close')).toHaveLength(1)
+    await flushPromises()
     expect(w.emitted('close')).toHaveLength(1)
   })
 
-  it('a click outside the popover closes it', async () => {
+  it('renders in place, not at the end of <body>', async () => {
     const w = await mountPopover()
-    // The outside-click listener attaches one macrotask after mount; let it.
-    await vi.advanceTimersByTimeAsync(0)
-    document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    expect(w.emitted('close')).toHaveLength(1)
-  })
-
-  it('the click that opened the popover does not immediately close it', async () => {
-    // The opening click is still mid-dispatch when the popover mounts, and
-    // Vue's scheduler flush lands between listener invocations — so a
-    // document listener attached synchronously in onMounted receives that
-    // same click's bubble and self-closes the popover the moment it opens.
-    // The attach is deferred one macrotask; a click landing before that
-    // boundary (here: dispatched straight after mount, same task) must be
-    // ignored, while any later click still closes.
-    const w = await mountPopover()
-    document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    expect(w.emitted('close')).toBeUndefined()
-
-    await vi.advanceTimersByTimeAsync(0)
-    document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    expect(w.emitted('close')).toHaveLength(1)
+    expect(w.get('[data-testid="quick-settings-popover"]').element).toBe(w.element)
+    expect(document.body.lastElementChild).not.toBe(w.element)
   })
 })

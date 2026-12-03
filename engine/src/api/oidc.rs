@@ -40,6 +40,10 @@ const MAX_SOURCE_FLOWS: usize = 8;
 const MAX_EXCHANGE_CODES_PER_USER: usize = 8;
 const MAX_EXCHANGE_CODES: usize = 200;
 const OIDC_PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
+/// Discovery runs once at startup, and a provider whose document cannot be
+/// read stays unavailable until the next restart, so it gets more time than
+/// the calls made during a login.
+pub(crate) const OIDC_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A verified provider identity waiting for its browser to redeem the
 /// exchange code. The session is admitted at the exchange, from the address
@@ -64,6 +68,25 @@ fn provider_agent() -> &'static ureq::Agent {
             .build();
         ureq::Agent::new_with_config(config)
     })
+}
+
+/// Read the body of a provider's discovery document. `timeout` covers the
+/// whole call, from the DNS lookup to the end of the body.
+pub(crate) fn fetch_discovery_document(
+    discovery_url: &str,
+    timeout: Duration,
+) -> Result<String, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
+    agent
+        .get(discovery_url)
+        .call()
+        .map_err(|e| e.to_string())?
+        .into_body()
+        .read_to_string()
+        .map_err(|e| e.to_string())
 }
 
 /// Every flow gets its own cookie name, so starting another authorization does

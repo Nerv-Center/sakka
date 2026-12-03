@@ -220,9 +220,33 @@ fn join(base: &str, path: &str) -> String {
     }
 }
 
+/// How long the worker waits for each HTTP call before giving up.
+#[derive(Clone, Copy)]
+struct CallTimeouts {
+    /// A job-plane call: claim, progress, complete or fail.
+    job_call: Duration,
+    /// One byte transfer: the original's download or one variant's upload.
+    byte_transfer: Duration,
+}
+
+impl CallTimeouts {
+    /// Job-plane calls are small JSON requests that Sakka and the hub answer
+    /// at once: a claim returns "no job" instead of waiting for one.
+    ///
+    /// A transfer moves up to 55 MiB. Both servers let another worker reclaim
+    /// a job 600 s after its claim or its last progress report, and the worker
+    /// starts each transfer right after one of those, so a transfer that runs
+    /// longer has lost its claim anyway.
+    const WORKER: CallTimeouts = CallTimeouts {
+        job_call: Duration::from_secs(30),
+        byte_transfer: Duration::from_secs(600),
+    };
+}
+
 struct Client {
     base: String,
     media_base: Option<url::Url>,
+    job_agent: ureq::Agent,
     byte_agent: ureq::Agent,
     auth: String,
     /// Comma-joined supported kinds, URL-encoded for the `?kinds=` query param.
@@ -236,6 +260,16 @@ impl Client {
         media_url: Option<String>,
         token: String,
         kinds: &[String],
+    ) -> Result<Self> {
+        Self::with_timeouts(base, media_url, token, kinds, CallTimeouts::WORKER)
+    }
+
+    fn with_timeouts(
+        base: String,
+        media_url: Option<String>,
+        token: String,
+        kinds: &[String],
+        timeouts: CallTimeouts,
     ) -> Result<Self> {
         // Kind strings are lowercase ASCII identifiers ("avif", "jxl", "video",
         // "blender") — no percent-encoding required. The comma separator is safe
@@ -260,13 +294,19 @@ impl Client {
                 Ok(parsed)
             })
             .transpose()?;
+        let job_agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeouts.job_call))
+            .build()
+            .into();
         let byte_agent = ureq::Agent::config_builder()
             .max_redirects(0)
+            .timeout_global(Some(timeouts.byte_transfer))
             .build()
             .into();
         Ok(Client {
             base,
             media_base,
+            job_agent,
             byte_agent,
             auth: format!("Bearer {token}"),
             kinds_param,
@@ -319,7 +359,9 @@ impl Client {
             join(&self.base, "/v1/baitai/jobs/next"),
             self.kinds_param
         );
-        let mut resp = ureq::get(&url)
+        let mut resp = self
+            .job_agent
+            .get(&url)
             .header("authorization", &self.auth)
             .call()
             .context("claim request failed")?;
@@ -367,11 +409,13 @@ impl Client {
     }
 
     fn progress(&self, job: &Job, percent: u8) -> Result<()> {
-        let mut request = ureq::post(&join(
-            &self.base,
-            &format!("/v1/baitai/jobs/{}/progress", job.id),
-        ))
-        .header("authorization", &self.auth);
+        let mut request = self
+            .job_agent
+            .post(&join(
+                &self.base,
+                &format!("/v1/baitai/jobs/{}/progress", job.id),
+            ))
+            .header("authorization", &self.auth);
         if let Some(token) = &job.claim_token {
             request = request.header("x-baitai-claim", token);
         }
@@ -382,11 +426,13 @@ impl Client {
     }
 
     fn complete(&self, job: &Job) -> Result<()> {
-        let mut request = ureq::post(&join(
-            &self.base,
-            &format!("/v1/baitai/jobs/{}/complete", job.id),
-        ))
-        .header("authorization", &self.auth);
+        let mut request = self
+            .job_agent
+            .post(&join(
+                &self.base,
+                &format!("/v1/baitai/jobs/{}/complete", job.id),
+            ))
+            .header("authorization", &self.auth);
         if let Some(token) = &job.claim_token {
             request = request.header("x-baitai-claim", token);
         }
@@ -395,11 +441,13 @@ impl Client {
     }
 
     fn fail(&self, job: &Job, req: FailRequest) -> Result<()> {
-        let mut request = ureq::post(&join(
-            &self.base,
-            &format!("/v1/baitai/jobs/{}/fail", job.id),
-        ))
-        .header("authorization", &self.auth);
+        let mut request = self
+            .job_agent
+            .post(&join(
+                &self.base,
+                &format!("/v1/baitai/jobs/{}/fail", job.id),
+            ))
+            .header("authorization", &self.auth);
         if let Some(token) = &job.claim_token {
             request = request.header("x-baitai-claim", token);
         }
@@ -565,6 +613,9 @@ pub fn run(
 
 #[cfg(test)]
 mod security_batch_tests;
+
+#[cfg(test)]
+mod timeout_tests;
 
 #[cfg(test)]
 mod tests {

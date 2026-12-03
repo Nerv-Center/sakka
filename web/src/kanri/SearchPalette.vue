@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { searchShellItems, type ShellSearchItem } from './shell-search'
 import type { Nav } from './shell-nav-map'
 import ListPagination from '@/components/ui/ListPagination.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { useNavigationI18n } from '@/composables/useNavigationI18n'
+import { useModalDialog } from '@/composables/useModalDialog'
 
 const props = defineProps<{ items: ShellSearchItem[]; context: Nav; title?: string; loading?: boolean; error?: string }>()
 const emit = defineEmits<{ close: []; navigate: [path: string]; retry: [] }>()
@@ -13,7 +14,6 @@ const { t } = useI18n()
 const { t: navText } = useNavigationI18n()
 const dialog = ref<HTMLDialogElement | null>(null)
 const input = ref<HTMLInputElement | null>(null)
-const closeButton = ref<HTMLButtonElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 const listId = useId()
 const query = ref('')
@@ -26,9 +26,8 @@ const activeId = computed(() => results.value[active.value] ? `${listId}-${activ
 watch(results, () => { active.value = 0; if (list.value) list.value.scrollTop = 0 })
 watch(active, () => list.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }), { flush: 'post' })
 
-// A native modal makes the background inert and restores focus on close.
-onMounted(() => { dialog.value?.showModal(); input.value?.focus() })
-onBeforeUnmount(() => dialog.value?.close())
+// Open while mounted; Escape and a backdrop click close it.
+useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: true, initialFocus: input.value ?? undefined }))
 
 function _handleKey(event: KeyboardEvent) {
   if (event.isComposing) return
@@ -41,25 +40,11 @@ function _handleKey(event: KeyboardEvent) {
     if (item) emit('navigate', item.path)
   }
 }
-
-function _handleDialogKey(event: KeyboardEvent) {
-  // Keep Tab on the two controls instead of cycling through browser chrome.
-  if (event.key !== 'Tab' || props.title) return
-  const destination = event.shiftKey && event.target === input.value ? closeButton.value
-    : !event.shiftKey && event.target === closeButton.value ? input.value : null
-  if (destination) { event.preventDefault(); destination.focus() }
-}
-
-function _handleBackdrop(event: MouseEvent) {
-  if (event.target !== dialog.value || !dialog.value) return
-  const rect = dialog.value.getBoundingClientRect()
-  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) emit('close')
-}
 </script>
 
 <template>
-  <dialog ref="dialog" class="kanri-launcher" :class="{ 'kanri-space-picker': title }" :aria-label="title || t('kanri.shell.hybridShell.jumpLabel')" :data-testid="title ? 'kanri-space-picker' : undefined" @cancel.prevent="emit('close')" @click="_handleBackdrop" @keydown="_handleDialogKey">
-    <div v-if="title" class="kanri-picker-heading"><h2>{{ title }}</h2><span v-if="!loading && !error">{{ items.length }}</span><button ref="closeButton" class="kanri-launcher-close" :aria-label="t('common.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true" /></button></div>
+  <dialog ref="dialog" class="kanri-launcher" :class="{ 'kanri-space-picker': title }" :aria-label="title || t('kanri.shell.hybridShell.jumpLabel')" :data-testid="title ? 'kanri-space-picker' : undefined">
+    <div v-if="title" class="kanri-picker-heading"><h2>{{ title }}</h2><span v-if="!loading && !error">{{ items.length }}</span><button class="kanri-launcher-close" :aria-label="t('common.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true" /></button></div>
     <div class="kanri-launcher-input">
       <span class="i-carbon-search" aria-hidden="true"></span>
       <input
@@ -69,7 +54,7 @@ function _handleBackdrop(event: MouseEvent) {
         :placeholder="title ? navText('searchSpaces') : t('kanri.shell.hybridShell.launcherPlaceholder')"
         data-testid="kanri-launcher-input" @keydown="_handleKey"
       />
-      <button v-if="!title" ref="closeButton" class="kanri-launcher-close" :aria-label="t('common.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button>
+      <button v-if="!title" class="kanri-launcher-close" :aria-label="t('common.close')" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button>
     </div>
     <div :id="listId" ref="list" class="kanri-launcher-list" role="listbox" tabindex="-1" :aria-label="t('kanri.shell.hybridShell.launcherResults')">
       <div

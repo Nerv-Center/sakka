@@ -7,11 +7,12 @@
  * /settings/editor page reads/writes), plus a link out to that page for
  * everything else.
  *
- * Teleported to body and positioned from the trigger button's
- * getBoundingClientRect(), clamped to stay on-screen — same shape as
- * ImageEditPopover's top/left props + clamped computed style.
+ * Mounted while open; a mood-web popover placed at the `top`/`left` point,
+ * rendered in place, which the browser shows in the top layer. Opened from
+ * `source` (the rail's prefs button), which closes it and gets focus back.
  */
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { usePopover } from 'mood-web/vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
@@ -24,9 +25,13 @@ import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{
   /** Anchor point in viewport px — the trigger button's bounding rect
-   *  (top, right + gap). Clamped below so the popover never overflows. */
+   *  (top, right + gap). The popover's top left corner goes there; it goes
+   *  above the point when it does not fit below, and keeps 8 px from the
+   *  viewport edges. */
   top: number
   left: number
+  /** The button that opened it; a press on it closes the popover. */
+  source?: HTMLElement | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -69,126 +74,95 @@ const autosaveOptions = computed(() => [
   { value: '5000', label: t('editor.editorSettingsDialog.autosaveRelaxed') },
 ])
 
-// --- Position, clamped to viewport (mirrors ImageEditPopover) ---
-const POPOVER_WIDTH = 280
-const ESTIMATED_HEIGHT = 420
-const clampedTop = computed(() => Math.max(8, Math.min(props.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - ESTIMATED_HEIGHT - 8)))
-const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof window !== 'undefined' ? window.innerWidth : 600) - POPOVER_WIDTH - 8)))
-
-// --- Dismiss: Escape or a click outside the popover ---
-// Outside-detection listens on 'click', not 'mousedown': the trigger (left
-// rail gear button) lives outside this Teleported subtree, so re-clicking
-// it while open both (a) closes via this handler and (b) fires the
-// trigger's own toggle handler on the same event. Using the same event
-// type for both means the DOM's deterministic target-then-bubble order
-// resolves them once, consistently, within a single dispatch. A mousedown
-// listener would race a later 'click'-driven toggle and immediately
-// reopen the popover it just closed — don't swap this back to mousedown.
-//
-// The click listener attach is deferred one macrotask. The click that OPENS
-// the popover is still mid-dispatch when Vue mounts this component (the
-// scheduler flushes on the microtask checkpoint between listener
-// invocations), so a listener attached synchronously here still receives
-// that same click's bubble at document level — target is the gear, outside
-// the popover — and self-closes it on open. A macrotask boundary is after
-// the entire dispatch by definition, so the opening click can never be seen.
+// --- Placement and dismissal (Escape, a press outside) are mood-web's ---
 const popoverRef = ref<HTMLElement | null>(null)
-let clickAttachTimer: number | undefined
-function handleClickOutside(e: MouseEvent) {
-  if (popoverRef.value && !popoverRef.value.contains(e.target as Node)) emit('close')
-}
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
-}
-onMounted(() => {
-  clickAttachTimer = window.setTimeout(() => {
-    document.addEventListener('click', handleClickOutside)
-  }, 0)
-  document.addEventListener('keydown', handleKeydown)
+const { controller } = usePopover(popoverRef, ref(null), {
+  anchor: () => ({ x: props.left, y: props.top }),
+  offset: 0,
+  initialFocus: 'first',
 })
-onBeforeUnmount(() => {
-  window.clearTimeout(clickAttachTimer)
-  document.removeEventListener('click', handleClickOutside)
-  document.removeEventListener('keydown', handleKeydown)
-})
+onMounted(() => { controller.value?.open({ source: props.source ?? undefined }) })
+// Reported at `beforetoggle`, in the task of the close, so the parent's open
+// state is current when the next press arrives; `toggle` comes a task later.
+function reportClose(event: ToggleEvent) {
+  if (event.newState === 'closed') emit('close')
+}
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      ref="popoverRef"
-      data-testid="quick-settings-popover"
-      class="fixed z-[9999] w-[280px] bg-admin-surface border border-admin-border rounded-xl shadow-xl p-3.5"
-      :style="{ top: clampedTop + 'px', left: clampedLeft + 'px' }"
-      role="dialog"
-      :aria-label="t('editor.quickSettings.heading')"
-    >
-      <h4 class="text-[10.5px] font-semibold tracking-[0.14em] uppercase text-admin-muted mb-2.5">{{ t('editor.quickSettings.heading') }}</h4>
-      <p v-if="saveError" class="text-xs text-admin-danger mb-2" role="alert">{{ saveError }}</p>
+  <div
+    ref="popoverRef"
+    data-testid="quick-settings-popover"
+    class="fixed w-[280px] bg-admin-surface border border-admin-border rounded-xl shadow-xl p-3.5"
+    role="dialog"
+    :aria-label="t('editor.quickSettings.heading')"
+    @beforetoggle="reportClose"
+  >
+    <h4 class="text-[10.5px] font-semibold tracking-[0.14em] uppercase text-admin-muted mb-2.5">{{ t('editor.quickSettings.heading') }}</h4>
+    <p v-if="saveError" class="text-xs text-admin-danger mb-2" role="alert">{{ saveError }}</p>
 
-      <div class="flex items-center justify-between gap-2.5 py-1.5 text-[13px] text-admin-fg">
-        <span>{{ t('editor.editorSettingsDialog.si.previewLayout.label') }}</span>
-        <SegmentedControl
-          :model-value="previewLayout"
-          :options="previewLayoutOptions"
-          :aria-label="t('editor.editorSettingsDialog.si.previewLayout.label')"
-          @update:model-value="savePreference(setPreviewLayout($event as PreviewLayoutMode))"
-        />
-      </div>
-
-      <div class="py-1.5 border-t border-admin-border">
-        <RangeSlider
-          :model-value="splitRatio"
-          :min="15" :max="85" :step="1"
-          :label="t('editor.quickSettings.splitRatio')" unit="%"
-          compact
-          @update:model-value="previewSplitRatio"
-          @change="savePreference(setSplitRatio($event))"
-        />
-      </div>
-
-      <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
-        <span>{{ t('editor.quickSettings.fontSize') }}</span>
-        <NumberStepper
-          :model-value="fontSize"
-          :min="10" :max="24"
-          :show-reset="false"
-          @update:model-value="savePreference(setFontSize($event ?? 13))"
-        />
-      </div>
-
-      <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
-        <span>{{ t('editor.editorSettingsDialog.si.wordWrap.label') }}</span>
-        <ToggleSwitch
-          :model-value="wordWrap"
-          :aria-label="t('editor.editorSettingsDialog.si.wordWrap.label')"
-          @update:model-value="savePreference(setWordWrap($event))"
-        />
-      </div>
-
-      <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
-        <span>{{ t('editor.editorSettingsDialog.si.vimMode.label') }}</span>
-        <ToggleSwitch
-          :model-value="vimModeOn"
-          :aria-label="t('editor.editorSettingsDialog.si.vimMode.label')"
-          @update:model-value="savePreference(setVimMode($event))"
-        />
-      </div>
-
-      <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
-        <span>{{ t('editor.quickSettings.autosave') }}</span>
-        <SegmentedControl
-          :model-value="String(autosaveInterval)"
-          :options="autosaveOptions"
-          :aria-label="t('editor.quickSettings.autosave')"
-          @update:model-value="savePreference(setAutosaveInterval(Number($event)))"
-        />
-      </div>
-
-      <RouterLink
-        to="/settings/editor"
-        class="block mt-2.5 pt-2.5 border-t border-admin-border text-[12.5px] text-admin-accent no-underline hover:underline"
-      >{{ t('editor.quickSettings.allSettingsLink') }}</RouterLink>
+    <div class="flex items-center justify-between gap-2.5 py-1.5 text-[13px] text-admin-fg">
+      <span>{{ t('editor.editorSettingsDialog.si.previewLayout.label') }}</span>
+      <SegmentedControl
+        :model-value="previewLayout"
+        :options="previewLayoutOptions"
+        :aria-label="t('editor.editorSettingsDialog.si.previewLayout.label')"
+        @update:model-value="savePreference(setPreviewLayout($event as PreviewLayoutMode))"
+      />
     </div>
-  </Teleport>
+
+    <div class="py-1.5 border-t border-admin-border">
+      <RangeSlider
+        :model-value="splitRatio"
+        :min="15" :max="85" :step="1"
+        :label="t('editor.quickSettings.splitRatio')" unit="%"
+        compact
+        @update:model-value="previewSplitRatio"
+        @change="savePreference(setSplitRatio($event))"
+      />
+    </div>
+
+    <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
+      <span>{{ t('editor.quickSettings.fontSize') }}</span>
+      <NumberStepper
+        :model-value="fontSize"
+        :min="10" :max="24"
+        :show-reset="false"
+        @update:model-value="savePreference(setFontSize($event ?? 13))"
+      />
+    </div>
+
+    <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
+      <span>{{ t('editor.editorSettingsDialog.si.wordWrap.label') }}</span>
+      <ToggleSwitch
+        :model-value="wordWrap"
+        :aria-label="t('editor.editorSettingsDialog.si.wordWrap.label')"
+        @update:model-value="savePreference(setWordWrap($event))"
+      />
+    </div>
+
+    <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
+      <span>{{ t('editor.editorSettingsDialog.si.vimMode.label') }}</span>
+      <ToggleSwitch
+        :model-value="vimModeOn"
+        :aria-label="t('editor.editorSettingsDialog.si.vimMode.label')"
+        @update:model-value="savePreference(setVimMode($event))"
+      />
+    </div>
+
+    <div class="flex items-center justify-between gap-2.5 py-1.5 border-t border-admin-border text-[13px] text-admin-fg">
+      <span>{{ t('editor.quickSettings.autosave') }}</span>
+      <SegmentedControl
+        :model-value="String(autosaveInterval)"
+        :options="autosaveOptions"
+        :aria-label="t('editor.quickSettings.autosave')"
+        @update:model-value="savePreference(setAutosaveInterval(Number($event)))"
+      />
+    </div>
+
+    <RouterLink
+      to="/settings/editor"
+      class="block mt-2.5 pt-2.5 border-t border-admin-border text-[12.5px] text-admin-accent no-underline hover:underline"
+    >{{ t('editor.quickSettings.allSettingsLink') }}</RouterLink>
+  </div>
 </template>

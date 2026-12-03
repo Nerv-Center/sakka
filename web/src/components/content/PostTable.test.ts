@@ -8,6 +8,8 @@ import Badge from '@/components/ui/Badge.vue'
 import type { PostEntry } from '@/api/types'
 import { DEFAULT_POST_COLUMNS } from './post-columns'
 
+// happy-dom has no popover API; the fake toggles AnchoredPanel from its trigger.
+vi.mock('mood-web/vue', async importOriginal => ({ ...await importOriginal<typeof import('mood-web/vue')>(), usePopover: (await import('../../../test/fake-use-popover')).fakeUsePopover() }))
 vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
 enableAutoUnmount(afterEach)
 const post = (slug: string, modified: number): PostEntry => ({

@@ -16,8 +16,19 @@
 //! it captured. While a world is restored or a later preparation's world is
 //! built and captured, the previous run's pools are still open, so on
 //! PostgreSQL a fixture holds up to two worlds' main and firewall pools plus
-//! the base schema's pool: about three worlds' pools, at most 4 connections
-//! each, 20 in all.
+//! the base schema's pool, at most 4 connections each, and the fixture's own
+//! pools on the first world's databases. Those also allow 4 but keep their
+//! one open connection, because a fixture restores and snapshots one world
+//! at a time: at most 22 in use.
+//!
+//! On PostgreSQL, restores load and restored worlds' snapshots read through
+//! the fixture's own pools, which stay open from the first capture to
+//! release. Every new connection starts a server process that fills its
+//! catalog caches and plans each statement anew, and a run's own pools are
+//! new each run. The fixture's pools are never handed to a run's `AppState`,
+//! so closing a run's pools still stops what that run left behind. They
+//! reach whichever world was restored last, so a restored world's snapshots
+//! show that world only until the next restore.
 //!
 //! In-memory effects of the setup requests are not carried over. The session
 //! cache, the only in-memory record of who is signed in, is written after
@@ -34,7 +45,7 @@
 //! never passes as a refusal.
 
 use super::fixtures_access::INVESTIGATION_GRANT_SECONDS;
-use super::snapshot::BUILD_IDLE_WAIT;
+use super::snapshot::{BUILD_IDLE_WAIT, Source, TableLists};
 use super::world::{Account, Actor, World, copy_tree};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -68,6 +79,16 @@ pub(super) struct Pools {
     pub(super) firewall: sakka_db::Pool,
 }
 
+impl Pools {
+    /// The pools `state` runs on.
+    pub(super) fn of(state: &crate::serve::AppState) -> Self {
+        Self {
+            main: state.pool.clone(),
+            firewall: state.firewall_pool.clone(),
+        }
+    }
+}
+
 /// The captured worlds of one fixture.
 pub(super) struct Worlds {
     /// Every captured world's database contents.
@@ -78,6 +99,18 @@ pub(super) struct Worlds {
     target: Option<Pools>,
     /// Pools of the world handed out last, closed before the next restore.
     previous: tokio::sync::Mutex<Option<Pools>>,
+    /// What the restored worlds share on PostgreSQL. None on SQLite, where a
+    /// restore makes new in-memory databases only the run's own pools reach.
+    shared: Option<Shared>,
+}
+
+/// What the restored worlds of a PostgreSQL fixture share.
+struct Shared {
+    /// Pools on the first captured world's databases, open from the first
+    /// capture to release, that restores load and snapshots read through.
+    pools: Pools,
+    /// The table lists of those snapshots.
+    tables: TableLists,
 }
 
 /// One world of a [`Worlds`].
@@ -101,16 +134,14 @@ impl Worlds {
             captured: Vec::new(),
             target: None,
             previous: tokio::sync::Mutex::new(None),
+            shared: None,
         }
     }
 
     /// Capture `world` once no site build is running (`wait_for_builds`).
     pub(super) async fn capture(&mut self, world: World) -> WorldId {
         wait_for_builds(&world).await;
-        let pools = Pools {
-            main: world.state.pool.clone(),
-            firewall: world.state.firewall_pool.clone(),
-        };
+        let pools = Pools::of(&world.state);
         let first = self.target.is_none();
         let target = self.target.get_or_insert_with(|| pools.clone());
         let databases = self
@@ -131,6 +162,10 @@ impl Worlds {
             // Restores write into these databases; their pools stay open
             // until the first restore opens new ones.
             *self.previous.get_mut() = Some(pools);
+            self.shared = backend::fixture_pools(target).await.map(|pools| Shared {
+                pools,
+                tables: TableLists::default(),
+            });
         } else {
             close(pools).await;
         }
@@ -159,7 +194,11 @@ impl Worlds {
         if let Some(old) = previous.take() {
             close(old).await;
         }
-        captured.databases.load(&pools).await;
+        let (through, snapshot_source) = match &self.shared {
+            Some(shared) => (&shared.pools, shared.tables.source(&shared.pools)),
+            None => (&pools, Source::listing_each_time(pools.clone())),
+        };
+        captured.databases.load(through).await;
         let directory = TempDir::new().expect("project directory");
         copy_tree(captured.files.path(), directory.path());
         let state = crate::api::rbac_http_test::state_over(
@@ -174,17 +213,34 @@ impl Worlds {
             state,
             captured.accounts.clone(),
             captured.values.clone(),
+            snapshot_source,
         )
     }
 
     /// Close the pools of the world handed out last and remove the captured
-    /// databases. A fixture that panics skips this; the captured databases
-    /// are then removed when the store is dropped.
+    /// databases, on PostgreSQL the captured worlds' schemas too. A fixture
+    /// that panics skips this; the store then removes its captured copies
+    /// when it is dropped, and the worlds' schemas are left to the cleanup
+    /// of abandoned fixture schemas.
+    ///
+    /// Fails, after removing everything, when on PostgreSQL the tables of
+    /// the restored worlds' databases are no longer the ones their snapshots
+    /// listed (see [`TableLists`]).
     pub(super) async fn release(mut self) {
-        if let Some(old) = self.previous.get_mut().take() {
-            close(old).await;
+        if let Some(last) = self.previous.get_mut().take() {
+            close(last).await;
+        }
+        let mut changed = Vec::new();
+        if let Some(shared) = self.shared.take() {
+            changed = shared.tables.changed(&shared.pools).await;
+            close(shared.pools).await;
         }
         self.store.release().await;
+        assert!(
+            changed.is_empty(),
+            "the tables of the restored worlds changed after their snapshots listed them: {}",
+            changed.join("; ")
+        );
     }
 }
 
@@ -241,11 +297,13 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
 
     let mut worlds = Worlds::new();
     let plain = World::build().await;
-    let plain_snapshot = Snapshot::complete(&plain.state).await;
+    wait_for_builds(&plain).await;
+    let plain_snapshot = Snapshot::complete(&plain).await;
+    let plain_times = modified_times(plain.directory());
     let plain_id = worlds.capture(plain).await;
     let changed = World::build().await;
     write_everywhere(&changed).await;
-    let changed_snapshot = Snapshot::complete(&changed.state).await;
+    let changed_snapshot = Snapshot::complete(&changed).await;
     let changed_id = worlds.capture(changed).await;
     assert!(
         plain_snapshot != changed_snapshot,
@@ -253,7 +311,17 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     );
 
     let first = worlds.restore(plain_id).await;
-    let restored = Snapshot::complete(&first.state).await;
+    let restored_times = modified_times(first.directory());
+    let moved: Vec<_> = plain_times
+        .iter()
+        .filter(|(path, time)| restored_times.get(*path) != Some(*time))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        moved.is_empty(),
+        "restored files with another modification time: {moved:?}"
+    );
+    let restored = Snapshot::complete(&first).await;
     assert!(
         restored == plain_snapshot,
         "first restore differs: {}",
@@ -264,7 +332,7 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
         .expect("the restored project's mutation store opens");
 
     write_everywhere(&first).await;
-    let written = plain_snapshot.diff(&Snapshot::complete(&first.state).await);
+    let written = plain_snapshot.diff(&Snapshot::complete(&first).await);
     for table in [
         "main.users",
         "main.sessions",
@@ -290,7 +358,7 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
             .await,
         Err(sqlx::Error::PoolClosed)
     ));
-    let restored = Snapshot::complete(&second.state).await;
+    let restored = Snapshot::complete(&second).await;
     assert!(
         restored == changed_snapshot,
         "restore of the second world differs: {}",
@@ -298,7 +366,7 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     );
 
     let third = worlds.restore(plain_id).await;
-    let restored = Snapshot::complete(&third.state).await;
+    let restored = Snapshot::complete(&third).await;
     assert!(
         restored == plain_snapshot,
         "restore after writes differs: {}",
@@ -306,6 +374,127 @@ async fn a_restore_brings_back_every_row_sequence_and_file() {
     );
     drop((first, second, third));
     worlds.release().await;
+}
+
+/// Add table `name`, holding one row, to the database `pool` reaches.
+async fn add_table(pool: &sakka_db::Pool, name: &str) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE TABLE {name} (v integer); INSERT INTO {name} VALUES (1)"
+    )))
+    .execute(pool)
+    .await
+    .expect("add a table");
+}
+
+/// Fail unless `changes` names `table` as changed.
+fn assert_changed(changes: &super::snapshot::Changes, table: &str) {
+    assert!(
+        changes
+            .tables
+            .iter()
+            .any(|change| change.starts_with(&format!("{table}:"))),
+        "{table} is not a change: {changes}"
+    );
+}
+
+/// A table added to a built world after its first snapshot shows, with its
+/// row, in the next one.
+#[tokio::test]
+async fn a_built_world_snapshot_sees_a_table_added_after_an_earlier_one() {
+    use super::snapshot::Snapshot;
+
+    let world = World::build().await;
+    let before = Snapshot::take(&world).await;
+    add_table(&world.state.firewall_pool, "waw_added").await;
+    assert_changed(
+        &before.diff(&Snapshot::take(&world).await),
+        "firewall.waw_added",
+    );
+}
+
+/// On SQLite a table a run adds to its restored world shows, with its row,
+/// in that run's next snapshot. A restore makes new databases, so nothing
+/// a run adds outlives it for release to find.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_restored_world_snapshot_sees_a_table_added_after_an_earlier_one() {
+    use super::snapshot::Snapshot;
+
+    let mut worlds = Worlds::new();
+    let id = worlds.capture(World::build().await).await;
+    let world = worlds.restore(id).await;
+    let before = Snapshot::take(&world).await;
+    add_table(&world.state.firewall_pool, "waw_added").await;
+    assert_changed(
+        &before.diff(&Snapshot::take(&world).await),
+        "firewall.waw_added",
+    );
+    drop(world);
+    worlds.release().await;
+}
+
+/// On PostgreSQL a table the last run adds to the main database after the
+/// snapshots listed its tables fails release, which names it.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[should_panic(expected = "waw_added")]
+async fn release_refuses_a_table_the_last_run_added() {
+    use super::snapshot::Snapshot;
+
+    let mut worlds = Worlds::new();
+    let id = worlds.capture(World::build().await).await;
+    let world = worlds.restore(id).await;
+    Snapshot::take(&world).await;
+    add_table(&world.state.pool, "waw_added").await;
+    drop(world);
+    worlds.release().await;
+}
+
+/// On PostgreSQL every restore writes into the same schemas and refills
+/// only the captured tables, so a table an earlier run adds to the firewall
+/// database is still there at release, which fails and names it.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[should_panic(expected = "waw_added")]
+async fn release_refuses_a_table_an_earlier_run_added() {
+    use super::snapshot::Snapshot;
+
+    let mut worlds = Worlds::new();
+    let id = worlds.capture(World::build().await).await;
+    let first = worlds.restore(id).await;
+    Snapshot::take(&first).await;
+    add_table(&first.state.firewall_pool, "waw_added").await;
+    drop(first);
+    let second = worlds.restore(id).await;
+    Snapshot::take(&second).await;
+    drop(second);
+    worlds.release().await;
+}
+
+/// Modification time of every file under `root`, by path relative to it.
+fn modified_times(
+    root: &std::path::Path,
+) -> std::collections::BTreeMap<std::path::PathBuf, std::time::SystemTime> {
+    let mut times = std::collections::BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("read directory") {
+            let entry = entry.expect("directory entry");
+            if entry.file_type().expect("entry type").is_dir() {
+                pending.push(entry.path());
+            } else {
+                let modified = entry
+                    .metadata()
+                    .expect("file metadata")
+                    .modified()
+                    .expect("modification time");
+                let path = entry.path();
+                let relative = path.strip_prefix(root).expect("a path under the root");
+                times.insert(relative.to_path_buf(), modified);
+            }
+        }
+    }
+    times
 }
 
 /// Add and remove rows in both databases, move a sequence, and change and

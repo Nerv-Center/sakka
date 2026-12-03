@@ -48,6 +48,12 @@ pub(super) async fn open(target: &Pools) -> Pools {
     }
 }
 
+/// None: a restore makes new in-memory databases, which only the run's own
+/// pools reach.
+pub(super) async fn fixture_pools(_target: &Pools) -> Option<Pools> {
+    None
+}
+
 async fn image(pool: &sakka_db::Pool) -> Vec<u8> {
     assert_eq!(
         pool.connect_options().get_filename(),

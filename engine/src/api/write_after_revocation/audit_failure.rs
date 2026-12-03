@@ -245,9 +245,9 @@ async fn classify(fixture: Arc<Fixture>) -> Row {
     let world = run_world(&fixture, &prepared.worlds, run).await;
     sakka_db::test_support::reject_write(&world.state.pool, "audit_log", "INSERT").await;
     let request = build_request(&fixture, &world, credential, (fixture.request)(&world));
-    let before = Snapshot::take(&world.state).await;
+    let before = Snapshot::take(&world).await;
     let (status, body) = send(&world, request).await;
-    let after = Snapshot::take(&world.state).await;
+    let after = Snapshot::take(&world).await;
     sakka_db::test_support::allow_write(&world.state.pool, "audit_log", "INSERT").await;
     let changes = before.diff(&after);
     row.status = status.as_u16().to_string();

@@ -196,7 +196,7 @@ onBeforeUnmount(() => { disposed = true; epoch++; disposePreview(); olderObserve
     </div>
     <div class="modal-actions">
       <div class="version-more">
-        <AnchoredPanel :label="t('versions.more')" inline :disabled="!selected">
+        <AnchoredPanel :label="t('versions.more')" :disabled="!selected">
           <template #trigger><span class="i-carbon-overflow-menu-horizontal" aria-hidden="true"></span>{{ t('versions.more') }}</template>
           <template #default="{ close }">
             <button type="button" class="panel-option" @click="close(); download('source')"><span class="i-carbon-download" aria-hidden="true"></span>{{ t('versions.downloadTypst') }}</button>
