@@ -157,6 +157,30 @@ pub async fn reopen(pool: &crate::Pool, project_dir: &std::path::Path) -> crate:
 
 #[cfg(feature = "postgres")]
 pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> crate::Pool {
+    let pool = schema_pool().await;
+    // Each schema has its own migration history; SQLx's advisory lock is
+    // database-wide and would serialize unrelated fixtures. Production keeps it.
+    migrations.set_locking(false).run(&pool).await.unwrap();
+    pool
+}
+
+/// A pool on a new, empty fixture schema, for a test that keeps its own
+/// tables there. The schema is cleaned up like any other fixture schema.
+#[cfg(feature = "postgres")]
+pub async fn empty_pool() -> crate::Pool {
+    schema_pool().await
+}
+
+/// A new pool on the fixture schema `pool` is on, set up as every fixture
+/// pool is. It runs no migrations.
+#[cfg(feature = "postgres")]
+pub async fn reconnect(pool: &crate::Pool) -> crate::Pool {
+    connect((*pool.connect_options()).clone()).await
+}
+
+/// A pool on a new fixture schema, named after it.
+#[cfg(feature = "postgres")]
+async fn schema_pool() -> crate::Pool {
     use sqlx::Connection;
     use std::str::FromStr;
     let url = std::env::var("SAKKA_TEST_DATABASE_URL")
@@ -187,19 +211,21 @@ pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> cr
     .execute(&mut admin)
     .await
     .unwrap();
-    // One connection stays open for the pool's lifetime, so the schema keeps
-    // a named session until the fixture is dropped.
-    let pool = sqlx::postgres::PgPoolOptions::new()
+    let pool = connect(options.options([("search_path", schema.as_str())])).await;
+    admin.close().await.unwrap();
+    pool
+}
+
+/// One connection stays open for the pool's lifetime, so the schema keeps a
+/// named session until the fixture is dropped.
+#[cfg(feature = "postgres")]
+async fn connect(options: sqlx::postgres::PgConnectOptions) -> crate::Pool {
+    sqlx::postgres::PgPoolOptions::new()
         .max_connections(4)
         .min_connections(1)
-        .connect_with(options.options([("search_path", schema.as_str())]))
+        .connect_with(options)
         .await
-        .unwrap();
-    admin.close().await.unwrap();
-    // Each schema has its own migration history; SQLx's advisory lock is
-    // database-wide and would serialize unrelated fixtures. Production keeps it.
-    migrations.set_locking(false).run(&pool).await.unwrap();
-    pool
+        .unwrap()
 }
 
 /// Names every PostgreSQL fixture schema starts with.

@@ -347,6 +347,8 @@ export default defineConfig({
     `,
   }],
   shortcuts: {
+    // A popover panel around vue-color's picker, which draws its own surface: no padding, border, background or shadow.
+    'color-picker-panel': 'p-0 border-none bg-transparent shadow-none',
     'table-card': 'bg-admin-surface border-none ring-1 ring-admin-border rounded-lg overflow-hidden',
     'data-card': 'bg-admin-surface ring-1 ring-admin-border rounded-lg p-3.5 transition-shadow hover:shadow-sm',
     'data-card-selected': 'ring-admin-accent bg-admin-accent-soft',

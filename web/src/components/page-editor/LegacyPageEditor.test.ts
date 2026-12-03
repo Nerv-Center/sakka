@@ -115,7 +115,7 @@ describe('block page editor labels', () => {
 describe('block page editor mode switch', () => {
   const english = () => createI18n({ legacy: false, locale: 'en', messages: { en } })
   const modeSelect = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('[data-testid="page-settings"] select')
-  const dialog = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.find('[role="dialog"]')
+  const dialog = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.find('dialog')
   const saveButton = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.get('button.btn-primary')
 
   it('asks before switching a page with blocks to code, and Cancel keeps the blocks', async () => {
@@ -207,7 +207,7 @@ describe('block page editor leave guard', () => {
     try {
       expect(await leave()).toBe(true)
       expect(await navigation.update!()).toBe(true)
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(wrapper.find('dialog').exists()).toBe(false)
       const event = new Event('beforeunload', { cancelable: true })
       window.dispatchEvent(event)
       expect(event.defaultPrevented).toBe(false)
@@ -222,13 +222,13 @@ describe('block page editor leave guard', () => {
       await wrapper.get('input[placeholder="Heading (optional)"]').setValue('Changed')
       const result = leave()
       await flushPromises()
-      const dialog = wrapper.get('[role="dialog"]')
+      const dialog = wrapper.get('dialog')
       expect(dialog.text()).toContain('Leave without saving?')
       expect(dialog.findAll('button').map(b => b.text()).filter(Boolean)).toEqual(['Stay', 'Discard', 'Save & build'])
 
       await wrapper.get('[data-testid="leave-stay"]').trigger('click')
       expect(await result).toBe(false)
-      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(wrapper.find('dialog').exists()).toBe(false)
       expect(api.updatePage).not.toHaveBeenCalled()
     } finally {
       wrapper.unmount()

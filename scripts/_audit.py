@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run sakka's full dependency-safety suite.
 
-Mirrors the CI `audit-deps` step in `.woodpecker.yml`:
+Mirrors the CI `audit-deps` step in `.woodpecker/main.yml`:
     cargo deny check + cargo audit + cargo vet --locked
 plus the web `pnpm audit`. Every check runs even if an earlier one fails, so a
 single invocation surfaces ALL complaints at once; exits 1 if any failed.
@@ -20,7 +20,7 @@ import _web
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# (label, argv) for the cargo tools, mirroring .woodpecker.yml audit-deps.
+# (label, argv) for the cargo tools, mirroring .woodpecker/main.yml audit-deps.
 # They run from the workspace root (root Cargo.lock + deny.toml + supply-chain/).
 CARGO_CHECKS: list[tuple[str, list[str]]] = [
     ("cargo deny",  ["cargo", "deny", "check"]),

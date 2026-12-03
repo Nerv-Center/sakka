@@ -1,55 +1,33 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { ref, useId } from 'vue'
+import { usePopover } from 'mood-web/vue'
 
 /**
  * `bare` drops the trigger's own border, padding and background, for a trigger whose slot draws it; its visible
  * text then names it, and `label` names only the panel. `align` lines the panel up with the trigger's start or end.
- * `inline` keeps the panel next to its trigger instead of at the end of the page, for a trigger inside a modal
- * dialog: everything outside an open modal dialog ignores the pointer and keyboard.
+ * The panel stays next to its trigger in the markup, so it also works inside a modal dialog; the browser shows it
+ * in the top layer, above any clipping or stacking around it.
  */
-const props = withDefaults(defineProps<{ label: string; disabled?: boolean; iconOnly?: boolean; bare?: boolean; align?: 'start' | 'end'; inline?: boolean }>(),
-  { disabled: false, iconOnly: false, bare: false, align: 'end', inline: false })
+const props = withDefaults(defineProps<{ label: string; disabled?: boolean; iconOnly?: boolean; bare?: boolean; align?: 'start' | 'end' }>(),
+  { disabled: false, iconOnly: false, bare: false, align: 'end' })
 const id = useId()
-const open = ref(false)
 const trigger = ref<HTMLButtonElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
-const position = ref({ top: '0px', left: '0px' })
+// Counts the opens: the items mount at the first and afresh at each later one, as they did when the panel
+// itself mounted on open, so text like "saved 2 minutes ago" is current. They stay after a close while the
+// panel fades out.
+const opens = ref(0)
+const { controller } = usePopover(panel, trigger, () => ({
+  placement: props.align === 'start' ? 'bottom-start' : 'bottom-end',
+  initialFocus: 'first',
+}))
 
-function close(restoreFocus = false) {
-  open.value = false
-  document.removeEventListener('pointerdown', outside)
-  document.removeEventListener('focusin', focusOutside)
-  window.removeEventListener('resize', dismiss)
-  window.removeEventListener('scroll', scroll, true)
-  if (restoreFocus) trigger.value?.focus()
-}
-function outside(event: Event) {
-  if (!panel.value?.contains(event.target as Node) && !trigger.value?.contains(event.target as Node)) close()
-}
-function focusOutside(event: Event) { outside(event) }
-function dismiss() { close() }
-function scroll(event: Event) {
-  if (!panel.value?.contains(event.target as Node)) close()
-}
-async function toggle() {
-  if (open.value) { close(true); return }
-  open.value = true
-  await nextTick()
-  if (!open.value || !trigger.value || !panel.value) return
-  const anchor = trigger.value.getBoundingClientRect()
-  const popup = panel.value.getBoundingClientRect()
-  position.value = {
-    left: `${Math.max(8, Math.min(props.align === 'start' ? anchor.left : anchor.right - popup.width, window.innerWidth - popup.width - 8))}px`,
-    top: `${Math.max(8, Math.min(anchor.bottom + 6 + popup.height <= window.innerHeight - 8 ? anchor.bottom + 6 : anchor.top - popup.height - 6, window.innerHeight - popup.height - 8))}px`,
-  }
-  panel.value.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus()
-  document.addEventListener('pointerdown', outside)
-  document.addEventListener('focusin', focusOutside)
-  window.addEventListener('resize', dismiss)
-  window.addEventListener('scroll', scroll, true)
-}
+function close() { controller.value?.close() }
+function countOpen(event: ToggleEvent) { if (event.newState === 'open') opens.value++ }
+function openFromKey() { if (!controller.value?.isOpen) controller.value?.open() }
 function navigate(event: KeyboardEvent) {
-  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return }
+  // Escape belongs to this panel: the browser closes it, the page around it does not see the key.
+  if (event.key === 'Escape') { event.stopPropagation(); return }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
   const items = [...(panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])]
   if (!items.length) return
@@ -59,21 +37,17 @@ function navigate(event: KeyboardEvent) {
     : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
   items[next]?.focus()
 }
-onBeforeUnmount(() => close())
 </script>
 
 <template>
   <button ref="trigger" type="button" class="anchored-trigger" :class="{ 'anchored-trigger--icon': iconOnly, 'anchored-trigger--bare': bare }"
-    :aria-label="bare ? undefined : label" :title="bare ? label : undefined" :aria-expanded="open" :aria-controls="open ? id : undefined" aria-haspopup="dialog"
-    :disabled="disabled" @click="toggle" @keydown.down.prevent="!open && toggle()">
+    :aria-label="bare ? undefined : label" :title="bare ? label : undefined" aria-haspopup="dialog"
+    :disabled="disabled" @keydown.down.prevent="openFromKey">
     <slot name="trigger" />
   </button>
-  <Teleport to="body" :disabled="inline">
-    <div v-if="open" :id="id" ref="panel" role="dialog" :aria-label="label"
-      class="anchored-panel" :style="position" @keydown="navigate">
-      <slot :close="() => close(true)" />
-    </div>
-  </Teleport>
+  <div :id="id" ref="panel" role="dialog" :aria-label="label" class="anchored-panel" @beforetoggle="countOpen" @keydown="navigate">
+    <slot v-if="opens" :key="opens" :close="close" />
+  </div>
 </template>
 
 <style scoped>
@@ -84,7 +58,7 @@ onBeforeUnmount(() => close())
 .anchored-trigger--bare, .anchored-trigger--bare:hover { min-height: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; }
 .anchored-trigger:focus-visible, .anchored-panel :deep(:focus-visible) { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .anchored-trigger:disabled { opacity: .5; cursor: default; }
-.anchored-panel { position: fixed; z-index: 1000; min-width: 180px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-surface); color: var(--admin-fg); box-shadow: 0 8px 28px #0003; font-size: 13px; }
+.anchored-panel { position: fixed; min-width: 180px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-surface); color: var(--admin-fg); box-shadow: 0 8px 28px #0003; font-size: 13px; }
 .anchored-panel :deep(.panel-option) { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 10px; width: 100%; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .anchored-panel :deep(.panel-option:hover) { background: var(--admin-accent-soft); }
 .anchored-panel :deep(.panel-danger) { color: var(--admin-danger); border-top: 1px solid var(--admin-border); border-radius: 0; margin-top: 4px; }

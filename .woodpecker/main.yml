@@ -1,14 +1,21 @@
 # Sakka CI — test on every push, build + sign + release on tags.
 #
+# Each pipeline runs two workflows side by side: this one, and
+# .woodpecker/postgres.yml with the PostgreSQL tests. Each workflow has its own
+# workspace and its own 60-minute limit on Codeberg, and may run on another
+# agent. A workflow cannot read the other's files or depend on its steps.
+#
 # Pipeline strategy (test pyramid):
 #   Every push:         editor WASM build; then web tests and audit, schema checks,
 #                       frontend build
-#   Rust-side changes:  Rust tests and cargo audits (paths under variables)
+#   Rust-side changes:  Rust tests and cargo audits (paths under variables), and
+#                       the PostgreSQL workflow
 #   Tags only:          editor WASM and frontend builds; then all checks, the editor
 #                       browser specs and the binary builds side by side; then
 #                       the browser suite beside the engine binaries' unit
-#                       tests; then sign; then release beside the upload of
-#                       tools built from source
+#                       tests and the wait for the PostgreSQL workflow; then
+#                       sign; then release beside the upload of tools built
+#                       from source
 #
 # Woodpecker runs steps in stages. A step's stage comes after its latest
 # depends_on, and a stage starts only when the whole previous stage has finished,
@@ -31,15 +38,19 @@ when:
     branch: main
 
 variables:
-  # The Rust steps (check-format, audit-deps, test-engine) run on a push only
-  # when it changes one of these paths. The only file under web/ they read is
-  # web/e2e/data/css-standard.json, which a sakka-css test compares with the
-  # generated standard. Tags ignore path conditions and run every step. test-web has no path filter, because it
-  # reads engine/schema, engine/scaffold and engine/src/api/components.rs.
+  # The Rust steps (check-format, audit-deps, test-engine, test-engine-bins)
+  # run on a push only when it changes one of these paths. The only file under
+  # web/ they read is web/e2e/data/css-standard.json, which a sakka-css test
+  # compares with the generated standard. Tags ignore path conditions and run
+  # every step. test-web has no path filter, because it reads engine/schema,
+  # engine/scaffold and engine/src/api/components.rs.
   #
   # Woodpecker takes a push's changed files from the Forgejo push webhook,
   # which lists at most 15 commits by default. For a longer push, put [ALL] in
   # the last commit's message to run every step.
+  #
+  # .woodpecker/postgres.yml runs on a push for the same paths; its workflow
+  # condition repeats this list, because YAML anchors do not reach another file.
   - &rust_changes
     - event: tag
     - event: push
@@ -54,7 +65,7 @@ variables:
           - 'supply-chain/**'
           - 'scripts/**'
           - 'web/e2e/data/css-standard.json'
-          - '.woodpecker.yml'
+          - '.woodpecker/**'
         ignore_message: '[ALL]'
 
   # Every step that runs Cargo fetches the kiban crates from Codeberg by git
@@ -62,24 +73,6 @@ variables:
   # after about 13 s of server errors; twenty wait about three minutes in all.
   - &cargo_network
     CARGO_NET_RETRY: "20"
-
-# Disposable database for test-engine-postgres. Each test fixture migrates
-# its own schema and most leave it behind, so the container must not outlive
-# the run. The server does not flush to disk: with PostgreSQL's defaults each
-# of the 122 migrations in each test waits for a flush, and the data is gone
-# when the run ends anyway. Dynamic shared memory goes to files in the data
-# directory instead of /dev/shm: a container's /dev/shm holds 64 MB, and with
-# hundreds of tests migrating at once PostgreSQL ran out of it ("could not
-# resize shared memory segment ... No space left on device").
-services:
-  postgres:
-    image: postgres:16
-    environment:
-      POSTGRES_USER: sakka
-      POSTGRES_PASSWORD: sakka
-      POSTGRES_DB: sakka_test
-    entrypoint: [docker-entrypoint.sh, postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off,
-                 -c, dynamic_shared_memory_type=mmap]
 
 steps:
   # ── Editor WASM assets (push + tag) ────────────────────────────────────
@@ -139,10 +132,10 @@ steps:
 
   # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
   # Only test-web reads the editor WASM modules, and it reads both.
-  # check-format, audit-deps, test-engine and test-engine-postgres read
-  # neither; they wait for both as well so that they all share a stage: a check
-  # in an earlier stage would delay everything after it until the check had
-  # finished. On a tag the same applies to build-web and the binary builds.
+  # check-format, audit-deps and test-engine read neither; they wait for both
+  # as well so that they all share a stage: a check in an earlier stage would
+  # delay everything after it until the check had finished. On a tag the same
+  # applies to build-web and the binary builds.
   # build-web does not exist on a push, so that dependency is optional and
   # drops away there.
 
@@ -201,29 +194,11 @@ steps:
       - test -z "$(git status --porcelain -- engine/schema)"
     depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
 
-  # The PostgreSQL backend: sakka-db and the engine against the postgres
-  # service, with the same isolation passes as test-engine. It builds with
-  # other features than test-engine, which runs at the same time, so it has its
-  # own target directory: in a shared one each step waits for the other's
-  # build lock, and both write target/debug/examples/compiler_probe.
-  test-engine-postgres:
-    image: rust:1.100.0-bookworm
-    when: *rust_changes
-    environment: &postgres_tests
-      <<: *cargo_network
-      CARGO_TARGET_DIR: target/postgres
-      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client
-      - timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - python3 scripts/_tests.py postgres --no-bin-tests
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
-
   # The binaries' unit tests, mostly sakka's own, take most of the engine test
-  # time. test-engine and test-engine-postgres build them and run every other
-  # test; these two steps run them from the same target directory one stage
-  # later, beside test-browser, which would otherwise wait for both engine
-  # steps. A failed first part skips its second part.
+  # time. test-engine builds them and runs every other test; this step runs
+  # them from the same target directory one stage later, beside test-browser,
+  # which would otherwise wait for them too. A failed first part skips the
+  # second part.
 
   test-engine-bins:
     image: rust:1.100.0-bookworm
@@ -233,16 +208,6 @@ steps:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
       - python3 scripts/_tests.py engine --bin-tests
     depends_on: [test-engine]
-
-  test-engine-postgres-bins:
-    image: rust:1.100.0-bookworm
-    when: *rust_changes
-    environment: *postgres_tests
-    commands:
-      - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - python3 scripts/_tests.py postgres --bin-tests
-    depends_on: [test-engine-postgres]
-
 
   test-web:
     image: node:22
@@ -290,9 +255,10 @@ steps:
   # ── Release builds (tags) ──────────────────────────────────────────────
   # Each build has its own Cargo target directory, because a cross build locks
   # the host's release directory as well as its target's, and the other build
-  # would wait for that lock. test-engine uses the default target/,
-  # test-engine-postgres target/postgres, and scripts/_tinymist.py sets its own
-  # directory under target/tools/.
+  # would wait for that lock. test-engine uses the default target/ and
+  # scripts/_tinymist.py sets its own directory under target/tools/.
+  # `just check release` runs both workflows in one workspace, where
+  # test-engine-postgres uses target/postgres.
 
   build-amd64:
     image: rust:1.100.0-bookworm
@@ -390,6 +356,21 @@ steps:
 
   # ── Checksums + signing ──────────────────────────────────────────────
 
+  # sign cannot depend on the steps of .woodpecker/postgres.yml, which run in
+  # another workflow. This step reads this pipeline from Woodpecker's API until
+  # that workflow has ended, and fails unless the workflow and both of its
+  # steps succeeded. The dependency on test-engine only puts it in the stage of
+  # test-browser: in an earlier stage it would hold back every later step until
+  # the PostgreSQL tests had finished.
+  wait-for-postgres-tests:
+    image: alpine
+    when:
+      - event: tag
+    commands:
+      - apk add --no-cache python3
+      - python3 scripts/_ci_workflow.py postgres test-engine-postgres test-engine-postgres-bins
+    depends_on: [test-engine]
+
   sign:
     image: alpine
     when:
@@ -413,8 +394,8 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [check-format, audit-deps, test-engine, test-engine-postgres, test-engine-bins, test-engine-postgres-bins, test-web,
-                 test-editor-browser, build-amd64, build-arm64, build-sbom, test-browser]
+    depends_on: [check-format, audit-deps, test-engine, test-engine-bins, test-web, test-editor-browser, build-amd64,
+                 build-arm64, build-sbom, test-browser, wait-for-postgres-tests]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

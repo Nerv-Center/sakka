@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount, nextTick } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { usePopover } from 'mood-web/vue'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '@/utils/css-vars'
@@ -34,54 +35,29 @@ const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
 const textValue = ref(props.modelValue)
 watch(() => props.modelValue, (v) => { textValue.value = v })
 
-const open = ref(false)
 const pickerDirty = ref(false)
-const rootRef = ref<HTMLElement | null>(null)
 const swatchRef = ref<HTMLButtonElement | null>(null)
 const popoverRef = ref<HTMLElement | null>(null)
+// The picker mounts at the first open and stays, so it fades out with the panel.
+const pickerShown = ref(false)
 
-const popoverStyle = ref<Record<string, string>>({})
+// The swatch opens and closes the picker; placement, Escape and a press
+// outside are mood-web's.
+const { controller } = usePopover(popoverRef, swatchRef, {
+  onToggle: (open) => { if (!open) finishPicker() },
+})
 
-function computePopoverPosition() {
-  const swatch = swatchRef.value
-  if (!swatch) return
-  const rect = swatch.getBoundingClientRect()
-  // ChromePicker default is ~225px wide; assume ~280px tall to be safe.
-  const PICKER_W = 240
-  const PICKER_H = 300
-  const gap = 6
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-
-  // Default: below the swatch, left-aligned with it.
-  let top = rect.bottom + gap
-  let left = rect.left
-
-  // Flip above if not enough room below.
-  if (top + PICKER_H > vh - 8 && rect.top - gap - PICKER_H > 8) {
-    top = rect.top - gap - PICKER_H
-  }
-  // Nudge left so it stays in the viewport.
-  if (left + PICKER_W > vw - 8) left = Math.max(8, vw - PICKER_W - 8)
-  if (left < 8) left = 8
-
-  popoverStyle.value = {
-    top: `${top}px`,
-    left: `${left}px`,
-  }
+function showPicker(event: ToggleEvent) {
+  if (event.newState === 'open') pickerShown.value = true
 }
 
-async function togglePicker() {
-  if (props.disabled) return
-  if (open.value) {
-    finishPicker()
-    return
-  }
-  open.value = true
-  if (open.value) {
-    await nextTick()
-    computePopoverPosition()
-  }
+// While the picker is open, Escape belongs to it: the browser closes it (the
+// key is not prevented), and a row around it, such as SettingRow cancelling
+// an override, does not see the key. Focus usually stays on the swatch, since
+// dragging in the picker does not move it, so this sits on the root. The
+// live state: the close is reported only one task later.
+function keepEscape(event: KeyboardEvent) {
+  if (controller.value?.isOpen) event.stopPropagation()
 }
 
 function handlePickerChange(c: string | { hex?: string; hex8?: string }) {
@@ -118,58 +94,25 @@ function handleTextEnter() {
   handleTextBlur()
 }
 
-function onDocMouseDown(e: MouseEvent) {
-  if (!open.value) return
-  const target = e.target as Node
-  if (rootRef.value?.contains(target)) return
-  if (popoverRef.value?.contains(target)) return
-  finishPicker()
-}
-
+/** Emits the picked color once, when the picker closes. */
 function finishPicker() {
-  if (!open.value) return
-  open.value = false
   if (pickerDirty.value) emit('change', textValue.value)
   pickerDirty.value = false
 }
-
-function onWinChange() {
-  if (open.value) computePopoverPosition()
-}
-
-watch(open, (v) => {
-  if (v) {
-    document.addEventListener('mousedown', onDocMouseDown)
-    window.addEventListener('resize', onWinChange)
-    window.addEventListener('scroll', onWinChange, true)
-  } else {
-    document.removeEventListener('mousedown', onDocMouseDown)
-    window.removeEventListener('resize', onWinChange)
-    window.removeEventListener('scroll', onWinChange, true)
-  }
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocMouseDown)
-  window.removeEventListener('resize', onWinChange)
-  window.removeEventListener('scroll', onWinChange, true)
-})
 </script>
 
 <template>
-  <div ref="rootRef" class="color-seed-input">
+  <div class="color-seed-input" @keydown.esc="keepEscape">
     <button
       ref="swatchRef"
       type="button"
       class="swatch"
       :style="{ backgroundColor: modelValue }"
       :aria-label="label ? t('admin.theme.colorPickerLabel', { label }) : t('admin.theme.seedSwatchLabel')"
-      :aria-expanded="open"
       :aria-describedby="ariaDescribedby"
       :aria-busy="ariaBusy"
       :aria-invalid="ariaInvalid"
       :disabled="disabled"
-      @click="togglePicker"
     ></button>
     <input
       type="text"
@@ -186,20 +129,18 @@ onBeforeUnmount(() => {
       @blur="handleTextBlur"
       @keydown.enter="handleTextEnter"
     />
-    <Teleport to="body">
-      <div
-        v-if="open"
-        ref="popoverRef"
-        class="picker-popover"
-        data-color-picker
-        :style="popoverStyle"
-      >
-        <ChromePicker
-          :model-value="modelValue"
-          @update:model-value="handlePickerChange"
-        />
-      </div>
-    </Teleport>
+    <div
+      ref="popoverRef"
+      class="picker-popover"
+      data-color-picker
+      @beforetoggle="showPicker"
+    >
+      <ChromePicker
+        v-if="pickerShown"
+        :model-value="modelValue"
+        @update:model-value="handlePickerChange"
+      />
+    </div>
   </div>
 </template>
 
@@ -229,13 +170,11 @@ onBeforeUnmount(() => {
   color: var(--admin-fg);
 }
 .hex-input:focus { border-color: var(--admin-accent); }
-</style>
-
-<style>
-/* Teleported to body — must NOT be scoped. */
+/* The picker draws its own surface; no padding, border or background around it. */
 .picker-popover {
-  position: fixed;
-  z-index: 1000;
+  padding: 0;
+  border: 0;
+  background: transparent;
   border-radius: 8px;
   overflow: hidden;
   box-shadow:

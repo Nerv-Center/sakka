@@ -123,6 +123,10 @@ export default defineConfig(({ command }) => ({
           'vendor-color': [
             'vue-color',
           ],
+          // Dialog and popover behaviour is shared by every route and changes
+          // with the vendored mood-web release, independently of app releases.
+          // Rollup also places the Vue runtime here, as mood-web/vue imports it.
+          'vendor-mood-web': ['mood-web', 'mood-web/vue'],
         },
       },
     },

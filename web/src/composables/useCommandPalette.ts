@@ -25,15 +25,10 @@ function close(): void {
   paletteOpen.value = false
 }
 
-function toggle(): void {
-  if (paletteOpen.value) close()
-  else open()
-}
-
 /**
  * Module-singleton command palette state. Mounted once in App.vue so the
  * palette is available regardless of layout (bundle routes + bare-layout
- * routes like the editor). Anywhere can call `useCommandPalette().toggle()`.
+ * routes like the editor). Anywhere can call `useCommandPalette().open()`.
  */
 export function useCommandPalette() {
   return {
@@ -42,6 +37,5 @@ export function useCommandPalette() {
     paletteSpaces,
     open,
     close,
-    toggle,
   }
 }

@@ -1,13 +1,27 @@
-import { describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, config } from '@vue/test-utils'
+import { toValue, type MaybeRefOrGetter } from 'vue'
 import { createI18n } from 'vue-i18n'
+import type { DialogOptions } from 'mood-web'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 import ConfirmModal from './ConfirmModal.vue'
+import { fakeUseDialog } from '../../../test/fake-use-dialog'
 
-// BaseModal renders via <Teleport to="body">; stub it out so the teleported
-// content stays in the wrapper's own tree and is reachable via w.find/get
-// (see EditorDialog.test.ts for the same pattern).
+const useDialog = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ useDialog }))
+
+beforeEach(() => {
+  useDialog.mockReset()
+  useDialog.mockImplementation(fakeUseDialog(vi.fn()))
+})
+
+function dialogOptions() {
+  return toValue(useDialog.mock.calls.at(-1)![1] as MaybeRefOrGetter<DialogOptions>)
+}
+
+// BaseModal teleports its <dialog> to <body>; the stub keeps it in the
+// wrapper's own tree, reachable through w.get.
 function mountModal(props: Record<string, unknown>) {
   return mount(ConfirmModal, {
     props: { title: 't', message: 'm', ...props },
@@ -50,6 +64,15 @@ describe('ConfirmModal', () => {
     // BaseModal's `@click="emit('close')"` handler same as a real click.
     await w.get('.i-carbon-close').trigger('click')
     expect(w.emitted('cancel')).toHaveLength(1)
+    expect(w.emitted('close')).toBeFalsy()
+  })
+
+  it('Escape or a backdrop click on the underlying BaseModal emits cancel', () => {
+    const w = mountModal({})
+    expect(dialogOptions()).toMatchObject({ dismissible: true })
+    dialogOptions().onRequestClose?.('escape')
+    dialogOptions().onRequestClose?.('backdrop')
+    expect(w.emitted('cancel')).toHaveLength(2)
     expect(w.emitted('close')).toBeFalsy()
   })
 

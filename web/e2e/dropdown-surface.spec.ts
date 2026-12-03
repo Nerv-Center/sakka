@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { seedPost, deletePost } from './_helpers'
 
 test('dropdown menus keep a visible surface over cards in light and dark themes', async ({ page }, testInfo) => {
   for (const colorScheme of ['dark', 'light'] as const) {
@@ -37,5 +38,60 @@ test('dropdown menus keep a visible surface over cards in light and dark themes'
       await trigger.click()
       await expect(menu).toHaveCount(0)
     }
+  }
+})
+
+test('a row actions menu opens below its trigger, keeps its look and closes on Escape, a second press and a press outside', async ({ page }) => {
+  const slug = `row-menu-${Date.now()}`
+  await seedPost(slug, 'Row Menu Post')
+  try {
+    await page.goto('/_kanri/posts')
+    const trigger = page.getByRole('button', { name: 'Actions for Row Menu Post' })
+    const menu = page.getByRole('dialog', { name: 'Actions for Row Menu Post' })
+    await trigger.click()
+    await expect(menu).toBeVisible()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await expect(menu.getByRole('button', { name: 'Quick edit' })).toBeFocused()
+    await expect(menu).toHaveCSS('padding-top', '6px')
+    await expect(menu).toHaveCSS('border-top-width', '1px')
+    await expect(menu).toHaveCSS('border-top-left-radius', '8px')
+    await expect(menu).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.2) 0px 8px 28px 0px')
+    await expect(menu).toHaveCSS('opacity', '1')
+    // Below the trigger, right edges lined up, 6 px apart.
+    const box = async () => {
+      const [t, m] = [await trigger.boundingBox(), await menu.boundingBox()]
+      return { gap: Math.round(m!.y - (t!.y + t!.height)), right: Math.round(m!.x + m!.width - (t!.x + t!.width)) }
+    }
+    expect(await box()).toEqual({ gap: 6, right: 0 })
+
+    await page.keyboard.press('ArrowDown')
+    await expect(menu.getByRole('button', { name: 'Move', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+    // A second press on the trigger closes the menu and leaves it closed.
+    await trigger.click()
+    await expect(menu).toBeVisible()
+    await trigger.click()
+    await expect(menu).toBeHidden()
+    await page.waitForTimeout(300)
+    await expect(menu).toBeHidden()
+
+    await trigger.click()
+    await expect(menu).toBeVisible()
+    await page.getByRole('heading', { level: 1 }).first().click()
+    await expect(menu).toBeHidden()
+
+    // A resize keeps it open next to the trigger.
+    await trigger.click()
+    await expect(menu).toBeVisible()
+    const size = page.viewportSize()!
+    await page.setViewportSize({ width: size.width - 40, height: size.height })
+    await expect(menu).toBeVisible()
+    await expect.poll(box).toEqual({ gap: 6, right: 0 })
+  } finally {
+    await deletePost(slug)
   }
 })

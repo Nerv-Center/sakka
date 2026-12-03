@@ -128,7 +128,8 @@ async function handleCreateCategory() {
           </div>
           <SearchSelect v-model="selectedCategory" :options="categories" :placeholder="t('ui.newPostModal.selectCategory')" :disabled="!selectedSpace" />
 
-          <!-- Inline new category -->
+          <!-- Inline new category. Escape drops the field; prevent keeps the
+               modal <dialog> from closing on it too. -->
           <div v-if="showNewCategory" class="flex items-center gap-2">
             <input
               v-model="newCategoryName"
@@ -136,7 +137,7 @@ async function handleCreateCategory() {
               :placeholder="t('ui.newPostModal.categoryNamePlaceholder')"
               class="flex-1 px-2.5 py-1.5 text-sm rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
               @keydown.enter="handleCreateCategory"
-              @keydown.escape.stop="showNewCategory = false"
+              @keydown.escape.prevent.stop="showNewCategory = false"
             >
             <button
               class="px-2.5 py-1.5 text-sm rounded-md bg-admin-accent text-admin-accent-fg hover:bg-admin-accent transition-colors disabled:opacity-50 border-none cursor-pointer"

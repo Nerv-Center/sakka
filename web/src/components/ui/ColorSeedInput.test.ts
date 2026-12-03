@@ -1,8 +1,15 @@
-import { describe, it, expect, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import ColorSeedInput from './ColorSeedInput.vue'
+import { fakeUsePopover, popoverCall } from '../../../test/fake-use-popover'
+
+// Opening from the swatch, light dismiss, Escape, focus return and placement
+// are mood-web's usePopover, tested there in real browsers; these tests check
+// what the input hands it.
+const usePopover = vi.hoisted(() => vi.fn())
+vi.mock('mood-web/vue', () => ({ usePopover }))
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
@@ -13,9 +20,10 @@ const ChromePickerStub = {
   template: `<div class="cm-stub" data-testid="chrome-picker" @click="$emit('update:modelValue', { hex: '#00ff00' })"></div>`,
 }
 
-afterEach(() => {
-  // Teleport renders into body; clean any leftover popovers between tests.
-  document.body.querySelectorAll('[data-color-picker]').forEach((el) => el.remove())
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  usePopover.mockReset()
+  usePopover.mockImplementation(fakeUsePopover())
 })
 
 describe('ColorSeedInput', () => {
@@ -53,42 +61,88 @@ describe('ColorSeedInput', () => {
     expect((w.find('input[type="text"]').element as HTMLInputElement).value).toBe('#a04848')
   })
 
-  it('clicking the swatch teleports the picker popover into the body', async () => {
+  it('hands mood-web its picker panel, opened by the swatch', () => {
     const w = makeWrapper()
-    expect(document.body.querySelector('[data-color-picker]')).toBeNull()
-    await w.find('button.swatch').trigger('click')
-    const popover = document.body.querySelector('[data-color-picker]')
-    expect(popover).not.toBeNull()
-    expect(popover!.querySelector('[data-testid="chrome-picker"]')).not.toBeNull()
+    const call = popoverCall(usePopover)
+    expect(call.trigger.value).toBe(w.get('button.swatch').element)
+    expect(call.panel.value).toBe(w.get('[data-color-picker]').element)
   })
 
-  it('clicking the swatch again closes the popover', async () => {
+  it('renders the picker panel in place, so it works inside a modal dialog', () => {
     const w = makeWrapper()
-    await w.find('button.swatch').trigger('click')
-    expect(document.body.querySelector('[data-color-picker]')).not.toBeNull()
-    await w.find('button.swatch').trigger('click')
-    expect(document.body.querySelector('[data-color-picker]')).toBeNull()
+    expect(w.get('[data-color-picker]').element.parentElement).toBe(w.element)
+  })
+
+  it('renders the picker once opened', async () => {
+    const w = makeWrapper()
+    expect(w.find('[data-testid="chrome-picker"]').exists()).toBe(false)
+    popoverCall(usePopover).controller().open()
+    await flushPromises()
+    expect(w.find('[data-color-picker] [data-testid="chrome-picker"]').exists()).toBe(true)
   })
 
   it('emits update:modelValue when the picker changes', async () => {
     const w = makeWrapper()
-    await w.find('button.swatch').trigger('click')
-    const cm = document.body.querySelector('[data-testid="chrome-picker"]') as HTMLElement
-    cm.click()
-    await w.vm.$nextTick()
+    popoverCall(usePopover).controller().open()
+    await flushPromises()
+    await w.get('[data-testid="chrome-picker"]').trigger('click')
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['#00ff00'])
   })
 
   it('previews picker updates but emits one terminal change when the popover closes', async () => {
     const w = makeWrapper()
-    await w.find('button.swatch').trigger('click')
-    const cm = document.body.querySelector('[data-testid="chrome-picker"]') as HTMLElement
-    cm.click()
-    await w.vm.$nextTick()
+    const controller = popoverCall(usePopover).controller()
+    controller.open()
+    await flushPromises()
+    await w.get('[data-testid="chrome-picker"]').trigger('click')
     expect(w.emitted('change')).toBeUndefined()
 
-    await w.find('button.swatch').trigger('click')
+    controller.close()
+    await flushPromises()
     expect(w.emitted('change')).toEqual([['#00ff00']])
+    controller.open()
+    await flushPromises()
+    controller.close()
+    await flushPromises()
+    expect(w.emitted('change')).toHaveLength(1)
+  })
+
+  it('keeps Escape from the row around it but leaves it to the browser, which closes the picker', async () => {
+    const w = makeWrapper()
+    popoverCall(usePopover).controller().open()
+    await flushPromises()
+    const outer = vi.fn()
+    document.body.addEventListener('keydown', outer)
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    w.get('[data-testid="chrome-picker"]').element.dispatchEvent(escape)
+    document.body.removeEventListener('keydown', outer)
+    expect(outer).not.toHaveBeenCalled()
+    expect(escape.defaultPrevented).toBe(false)
+  })
+
+  it('keeps Escape on the swatch from the row while the picker is open, where focus stays as the user drags in it', async () => {
+    const w = makeWrapper()
+    const outer = vi.fn()
+    document.body.addEventListener('keydown', outer)
+    const escape = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      w.get('button.swatch').element.dispatchEvent(event)
+      return event
+    }
+    try {
+      popoverCall(usePopover).controller().open()
+      await flushPromises()
+      expect(escape().defaultPrevented).toBe(false)
+      expect(outer).not.toHaveBeenCalled()
+
+      // Closed, the row's own Escape (cancel an override) gets the key at once,
+      // before mood-web reports the close.
+      popoverCall(usePopover).controller().close()
+      escape()
+      expect(outer).toHaveBeenCalledTimes(1)
+    } finally {
+      document.body.removeEventListener('keydown', outer)
+    }
   })
 
   it('emits update:modelValue when text input changes to a valid hex', async () => {

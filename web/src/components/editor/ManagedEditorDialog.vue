@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { ref, useId } from 'vue'
+import { useModalDialog } from '../../composables/useModalDialog'
 /** The `heading` slot replaces the title; it gets `titleId`, the id its own title must carry. */
 defineProps<{ title: string; closeLabel: string; wide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
-const dialog = ref<HTMLDialogElement>(), titleId = useId()
-let returnFocus: HTMLElement | undefined
-onMounted(async () => { returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined; dialog.value?.showModal(); await nextTick(); dialog.value?.querySelector<HTMLElement>('input,select,textarea,button')?.focus() })
-onBeforeUnmount(() => { dialog.value?.close(); if (returnFocus?.isConnected) returnFocus.focus() })
+const dialog = ref<HTMLDialogElement | null>(null), titleId = useId()
+// Open while mounted; Escape closes it, a backdrop click does not.
+useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, initialFocus: 'input,select,textarea,button' }))
 </script>
 <template>
-  <dialog ref="dialog" class="managed-dialog" :class="{ wide }" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
+  <dialog ref="dialog" class="managed-dialog" :class="{ wide }" :aria-labelledby="titleId">
     <div class="dialog-heading"><slot name="heading" :title-id="titleId"><h2 :id="titleId">{{ title }}</h2></slot><button type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
     <slot></slot>
   </dialog>

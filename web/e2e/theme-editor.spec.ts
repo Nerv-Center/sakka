@@ -10,7 +10,8 @@ import { test, expect } from './fixtures'
 // surfaces (the Image background sub-controls, the auth-scope Body presets) are
 // not reachable from this editor and are covered by the effect workflow instead.
 
-const PICKER = '[data-color-picker]'
+// Every picker panel stays in the page; only an open one is a shown popover.
+const PICKER = '[data-color-picker]:popover-open'
 
 test.describe('Theme Editor - vanilla-base (token theme)', () => {
   // Each test loads the full editor with a live double-buffered preview, which
@@ -158,6 +159,101 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     // Click outside the picker on the toolbar (not on an iframe or picker).
     await page.locator('.ui-toolbar').click()
     await expect(page.locator(PICKER)).not.toBeVisible()
+  })
+
+  test('color picker closes on Escape and on a second press of its swatch, and moves to another swatch', async ({ page }) => {
+    await page.goto(editUrl)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+
+    await openSiteColors(page)
+    const swatches = page.locator('.w-7.h-7.rounded-md.border.cursor-pointer')
+    await expect(swatches.first()).toBeVisible()
+    await swatches.first().click()
+    await expect(page.locator(PICKER)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator(PICKER)).toHaveCount(0)
+    // A press right after Escape opens it again.
+    await swatches.first().click()
+    await expect(page.locator(PICKER)).toBeVisible()
+    await swatches.first().click()
+    await expect(page.locator(PICKER)).toHaveCount(0)
+    await page.waitForTimeout(300)
+    await expect(page.locator(PICKER)).toHaveCount(0)
+
+    // A press on another swatch, one the picker does not cover, moves it there:
+    // 4 px below the swatch, or above it where there is no room below, left edges lined up.
+    await swatches.first().click()
+    const picker = page.locator(PICKER)
+    const pickerBottom = (await picker.boundingBox())!.y + (await picker.boundingBox())!.height
+    const tops = await swatches.evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
+    const other = swatches.nth(tops.findIndex(top => top > pickerBottom))
+    await other.click()
+    await expect(picker).toBeVisible()
+    // Polled: the panel slides 4 px into place as it opens.
+    await expect.poll(async () => {
+      const [s, p] = [(await other.boundingBox())!, (await picker.boundingBox())!]
+      const gap = p.y >= s.y ? p.y - (s.y + s.height) : s.y - (p.y + p.height)
+      return { gap: Math.round(gap), left: Math.round(p.x - s.x) }
+    }).toEqual({ gap: 4, left: 0 })
+    await expect(picker).toHaveCSS('padding-top', '0px')
+    await expect(picker).toHaveCSS('border-top-width', '0px')
+    // No visible shadow: UnoCSS writes shadow-none as transparent layers.
+    await expect(picker).toHaveCSS('box-shadow', /^(rgba\(0, 0, 0, 0\) 0px 0px 0px 0px(, )?)+$/)
+  })
+
+  test('color picker: a press on its swatch closes it with focus in its hex field, and Enter on another swatch moves it', async ({ page }) => {
+    await page.goto(editUrl)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+
+    await openSiteColors(page)
+    const swatches = page.locator('.w-7.h-7.rounded-md.border.cursor-pointer')
+    const picker = page.locator(PICKER)
+    await swatches.first().click()
+    await expect(picker).toBeVisible()
+    await picker.locator('input').first().focus()
+    // Held like a person's press: the focus leaving the picker on mousedown must not close and reopen it.
+    await swatches.first().click({ delay: 90 })
+    await expect(picker).toHaveCount(0)
+    await page.waitForTimeout(300)
+    await expect(picker).toHaveCount(0)
+
+    // The swatches are buttons: Enter on one opens the picker there, Enter on another moves it.
+    await swatches.first().focus()
+    await page.keyboard.press('Enter')
+    await expect(picker).toBeVisible()
+    await expect(swatches.first()).toHaveAttribute('aria-expanded', 'true')
+    const other = swatches.last()
+    await other.focus()
+    await page.keyboard.press('Enter')
+    await expect(picker).toBeVisible()
+    await expect(other).toHaveAttribute('aria-expanded', 'true')
+    await expect(swatches.first()).not.toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(async () => {
+      const [s, p] = [(await other.boundingBox())!, (await picker.boundingBox())!]
+      const gap = p.y >= s.y ? p.y - (s.y + s.height) : s.y - (p.y + p.height)
+      return { gap: Math.round(gap), left: Math.round(p.x - s.x) }
+    }).toEqual({ gap: 4, left: 0 })
+    // Escape gives focus back to the swatch it was opened from.
+    await picker.locator('input').first().focus()
+    await page.keyboard.press('Escape')
+    await expect(picker).toHaveCount(0)
+    await expect(other).toBeFocused()
+  })
+
+  test('the base color picker opens from its swatch and Escape closes it, back on the swatch', async ({ page }) => {
+    await page.goto(editUrl)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+    await expect(page.locator('.color-scope-card', { hasText: 'Site' })).toBeVisible({ timeout: 10_000 })
+
+    const swatch = page.getByRole('button', { name: 'Base color swatch' })
+    await swatch.click()
+    await expect(page.locator(PICKER)).toBeVisible()
+    await expect(swatch).toHaveAttribute('aria-expanded', 'true')
+    await page.locator(PICKER).click({ position: { x: 20, y: 20 } })
+    await expect(page.locator(PICKER)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator(PICKER)).toHaveCount(0)
+    await expect(swatch).toBeFocused()
   })
 
   // The "marks as unsaved" tests assert a clean -> dirty transition, so they get

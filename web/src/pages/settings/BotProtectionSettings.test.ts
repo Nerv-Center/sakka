@@ -29,7 +29,7 @@ const choose = async (policy: string) => { await radio(policy).setValue(true); a
 const searchSwitch = () => row('seo_index').get('[role="switch"]')
 const SEARCH_WARNING = 'Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.'
 // ConfirmModal teleports to <body>, outside the page's root node.
-const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+const dialog = () => document.querySelector<HTMLElement>('dialog')
 function dialogPart(testId: string) {
   const part = dialog()?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
   if (!part) throw new Error(`no open dialog with ${testId}`)

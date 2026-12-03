@@ -23,6 +23,7 @@ import WorkspaceNavigation from './WorkspaceNavigation.vue'
 import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import type { ShellSearchItem } from './shell-search'
+import { isModalDialogOpen } from '@/utils/modal-dialog'
 
 const { t } = useI18n()
 const roleLabel = useRoleLabel()
@@ -124,9 +125,17 @@ function _handleSearchNavigate(path: string) { closeLauncher(); router.push(path
 
 function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.repeat || spacePickerOpen.value) return
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+  const launcherKey = (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k'
+  // Ctrl+K closes the launcher, a modal dialog itself; any other open modal
+  // dialog keeps both shortcuts from opening the launcher behind it.
+  if (launcherKey && launcherOpen.value) {
     event.preventDefault()
-    if (launcherOpen.value) closeLauncher(); else openLauncher()
+    closeLauncher()
+  } else if (isModalDialogOpen()) {
+    return
+  } else if (launcherKey) {
+    event.preventDefault()
+    openLauncher()
   } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !launcherOpen.value) {
     const target = event.target
     if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return

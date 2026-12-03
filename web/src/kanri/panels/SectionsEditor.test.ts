@@ -136,7 +136,7 @@ describe('SectionsEditor', () => {
     const w = mountEditor()
     await w.get('[data-testid="portal-add-section"]').trigger('click')
     await w.find('[data-testid="portal-add-hero"]').trigger('click')
-    expect(w.find('[role="dialog"]').exists()).toBe(false)
+    expect(w.find('dialog').exists()).toBe(false)
     const emitted = w.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
     const last = emitted!.at(-1)![0] as unknown[]

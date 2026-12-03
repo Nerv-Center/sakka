@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
@@ -6,6 +6,9 @@ import type { PostStatus } from '../../api/generated'
 import { formatDateTime, formatRelative } from '../../utils/time-format'
 import PostStatusPill from './PostStatusPill.vue'
 import { useLocale } from '../../composables/useLocale'
+
+// happy-dom has no popover API; the fake toggles AnchoredPanel from its trigger.
+vi.mock('mood-web/vue', async importOriginal => ({ ...await importOriginal<typeof import('mood-web/vue')>(), usePopover: (await import('../../../test/fake-use-popover')).fakeUsePopover() }))
 
 const wrappers: VueWrapper[] = []
 afterEach(() => { useLocale().setLocale(null); wrappers.splice(0).forEach(wrapper => wrapper.unmount()); document.body.innerHTML = '' })
@@ -53,7 +56,7 @@ it('adds the Changes not published segment while the draft differs', async () =>
   named(await openPopover(wrapper), 'Publish changes')!.click(); await flushPromises()
   expect(wrapper.emitted('publish')).toHaveLength(1)
   // Each action closes the popover.
-  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(document.querySelector('[role="dialog"][data-state="open"]')).toBeNull()
 })
 
 it('shows Draft and Scheduled badges', () => {
