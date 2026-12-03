@@ -308,6 +308,28 @@ impl AdminWrite {
         Ok(entries.len())
     }
 
+    /// Write an audit row in this transaction, so it commits with the
+    /// settings write or not at all.
+    pub async fn audit(
+        &mut self,
+        actor: Option<i64>,
+        action: &str,
+        resource_type: Option<&str>,
+        resource_id: Option<&str>,
+        detail: Option<&str>,
+    ) -> Result<()> {
+        crate::audit::log_in(
+            &mut self.tx,
+            actor,
+            action,
+            resource_type,
+            resource_id,
+            detail,
+            None,
+        )
+        .await
+    }
+
     /// Publish all writes and release the user's row lock.
     pub async fn commit(self) -> Result<()> {
         self.tx.commit().await?;

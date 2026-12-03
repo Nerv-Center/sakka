@@ -33,18 +33,50 @@ pub async fn begin_operator_write(
 }
 
 impl GitRemoteWrite {
-    /// Insert a remote while the operator authority lock is held.
-    pub async fn insert(&mut self, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
-        insert_in(&mut self.tx, row).await
+    /// Insert a remote while the operator authority lock is held, with its
+    /// audit row naming `actor`.
+    pub async fn insert(&mut self, row: &GitRemoteRow, actor: Option<i64>) -> anyhow::Result<()> {
+        insert_in(&mut self.tx, row).await?;
+        self.audit(actor, "git_remote.create", &row.codename).await
     }
 
-    /// Update a remote while the operator authority lock is held.
-    pub async fn update(&mut self, codename: &str, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
-        update_in(&mut self.tx, codename, row).await
+    /// Update a remote while the operator authority lock is held, with its
+    /// audit row naming `actor`.
+    pub async fn update(
+        &mut self,
+        codename: &str,
+        row: &GitRemoteRow,
+        actor: Option<i64>,
+    ) -> anyhow::Result<()> {
+        update_in(&mut self.tx, codename, row).await?;
+        self.audit(actor, "git_remote.update", codename).await
     }
 
-    /// Clear space assignments and remove a remote in one authorized write.
-    pub async fn delete_and_unassign(&mut self, codename: &str) -> Result<u64, sqlx::Error> {
+    async fn audit(
+        &mut self,
+        actor: Option<i64>,
+        action: &str,
+        codename: &str,
+    ) -> anyhow::Result<()> {
+        crate::audit::log_in(
+            &mut self.tx,
+            actor,
+            action,
+            Some("git_remote"),
+            Some(codename),
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// Clear space assignments and remove a remote in one authorized write,
+    /// with its audit row naming `actor`.
+    pub async fn delete_and_unassign(
+        &mut self,
+        codename: &str,
+        actor: Option<i64>,
+    ) -> anyhow::Result<u64> {
         let cleared = sqlx::query(crate::sq(
             "UPDATE spaces SET git_remote = NULL WHERE git_remote = $1",
         ))
@@ -56,6 +88,7 @@ impl GitRemoteWrite {
             .bind(codename)
             .execute(&mut **self.tx)
             .await?;
+        self.audit(actor, "git_remote.delete", codename).await?;
         Ok(cleared)
     }
 

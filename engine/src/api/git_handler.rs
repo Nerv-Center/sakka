@@ -445,20 +445,18 @@ pub async fn trigger_sync(
     })
     .await?;
 
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            sakka_db::audit::actions::GIT_SYNC,
-            Some("git"),
-            None,
-            None,
-            None,
-        )
-        .await;
-    });
+    // The push cannot be undone, so its row is written after it and before
+    // the response; a failed insert answers 500.
+    sakka_db::audit::log(
+        &state.pool,
+        auth_user.account_id(),
+        sakka_db::audit::actions::GIT_SYNC,
+        Some("git"),
+        None,
+        None,
+        None,
+    )
+    .await?;
 
     Ok(Json(SyncResponse {
         success: true,
@@ -534,6 +532,15 @@ pub async fn update_config(
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;
         crate::site_config::save_journaled(&config, &state.project_dir, &operation).await?;
+        writer
+            .audit(
+                auth_user.account_id(),
+                sakka_db::audit::actions::GIT_CONFIG,
+                Some("git"),
+                Some("config"),
+                None,
+            )
+            .await?;
         operation.finish(writer.commit().await).await?;
 
         // If remote URL changed, update the git remote too, off the runtime.
@@ -545,21 +552,6 @@ pub async fn update_config(
                 eprintln!("Warning: failed to configure git remote: {}", e);
             }
         }
-
-        let pool = state.pool.clone();
-        let uid = auth_user.id;
-        tokio::spawn(async move {
-            let _ = sakka_db::audit::log(
-                &pool,
-                Some(uid),
-                sakka_db::audit::actions::GIT_CONFIG,
-                Some("git"),
-                Some("config"),
-                None,
-                None,
-            )
-            .await;
-        });
 
         Ok(Json(GitConfigResponse {
             enabled: config.git.enabled,

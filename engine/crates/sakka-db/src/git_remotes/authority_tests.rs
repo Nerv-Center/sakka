@@ -73,7 +73,7 @@ async fn current_operator_mutates_remote_and_holds_revocation_until_commit() {
     .unwrap() else {
         panic!("current operator denied");
     };
-    writer.insert(&row()).await.unwrap();
+    writer.insert(&row(), Some(user_id)).await.unwrap();
 
     let other_pool = pool.clone();
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
