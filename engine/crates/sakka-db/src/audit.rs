@@ -34,6 +34,7 @@ pub mod actions {
     pub const USER_LOGIN_FAIL: &str = "user.login_fail";
     pub const PASSKEY_ADD: &str = "passkey.add";
     pub const PASSKEY_DELETE: &str = "passkey.delete";
+    pub const TOTP_REMOVE: &str = "user.totp.remove";
     pub const SPACE_CREATE: &str = "space.create";
     pub const SPACE_UPDATE: &str = "space.update";
     pub const CATEGORY_CREATE: &str = "category.create";

@@ -428,22 +428,6 @@ pub async fn delete_totp(
         ));
     }
 
-    // Audit log
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool,
-            Some(uid),
-            "user.totp.remove",
-            Some("totp"),
-            None,
-            None,
-            None,
-        )
-        .await;
-    });
-
     Ok(StatusCode::OK)
 }
 
