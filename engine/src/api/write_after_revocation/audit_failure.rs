@@ -21,15 +21,9 @@ use super::revocation::{Preparation, credentials};
 use super::snapshot::Snapshot;
 use super::world::World;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Fixtures classified at the same time.
 const CONCURRENT_FIXTURES: usize = 4;
-
-/// Longest wait, after a control response, for an audit row the request
-/// writes. A row written after the response still counts.
-const AUDIT_ROW_WAIT: Duration = Duration::from_secs(2);
-const AUDIT_ROW_POLL: Duration = Duration::from_millis(20);
 
 /// Routes that answer non-2xx with their change in place when the audit
 /// insert fails, as `(method, route, why)`. The change is a file or git
@@ -110,23 +104,17 @@ async fn audit_rows(world: &World) -> Vec<(i64, String)> {
         .expect("read audit_log")
 }
 
-/// The actions of audit rows added after `before`, waiting up to
-/// `AUDIT_ROW_WAIT` for the first.
+/// The actions of audit rows added after `before`. The rows are read once,
+/// right after the response: no audit write may outlive its request (see
+/// `audit_write_tests`), so a row that is missing then was never written.
 async fn added_actions(world: &World, before: &[(i64, String)]) -> Vec<String> {
     let last = before.last().map_or(0, |(id, _)| *id);
-    let deadline = tokio::time::Instant::now() + AUDIT_ROW_WAIT;
-    loop {
-        let added: Vec<String> = audit_rows(world)
-            .await
-            .into_iter()
-            .filter(|(id, _)| *id > last)
-            .map(|(_, action)| action)
-            .collect();
-        if !added.is_empty() || tokio::time::Instant::now() >= deadline {
-            return added;
-        }
-        tokio::time::sleep(AUDIT_ROW_POLL).await;
-    }
+    audit_rows(world)
+        .await
+        .into_iter()
+        .filter(|(id, _)| *id > last)
+        .map(|(_, action)| action)
+        .collect()
 }
 
 async fn classify(fixture: Arc<Fixture>) -> Row {
