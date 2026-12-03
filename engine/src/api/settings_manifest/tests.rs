@@ -302,7 +302,10 @@ fn default_allowance_rejects_just_below_one_megabyte() {
         serde_json::json!(1_048_575),
     );
     let error = validate_patch(SettingScope::Instance, &m).unwrap_err();
-    assert!(error.contains("must be 0 or at least 1048576"), "{error}");
+    assert!(
+        error.contains("must be 0 or at least 1048576 bytes"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -318,7 +321,10 @@ fn default_allowance_checks_numeric_strings_like_numbers() {
         serde_json::json!("1"),
     );
     let error = validate_patch(SettingScope::Instance, &m).unwrap_err();
-    assert!(error.contains("must be 0 or at least 1048576"), "{error}");
+    assert!(
+        error.contains("must be 0 or at least 1048576 bytes"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -329,7 +335,10 @@ fn default_allowance_rejects_one_byte() {
         serde_json::json!(1),
     );
     let error = validate_patch(SettingScope::Instance, &m).unwrap_err();
-    assert!(error.contains("must be 0 or at least 1048576"), "{error}");
+    assert!(
+        error.contains("must be 0 or at least 1048576 bytes"),
+        "{error}"
+    );
 }
 
 #[test]

@@ -646,6 +646,9 @@ fn zero_or_min_allowance(value: &serde_json::Value) -> Result<(), String> {
     }) {
         Ok(())
     } else {
-        Err("must be 0 or at least 1048576".into())
+        Err(format!(
+            "must be 0 or at least {} bytes",
+            sakka_db::media::upload_limits::MIN_ALLOWANCE_BYTES
+        ))
     }
 }
