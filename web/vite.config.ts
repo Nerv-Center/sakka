@@ -7,6 +7,7 @@ import { localeMessages } from './build/locale-messages'
 import { strictBuildLogger } from './build/strict-warnings'
 import { parserAssets, postFileAssets } from './build/editor-syntax-assets'
 import { lspHoverBelow } from './build/lsp-hover-patch'
+import { thirdPartyLicenses } from './build/third-party-licenses'
 
 /**
  * Proxy all non-SPA requests to the backend in dev mode.
@@ -52,6 +53,7 @@ export default defineConfig(({ command }) => ({
   plugins: [
     proxyPublicSite(),
     lspHoverBelow(),
+    thirdPartyLicenses(fileURLToPath(new URL('.', import.meta.url))),
     vue(),
     // Precompile locale JSON to AST resources for the runtime-only Vue I18n build.
     localeMessages(fileURLToPath(new URL('./src/i18n/locales', import.meta.url))),
