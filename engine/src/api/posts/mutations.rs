@@ -229,17 +229,19 @@ pub async fn create(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         )
         .await?;
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
+            sakka_db::audit::actions::POST_CREATE,
+            Some("post"),
+            Some(&format!("{space}/{category}/{slug}")),
+            None,
+            None,
+        )
+        .await?;
         operation.finish(tx.commit().await).await?;
 
-        record_contributor_and_audit(
-            &state,
-            &auth_user,
-            &space,
-            &category,
-            &slug,
-            sakka_db::audit::actions::POST_CREATE,
-        )
-        .await;
+        record_contributor(&state, &auth_user, &space, &category, &slug).await;
 
         let rel = format!("content/{}/{}/{}.typ", space, category, slug);
         crate::api::commit_for_space(
@@ -477,24 +479,26 @@ pub async fn update(
             sakka_db::post_shares::remove_all_for_post_in(&mut tx, &space, &category, &new_slug)
                 .await?;
         }
-        operation.finish(tx.commit().await).await?;
-
         let audit_action = if is_publishing {
             sakka_db::audit::actions::POST_PUBLISH
         } else {
             sakka_db::audit::actions::POST_UPDATE
         };
-        // Use new_slug (post-rename) so the contributor row tracks where
-        // the post lives now, not where it lived before.
-        record_contributor_and_audit(
-            &state,
-            &auth_user,
-            &space,
-            &category,
-            &new_slug,
+        // Use new_slug (post-rename) so the row names where the post lives
+        // now, not where it lived before.
+        sakka_db::audit::log_in(
+            &mut tx,
+            auth_user.account_id(),
             audit_action,
+            Some("post"),
+            Some(&format!("{space}/{category}/{new_slug}")),
+            None,
+            None,
         )
-        .await;
+        .await?;
+        operation.finish(tx.commit().await).await?;
+
+        record_contributor(&state, &auth_user, &space, &category, &new_slug).await;
 
         // Helper: append user note as commit body if present
         let append_note = |subject: String| -> String {
@@ -565,11 +569,11 @@ pub(super) async fn record_contributor_and_audit(
     category: &str,
     slug: &str,
     action: &'static str,
-) {
+) -> anyhow::Result<()> {
     record_contributor(state, user, space, category, slug).await;
-    if let Err(error) = sakka_db::audit::log(
+    sakka_db::audit::log(
         &state.pool,
-        Some(user.id).filter(|&id| id != 0),
+        user.account_id(),
         action,
         Some("post"),
         Some(&format!("{space}/{category}/{slug}")),
@@ -577,9 +581,6 @@ pub(super) async fn record_contributor_and_audit(
         None,
     )
     .await
-    {
-        tracing::warn!(%error, space, category, slug, action, "post audit write failed");
-    }
 }
 
 pub(crate) async fn record_contributor(

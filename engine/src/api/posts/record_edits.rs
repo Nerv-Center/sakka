@@ -114,7 +114,7 @@ pub(super) async fn save_draft(
         &slug,
         audit_action,
     )
-    .await;
+    .await?;
     let path = state
         .project_dir
         .join("content")
