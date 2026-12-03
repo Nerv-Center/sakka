@@ -404,12 +404,21 @@ async function onDrop(e: DragEvent) {
   error.value = ''
   try {
     await uploadMedia(dt.files, uploadTargetSpace(), uploadBackend.value || undefined)
-    files.value = await listAdminMedia()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
   } finally {
     uploading.value = false
     void usageLine.value?.reload()
+  }
+  await reloadAfterUpload()
+}
+
+/** Files before a refused one in the same batch are stored, so the list reloads either way. */
+async function reloadAfterUpload() {
+  try {
+    files.value = await listAdminMedia()
+  } catch (e: unknown) {
+    error.value ||= toErrorMessage(e, 'Could not upload the files. Try again.')
   }
 }
 
@@ -425,7 +434,6 @@ async function handleFileSelect(e: Event) {
   error.value = ''
   try {
     await uploadMedia(input.files, uploadTargetSpace(), uploadBackend.value || undefined)
-    files.value = await listAdminMedia()
     showUpload.value = false
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not upload the files. Try again.')
@@ -434,6 +442,7 @@ async function handleFileSelect(e: Event) {
     input.value = ''
     void usageLine.value?.reload()
   }
+  await reloadAfterUpload()
 }
 
 async function executeDelete() {

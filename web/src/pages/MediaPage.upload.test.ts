@@ -96,4 +96,23 @@ describe('MediaPage upload usage', () => {
     expect(getUploadUsage).toHaveBeenCalledTimes(2)
     expect(panel(wrapper)!.text()).toContain('Your uploads: 1.5 GB of 2.0 GB')
   })
+
+  it('reloads the file list after a refused chosen batch', async () => {
+    const wrapper = await render()
+    await openPanel(wrapper)
+    expect(listAdminMedia).toHaveBeenCalledTimes(1)
+    vi.mocked(uploadMedia).mockRejectedValue(new Error(REFUSED))
+    await chooseFile(wrapper)
+    expect(listAdminMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it('reloads the file list after a refused dropped batch', async () => {
+    const wrapper = await render()
+    expect(listAdminMedia).toHaveBeenCalledTimes(1)
+    vi.mocked(uploadMedia).mockRejectedValue(new Error(REFUSED))
+    const file = new File(['x'], 'a.png', { type: 'image/png' })
+    await wrapper.trigger('drop', { dataTransfer: { files: Object.assign([file], { item: () => file }) } })
+    await flushPromises()
+    expect(listAdminMedia).toHaveBeenCalledTimes(2)
+  })
 })
