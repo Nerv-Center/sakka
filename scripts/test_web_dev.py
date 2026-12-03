@@ -56,7 +56,7 @@ def tail_of(argv: list[str]) -> list[str]:
 
 
 class FakeScript:
-    """The pasta script's wsl.exe process: ends after `polls` polls with `code` and `stderr`."""
+    """A WSL-side script's wsl.exe process: ends after `polls` polls with `code` and `stderr`."""
 
     def __init__(self, code: int, stderr: str, polls: int = 1):
         self.code = code
@@ -84,14 +84,13 @@ class FakeDev(FakeSubprocess):
 
     def __init__(self, *, rootless: bool = False, pasta: tuple[int, str] = (0, ''), removed: bool = False,
                  others: str = '', kept: bool = False, running: str = RUNNING, script_polls: int = 1,
-                 pids: tuple[str, ...] = ('4242\n',), stderr: str = '', **kwargs):
+                 stderr: str = '', **kwargs):
         super().__init__(marker=good_marker(), **kwargs)
         self.rootless = rootless
         self.pasta = pasta
         self.removed = removed
         self.others = others
         self.kept = kept
-        self.pids = list(pids)
         self.running = running
         self.script_polls = script_polls
         self.started: list[list[str]] = []
@@ -119,9 +118,6 @@ class FakeDev(FakeSubprocess):
         if tail[:2] == ['podman', 'rm']:
             self.calls.append(argv)
             return subprocess.CompletedProcess(argv, 0, f'{NAME}\n' if self.removed else '', '')
-        if tail[:2] == ['podman', 'ps']:
-            self.calls.append(argv)
-            return subprocess.CompletedProcess(argv, 0, self.pids.pop(0) if len(self.pids) > 1 else self.pids[0], '')
         return super().__call__(argv, **kwargs)
 
     def popen(self, argv, **kwargs):
@@ -364,28 +360,38 @@ class StartDevTests(DevTestCase):
                     self.start(fake, platform=platform)
                     self.assertEqual(polls, 'SAKKA_VITE_POLL=1' in values(fake.started[0], '-e'))
 
-    def test_rootless_returns_once_the_container_runs(self):
-        fake = FakeDev(rootless=True, pids=('', '0\n', '4242\n'), stderr='late line\n')
+    def test_rootless_waits_for_the_container_in_one_wsl_call(self):
+        # Each call through wsl.exe starts a process; the loop runs on the WSL side.
+        fake = FakeDev(rootless=True, script_polls=3, stderr='late line\n')
         server = self.start(fake)
         self.assertIs(fake.process, server.process)
-        lookups = [tail_of(c) for c in fake.calls if tail_of(c)[:2] == ['podman', 'ps']]
-        self.assertEqual(3, len(lookups))
-        self.assertIn(f'label=sakka.start={fake.token()}', lookups[0])
+        waits = [tail_of(c) for c in fake.calls if tail_of(c)[:2] == ['sh', '-c']
+                 and tail_of(c)[2] == _web_dev.RUNNING_SCRIPT]
+        self.assertEqual([['sh', '-c', _web_dev.RUNNING_SCRIPT, 'sh', fake.token(), '600']], waits)
+        self.assertEqual([], [c for c in fake.calls if tail_of(c)[:2] == ['podman', 'ps']])
         server.output.join()
         self.assertEqual('late line\n', self.stderr.getvalue())
 
+    def test_rootless_container_that_never_runs_times_out(self):
+        fake = FakeDev(rootless=True, pasta=(_web_dev.START_TIMEOUT, ''))
+        with self.assertRaises(_web_dev.DevServerError) as raised:
+            self.start(fake)
+        self.assertEqual('The dev server container did not start within 60 s.', str(raised.exception))
+        self.assertEqual(['podman', 'rm', '-f', '-t', '0', NAME], fake.removals()[-1])
+
     def test_rootless_port_clash_names_the_port_instead_of_podmans_error(self):
-        fake = FakeDev(rootless=True, pids=('',), stderr=ROOTLESS_IN_USE)
+        fake = FakeDev(rootless=True, script_polls=5, stderr=ROOTLESS_IN_USE)
         fake.process.poll.return_value = 126
         with self.assertRaises(_web_dev.DevServerError) as raised:
             self.start(fake)
+        self.assertTrue(fake.script.killed)
         self.assertEqual("Failed to bind port 5173 (Address already in use) for option "
                          "'-t 127.0.0.1/5173-5173:5173-5173'\n" + PORT_LINE, str(raised.exception))
         self.assertEqual('', self.stderr.getvalue())
         self.assertEqual(['podman', 'rm', '-f', '-t', '0', NAME], fake.removals()[-1])
 
     def test_rootless_port_clash_names_another_checkouts_dev_server(self):
-        fake = FakeDev(rootless=True, pids=('',), stderr=ROOTLESS_IN_USE,
+        fake = FakeDev(rootless=True, script_polls=5, stderr=ROOTLESS_IN_USE,
                        others='sakka-web-dev-0123456789ab\t/home/dev/other\n')
         fake.process.poll.return_value = 125
         with self.assertRaises(_web_dev.DevServerError) as raised:
@@ -394,10 +400,11 @@ class StartDevTests(DevTestCase):
                          str(raised.exception))
 
     def test_rootless_other_start_failure_shows_podmans_output(self):
-        fake = FakeDev(rootless=True, pids=('',), stderr='Error: crun: something else\n')
+        fake = FakeDev(rootless=True, script_polls=5, stderr='Error: crun: something else\n')
         fake.process.poll.return_value = 126
         with self.assertRaises(_web_dev.DevServerError) as raised:
             self.start(fake)
+        self.assertTrue(fake.script.killed)
         self.assertEqual('The dev server container exited with code 126 before it started.', str(raised.exception))
         self.assertEqual('Error: crun: something else\n', self.stderr.getvalue())
         self.assertEqual([], [c for c in fake.calls if _web_dev.OTHER_DEV_SERVERS_SCRIPT in c])
@@ -726,9 +733,8 @@ class CallerTests(unittest.TestCase):
         self.assertEqual('http://localhost:5173/_kanri/', _web_dev.CMS_ADDRESS)
 
 
-@unittest.skipIf(sys.platform == 'win32', 'runs the WSL-side script with POSIX sh and stub commands')
-class PastaScriptTests(unittest.TestCase):
-    """Run PASTA_SCRIPT with stub podman and ss; `echo` stands in for pasta."""
+class WslScriptTestCase(unittest.TestCase):
+    """Runs a WSL-side script with stub commands first on PATH."""
 
     def setUp(self):
         if shutil.which('sh') is None:
@@ -749,10 +755,18 @@ class PastaScriptTests(unittest.TestCase):
                         f'echo $((n+1)) > "{self.bin}/{name}.n"; '
                         f'case $n in {cases}*) printf "%s" "{answers[-1]}";; esac')
 
-    def run_script(self, token: str = 'mine', tenths: str = '600') -> subprocess.CompletedProcess:
+    def run_sh(self, script: str, *args: str) -> subprocess.CompletedProcess:
         environ = {**os.environ, 'PATH': f'{self.bin}:{os.environ["PATH"]}'}
-        return subprocess.run(['sh', '-c', _web_dev.PASTA_SCRIPT, 'sh', token, '5173', tenths, 'echo', 'pasta'],
-                              capture_output=True, text=True, env=environ, timeout=30)
+        return subprocess.run(['sh', '-c', script, 'sh', *args], capture_output=True, text=True, env=environ,
+                              timeout=30)
+
+
+@unittest.skipIf(sys.platform == 'win32', 'runs the WSL-side script with POSIX sh and stub commands')
+class PastaScriptTests(WslScriptTestCase):
+    """Run PASTA_SCRIPT with stub podman and ss; `echo` stands in for pasta."""
+
+    def run_script(self, token: str = 'mine', tenths: str = '600') -> subprocess.CompletedProcess:
+        return self.run_sh(_web_dev.PASTA_SCRIPT, token, '5173', tenths, 'echo', 'pasta')
 
     def test_looks_the_container_up_by_its_start_token_only(self):
         # podman answers only for this start's label; a script left over from
@@ -782,6 +796,25 @@ class PastaScriptTests(unittest.TestCase):
         self.assertEqual(_web_dev.PORT_HELD, result.returncode)
         self.assertEqual('', result.stdout)
         self.assertLess(time.monotonic() - started, 20)
+
+
+@unittest.skipIf(sys.platform == 'win32', 'runs the WSL-side script with POSIX sh and stub commands')
+class RunningScriptTests(WslScriptTestCase):
+    """Run RUNNING_SCRIPT, the rootless route's wait, with a stub podman."""
+
+    def test_ends_once_the_container_of_its_start_has_a_process(self):
+        self.counted('podman', ['', '0\n', '4242\n'])
+        result = self.run_sh(_web_dev.RUNNING_SCRIPT, 'mine', '600')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('3', (self.bin / 'podman.n').read_text().strip())
+
+    def test_looks_the_container_up_by_its_start_token_only(self):
+        self.stub('podman', 'case "$*" in *"label=sakka.start=mine"*) echo 4242;; esac')
+        self.assertEqual(0, self.run_sh(_web_dev.RUNNING_SCRIPT, 'mine', '600').returncode)
+        started = time.monotonic()
+        other = self.run_sh(_web_dev.RUNNING_SCRIPT, 'earlier', '3')
+        self.assertEqual(_web_dev.START_TIMEOUT, other.returncode, other.stderr)
+        self.assertLess(time.monotonic() - started, 5)
 
 
 @unittest.skipIf(sys.platform == 'win32', 'runs the container-side script with POSIX sh')

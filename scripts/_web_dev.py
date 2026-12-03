@@ -62,24 +62,32 @@ KILLED = 137
 # How long the container may take to get its first process.
 START_SECONDS = 60
 POLL_SECONDS = 0.1
-# Exit codes of PASTA_SCRIPT: a process in WSL still listens on the port, or
-# the container had no running process within START_SECONDS.
+# Exit codes of PASTA_SCRIPT and RUNNING_SCRIPT: a process in WSL still
+# listens on the port, or the container had no running process within
+# START_SECONDS.
 PORT_HELD = 98
 START_TIMEOUT = 97
+# Uses $token and $limit (tenths of a second); sets $pid to the first process
+# of the container labelled with the token once it has one. A script left over
+# from an earlier start never finds a later container: its token labels none.
+WAIT_FOR_PROCESS = ('i=0; '
+                    f'until pid=$(podman ps --filter "label={START_LABEL}=$token" --format "{{{{.Pid}}}}" '
+                    '2>/dev/null) && [ "$pid" -gt 0 ] 2>/dev/null; do '
+                    f'[ "$i" -lt "$limit" ] || exit {START_TIMEOUT}; i=$((i+1)); sleep 0.1; done; ')
 # Takes this start's token ($1), the port ($2), a limit in tenths of a second
-# ($3) and the pasta command. Waits for the first process of the container
-# labelled with the token, then up to 5 s for no process in WSL to listen on
-# the port (a removed container's pasta keeps it for about 0.2 s), then runs
-# pasta on that process's network namespace. A Windows listener does not show
-# in ss; pasta's bind reports it. A script left over from an earlier start
-# never finds a later container: its token labels none.
-PASTA_SCRIPT = ('token=$1 port=$2 limit=$3; shift 3; i=0; '
-                f'until pid=$(podman ps --filter "label={START_LABEL}=$token" --format "{{{{.Pid}}}}" 2>/dev/null) '
-                '&& [ "$pid" -gt 0 ] 2>/dev/null; do '
-                f'[ "$i" -lt "$limit" ] || exit {START_TIMEOUT}; i=$((i+1)); sleep 0.1; done; '
+# ($3) and the pasta command. Waits for the container's first process, then
+# up to 5 s for no process in WSL to listen on the port (a removed
+# container's pasta keeps it for about 0.2 s), then runs pasta on that
+# process's network namespace. A Windows listener does not show in ss;
+# pasta's bind reports it.
+PASTA_SCRIPT = ('token=$1 port=$2 limit=$3; shift 3; ' + WAIT_FOR_PROCESS +
                 'i=0; while ss -Htln "sport = :$port" | grep -q .; do '
                 f'[ "$i" -lt 50 ] || exit {PORT_HELD}; i=$((i+1)); sleep 0.1; done; '
                 'exec "$@" --netns "/proc/$pid/ns/net"')
+# Takes this start's token ($1) and a limit in tenths of a second ($2); ends
+# once the rootless container has its first process. One call through WSL
+# instead of one per poll.
+RUNNING_SCRIPT = 'token=$1 limit=$2; ' + WAIT_FOR_PROCESS
 # Takes the container name; removes a leftover container of that name and
 # prints whether podman runs rootless (true or false).
 LEFTOVER_SCRIPT = 'podman rm -f -t 0 "$1" >/dev/null && podman info --format "{{.Host.Security.Rootless}}"'
@@ -269,24 +277,31 @@ def wait_running(prefix: list[str], name: str, token: str, process: subprocess.P
     rootful route's line, for anything else with the exit code after podman's
     own output.
     """
-    deadline = time.monotonic() + START_SECONDS
-    while True:
-        found = subprocess.run([*prefix, 'podman', 'ps', '--filter', f'label={START_LABEL}={token}',
-                                '--format', '{{.Pid}}'], capture_output=True, **DECODE)
-        if found.stdout.strip() not in ('', '0'):
-            return
-        code = process.poll()
-        if code is not None:
-            text = output.held()
-            in_use = next((line.strip() for line in text.splitlines() if 'Address already in use' in line), None)
-            if code in PODMAN_FAILED and in_use:
-                raise DevServerError(port_error(prefix, name, in_use))
-            output.release()
-            raise DevServerError(f'The dev server container exited with code {code} before it started.')
-        if time.monotonic() > deadline:
-            raise DevServerError(f'The dev server container did not start within {START_SECONDS} s.')
-        time.sleep(POLL_SECONDS)
-
+    script = subprocess.Popen([*prefix, 'sh', '-c', RUNNING_SCRIPT, 'sh', token, str(START_SECONDS * 10)],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, **DECODE)
+    try:
+        while script.poll() is None:
+            code = process.poll()
+            if code is not None:
+                text = output.held()
+                in_use = next((line.strip() for line in text.splitlines() if 'Address already in use' in line), None)
+                if code in PODMAN_FAILED and in_use:
+                    raise DevServerError(port_error(prefix, name, in_use))
+                output.release()
+                raise DevServerError(f'The dev server container exited with code {code} before it started.')
+            time.sleep(POLL_SECONDS)
+    except BaseException:
+        # A start failure or Ctrl+C: the wait has no use any more.
+        script.kill()
+        script.communicate()
+        raise
+    stdout, stderr = script.communicate()
+    if script.returncode == START_TIMEOUT:
+        raise DevServerError(f'The dev server container did not start within {START_SECONDS} s.')
+    if script.returncode != 0:
+        detail = ((stderr or '') + (stdout or '')).strip()
+        raise DevServerError(f'Could not check whether the dev server container started (exit code '
+                             f'{script.returncode}){": " + detail if detail else "."}')
 
 def start_dev(repo: Path = REPO_ROOT, platform: str = sys.platform, environ: Mapping[str, str] = os.environ,
               setup: _web.Setup | None = None) -> DevServer:
