@@ -75,6 +75,11 @@ const PINNED_ACTIONS: &[(&str, &str, &[&str])] = &[
     ("DELETE", "/admin/users/{id}", &["user.delete"]),
     (
         "PUT",
+        "/admin/users/{id}/upload-allowance",
+        &["user.upload_allowance_change"],
+    ),
+    (
+        "PUT",
         "/admin/spaces/{space}/invite-policy",
         &["space.role_ceiling_update"],
     ),
