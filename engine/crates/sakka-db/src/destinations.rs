@@ -90,9 +90,11 @@ pub async fn search(
         AND (s.visibility='public' OR o.key=input.current_owner)
         AND (r.kind='space' OR (r.kind='category' AND c.slug IS NOT NULL)
           OR (r.kind='page' AND sp.id IS NOT NULL AND (sp.published_revision IS NOT NULL OR o.key=input.current_owner))
-          OR (r.kind='post' AND p.slug IS NOT NULL AND {post} AND (p.visibility='public' OR o.key=input.current_owner)))
+          OR (r.kind='post' AND p.slug IS NOT NULL AND {post} AND (p.visibility='public' OR o.key=input.current_owner)
+            AND (o.key=input.current_owner OR {due})))
         ) SELECT choices.* FROM choices,input WHERE choices.title LIKE input.pattern ESCAPE '\\' ORDER BY choices.key LIMIT $7",
-        post = crate::reach::post("input.viewer", "p"));
+        post = crate::reach::post("input.viewer", "p"),
+        due = crate::reach::due("p.publish_at"));
     sqlx::query_as(sq(&sql))
         .bind(current_owner)
         .bind(selected_owner)
