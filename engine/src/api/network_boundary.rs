@@ -186,8 +186,6 @@ fn firewall_unavailable_response() -> axum::response::Response {
         .into_response()
 }
 
-/// The origin of a direct connection from `ip`, for tests that call
-/// admitting handlers without the network boundary.
 /// The origin the network boundary recorded for a request. A request that
 /// did not pass the boundary has no client address and counts as WAN.
 pub(crate) fn request_origin(extensions: &axum::http::Extensions) -> sakka_db::admission::Origin {
@@ -222,6 +220,8 @@ pub(crate) fn local_peer() -> axum::extract::ConnectInfo<std::net::SocketAddr> {
     axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 41000)))
 }
 
+/// The origin of a direct connection from `ip`, for tests that call
+/// admitting handlers without the network boundary.
 #[cfg(test)]
 pub(crate) fn origin_from(ip: &str) -> axum::Extension<sakka_db::admission::Origin> {
     let ip: std::net::IpAddr = ip.parse().expect("test address parses");
