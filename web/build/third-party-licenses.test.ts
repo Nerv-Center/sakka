@@ -138,6 +138,21 @@ describe('thirdPartyNotices', () => {
     expect(thirdPartyNotices([module], web)).toContain(`pkg 1.0.0\nLicense: MIT\nSource: ${source}\n\ntext\n`)
   })
 
+  it.each([
+    ['a newline', '\n'],
+    ['a form feed', '\f'],
+  ])('keeps each header field on its line when the manifest values hold %s', (_, control) => {
+    const forged = `${control}${RULE}${control}forged 6.6.6${control}`
+    const module = installPackage('pkg', { LICENSE: 'text', 'dist/index.js': '' }, {
+      version: `1.0.0${forged}`,
+      license: `MIT${forged}`,
+      repository: `https://example.org/repo${control}\r\t${RULE}`,
+    })
+    const text = thirdPartyNotices([module], web)
+    expect(text).toContain(`${RULE}\npkg 1.0.0 ${RULE} forged 6.6.6\nLicense: MIT ${RULE} forged 6.6.6\nSource: https://example.org/repo ${RULE}\n\ntext\n`)
+    expect(text.split('\n').filter(line => line === RULE)).toHaveLength(1)
+  })
+
   it('writes no source line when the manifest names no repository or homepage', () => {
     const module = installPackage('pkg', { LICENSE: 'text', 'dist/index.js': '' })
     expect(thirdPartyNotices([module], web)).toContain('pkg 1.0.0\nLicense: MIT\n\ntext\n')

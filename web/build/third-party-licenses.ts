@@ -118,6 +118,13 @@ function packageOf(path: string): { root: string, name: string } | undefined {
   return { root: segments.slice(0, last + 1 + count).join('/'), name: segments.slice(last + 1, last + 1 + count).join('/') }
 }
 
+/**
+ * A package.json value as one header line: each run of control characters
+ * (newlines, form feeds, tabs) and line or paragraph separators becomes one
+ * space, so a value cannot add lines that read as another entry.
+ */
+const oneLine = (value: string): string => value.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim()
+
 /** Where the package's source is: its repository URL, or else its homepage; undefined when it names neither. */
 function sourceField(manifest: Manifest): string | undefined {
   const { repository, homepage } = manifest
@@ -199,10 +206,11 @@ export function thirdPartyNotices(moduleIds: Iterable<string>, webDir: string, p
       if (manifest.name !== found.name) throw new Error(`third-party-licenses: ${found.root}/package.json names "${String(manifest.name)}", not "${found.name}", for ${reason}.`)
       manifests.set(found.root, manifest)
     }
-    const key = `${found.name} ${typeof manifest.version === 'string' ? manifest.version : 'unknown version'}`
+    const key = `${found.name} ${typeof manifest.version === 'string' ? oneLine(manifest.version) : 'unknown version'}`
     if (packages.has(key)) return
-    const licence = licenceField(manifest)
-    const source = sourceField(manifest)
+    const licence = oneLine(licenceField(manifest))
+    const field = sourceField(manifest)
+    const source = field === undefined ? undefined : oneLine(field)
     packages.set(key, `${key}\nLicense: ${licence}\n${source === undefined ? '' : `Source: ${source}\n`}\n${licenceAndNoticeText(found.root, licence)}`)
   }
   for (const name of packageNames) addPackage({ root: resolved(join(realWebDir, 'node_modules', name)), name }, `package ${name}`)
