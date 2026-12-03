@@ -327,6 +327,19 @@ describe('insert image dialog upload usage', () => {
     expect(line(wrapper).text()).toBe('Your uploads: 1.5 GB of 2.0 GB')
   })
 
+  it('does not load the usage again when it closes during an upload', async () => {
+    const media = withUsage(figure(GB))
+    let fail!: (reason: unknown) => void
+    media.upload.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const wrapper = await fixture(media)
+    await choose(wrapper, png())
+    expect(media.uploadUsage).toHaveBeenCalledTimes(1)
+    const signal = media.upload.mock.calls[0]![1] as AbortSignal
+    wrapper.unmount(); mounted.splice(0)
+    fail(signal.reason); await flushPromises()
+    expect(media.uploadUsage).toHaveBeenCalledTimes(1)
+  })
+
   it('aborts the usage load when it closes', async () => {
     const media = withUsage(new Promise<undefined>(() => {}))
     const wrapper = await fixture(media)

@@ -215,6 +215,20 @@ describe('MediaSettings', () => {
         expect(row(w, KEY).find('[role="alert"]').exists()).toBe(false)
       })
 
+      it('clears the message when Undo puts back a saved value', async () => {
+        vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, [KEY]: 2 * 1048576 }, secrets_set: {} })
+        const w = mount(MediaSettings); await flushPromises()
+        await type(w, KEY, '5')
+        expect(patchInstanceSettings).toHaveBeenLastCalledWith({ [KEY]: 5 * 1048576 })
+        await type(w, KEY, '0.5')
+        expect(row(w, KEY).find('[role="alert"]').exists()).toBe(true)
+        await row(w, KEY).get('[data-action="undo"]').trigger('click')
+        await flushPromises()
+        expect(patchInstanceSettings).toHaveBeenLastCalledWith({ [KEY]: 2 * 1048576 })
+        expect(row(w, KEY).find('[role="alert"]').exists()).toBe(false)
+        expect(row(w, KEY).get('input').attributes('aria-invalid')).toBeUndefined()
+      })
+
       it('saves an emptied allowance as no limit', async () => {
         vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, [KEY]: 500 * 1048576 }, secrets_set: {} })
         const w = mount(MediaSettings); await flushPromises()

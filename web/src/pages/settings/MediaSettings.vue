@@ -47,6 +47,11 @@ function commitUploadLimit(key: typeof UPLOAD_LIMIT_KEYS[number], bytes: number 
   commit(bytes ?? 0)
 }
 
+/** A saved value, Undo included, replaces whatever was typed, so a refusal of the typed value no longer applies. */
+function onUploadLimitCommitted(key: typeof UPLOAD_LIMIT_KEYS[number]) {
+  if (key === DEFAULT_ALLOWANCE_KEY) allowanceTooSmall.value = false
+}
+
 function uploadLimitValue(key: typeof UPLOAD_LIMIT_KEYS[number]): unknown {
   const v = values.value[key]
   return v === undefined && key === 'media.upload.free_space_floor_bytes' ? FREE_SPACE_FLOOR_DEFAULT : v
@@ -479,6 +484,7 @@ async function runMigration() {
           :scope="INSTANCE_SCOPE"
           :initial-value="uploadLimitValue(key)"
           undoable
+          @committed="onUploadLimitCommitted(key)"
         >
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="flex flex-col items-end gap-1">

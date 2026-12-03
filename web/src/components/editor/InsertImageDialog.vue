@@ -76,7 +76,11 @@ async function uploadFile(event: Event) {
   } catch (error) {
     // An abort is the dialog closing, and a cancel says nothing. A failure the host did not classify reads as a server error.
     if (!controller.signal.aborted) uploadError.value = failure(error)
-  } finally { upload.value = undefined; void loadUsage() }
+  } finally {
+    upload.value = undefined
+    // A closed dialog loads nothing more.
+    if (!controller.signal.aborted) void loadUsage()
+  }
 }
 /** A limit refusal as the server wrote it; any other failure with its reason. */
 function failure(error: unknown): string {
