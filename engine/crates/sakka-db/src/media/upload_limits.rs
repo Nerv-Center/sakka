@@ -1,4 +1,9 @@
-//! Per-account upload allowance overrides and usage queries.
+//! Per-account upload allowance overrides, usage sums, and upload admission.
+//!
+//! This module stores per-account overrides, sums original-upload usage, and
+//! enforces the site cap and account allowance inside the reservation
+//! transaction (`admit`). The free-space floor is checked by the engine's
+//! `api::media::upload::limits::check_floor`, not here.
 //!
 //! Allowances limit original uploads only. Variants have no rows in the media
 //! table, so usage sums count original uploads only.
@@ -24,9 +29,13 @@ pub enum Allowance {
 }
 
 /// Byte limits applied while reserving an original upload.
+///
+/// A field set to zero disables that limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UploadLimits {
+    /// Maximum original-upload bytes across the site, or zero to disable it.
     pub site_cap_bytes: u64,
+    /// Default maximum original-upload bytes per account, or zero to disable it.
     pub default_allowance_bytes: u64,
 }
 
@@ -40,13 +49,19 @@ pub enum LimitKind {
 /// Details of an upload reservation refused by a byte limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LimitRefusal {
+    /// Whether the site cap or account allowance refused the reservation.
     pub kind: LimitKind,
+    /// Bytes already counted against the refusing limit.
     pub used_bytes: u64,
+    /// The configured limit in bytes.
     pub limit_bytes: u64,
+    /// Bytes in the upload that would have been reserved.
     pub file_bytes: u64,
 }
 
-// Serializes upload limit checks and is used nowhere else.
+// Only `reserve_claimed` takes this key, after the claim's own row lock. A
+// holder locks only its own claim row and its own new media row, so no cycle
+// can form.
 #[cfg(feature = "postgres")]
 const UPLOAD_LIMIT_LOCK_KEY: i64 = 7_318_404_211;
 
@@ -158,6 +173,23 @@ pub async fn site_used(executor: impl sqlx::Executor<'_, Database = crate::Db>) 
     decode_bytes(bytes)
 }
 
+/// Resolve the allowance that applies to an account during admission or use
+/// reporting. Administrators are exempt; a zero default is disabled.
+pub fn effective_allowance(role: &str, stored: Allowance, limits: UploadLimits) -> Option<u64> {
+    if role == crate::users::Role::Admin.as_str() {
+        return None;
+    }
+    match stored {
+        Allowance::Default if limits.default_allowance_bytes > 0 => {
+            Some(limits.default_allowance_bytes)
+        }
+        Allowance::Default | Allowance::Unlimited => None,
+        Allowance::Bytes(bytes) => Some(bytes),
+    }
+}
+
+/// Check whether an original upload can be admitted to the reservation
+/// transaction, returning the first configured refusal if it cannot.
 pub(crate) async fn admit(
     tx: &mut sqlx::Transaction<'_, Db>,
     limits: UploadLimits,
@@ -170,14 +202,15 @@ pub(crate) async fn admit(
             .fetch_optional(&mut **tx)
             .await?;
         match role.as_deref() {
-            None | Some("admin") => None,
-            Some(_) => match allowance(&mut **tx, user_id).await? {
-                Allowance::Default if limits.default_allowance_bytes > 0 => {
-                    Some(limits.default_allowance_bytes)
-                }
-                Allowance::Default | Allowance::Unlimited => None,
-                Allowance::Bytes(bytes) => Some(bytes),
-            },
+            None => None,
+            Some(role) => {
+                let stored = if role == crate::users::Role::Admin.as_str() {
+                    Allowance::Unlimited
+                } else {
+                    allowance(&mut **tx, user_id).await?
+                };
+                effective_allowance(role, stored, limits)
+            }
         }
     } else {
         None
@@ -282,21 +315,15 @@ pub async fn set_allowance_authorized(
                 .execute(&mut **tx)
                 .await?;
         }
-        Allowance::Unlimited => {
-            sqlx::query(sq(
-                "INSERT INTO upload_allowances (user_id, allowance_bytes)
-                 VALUES ($1, $2)
-                 ON CONFLICT (user_id) DO UPDATE
-                 SET allowance_bytes = excluded.allowance_bytes",
-            ))
-            .bind(user_id)
-            .bind(Option::<i64>::None)
-            .execute(&mut **tx)
-            .await?;
-        }
-        Allowance::Bytes(bytes) => {
-            let bytes = i64::try_from(bytes)
-                .map_err(|_| anyhow!("upload allowance exceeds the database integer range"))?;
+        Allowance::Unlimited | Allowance::Bytes(_) => {
+            let bytes =
+                match new_allowance {
+                    Allowance::Unlimited => None,
+                    Allowance::Bytes(bytes) => Some(i64::try_from(bytes).map_err(|_| {
+                        anyhow!("upload allowance exceeds the database integer range")
+                    })?),
+                    Allowance::Default => unreachable!(),
+                };
             sqlx::query(sq(
                 "INSERT INTO upload_allowances (user_id, allowance_bytes)
                  VALUES ($1, $2)
