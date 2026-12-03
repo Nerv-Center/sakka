@@ -280,6 +280,59 @@ fn json_validator_runs() {
 }
 
 #[test]
+fn default_allowance_accepts_zero_and_one_megabyte() {
+    for value in [0, 1_048_576] {
+        let mut m = serde_json::Map::new();
+        m.insert(
+            "media.upload.default_allowance_bytes".into(),
+            serde_json::json!(value),
+        );
+        assert!(
+            validate_patch(SettingScope::Instance, &m).is_ok(),
+            "default allowance {value} should be accepted"
+        );
+    }
+}
+
+#[test]
+fn default_allowance_rejects_just_below_one_megabyte() {
+    let mut m = serde_json::Map::new();
+    m.insert(
+        "media.upload.default_allowance_bytes".into(),
+        serde_json::json!(1_048_575),
+    );
+    let error = validate_patch(SettingScope::Instance, &m).unwrap_err();
+    assert!(error.contains("must be 0 or at least 1048576"), "{error}");
+}
+
+#[test]
+fn default_allowance_checks_numeric_strings_like_numbers() {
+    let mut m = serde_json::Map::new();
+    m.insert(
+        "media.upload.default_allowance_bytes".into(),
+        serde_json::json!("1048576"),
+    );
+    assert!(validate_patch(SettingScope::Instance, &m).is_ok());
+    m.insert(
+        "media.upload.default_allowance_bytes".into(),
+        serde_json::json!("1"),
+    );
+    let error = validate_patch(SettingScope::Instance, &m).unwrap_err();
+    assert!(error.contains("must be 0 or at least 1048576"), "{error}");
+}
+
+#[test]
+fn default_allowance_rejects_one_byte() {
+    let mut m = serde_json::Map::new();
+    m.insert(
+        "media.upload.default_allowance_bytes".into(),
+        serde_json::json!(1),
+    );
+    let error = validate_patch(SettingScope::Instance, &m).unwrap_err();
+    assert!(error.contains("must be 0 or at least 1048576"), "{error}");
+}
+
+#[test]
 fn wrong_scope_rejected() {
     let mut m = serde_json::Map::new();
     m.insert("site.title".into(), serde_json::json!("Hello"));

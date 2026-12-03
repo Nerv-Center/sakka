@@ -9,6 +9,7 @@ use crate::api::settings_manifest::{
     SettingDef, SettingFlag, SettingScope, SettingType, Store, accent_color, base_url,
     base_url_without_trailing_slash, card_animation, card_label, card_source, json_array,
     mac_config, media_filename, positive_integer, sections_shape, space_name,
+    zero_or_min_allowance,
 };
 
 /// Default field values for a one-line manifest entry — combined with
@@ -585,6 +586,7 @@ pub static MANIFEST: &[SettingDef] = &[
             max: u64::MAX,
         },
         legacy_field: None,
+        validate: Some(zero_or_min_allowance),
         ..BASE
     },
     // === space scope ===
