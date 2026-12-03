@@ -13,9 +13,10 @@ namespace: the host's 127.0.0.1:5173 reaches Vite, and the container's
 127.0.0.1:4444 reaches the host's backend. Nothing else gets in or out. pasta
 exits when the container goes away; Vite starts once pasta's forward to the
 backend exists. Rootless: podman's own pasta mode with the same pasta options
-and `-p 127.0.0.1:5173:5173`. pasta, run on its own, accepts --splice-only
-together with --config-net and the other options podman adds; podman starting
-a container on this route has not been run. CI does not run the dev server.
+and `-p 127.0.0.1:5173:5173`. pasta, run on its own as a normal user, accepts
+--splice-only together with --config-net, --dns-forward, --no-map-gw,
+--map-guest-addr, --quiet and a -t range; podman starting a container on this
+route has not been run. CI does not run the dev server.
 
 Stopping removes the container without the usual 10 s grace: node as the
 container's first process ignores SIGTERM. On Windows, stopping does nothing
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -99,7 +101,9 @@ def setup_for(repo: Path, platform: str, environ: Mapping[str, str]) -> _web.Set
 
 def remove(prefix: list[str], name: str) -> bool:
     """Remove the container `name` at once; True when there was one."""
-    result = subprocess.run([*prefix, 'podman', 'rm', '-f', '-t', '0', name], capture_output=True, **DECODE)
+    # Runs when stopping, also after a Ctrl+C; a further one must not end it.
+    result = subprocess.run([*prefix, 'podman', 'rm', '-f', '-t', '0', name], capture_output=True, **DECODE,
+                            **_web.own_process_group())
     if result.returncode != 0:
         raise DevServerError(f'Could not remove {name}: {_web.failure_line(result.stderr)}')
     return name in result.stdout.split()
@@ -194,7 +198,10 @@ def start_dev(repo: Path = REPO_ROOT, platform: str = sys.platform, environ: Map
         return process
     try:
         attach_pasta(setup.prefix, name, token, process)
-    except (DevServerError, KeyboardInterrupt):
+    except (DevServerError, KeyboardInterrupt) as error:
+        if isinstance(error, KeyboardInterrupt):
+            # A further Ctrl+C must not cut the removal short.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         # Never leave a container running without its port.
         remove(setup.prefix, name)
         process.wait()
@@ -259,6 +266,8 @@ def serve(repo: Path = REPO_ROOT, platform: str = sys.platform, environ: Mapping
     try:
         code = process.wait()
     except KeyboardInterrupt:
+        # A further Ctrl+C must not cut the stop short.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
             stop_dev(repo, platform, environ, setup=setup)
         except DevServerError as error:

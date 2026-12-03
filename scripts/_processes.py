@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+import _web
 import _web_dev
 
 
@@ -24,6 +25,9 @@ def kill_sakka() -> None:
         result = subprocess.run(
             ["taskkill", "/F", "/IM", "sakka.exe"],
             capture_output=True, text=True,
+            # Runs when `just dev` stops after a Ctrl+C; a further one must
+            # not end taskkill before it acts.
+            **_web.own_process_group(),
         )
         if result.returncode == 0:
             print("Stopped sakka server")

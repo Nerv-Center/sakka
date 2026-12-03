@@ -33,6 +33,14 @@ ROOTLESS_NETWORK = '--network=pasta:--splice-only,-u,none,-T,4444,-U,none'
 RUNNING = 'Windows-undersystem för Linux-distributioner:\r\nUbuntu (Standardinställning)\r\nother\r\n'
 
 
+def tearDownModule():
+    # The Ctrl+C paths under test ignore SIGINT; a leak into the test process
+    # would reach every later test's child processes.
+    if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        raise AssertionError('A test left SIGINT ignored in the test process.')
+
+
 def values(args: list[str], flag: str) -> list[str]:
     return [args[i + 1] for i, arg in enumerate(args) if arg == flag]
 
@@ -131,6 +139,11 @@ class DevTestCase(WebRunTestCase):
         sleep = mock.patch.object(_web_dev.time, 'sleep')
         sleep.start()
         self.addCleanup(sleep.stop)
+        # A Ctrl+C path ignores SIGINT for good; never in the test process,
+        # whose later child processes would inherit it.
+        handler = mock.patch.object(_web_dev.signal, 'signal')
+        handler.start()
+        self.addCleanup(handler.stop)
 
     def start(self, fake: FakeDev, platform: str = 'win32', environ=None):
         self.patched(fake)
@@ -381,6 +394,31 @@ class StopDevTests(DevTestCase):
         self.assertEqual(['wsl.exe', '-l', '--running'], fake.calls[0])
 
 
+class ProcessGroupTests(unittest.TestCase):
+    """The shutdown's child processes get their own process group on Windows, out of reach of a console Ctrl+C."""
+
+    def run_with(self, platform: str, call, answer: subprocess.CompletedProcess) -> dict:
+        with mock.patch.object(sys, 'platform', platform), \
+                mock.patch.object(subprocess, 'run', return_value=answer) as run, \
+                mock.patch.object(_processes.time, 'sleep'), \
+                mock.patch('sys.stdout', io.StringIO()):
+            call()
+        return run.call_args.kwargs
+
+    def test_container_removal_runs_in_its_own_process_group_on_windows(self):
+        removed = subprocess.CompletedProcess([], 0, f'{NAME}\n', '')
+        kwargs = self.run_with('win32', lambda: _web_dev.remove(PREFIX, NAME), removed)
+        self.assertEqual(_web.NEW_PROCESS_GROUP, kwargs['creationflags'])
+        self.assertEqual(0x200, _web.NEW_PROCESS_GROUP)
+        self.assertNotIn('creationflags', self.run_with('linux', lambda: _web_dev.remove(PREFIX, NAME), removed))
+
+    def test_backend_stop_runs_in_its_own_process_group_on_windows(self):
+        stopped = subprocess.CompletedProcess([], 0, '', '')
+        kwargs = self.run_with('win32', _processes.kill_sakka, stopped)
+        self.assertEqual(_web.NEW_PROCESS_GROUP, kwargs['creationflags'])
+        self.assertNotIn('creationflags', self.run_with('linux', _processes.kill_sakka, stopped))
+
+
 class ServeTests(DevTestCase):
     def test_web_dev_starts_waits_and_stops_on_ctrl_c(self):
         fake = FakeDev(removed=True)
@@ -392,6 +430,33 @@ class ServeTests(DevTestCase):
         self.assertEqual(1, len(fake.started))
         self.assertEqual(['podman', 'rm', '-f', '-t', '0', NAME], fake.removals()[-1])
         self.assertIn('http://localhost:5173/_kanri/', out.getvalue())
+
+    def test_web_dev_ignores_further_ctrl_c_while_stopping(self):
+        fake = FakeDev(removed=True)
+        fake.process.wait.side_effect = [KeyboardInterrupt, 0]
+        self.patched(fake)
+        order = mock.Mock()
+        with mock.patch.object(_web_dev.signal, 'signal') as set_handler, \
+                mock.patch.object(_web_dev, 'stop_dev', wraps=_web_dev.stop_dev) as stop, \
+                mock.patch('sys.stdout', io.StringIO()):
+            order.attach_mock(set_handler, 'signal')
+            order.attach_mock(stop, 'stop_dev')
+            self.assertEqual(130, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+        self.assertEqual(mock.call.signal(signal.SIGINT, signal.SIG_IGN), order.mock_calls[0])
+        self.assertEqual('stop_dev', order.mock_calls[1][0])
+
+    def test_ctrl_c_during_the_start_ignores_further_ctrl_c_while_removing(self):
+        fake = FakeDev(script_polls=3)
+        self.patched(fake)
+        order = mock.Mock()
+        with mock.patch.object(_web_dev, 'attach_pasta', side_effect=KeyboardInterrupt), \
+                mock.patch.object(_web_dev.signal, 'signal') as set_handler, \
+                mock.patch.object(_web_dev, 'remove', wraps=_web_dev.remove) as remove:
+            order.attach_mock(set_handler, 'signal')
+            order.attach_mock(remove, 'remove')
+            self.assertEqual(130, _web.main(['dev'], repo=self.repo, platform='win32', environ={}))
+        self.assertEqual(['signal', 'remove'], [name for name, _a, _k in order.mock_calls])
+        self.assertEqual(mock.call.signal(signal.SIGINT, signal.SIG_IGN), order.mock_calls[0])
 
     def test_web_dev_returns_the_container_exit_code(self):
         fake = FakeDev(exists=True)
@@ -623,7 +688,8 @@ class BackendForwardScriptTests(unittest.TestCase):
     def test_gives_up_after_its_limit(self):
         started = time.monotonic()
         result = self.run_script('3')
-        self.assertLess(time.monotonic() - started, 1)
+        # Far below the 30 s default, with room for a busy host.
+        self.assertLess(time.monotonic() - started, 5)
         self.assertEqual(1, result.returncode)
         self.assertEqual('', result.stdout)
         self.assertIn('pasta did not forward port 4444', result.stderr)

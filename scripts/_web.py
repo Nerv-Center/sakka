@@ -192,6 +192,8 @@ BACKEND_FORWARD_SCRIPT = ("limit=$1; shift; i=0; "
                           f'echo "pasta did not forward port {BACKEND_PORT} within $((limit / 10)) s." >&2; '
                           'exit 1; }; i=$((i+1)); sleep 0.1; done; exec "$@"')
 BACKEND_FORWARD_TENTHS = 300
+# subprocess.CREATE_NEW_PROCESS_GROUP, which exists only on Windows.
+NEW_PROCESS_GROUP = 0x00000200
 INSTALL_HINT = 'Run: just web install'
 # Tagged with the @playwright/test version at run time; see playwright_image.
 PLAYWRIGHT_IMAGE = 'localhost/sakka-web-playwright'
@@ -370,6 +372,15 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
     if kind.port and not own_pasta:
         command = ['sh', '-c', BACKEND_FORWARD_SCRIPT, 'sh', str(BACKEND_FORWARD_TENTHS), *command]
     return [*args, '-w', workdir, kind.image, *command]
+
+
+def own_process_group() -> dict[str, int]:
+    """subprocess keyword arguments that keep a child out of reach of a console Ctrl+C on Windows.
+
+    Windows sends a console Ctrl+C to every process on the console; a child
+    in a new process group does not get it and still writes to the console.
+    """
+    return {'creationflags': NEW_PROCESS_GROUP} if sys.platform == 'win32' else {}
 
 
 def runner(platform: str, environ: Mapping[str, str]) -> str:
