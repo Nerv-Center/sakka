@@ -9,8 +9,9 @@ Every container drops all capabilities (a kind that writes the checkout keeps
 CAP_FOWNER), cannot gain privileges, has a read-only root and sees the
 checkout read-only at its own Linux path. A kind
 writes only the checkout paths it names, gets network only when it names it,
-and receives only the caller variables it names. node_modules lives in a
-volume per checkout; kinds other than install and deps refuse to start when
+and receives only the caller variables it names. Kinds without network see
+the shared corepack volume read-only. node_modules lives in a volume per
+checkout; kinds other than install and deps refuse to start when
 that volume was not installed from the current web/pnpm-lock.yaml.
 
 The deps kind changes web/package.json and web/pnpm-lock.yaml without
@@ -210,7 +211,9 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
              '-v', f'{root}:{root}:ro']
     if not kind.scratch:
         args += ['-v', f'{named["node_modules"]}:{root}/{NODE_MODULES}']
-    args += ['-v', f'{named["corepack"]}:/corepack']
+    # Read-only without network, so a package script cannot replace the pnpm
+    # that the next install, deps or audit run executes with network.
+    args += ['-v', f'{named["corepack"]}:/corepack' + ('' if kind.network else ':ro')]
     if kind.name in INSTALLING_KINDS:
         args += ['-v', f'{named["store"]}:/pnpm-store']
     for path in kind.writable:

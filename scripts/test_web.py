@@ -50,6 +50,8 @@ def bind(path: str) -> str:
 BASE_MOUNTS = [f'{CHECKOUT}:{CHECKOUT}:ro',
                f'{volumes(CHECKOUT)["node_modules"]}:{CHECKOUT}/web/node_modules',
                'sakka-corepack:/corepack']
+# Kinds without network see the corepack volume read-only.
+OFFLINE_MOUNTS = [*BASE_MOUNTS[:2], 'sakka-corepack:/corepack:ro']
 STORE_MOUNT = ['sakka-pnpm-store:/pnpm-store']
 THEME_STATIC = 'engine/scaffold/themes/vanilla-base/static'
 EXPECTED_MOUNTS = {
@@ -57,13 +59,13 @@ EXPECTED_MOUNTS = {
     'deps': [f'{CHECKOUT}:{CHECKOUT}:ro', 'sakka-corepack:/corepack', bind('web/package.json'),
              bind('web/pnpm-lock.yaml'), f'{CHECKOUT}:/work:ro', f'{CHECKOUT}/web/vendor:/work/web/vendor:ro'],
     'audit': BASE_MOUNTS,
-    'check': BASE_MOUNTS + [bind('web/test-results')],
-    'build': BASE_MOUNTS + [bind('web/dist'), bind('target/web')],
-    'contracts': BASE_MOUNTS + [bind('web/src/api/generated')],
-    'grammar': BASE_MOUNTS + [bind('web/src/editor/typst-parser.js'), bind('web/src/editor/typst-parser.terms.js')],
-    'vendor': BASE_MOUNTS + [bind(f'{THEME_STATIC}/highlight.min.js'), bind(f'{THEME_STATIC}/highlight.min.css')],
-    'lint-fix': BASE_MOUNTS + [bind('web/src')],
-    'e2e': BASE_MOUNTS + [bind('web/test-results'), bind('web/playwright-report'), bind('target/web')],
+    'check': OFFLINE_MOUNTS + [bind('web/test-results')],
+    'build': OFFLINE_MOUNTS + [bind('web/dist'), bind('target/web')],
+    'contracts': OFFLINE_MOUNTS + [bind('web/src/api/generated')],
+    'grammar': OFFLINE_MOUNTS + [bind('web/src/editor/typst-parser.js'), bind('web/src/editor/typst-parser.terms.js')],
+    'vendor': OFFLINE_MOUNTS + [bind(f'{THEME_STATIC}/highlight.min.js'), bind(f'{THEME_STATIC}/highlight.min.css')],
+    'lint-fix': OFFLINE_MOUNTS + [bind('web/src')],
+    'e2e': OFFLINE_MOUNTS + [bind('web/test-results'), bind('web/playwright-report'), bind('target/web')],
 }
 
 
@@ -91,6 +93,14 @@ class PodmanArgsTests(unittest.TestCase):
                     self.assertEqual('--cap-add=FOWNER', args[args.index('--cap-drop=all') + 1])
         for name in ('install', 'audit'):
             self.assertNotIn('--cap-add=FOWNER', podman_args(KINDS[name], CHECKOUT, ['pnpm', 'test'], 'n', {}))
+
+    def test_only_kinds_with_network_may_write_the_corepack_volume(self):
+        for kind in KINDS.values():
+            with self.subTest(kind=kind.name):
+                corepack = [m for m in mounts(podman_args(kind, CHECKOUT, ['pnpm', 'test'], 'n', {}))
+                            if m.startswith('sakka-corepack:')]
+                expected = 'sakka-corepack:/corepack' if kind.network else 'sakka-corepack:/corepack:ro'
+                self.assertEqual([expected], corepack)
 
     def test_every_kind_mounts_exactly_the_expected_paths(self):
         self.assertEqual(set(EXPECTED_MOUNTS), set(KINDS))
