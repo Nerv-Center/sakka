@@ -39,6 +39,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 NODE_IMAGE = 'docker.io/library/node@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e'
 MARKER = '.sakka-lockfile'
 INSTALLING_KINDS = ('install', 'deps')
+# Where corepack puts the `pnpm` launcher that package scripts call; /tmp is
+# the container's only writable place outside the mounts.
+PNPM_BIN = '/tmp/pnpm-bin'
+# Runs the command with that `pnpm` first on PATH. Only pnpm: corepack's shims
+# directory also holds npm, npx and yarn.
+PNPM_ON_PATH_SCRIPT = (f'mkdir -p {PNPM_BIN} && corepack enable --install-directory {PNPM_BIN} pnpm && '
+                       f'export PATH="{PNPM_BIN}:$PATH" && exec "$@"')
 MARKER_SCRIPT = f'rm -f node_modules/{MARKER} && "$@" && sha256sum pnpm-lock.yaml > node_modules/{MARKER}'
 # Prints the marker only when it is a regular file, never following a link
 # and never reading more than a hash line's worth.
@@ -176,14 +183,16 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
         target = f'{root}/{path.rstrip("/")}'
         args += ['-v', f'{target}:{target}']
     variables = ['HOME=/tmp', 'CI=1', 'COREPACK_HOME=/corepack', 'COREPACK_ENABLE_DOWNLOAD_PROMPT=0']
-    if command[:1] == ['pnpm']:
+    runs_pnpm = command[:1] == ['pnpm']
+    if runs_pnpm:
         variables += ['npm_config_store_dir=/pnpm-store', 'npm_config_package_import_method=copy']
-        command = ['corepack', *command]
     variables += [f'{key}={env[key]}' for key in kind.env if key in env]
     for variable in variables:
         args += ['-e', variable]
     if kind.name in INSTALLING_KINDS:
         command = ['sh', '-c', MARKER_SCRIPT, 'sh', *command]
+    if runs_pnpm:
+        command = ['sh', '-c', PNPM_ON_PATH_SCRIPT, 'sh', *command]
     return [*args, '-w', f'{root}/web', kind.image, *command]
 
 

@@ -15,6 +15,9 @@ from web_test_support import (CHECKOUT, MOUNTPOINT, PLAYWRIGHT_VERSION, PREFIX, 
                               good_marker)
 
 NETWORK_KINDS = {'install', 'deps', 'audit'}
+# Puts a `pnpm` that package scripts can call first on PATH, then runs the command.
+PNPM_ON_PATH = ('mkdir -p /tmp/pnpm-bin && corepack enable --install-directory /tmp/pnpm-bin pnpm && '
+                'export PATH="/tmp/pnpm-bin:$PATH" && exec "$@"')
 
 
 def mounts(args: list[str]) -> list[str]:
@@ -123,19 +126,31 @@ class PodmanArgsTests(unittest.TestCase):
                 for key, value in {**fixtures, **report}.items():
                     self.assertEqual(key in passed, f'{key}={value}' in values, key)
 
-    def test_pnpm_runs_through_corepack_with_the_shared_store(self):
+    def test_pnpm_runs_with_a_pnpm_command_on_path_and_the_shared_store(self):
         args = podman_args(KINDS['check'], CHECKOUT, ['pnpm', 'test'], 'n', {})
-        self.assertEqual([NODE_IMAGE, 'corepack', 'pnpm', 'test'], args[-4:])
+        image = args.index(NODE_IMAGE)
+        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'pnpm', 'test'], args[image + 1:])
         self.assertIn('npm_config_store_dir=/pnpm-store', env_values(args))
         self.assertIn('npm_config_package_import_method=copy', env_values(args))
         self.assertNotIn('sakka-pnpm-store:/pnpm-store', mounts(args))
+
+    def test_other_commands_run_without_the_pnpm_wrapper(self):
+        args = podman_args(KINDS['check'], CHECKOUT, ['node', '--version'], 'n', {})
+        self.assertEqual([NODE_IMAGE, 'node', '--version'], args[args.index(NODE_IMAGE):])
+        self.assertFalse(any(v.startswith('npm_config_') for v in env_values(args)))
+
+    def test_the_pnpm_wrapper_adds_only_pnpm_to_path(self):
+        # corepack's shims directory also holds npm, npx and yarn.
+        self.assertNotIn('shims', PNPM_ON_PATH)
+        self.assertIn('corepack enable --install-directory /tmp/pnpm-bin pnpm', PNPM_ON_PATH)
 
     def test_install_and_deps_replace_the_lockfile_marker_with_separate_arguments(self):
         args = podman_args(KINDS['deps'], CHECKOUT, ['pnpm', 'add', 'a b'], 'n', {})
         image = args.index(NODE_IMAGE)
         script = ('rm -f node_modules/.sakka-lockfile && "$@" && '
                   'sha256sum pnpm-lock.yaml > node_modules/.sakka-lockfile')
-        self.assertEqual(['sh', '-c', script, 'sh', 'corepack', 'pnpm', 'add', 'a b'], args[image + 1:])
+        self.assertEqual(['sh', '-c', PNPM_ON_PATH, 'sh', 'sh', '-c', script, 'sh', 'pnpm', 'add', 'a b'],
+                         args[image + 1:])
 
     def test_node_modules_volume_differs_between_checkouts_and_is_stable(self):
         first = volumes('/mnt/d/a')['node_modules']
@@ -297,14 +312,14 @@ class PlaywrightImageTests(WebRunTestCase):
         fake = FakeSubprocess(marker=good_marker())
         self.assertEqual(0, self.run_web(fake, kind='e2e', command=['pnpm', 'exec', 'playwright', 'test']))
         [call] = fake.container_runs()
-        self.assertEqual([f'localhost/sakka-web-playwright:{PLAYWRIGHT_VERSION}', 'corepack', 'pnpm', 'exec',
-                          'playwright', 'test'], call[-6:])
+        self.assertEqual([f'localhost/sakka-web-playwright:{PLAYWRIGHT_VERSION}', 'sh', '-c', PNPM_ON_PATH, 'sh',
+                          'pnpm', 'exec', 'playwright', 'test'], call[-9:])
 
     def test_other_kinds_keep_the_node_image(self):
         fake = FakeSubprocess(marker=good_marker())
         self.assertEqual(0, self.run_web(fake, kind='build'))
         [call] = fake.container_runs()
-        self.assertEqual([NODE_IMAGE, 'corepack', 'pnpm', 'test'], call[-4:])
+        self.assertEqual([NODE_IMAGE, 'sh', '-c', PNPM_ON_PATH, 'sh', 'pnpm', 'test'], call[-7:])
 
 
 class EnvPathTests(WebRunTestCase):
