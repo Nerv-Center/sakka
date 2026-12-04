@@ -12,7 +12,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
-import OptionSelect from '@/components/ui/OptionSelect.vue'
+import DateFilterSelect from '@/components/ui/DateFilterSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
@@ -41,11 +41,6 @@ const dateFilter = useDateFilter([
   { value: '30', label: t('pages.trashPage.date30Days'), days: 30 },
   { value: 'older', label: t('pages.trashPage.dateOlder'), days: 30, mode: 'before' },
 ])
-const ageSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
-
-function onCustomRangeChange() {
-  if (dateFilter.applyCustomRange()) ageSelectRef.value?.close()
-}
 
 const { filtered: filteredItems, activeCount: activeFilterCount } = useTableFilters<TrashedPost, [string, string[], string]>(
   items,
@@ -195,26 +190,7 @@ async function executeDestroy() {
             <template #filters>
               <SearchSelect v-model="loc.space.value" :options="loc.spaceOptions.value" :placeholder="t('pages.trashPage.filterSpace')" icon="i-carbon-folder" />
               <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" :placeholder="t('pages.trashPage.filterCategory')" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
-              <OptionSelect ref="ageSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" :placeholder="t('pages.trashPage.filterAnyTime')" icon="i-carbon-calendar">
-                <template #footer>
-                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">{{ t('pages.trashPage.customRange') }}</div>
-                  <div class="flex items-center gap-1.5" @mousedown.stop>
-                    <input
-                      v-model="dateFilter.customFrom.value"
-                      type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
-                      @change="onCustomRangeChange"
-                    >
-                    <span class="text-admin-muted text-[10px]">–</span>
-                    <input
-                      v-model="dateFilter.customTo.value"
-                      type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
-                      @change="onCustomRangeChange"
-                    >
-                  </div>
-                </template>
-              </OptionSelect>
+              <DateFilterSelect :filter="dateFilter" :placeholder="t('pages.trashPage.filterAnyTime')" :range-label="t('pages.trashPage.customRange')" icon="i-carbon-calendar" />
             </template>
             <template #bulkActions>
               <button

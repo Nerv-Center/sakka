@@ -156,10 +156,6 @@ const sz = computed(() => {
         @click="chooseChip(opt.value)"
       >{{ opt.label }}</button>
     </div>
-    <!-- Footer (e.g. custom date range) -->
-    <div v-if="$slots.footer" class="mt-2.5 pt-2 border-t border-admin-border">
-      <slot name="footer" />
-    </div>
   </div>
 
   <!-- ══ Dropdown mode (default) ══ -->
@@ -197,7 +193,7 @@ const sz = computed(() => {
       ref="listEl"
       :aria-label="ariaLabel || placeholder"
       class="select-dropdown os-list p-1 overflow-y-auto"
-      :class="[sz.dropdown, $slots.footer ? 'max-h-96' : 'max-h-[12.5rem]']"
+      :class="[sz.dropdown, 'max-h-[12.5rem]']"
     >
       <div
         v-for="opt in options"
@@ -218,13 +214,6 @@ const sz = computed(() => {
           ]"
         />
         <span :class="opt.value === modelValue ? 'font-medium' : ''">{{ opt.label }}</span>
-      </div>
-
-      <!-- Footer slot (e.g. custom date range); the page stops mousedown in it so its inputs take focus -->
-      <div v-if="$slots.footer" class="border-t border-admin-border mt-1 pt-1">
-        <div class="px-2.5 pb-1">
-          <slot name="footer" />
-        </div>
       </div>
     </div>
   </div>

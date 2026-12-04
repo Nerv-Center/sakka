@@ -11,6 +11,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
+import DateFilterSelect from '@/components/ui/DateFilterSelect.vue'
 import UploadUsageCell from '@/components/users/UploadUsageCell.vue'
 import UploadAllowanceDialog from '@/components/users/UploadAllowanceDialog.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
@@ -58,11 +59,6 @@ const dateFilter = useDateFilter([
   { value: '30', label: 'Last 30 days', days: 30 },
   { value: '90', label: 'Last 90 days', days: 90 },
 ])
-const dateSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
-
-function onCustomRangeChange() {
-  if (dateFilter.applyCustomRange()) dateSelectRef.value?.close()
-}
 
 const { filtered: filteredUsers, activeCount: activeFilterCount } = useTableFilters(
   users,
@@ -189,26 +185,7 @@ function formatDate(ts: number): string {
             <template #filters>
               <OptionSelect v-model="filterRole" :options="roleOptions" placeholder="Role" icon="i-carbon-user-role" />
               <OptionSelect v-model="filterOrigin" :options="originOptions" placeholder="Origin" icon="i-carbon-connect" />
-              <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Joined" icon="i-carbon-calendar">
-                <template #footer>
-                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
-                  <div class="flex items-center gap-1.5" @mousedown.stop>
-                    <input
-                      v-model="dateFilter.customFrom.value"
-                      type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
-                      @change="onCustomRangeChange"
-                    >
-                    <span class="text-admin-muted text-[10px]">–</span>
-                    <input
-                      v-model="dateFilter.customTo.value"
-                      type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
-                      @change="onCustomRangeChange"
-                    >
-                  </div>
-                </template>
-              </OptionSelect>
+              <DateFilterSelect :filter="dateFilter" placeholder="Joined" range-label="Custom range" icon="i-carbon-calendar" />
             </template>
             <template #actions>
               <router-link :to="{ name: 'admin-invitations' }" class="btn-primary text-xs">
