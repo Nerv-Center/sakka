@@ -45,7 +45,7 @@ vi.mock('mood-web/vue', async importOriginal => {
   return { ...await importOriginal<typeof import('mood-web/vue')>(), useDialog: () => ({ controller: shallowRef(null) }) }
 })
 
-import { listInvitations, listSpaceInvitations, listSpaces, createInvitation, revokeInvitation } from '@/api/client'
+import { listInvitations, listSpaceInvitations, listSpaces, createInvitation, revokeInvitation, updateInvitation, purgeExpiredInvitations } from '@/api/client'
 import InvitationsSurface from './InvitationsSurface.vue'
 
 const techScope: SpaceInfo = {
@@ -81,6 +81,11 @@ function withInstanceInvites() {
 }
 
 const button = (w: VueWrapper, text: string) => w.findAll('button').find(b => b.text() === text)
+const confirmModal = (w: VueWrapper) => w.find('[data-testid="confirm-modal-confirm"]')
+async function answer(w: VueWrapper, choice: 'confirm' | 'cancel') {
+  await w.get(`[data-testid="confirm-modal-${choice}"]`).trigger('click')
+  await flushPromises()
+}
 const scopeCell = (w: VueWrapper, key: string) => w.get(`tr[data-row-key="${key}"]`).findAll('td')[2]!.text()
 
 describe('InvitationsSurface', () => {
@@ -161,14 +166,73 @@ describe('InvitationsSurface', () => {
     expect(revokes('expired-gone')).toHaveLength(0)
     await revokes('site-link')[0]!.trigger('click')
     await flushPromises()
-    expect(revokeInvitation).toHaveBeenCalledWith('site-link')
     expect(w.find('[data-testid="invitation-panel"]').exists()).toBe(false)
+    expect(revokeInvitation).not.toHaveBeenCalled()
+    await answer(w, 'confirm')
+    expect(revokeInvitation).toHaveBeenCalledExactlyOnceWith('site-link')
+  })
+
+  it('asks before revoking and Cancel sends nothing', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    expect(confirmModal(w).exists()).toBe(false)
+    await w.get('tr[data-row-key="email-tech"]').findAll('button').find(b => b.text() === 'Revoke')!.trigger('click')
+    expect(w.get('dialog').text()).toContain('Revoke invitation')
+    expect(w.get('dialog').text()).toContain('mira@example.org')
+    await answer(w, 'cancel')
+    expect(confirmModal(w).exists()).toBe(false)
+    expect(revokeInvitation).not.toHaveBeenCalled()
+  })
+
+  it('names the link invitation in the revoke question', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    await w.get('tr[data-row-key="site-link"]').findAll('button').find(b => b.text() === 'Revoke')!.trigger('click')
+    expect(w.get('dialog').text()).toContain('Revoke this link invitation?')
+  })
+
+  it('asks before revoking from the details panel', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    await w.get('tr[data-row-key="email-tech"] td').trigger('click')
+    await w.get('[data-testid="invitation-panel"]').findAll('button').find(b => b.text() === 'Revoke')!.trigger('click')
+    expect(revokeInvitation).not.toHaveBeenCalled()
+    await answer(w, 'confirm')
+    expect(revokeInvitation).toHaveBeenCalledExactlyOnceWith('email-tech')
+    expect(w.find('[data-testid="invitation-panel"]').exists()).toBe(false)
+  })
+
+  it('names the row in the Revoke and recipient buttons', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    const labels = (key: string) => w.get(`tr[data-row-key="${key}"]`).findAll('button').map(b => b.attributes('aria-label'))
+    expect(labels('email-tech')).toEqual(['Open invitation for mira@example.org', 'Revoke invitation for mira@example.org'])
+    expect(labels('site-link')).toEqual(['Open invitation for link invitation', 'Revoke invitation for link invitation'])
+  })
+
+  it('names the scope type when a scoped invitation has no target', async () => {
+    vi.mocked(listInvitations).mockResolvedValueOnce({ invitations: [invite({ token_hash: 'bare', scope_type: 'category', scope_value: null })], counts: { active: 1, used: 0, expired: 0 } })
+    const w = await mountSurface(null)
+    expect(scopeCell(w, 'bare')).toBe('Category')
   })
 
   it('offers Purge expired at instance scope when invitations have expired', async () => {
     withInstanceInvites()
     const w = await mountSurface(null)
     expect(button(w, 'Purge expired')).toBeDefined()
+  })
+
+  it('asks before purging expired invitations, and Cancel purges nothing', async () => {
+    withInstanceInvites()
+    const w = await mountSurface(null)
+    await button(w, 'Purge expired')!.trigger('click')
+    expect(w.get('dialog').text()).toContain('Purge expired invitations')
+    expect(w.get('dialog').text()).toContain('Delete 1 expired invitation? This cannot be undone.')
+    await answer(w, 'cancel')
+    expect(purgeExpiredInvitations).not.toHaveBeenCalled()
+    await button(w, 'Purge expired')!.trigger('click')
+    await answer(w, 'confirm')
+    expect(purgeExpiredInvitations).toHaveBeenCalledOnce()
   })
 
   it('does not offer Purge expired when nothing has expired', async () => {
@@ -206,6 +270,16 @@ describe('New invitation dialog', () => {
     expect(dialog.text()).toContain('This space (Tech)')
   })
 
+  it('links the identity hint to its input', async () => {
+    const w = await mountSurface(null)
+    await button(w, 'New invitation')!.trigger('click')
+    await w.get('dialog').findAll('button').find(b => b.text() === 'Email')!.trigger('click')
+    const input = w.get('dialog input[placeholder="user@example.com"]')
+    const hint = input.attributes('aria-describedby')
+    expect(hint).toBeTruthy()
+    expect(w.get(`[id="${hint}"]`).text()).toBe('Must match exactly on registration')
+  })
+
   it.each([500, 1200])('keeps create failures in the dialog at width %i', async surfaceWidth => {
     vi.mocked(createInvitation).mockRejectedValueOnce(new Error('Try again later'))
     const w = await mountSurface(null, surfaceWidth)
@@ -222,6 +296,31 @@ describe('New invitation dialog', () => {
 })
 
 describe('Invitation details panel', () => {
+  it('keeps a failed create out of the details panel', async () => {
+    withInstanceInvites()
+    vi.mocked(createInvitation).mockRejectedValueOnce(new Error('Create broke'))
+    const w = await mountSurface(null)
+    await w.get('tr[data-row-key="site-link"] td').trigger('click')
+    await button(w, 'New invitation')!.trigger('click')
+    await w.get('dialog').findAll('button').find(b => b.text() === 'Create')!.trigger('click')
+    await flushPromises()
+    expect(w.get('dialog').text()).toContain('Create broke')
+    await w.get('dialog').findAll('button').find(b => b.text() === 'Cancel')!.trigger('click')
+    expect(w.get('[data-testid="invitation-panel"]').text()).not.toContain('Create broke')
+  })
+
+  it('shows a failed edit in the details panel', async () => {
+    withInstanceInvites()
+    vi.mocked(updateInvitation).mockRejectedValueOnce(new Error('Edit broke'))
+    const w = await mountSurface(null)
+    await w.get('tr[data-row-key="site-link"] td').trigger('click')
+    const panel = () => w.get('[data-testid="invitation-panel"]')
+    await panel().findAll('button').find(b => b.text() === 'Edit')!.trigger('click')
+    await panel().findAll('button').find(b => b.text() === 'Save')!.trigger('click')
+    await flushPromises()
+    expect(panel().text()).toContain('Edit broke')
+  })
+
   it('opens on a row click and says when an active invitation expires', async () => {
     withInstanceInvites()
     const w = await mountSurface(null)

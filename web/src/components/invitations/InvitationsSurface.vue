@@ -18,6 +18,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import TabBar from '@/components/ui/TabBar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const props = withDefaults(defineProps<{ scope?: SpaceInfo | null }>(), { scope: null })
 const scopeRef = computed(() => props.scope)
@@ -32,8 +33,10 @@ const {
   isActive, statusVariant, statusLabel, scopeLabel,
 } = useInvitationCrud(t, scopeRef)
 
-const formError = ref('')
-const form = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error: formError, scope: scopeRef, t })
+// Create and edit keep their own errors, so neither shows up with the other.
+const createError = ref('')
+const editError = ref('')
+const form = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, createError, editError, scope: scopeRef, t })
 const {
   formType, formIdentityValue, formRole, formScopeType,
   formScopeValue, formMaxUses, formTheme, formMessage, showAdvanced,
@@ -82,6 +85,10 @@ function typeIcon(type: string | null | undefined) {
 }
 function recipient(inv: InvitationEntry) {
   return inv.identity_value ?? inv.email ?? t('link')
+}
+/** The recipient as an accessible name: the email or identity, or "link invitation". */
+function recipientName(inv: InvitationEntry) {
+  return inv.identity_value ?? inv.email ?? t('linkInvitation')
 }
 function usesText(inv: InvitationEntry) {
   return inv.max_uses >= 999999
@@ -133,7 +140,7 @@ function openCreate() {
     resetForm()
     if (props.scope) formRole.value = 'author'
   }
-  formError.value = ''
+  createError.value = ''
   createOpen.value = true
 }
 
@@ -145,7 +152,7 @@ async function selectInvitation(inv: InvitationEntry) {
   detailsOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
   rawSelectInvitation(inv)
   editing.value = false
-  formError.value = ''
+  editError.value = ''
   await nextTick()
   if (compact.value) panelHeading.value?.focus()
 }
@@ -156,6 +163,28 @@ async function closePanel() {
   await nextTick()
   if (detailsOpener?.isConnected) detailsOpener.focus()
   detailsOpener = null
+}
+
+// Revoke and Purge expired delete data, so both ask first.
+const pendingRevoke = ref<InvitationEntry | null>(null)
+const purgePending = ref(false)
+
+const revokeQuestion = computed(() => {
+  const inv = pendingRevoke.value
+  if (!inv) return ''
+  const name = inv.identity_value ?? inv.email
+  return name ? t('revokeConfirm.message', { recipient: name }) : t('revokeConfirm.messageLink')
+})
+
+async function confirmRevoke() {
+  const inv = pendingRevoke.value
+  pendingRevoke.value = null
+  if (inv) await handleRevoke(inv.token_hash)
+}
+
+async function confirmPurge() {
+  purgePending.value = false
+  await handlePurge()
 }
 
 function copyLink(url: string) {
@@ -213,7 +242,7 @@ function copyLink(url: string) {
                 v-if="!scope && counts.expired > 0"
                 type="button"
                 class="btn-secondary text-xs flex items-center gap-1.5 shrink-0"
-                @click="handlePurge"
+                @click="purgePending = true"
               >
                 <div class="i-carbon-trash-can text-xs" aria-hidden="true" />
                 {{ t('purgeExpired') }}
@@ -226,7 +255,7 @@ function copyLink(url: string) {
               <div class="flex items-center gap-2 min-w-0">
                 <div :class="[typeIcon(row.identity_type), isActive(row) ? 'text-admin-accent' : 'text-admin-muted']" class="text-sm shrink-0" aria-hidden="true" />
                 <div class="min-w-0">
-                  <button type="button" class="block max-w-full p-0 border-none bg-transparent text-left text-sm text-admin-fg truncate cursor-pointer">{{ recipient(row) }}</button>
+                  <button type="button" class="block max-w-full p-0 border-none bg-transparent text-left text-sm text-admin-fg truncate cursor-pointer" :aria-label="t('openFor', { recipient: recipientName(row) })">{{ recipient(row) }}</button>
                   <div class="text-[11px] text-admin-muted">{{ t('createdOn', { date: formatDate(row.created_at) }) }}</div>
                 </div>
               </div>
@@ -239,7 +268,13 @@ function copyLink(url: string) {
             <td class="px-4 py-2.5 cursor-pointer text-xs text-admin-muted" @click="selectInvitation(row)">{{ usesText(row) }}</td>
             <td class="px-4 py-2.5 cursor-pointer text-xs text-admin-muted" :title="dateTime(row.expires_at)" @click="selectInvitation(row)">{{ formatDate(row.expires_at) }}</td>
             <td class="px-4 py-2.5 text-right">
-              <button v-if="isActive(row)" type="button" class="btn-secondary text-xs" @click.stop="handleRevoke(row.token_hash)">{{ t('revoke') }}</button>
+              <button
+                v-if="isActive(row)"
+                type="button"
+                class="btn-secondary text-xs"
+                :aria-label="t('revokeFor', { recipient: recipientName(row) })"
+                @click.stop="pendingRevoke = row"
+              >{{ t('revoke') }}</button>
             </td>
           </template>
 
@@ -265,7 +300,13 @@ function copyLink(url: string) {
             </div>
             <div class="flex flex-wrap gap-2 mt-2.5 pt-2 border-t border-admin-border">
               <button type="button" class="btn-secondary text-xs" @click.stop="selectInvitation(row)">{{ t('details') }}</button>
-              <button v-if="isActive(row)" type="button" class="btn-secondary text-xs" @click.stop="handleRevoke(row.token_hash)">{{ t('revoke') }}</button>
+              <button
+                v-if="isActive(row)"
+                type="button"
+                class="btn-secondary text-xs"
+                :aria-label="t('revokeFor', { recipient: recipientName(row) })"
+                @click.stop="pendingRevoke = row"
+              >{{ t('revoke') }}</button>
             </div>
           </template>
 
@@ -287,7 +328,7 @@ function copyLink(url: string) {
         :class="compact ? 'w-full' : 'w-96 border-l border-admin-border'"
       >
         <ErrorBanner v-if="compact && error" :message="error" class="mx-4 mt-3" @dismiss="error = ''" />
-        <ErrorBanner v-if="formError && !createOpen" :message="formError" class="mx-4 mt-3" @dismiss="formError = ''" />
+        <ErrorBanner v-if="editError" :message="editError" class="mx-4 mt-3" @dismiss="editError = ''" />
         <div class="px-5 py-4 border-b border-admin-border shrink-0 flex items-center gap-2">
           <IconButton icon="i-carbon-arrow-left" :label="t('back')" @click="closePanel" />
           <div class="min-w-0">
@@ -406,7 +447,7 @@ function copyLink(url: string) {
           <template v-else>
             <!-- Edit uses the instance invitation endpoint, which a space cannot call. -->
             <button v-if="!scope && isActive(selectedInvitation)" type="button" class="btn-secondary" @click="startEdit">{{ tShared('common.edit') }}</button>
-            <button v-if="isActive(selectedInvitation)" type="button" class="btn-danger" @click="handleRevoke(selectedInvitation.token_hash)">{{ t('revoke') }}</button>
+            <button v-if="isActive(selectedInvitation)" type="button" class="btn-danger" @click="pendingRevoke = selectedInvitation">{{ t('revoke') }}</button>
           </template>
         </div>
       </aside>
@@ -415,7 +456,7 @@ function copyLink(url: string) {
     <!-- New invitation -->
     <BaseModal v-if="createOpen" :title="t('newInvitation')" width="440px" :dismissible="!creating" @close="closeCreate">
       <div class="px-5 py-4 space-y-4">
-        <ErrorBanner v-if="formError" :message="formError" @dismiss="formError = ''" />
+        <ErrorBanner v-if="createError" :message="createError" @dismiss="createError = ''" />
 
         <div v-if="created" class="p-4 bg-emerald-50 border-2 border-emerald-300 rounded-lg">
           <div class="flex items-center gap-2 mb-2">
@@ -455,10 +496,11 @@ function copyLink(url: string) {
           :label="formType === 'email' ? t('fields.email') : t('fields.providerId')"
           :hint="t('fields.identityHint')"
         >
-          <template #default="{ id }">
+          <template #default="{ id, hintId }">
             <input
               :id="id"
               v-model="formIdentityValue"
+              :aria-describedby="hintId"
               class="input-base"
               :placeholder="formType === 'email' ? t('placeholders.email') : t('placeholders.providerId')"
               :disabled="creating"
@@ -551,6 +593,23 @@ function copyLink(url: string) {
         </button>
       </template>
     </BaseModal>
+
+    <ConfirmModal
+      v-if="pendingRevoke"
+      :title="t('revokeConfirm.title')"
+      :message="revokeQuestion"
+      :confirm-label="t('revokeConfirm.confirm')"
+      @confirm="confirmRevoke"
+      @cancel="pendingRevoke = null"
+    />
+    <ConfirmModal
+      v-if="purgePending"
+      :title="t('purgeConfirm.title')"
+      :message="t('purgeConfirm.message', { n: counts.expired }, counts.expired)"
+      :confirm-label="t('purgeConfirm.confirm')"
+      @confirm="confirmPurge"
+      @cancel="purgePending = false"
+    />
   </div>
 </template>
 

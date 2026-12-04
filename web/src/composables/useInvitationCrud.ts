@@ -152,7 +152,12 @@ export function useInvitationCrud(t: InvitationsTranslate, scope: Ref<SpaceInfo 
   /** What the invitation gives access to: the whole site, or a space by name followed by the rest of its path. */
   function scopeLabel(inv: InvitationEntry): string {
     if (inv.scope_type === 'site') return t('scopeLabel.site')
-    if (!inv.scope_value) return inv.scope_type
+    if (!inv.scope_value) {
+      if (inv.scope_type === 'space') return t('scopeLabel.space')
+      if (inv.scope_type === 'category') return t('scopeLabel.category')
+      if (inv.scope_type === 'post') return t('scopeLabel.post')
+      return inv.scope_type
+    }
     const [slug = '', ...rest] = inv.scope_value.split('/')
     const name = scope.value?.slug === slug ? scope.value.name : spaceNames.value.get(slug) ?? slug
     return rest.length ? t('scopePath', { space: name, path: rest.join('/') }) : name

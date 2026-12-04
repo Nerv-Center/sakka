@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { apiFetch } from './_helpers'
 
 for (const scope of ['admin', 's/example']) {
   test(`${scope} invitations fit narrow screens and keep the create flow`, async ({ page }, testInfo) => {
@@ -54,11 +55,24 @@ for (const scope of ['admin', 's/example']) {
 }
 
 test('invitations show the details beside the list and creation errors in the dialog', async ({ page }) => {
+  const email = `beside-${Date.now()}@example.org`
+  const seeded = await apiFetch('/admin/invitations', {
+    method: 'POST',
+    body: JSON.stringify({ role: 'user', identity_type: 'email', identity_value: email, email }),
+  })
+  expect(seeded.ok).toBe(true)
   // The measured surface has room for both columns at this viewport.
   await page.setViewportSize({ width: 1100, height: 800 })
   await page.goto('/_kanri/admin/invitations')
   const surface = page.getByTestId('invitations-surface')
   expect(await surface.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(1024)
+  const list = page.getByTestId('invitations-list')
+  await list.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
+  const panel = page.getByTestId('invitation-panel')
+  await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
+  await expect(panel).toContainText(email)
+  await expect(list).toBeVisible()
+
   await page.route('**/api/admin/invitations', async route => {
     if (route.request().method() === 'POST') {
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Try again later' }) })
@@ -87,7 +101,11 @@ for (const scope of ['admin', 's/example']) {
     await expect(dialog.getByText('Invitation created', { exact: true })).toBeVisible()
     const expires = await page.evaluate(seconds => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(seconds * 1000)), created.expires_at)
 
+    const isListRequest = (r: { request(): { method(): string }; url(): string }) =>
+      r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/invitations')
+    const listed = page.waitForResponse(isListRequest)
     await page.reload()
+    expect((await listed).ok()).toBe(true)
     const list = page.getByTestId('invitations-list')
     await list.getByRole('tab', { name: /^Active/ }).click()
     const row = list.getByRole('row').filter({ hasText: email })
@@ -95,20 +113,30 @@ for (const scope of ['admin', 's/example']) {
     await expect(row.getByRole('cell').nth(3)).toHaveText('Active')
     await expect(row.getByRole('cell').nth(5)).toHaveText(expires)
 
-    await row.getByRole('button', { name: email }).click()
+    await row.getByRole('button', { name: `Open invitation for ${email}`, exact: true }).click()
     const panel = page.getByTestId('invitation-panel')
     await expect(panel.getByRole('heading', { name: 'Invitation details' })).toBeVisible()
     await expect(panel).toContainText(email)
     const revoked = page.waitForResponse(r => r.request().method() === 'DELETE' && r.url().includes('/invitations/'))
     await panel.getByRole('button', { name: 'Revoke', exact: true }).click()
+    const question = page.getByRole('dialog', { name: 'Revoke invitation' })
+    await expect(question).toContainText(email)
+    await question.getByRole('button', { name: 'Revoke', exact: true }).click()
     expect((await revoked).ok()).toBe(true)
     await expect(panel).toHaveCount(0)
 
     // Revoking deletes the invitation, so after a reload no tab lists it.
+    const relisted = page.waitForResponse(isListRequest)
     await page.reload()
+    const after = await (await relisted).json() as { invitations: Array<{ identity_value: string | null }> }
+    expect(after.invitations.some(i => i.identity_value === email)).toBe(false)
     for (const tab of ['All', 'Active', 'Used', 'Expired']) {
       await list.getByRole('tab', { name: new RegExp(`^${tab}`) }).click()
       await expect(list.getByRole('row').filter({ hasText: email })).toHaveCount(0)
     }
+    const readBack = await apiFetch(scope === 'admin' ? '/admin/invitations?limit=500' : '/spaces/example/invitations')
+    expect(readBack.ok).toBe(true)
+    const stored = await readBack.json() as { invitations: Array<{ identity_value: string | null }> }
+    expect(stored.invitations.some(i => i.identity_value === email)).toBe(false)
   })
 }

@@ -40,6 +40,20 @@
   },
   "details": "Details",
   "revoke": "Revoke",
+  "openFor": "Open invitation for {recipient}",
+  "revokeFor": "Revoke invitation for {recipient}",
+  "linkInvitation": "link invitation",
+  "revokeConfirm": {
+    "title": "Revoke invitation",
+    "message": "Revoke the invitation for {recipient}? This cannot be undone.",
+    "messageLink": "Revoke this link invitation? This cannot be undone.",
+    "confirm": "Revoke"
+  },
+  "purgeConfirm": {
+    "title": "Purge expired invitations",
+    "message": "Delete {n} expired invitation? This cannot be undone. | Delete {n} expired invitations? This cannot be undone.",
+    "confirm": "Purge"
+  },
   "empty": {
     "all": "No invitations yet.",
     "active": "No active invitations.",
