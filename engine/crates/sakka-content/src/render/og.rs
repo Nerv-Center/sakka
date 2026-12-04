@@ -2,6 +2,8 @@ use anyhow::{Context, Result};
 
 const WIDTH: u32 = 1200;
 const HEIGHT: u32 = 630;
+/// The side of the square the site icon is drawn in.
+const ICON_SIZE: u32 = 48;
 
 static INTER_VARIABLE: &[u8] = include_bytes!("../../fonts/InterVariable.ttf");
 
@@ -167,7 +169,9 @@ fn build_svg(params: &OgParams) -> String {
         } else {
             "image/jpeg"
         };
-        format!(r#"<image href="data:{mime};base64,{b64}" x="48" y="36" width="48" height="48" />"#)
+        format!(
+            r#"<image href="data:{mime};base64,{b64}" x="48" y="36" width="{ICON_SIZE}" height="{ICON_SIZE}" />"#
+        )
     } else {
         String::new()
     };
@@ -276,6 +280,20 @@ fn decode_cover_limited(bytes: &[u8]) -> Result<image::DynamicImage> {
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
     reader.decode().context("failed to decode cover image")
+}
+
+/// The site icon decoded within the cover's limits and fitted, aspect ratio
+/// kept, into the 48 x 48 box the card draws it in, as PNG.
+pub fn prepare_icon(bytes: &[u8]) -> Result<Vec<u8>> {
+    let icon = decode_cover_limited(bytes)?.resize(
+        ICON_SIZE,
+        ICON_SIZE,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let mut png = Vec::new();
+    icon.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .context("failed to encode site icon")?;
+    Ok(png)
 }
 
 /// Build a pixmap from cover image bytes with a dark overlay.
@@ -638,6 +656,22 @@ body { color: var(--fg); }
         let png = generate_og_image(&with_cover).expect("with-cover space card");
         assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
         assert!(png.len() > 1000, "should be a non-trivial PNG");
+    }
+
+    #[test]
+    fn prepare_icon_fits_the_icon_box() {
+        let mut source = Vec::new();
+        image::DynamicImage::new_rgba8(300, 200)
+            .write_to(
+                &mut std::io::Cursor::new(&mut source),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let icon = prepare_icon(&source).unwrap();
+        assert_eq!(&icon[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&icon[12..16], b"IHDR");
+        assert_eq!(u32::from_be_bytes(icon[16..20].try_into().unwrap()), 48);
+        assert_eq!(u32::from_be_bytes(icon[20..24].try_into().unwrap()), 32);
     }
 
     #[test]

@@ -248,3 +248,55 @@ pub(crate) fn finish_probe(
     );
     serde_json::from_str(&output).unwrap()
 }
+
+/// An opaque RGBA PNG of the given size: a gradient with fine noise, which
+/// PNG stores poorly and lossy WebP well, so a WebP variant comes out smaller.
+pub(crate) fn test_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let mut state = 0x9e37_79b9_u32;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            for base in [
+                x * 192 / width,
+                y * 192 / height,
+                (x + y) * 96 / (width + height),
+            ] {
+                // xorshift32: deterministic noise without a random number crate.
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                pixels.push((base + (state & 0x3f)) as u8);
+            }
+            pixels.push(255);
+        }
+    }
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    bytes
+}
+
+/// A PNG signature, an IHDR declaring the given size and the IEND the writer
+/// adds when dropped, with no image data.
+pub(crate) fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    drop(encoder.write_header().unwrap());
+    bytes
+}
+
+/// The width and height a PNG's IHDR declares.
+pub(crate) fn png_size(png: &[u8]) -> (u32, u32) {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "not a PNG");
+    assert_eq!(&png[12..16], b"IHDR");
+    (
+        u32::from_be_bytes(png[16..20].try_into().unwrap()),
+        u32::from_be_bytes(png[20..24].try_into().unwrap()),
+    )
+}

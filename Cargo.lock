@@ -5414,6 +5414,7 @@ dependencies = [
  "mime_guess",
  "notify",
  "oxc",
+ "png",
  "proptest",
  "qrcode",
  "rand 0.10.2",

@@ -27,16 +27,8 @@ pub(crate) const MAX_RASTER_INPUT_BYTES: usize = 50 * 1024 * 1024;
 /// card's icon and cover.
 pub(crate) const MAX_STORED_IMAGE_BYTES: usize = 513 * 1024 * 1024;
 pub(crate) const MAX_CARD_TEXT_BYTES: usize = 1024 * 1024;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no card caller reads worker responses yet")
-)]
 pub(crate) const MAX_CARD_PNG_BYTES: usize = 4 * 1024 * 1024;
 /// Refusal and warning text in UTF-8.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no raster caller reads worker responses yet")
-)]
 pub(crate) const MAX_REFUSAL_BYTES: usize = 1024;
 
 #[derive(Clone, Copy, Debug)]

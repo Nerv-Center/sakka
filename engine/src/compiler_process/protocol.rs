@@ -201,13 +201,6 @@ pub(super) fn read_utf8(
     String::from_utf8(bytes).map_err(|_| invalid("Compiler frame is not UTF-8"))
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the worker does not answer raster requests yet, so their fields are unread"
-    )
-)]
 pub(crate) enum WorkerRequest {
     Compile(CompileRequest),
     Svg(Vec<u8>),

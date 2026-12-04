@@ -102,6 +102,8 @@ bytes            = "1"
 h2               = "0.4.20"
 event-listener   = "5.4"
 static_assertions = "1.1"
+# Writes the PNG fixtures for the raster worker tests.
+png              = "0.18.1"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 # sqlite-deserialize: the write-after-revocation harness reloads a captured
 # in-memory database image before each run.

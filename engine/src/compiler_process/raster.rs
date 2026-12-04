@@ -6,14 +6,6 @@
 //! control characters from refusal and warning text. This module only moves
 //! bytes; it never decodes or draws an image.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the worker does not answer raster requests and no server code sends them yet"
-    )
-)]
-
 use crate::compiler_process::protocol::{IO_BUFFER_BYTES, invalid, io_error, read_utf8};
 use crate::compiler_process::{
     CompileError, MAX_CARD_PNG_BYTES, MAX_CARD_TEXT_BYTES, MAX_REFUSAL_BYTES,
@@ -70,6 +62,10 @@ pub(crate) struct CardText {
 }
 
 impl CardText {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no server code sends raster requests yet")
+    )]
     fn text_bytes(&self) -> usize {
         [
             &self.site_title,
@@ -89,6 +85,10 @@ impl CardText {
 }
 
 /// The server's card request; the images are shared with the caller's cache.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code sends raster requests yet")
+)]
 pub(crate) struct CardRequest {
     pub text: CardText,
     pub icon: Option<Arc<Vec<u8>>>,
@@ -133,13 +133,7 @@ struct WebpManifest {
 
 /// `text` cut to [`MAX_REFUSAL_BYTES`] at a character boundary.
 pub(crate) fn fit_text(mut text: String) -> String {
-    if text.len() > MAX_REFUSAL_BYTES {
-        let mut end = MAX_REFUSAL_BYTES;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text.truncate(end);
-    }
+    text.truncate(text.floor_char_boundary(MAX_REFUSAL_BYTES));
     text
 }
 
@@ -155,6 +149,10 @@ fn read_byte(input: &mut impl Read) -> Result<u8, CompileError> {
     Ok(byte[0])
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code reads raster responses yet")
+)]
 fn read_magic(input: &mut impl Read, magic: &[u8; 8], what: &str) -> Result<(), CompileError> {
     let mut found = [0; 8];
     input.read_exact(&mut found).map_err(io_error)?;
@@ -197,12 +195,20 @@ fn input_limit() -> CompileError {
     CompileError::InputLimit
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code reads raster responses yet")
+)]
 fn output_limit() -> CompileError {
     CompileError::OutputLimit
 }
 
 /// Refusal or warning text with every control character removed, so it can
 /// reach a log line or a response unchanged.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code reads raster responses yet")
+)]
 fn read_message(input: &mut impl Read) -> Result<String, CompileError> {
     let text = read_sized_utf8(input, MAX_REFUSAL_BYTES, output_limit)?;
     Ok(text.chars().filter(|c| !c.is_control()).collect())
@@ -231,6 +237,10 @@ fn write_message(output: &mut impl Write, text: &str) -> Result<(), CompileError
 }
 
 #[cfg(any(feature = "serve", test))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code sends raster requests yet")
+)]
 pub(crate) fn write_clean_request(
     output: &mut impl Write,
     filename: &str,
@@ -248,6 +258,10 @@ pub(crate) fn write_clean_request(
 }
 
 #[cfg(any(feature = "serve", test))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code sends raster requests yet")
+)]
 pub(crate) fn write_webp_request(
     output: &mut impl Write,
     quality: f32,
@@ -265,6 +279,10 @@ pub(crate) fn write_webp_request(
 }
 
 #[cfg(any(feature = "serve", test))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code sends raster requests yet")
+)]
 fn write_request(
     output: &mut impl Write,
     magic: &[u8; 8],
@@ -281,6 +299,10 @@ fn write_request(
     output.flush().map_err(io_error)
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code sends raster requests yet")
+)]
 pub(crate) fn write_card_request(
     output: &mut impl Write,
     request: &CardRequest,
@@ -391,6 +413,10 @@ pub(crate) fn write_clean_outcome(
 }
 
 #[cfg(any(feature = "serve", test))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code reads raster responses yet")
+)]
 pub(crate) fn read_clean_outcome(input: &mut impl Read) -> Result<CleanOutcome, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, CLEAN_RESPONSE_MAGIC, "image response")?;
@@ -429,6 +455,10 @@ pub(crate) fn write_webp_outcome(
 }
 
 #[cfg(any(feature = "serve", test))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code reads raster responses yet")
+)]
 pub(crate) fn read_webp_outcome(input: &mut impl Read) -> Result<Option<Vec<u8>>, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, WEBP_RESPONSE_MAGIC, "WebP response")?;
@@ -478,6 +508,10 @@ pub(crate) fn write_card_outcome(
     output.flush().map_err(io_error)
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no server code reads raster responses yet")
+)]
 pub(crate) fn read_card_outcome(input: &mut impl Read) -> Result<CardOutcome, CompileError> {
     let mut input = BufReader::with_capacity(IO_BUFFER_BYTES, input);
     read_magic(&mut input, CARD_RESPONSE_MAGIC, "card response")?;

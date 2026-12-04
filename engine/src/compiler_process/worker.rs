@@ -1,8 +1,15 @@
-//! One request per process, a document to compile or an SVG to validate, using
-//! only the inputs supplied over stdin. This entry has no configuration,
+//! One request per process, using only the inputs supplied over stdin: a
+//! document to compile, an SVG to validate, an uploaded image to clean, a WebP
+//! variant to make, or a social card to draw. This entry has no configuration,
 //! database, cache or publication access.
 
+#[cfg(any(feature = "serve", test))]
+use crate::compiler_process::MAX_RASTER_INPUT_BYTES;
+use crate::compiler_process::raster::{self, CardInput, CardOutcome, fit_text};
+#[cfg(any(feature = "serve", test))]
+use crate::compiler_process::raster::{CleanOutcome, CleanRequest, WebpRequest};
 use crate::compiler_process::{CompileError, MAX_DIAGNOSTIC_BYTES, MAX_HTML_BYTES, protocol};
+use sakka_content::render::og;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 
@@ -27,27 +34,21 @@ pub(crate) fn run_worker(mut input: impl Read, mut output: impl Write) -> Result
             return protocol::write_svg_verdict(&mut output, is_static);
         }
         #[cfg(any(feature = "serve", test))]
-        protocol::WorkerRequest::Clean(_) | protocol::WorkerRequest::Webp(_) => {
-            return Err(CompileError::InvalidInput(
-                "Unsupported worker protocol".into(),
-            ));
+        protocol::WorkerRequest::Clean(request) => {
+            return raster::write_clean_outcome(&mut output, &clean(request));
         }
-        protocol::WorkerRequest::Card(_) => {
-            return Err(CompileError::InvalidInput(
-                "Unsupported worker protocol".into(),
-            ));
+        #[cfg(any(feature = "serve", test))]
+        protocol::WorkerRequest::Webp(request) => {
+            return raster::write_webp_outcome(&mut output, webp(request).as_deref());
+        }
+        protocol::WorkerRequest::Card(input) => {
+            return raster::write_card_outcome(&mut output, &card(input));
         }
     };
     let result = sakka_content::compiler::typst_compiler::compile_document(&request)
         .map_err(|error| {
             let mut message = error.to_string();
-            if message.len() > MAX_DIAGNOSTIC_BYTES {
-                let mut end = MAX_DIAGNOSTIC_BYTES;
-                while !message.is_char_boundary(end) {
-                    end -= 1;
-                }
-                message.truncate(end);
-            }
+            message.truncate(message.floor_char_boundary(MAX_DIAGNOSTIC_BYTES));
             CompileError::Source(message)
         })
         .and_then(|html| {
@@ -58,4 +59,72 @@ pub(crate) fn run_worker(mut input: impl Read, mut output: impl Write) -> Result
             }
         });
     protocol::write_response(&mut output, &result)
+}
+
+/// The decoder's refusal is an answer for the uploader, not a worker failure.
+/// A cleaned image too large to return fails in the response writer.
+#[cfg(any(feature = "serve", test))]
+fn clean(request: CleanRequest) -> CleanOutcome {
+    match baitai_media::sanitize_image(&request.data, &request.filename) {
+        Ok(None) => CleanOutcome::Unchanged,
+        Ok(Some(cleaned)) => CleanOutcome::Cleaned(cleaned),
+        Err(error) => CleanOutcome::Refused(fit_text(error.to_string())),
+    }
+}
+
+/// A variant the response cannot carry is left out, as a failed encode is.
+#[cfg(any(feature = "serve", test))]
+fn webp(request: WebpRequest) -> Option<Vec<u8>> {
+    let config = baitai_media::ConvertConfig {
+        webp_enabled: true,
+        webp_quality: request.quality,
+        avif_enabled: false,
+        jxl_enabled: false,
+        ..Default::default()
+    };
+    baitai_media::generate_image_variants(&request.data, &config)
+        .webp
+        .filter(|webp| webp.len() <= MAX_RASTER_INPUT_BYTES)
+}
+
+/// An icon that cannot be read is left out with a warning; a cover that cannot
+/// be read refuses the card. A card too large to return fails in the response
+/// writer.
+fn card(input: CardInput) -> CardOutcome {
+    let CardInput { text, icon, cover } = input;
+    let mut warning = None;
+    let icon = icon.and_then(|icon| match og::prepare_icon(&icon) {
+        Ok(icon) => Some(icon),
+        Err(error) => {
+            warning = Some(fit_text(format!(
+                "site icon left out of the social card: {error}"
+            )));
+            None
+        }
+    });
+    let colors = og::ThemeColors {
+        bg: text.bg,
+        fg: text.fg,
+        accent: text.accent,
+    };
+    let drawn = if text.site_card {
+        og::generate_site_card(&text.site_title, &text.summary, &colors, icon.as_deref())
+    } else {
+        og::generate_og_image(&og::OgParams {
+            site_title: &text.site_title,
+            title: &text.title,
+            summary: &text.summary,
+            space_name: &text.space_name,
+            category_name: &text.category_name,
+            date: &text.date,
+            tags: &text.tags,
+            colors: &colors,
+            icon_png: icon.as_deref(),
+            cover_bytes: cover.as_deref(),
+        })
+    };
+    match drawn {
+        Ok(png) => CardOutcome::Drawn { png, warning },
+        Err(error) => CardOutcome::Refused(fit_text(error.to_string())),
+    }
 }
