@@ -17,28 +17,19 @@ const props = defineProps<{ modelValue: string; tabs: TabBarTab[]; label: string
 const emit = defineEmits<{ 'update:modelValue': [id: string] }>()
 
 const tablist = ref<HTMLElement | null>(null)
-// A click on a link tab navigates through the link, so the choice it makes is not also emitted. The flag covers
-// the one click event (the library chooses while that event bubbles) and is gone by the next task.
-let clicking = false
-function markClick() {
-  clicking = true
-  setTimeout(() => { clicking = false })
-}
-
 const { controller } = useTabs(tablist, () => ({
   selected: props.modelValue,
   activation: 'automatic' as const,
-  beforeSelect: (id: string) => {
-    if (!(clicking && props.tabs.find(tab => tab.id === id)?.to !== undefined)) emit('update:modelValue', id)
-    return false
-  },
+  // Returning false leaves the selection to the parent. A click on a link tab is already handled by the router link
+  // (it prevents the default, which mood-web then skips), so only keys and plain buttons reach this.
+  beforeSelect: (id: string) => { emit('update:modelValue', id); return false },
 }))
 
 watch(() => props.modelValue, id => { if (controller.value && controller.value.selected !== id) controller.value.setSelected(id) })
 </script>
 
 <template>
-  <div ref="tablist" class="tab-group flex-wrap" role="tablist" :aria-label="label" @click.capture="markClick">
+  <div ref="tablist" class="tab-group flex-wrap" role="tablist" :aria-label="label">
     <component :is="tab.to === undefined ? 'button' : RouterLink" v-for="tab in tabs" :id="tab.domId" :key="tab.id"
       v-bind="tab.to === undefined ? { type: 'button' } : { to: tab.to }" role="tab" class="tab-btn no-underline"
       :class="modelValue === tab.id && 'tab-btn-active'" :data-value="tab.id" :data-testid="tab.testId" :aria-controls="tab.controls">

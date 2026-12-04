@@ -89,7 +89,6 @@ test.describe('Firewall', () => {
   test('tab navigation: all three tabs render at their routes, and a deep link to Automated lands on that tab', async ({ page }) => {
     await page.goto(FW)
     await expect(page.getByTestId('fw-tab-dashboard')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByTestId('fw-tab-dashboard')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('fw-hero')).toBeVisible()
 
     await page.getByTestId('fw-tab-rules').click()

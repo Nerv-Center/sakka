@@ -171,7 +171,13 @@ test('focus rings on the firewall pages and the posts table are not cut off', as
   ]
   for (const [name, screen, control] of checks) {
     await page.goto(`/_kanri${screen}`)
-    await tabTo(page, control(page))
+    if (name === 'firewall tab') {
+      // Only the selected tab is in the Tab order; the arrow key moves focus to the next one.
+      await tabTo(page, page.getByTestId('fw-tab-dashboard'))
+      await page.keyboard.press('ArrowRight')
+    } else {
+      await tabTo(page, control(page))
+    }
     expect.soft((await focusStyle(control(page))).outline, name).toMatch(/^solid 2px/)
     expect.soft(await ringCut(control(page)), name).toBeLessThanOrEqual(1)
   }
