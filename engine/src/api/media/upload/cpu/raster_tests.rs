@@ -132,6 +132,7 @@ async fn a_refused_image_keeps_todays_message() {
         StatusCode::BAD_REQUEST,
         "image sanitization failed for 'x.png': failed to decode PNG for sanitization",
     );
+    assert_ne!(raster.last_pid(), 0, "the image was not sent to a worker");
 }
 
 #[tokio::test]

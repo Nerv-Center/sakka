@@ -756,21 +756,30 @@ body { color: var(--fg); }
 
     #[test]
     fn a_one_row_cover_draws_a_card() {
-        let cover = blank_png(20_000, 1);
-        let colors = ThemeColors::default();
-        let png = generate_og_image(&OgParams {
-            site_title: "Test Blog",
-            title: "Title",
-            summary: "Summary",
-            space_name: "",
-            category_name: "",
-            date: "",
-            tags: &[],
-            colors: &colors,
-            icon_png: None,
-            cover_bytes: Some(&cover),
-        })
-        .unwrap();
+        // Scaling such a cover up before cropping takes tens of minutes, so
+        // the draw runs on its own thread and the test fails at the bound
+        // instead of waiting for it.
+        let (sender, drawn) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let cover = blank_png(20_000, 1);
+            let colors = ThemeColors::default();
+            let _ = sender.send(generate_og_image(&OgParams {
+                site_title: "Test Blog",
+                title: "Title",
+                summary: "Summary",
+                space_name: "",
+                category_name: "",
+                date: "",
+                tags: &[],
+                colors: &colors,
+                icon_png: None,
+                cover_bytes: Some(&cover),
+            }));
+        });
+        let png = drawn
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the card was not drawn within 60 s")
+            .unwrap();
         assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47]);
         assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), WIDTH);
         assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), HEIGHT);
