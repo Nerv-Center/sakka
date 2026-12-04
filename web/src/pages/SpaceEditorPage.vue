@@ -54,6 +54,7 @@ const spaceDefaultVisibility = ref('')
 const spaceDefaultLicense = ref('')
 const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
+const instanceBackend = ref('')
 const spaceGitRemote = ref('')
 const gitRemotes = ref<GitRemoteInfo[]>([])
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
@@ -181,7 +182,8 @@ const { loading } = usePageLoad(async () => {
   spaceDefaultLicense.value = spaceData.default_license ?? ''
   spaceBackendName.value = spaceData.backend_name ?? ''
   spaceGitRemote.value = spaceData.git_remote ?? ''
-  availableBackends.value = backends
+  availableBackends.value = backends.backends
+  instanceBackend.value = backends.default_backend
   gitRemotes.value = remotes
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
@@ -203,7 +205,7 @@ const themeEditorUrl = computed(() => {
 })
 
 const backendOptions = computed(() => [
-  { name: t('pages.spaceEditorPage.backendOptionSiteDefault'), slug: '' },
+  { name: t('pages.spaceEditorPage.backendOptionSiteDefault', { value: instanceBackend.value }), slug: '' },
   ...availableBackends.value.map(b => ({ name: b, slug: b })),
 ])
 
@@ -440,7 +442,7 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionMedia') }}</h3>
           <div>
             <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
-            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="t('pages.spaceEditorPage.backendOptionSiteDefault')" :clearable="false" pinned="" />
+            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="t('pages.spaceEditorPage.backendOptionSiteDefault', { value: instanceBackend })" :clearable="false" pinned="" />
             <p class="text-xs text-admin-muted mt-1">
               {{ t('pages.spaceEditorPage.mediaBackendHint') }}
             </p>

@@ -16,12 +16,14 @@ import {
   SetVisibilityResponse as SetVisibilityResponseSchema,
   MigrateResponse as MigrateResponseSchema,
   MediaConfigResponse as MediaConfigResponseSchema,
+  MediaBackendsResponse as MediaBackendsResponseSchema,
   UploadUsageResponse as UploadUsageResponseSchema,
 } from './generated'
 import type {
   MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, UploadUsage,
   MediaConfigResponse, UpsertBackendConfig, DeleteBackendRequest, ApiError,
 } from './types'
+import type { MediaBackendsResponse } from './generated'
 
 const e = encodeURIComponent
 
@@ -36,8 +38,8 @@ export function listSpaceMedia(space: string): Promise<SpaceMediaEntry[]> {
   return request(`/spaces/${e(space)}/media`, {}, Type.Array(SpaceMediaEntrySchema))
 }
 
-export function listMediaBackends(): Promise<string[]> {
-  return request('/media/backends', {}, Type.Array(Type.String()))
+export function listMediaBackends(): Promise<MediaBackendsResponse> {
+  return request('/media/backends', {}, MediaBackendsResponseSchema)
 }
 
 export async function uploadMedia(
