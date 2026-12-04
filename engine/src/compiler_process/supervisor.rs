@@ -104,10 +104,6 @@ pub(crate) fn raster_uploads() -> &'static CompilerService {
 
 /// The process-wide social card pool, apart from uploads so a build's cards
 /// never take an upload's permit. Cards wait for a free permit.
-#[cfg_attr(
-    not(any(feature = "serve", test)),
-    expect(dead_code, reason = "site builds do not draw cards in a worker yet")
-)]
 pub(crate) fn card_renderer() -> &'static CompilerService {
     static SERVICE: OnceLock<CompilerService> = OnceLock::new();
     SERVICE.get_or_init(|| CompilerService::raster_pool(worker_image(), CARD_PERMITS))
@@ -502,10 +498,6 @@ impl CompilerService {
     }
     /// Draws a social card in a confined worker, waiting up to
     /// [`CARD_ADMISSION_TIMEOUT`] for a free permit.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "site builds do not draw cards in a worker yet")
-    )]
     pub fn render_card(
         &self,
         request: CardRequest,

@@ -713,7 +713,16 @@ pub(super) fn render_with_portals(
 
     // Generate og:image social cards
     println!("Generating social cards...");
-    generate_og_images(&graph, &themes_dir, project_dir, output_dir, &mut cache)?;
+    if let Some(warning) = generate_og_images(
+        &graph,
+        &themes_dir,
+        project_dir,
+        output_dir,
+        &mut cache,
+        supervisor::card_renderer(),
+    )? {
+        tracing::warn!("{warning}");
+    }
 
     // Save updated cache (after OG generation so og_hashes are included)
     if let Err(e) = cache.save(project_dir) {

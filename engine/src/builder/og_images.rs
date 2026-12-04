@@ -1,9 +1,17 @@
 //! Generates social preview images using the existing build cache and themes.
+//!
+//! The build decides which cards are stale and writes them; the drawing, and
+//! with it the decoding of covers and the site icon, happens in the confined
+//! compiler worker. A card that cannot be drawn fails the build, naming the
+//! card. An icon that cannot be read is left out of every card with one
+//! warning, which this module returns rather than logs.
 
 use crate::cache::BuildCache;
 use crate::cache::multi_hash;
+use crate::compiler_process::CARD_PERMITS;
+use crate::compiler_process::raster::{CardOutcome, CardRequest, CardText};
+use crate::compiler_process::supervisor::{CancelSignal, CompilerService};
 use anyhow::Result;
-use rayon::prelude::*;
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::render::og;
@@ -11,26 +19,33 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+/// The tags a post card shows at most; the rest are not sent to the worker.
+const CARD_TAGS: usize = 4;
+
+/// Draws the stale post and space cards and the site card into `output_dir`
+/// through `cards`. Returns the site icon warning of this build, if any.
 pub(super) fn generate_og_images(
     graph: &ContentGraph,
     themes_dir: &Path,
     project_dir: &Path,
     output_dir: &Path,
     cache: &mut BuildCache,
-) -> Result<()> {
+    cards: &CompilerService,
+) -> Result<Option<String>> {
     let config = graph.config();
 
     // Extract theme colors from the active theme's style.css
     let theme_name = config.theme();
     let colors = theme_colors(themes_dir, theme_name);
 
-    // Load site icon if configured
+    // Load site icon if configured; every card shares the one copy.
     let media_dir = project_dir.join("media");
-    let icon_data = config
+    let icon: Option<Arc<Vec<u8>>> = config
         .icon
         .as_ref()
-        .and_then(|name| std::fs::read(media_dir.join(name)).ok());
-    let icon_ref = icon_data.as_deref();
+        .and_then(|name| std::fs::read(media_dir.join(name)).ok())
+        .map(Arc::new);
+    let mut icon_warning: Option<String> = None;
 
     // Global inputs that affect all OG images
     let colors_hash_input = format!(
@@ -41,7 +56,6 @@ pub(super) fn generate_og_images(
         config.icon.as_deref().unwrap_or(""),
     );
 
-    // Collect post data for parallel generation
     struct PostOgData {
         title: String,
         summary: String,
@@ -142,45 +156,59 @@ pub(super) fn generate_og_images(
         );
     }
 
-    let results: Vec<_> = to_generate
-        .par_iter()
-        .map(|post| {
-            let params = og::OgParams {
-                site_title,
-                title: &post.title,
-                summary: &post.summary,
-                space_name: &post.space_name,
-                category_name: &post.category_name,
-                date: &post.date,
-                tags: &post.tags,
-                colors: &colors,
-                icon_png: icon_ref,
-                cover_bytes: post.cover_bytes.as_ref().map(|b| b.as_slice()),
-            };
-            let png = og::generate_og_image(&params);
+    // At most CARD_PERMITS cards are in flight; a failed card stops the build
+    // once the other card of its batch is back.
+    for batch in to_generate.chunks(CARD_PERMITS) {
+        let drawn = std::thread::scope(|scope| -> Result<Vec<_>> {
+            let mut jobs = Vec::with_capacity(batch.len());
+            for post in batch {
+                let request = CardRequest {
+                    text: CardText {
+                        site_card: false,
+                        site_title: site_title.clone(),
+                        title: post.title.clone(),
+                        summary: post.summary.clone(),
+                        space_name: post.space_name.clone(),
+                        category_name: post.category_name.clone(),
+                        date: post.date.clone(),
+                        tags: post.tags.iter().take(CARD_TAGS).cloned().collect(),
+                        bg: colors.bg.clone(),
+                        fg: colors.fg.clone(),
+                        accent: colors.accent.clone(),
+                    },
+                    icon: icon.clone(),
+                    cover: post.cover_bytes.clone(),
+                };
+                jobs.push(
+                    std::thread::Builder::new()
+                        .name("build-card".into())
+                        .spawn_scoped(scope, move || draw_card(cards, request))?,
+                );
+            }
+            jobs.into_iter()
+                .map(|job| {
+                    job.join()
+                        .map_err(|_| anyhow::anyhow!("Social card supervisor panicked"))
+                })
+                .collect()
+        })?;
+        for (post, result) in batch.iter().zip(drawn) {
             let cache_key = format!(
                 "{}/{}/{}/{}",
                 post.space_type_prefix, post.space_slug, post.category_slug, post.slug,
             );
-            let out_path = output_dir
+            let (png, warning) = result.map_err(|reason| {
+                anyhow::anyhow!("social card for post '{cache_key}' failed: {reason}")
+            })?;
+            icon_warning = icon_warning.or(warning);
+            let post_dir = output_dir
                 .join(&post.space_type_prefix)
                 .join(&post.space_slug)
                 .join(&post.category_slug)
                 .join(&post.slug);
-            (cache_key, post.og_hash, out_path, png)
-        })
-        .collect();
-
-    for (cache_key, og_hash, post_dir, png_result) in results {
-        match png_result {
-            Ok(png) => {
-                std::fs::create_dir_all(&post_dir)?;
-                std::fs::write(post_dir.join("og-image.png"), png)?;
-                cache.og_hashes.insert(cache_key, og_hash);
-            }
-            Err(e) => {
-                return Err(e);
-            }
+            std::fs::create_dir_all(&post_dir)?;
+            std::fs::write(post_dir.join("og-image.png"), png)?;
+            cache.og_hashes.insert(cache_key, post.og_hash);
         }
     }
 
@@ -240,19 +268,27 @@ pub(super) fn generate_og_images(
             continue;
         }
 
-        let params = og::OgParams {
-            site_title,
-            title: &space.config.name,
-            summary: space.config.description.as_deref().unwrap_or(""),
-            space_name: "",
-            category_name: "",
-            date: "",
-            tags: &[],
-            colors: colors_for_space,
-            icon_png: icon_ref,
-            cover_bytes: cover_bytes.as_ref().map(|b| b.as_slice()),
+        let request = CardRequest {
+            text: CardText {
+                site_card: false,
+                site_title: site_title.clone(),
+                title: space.config.name.clone(),
+                summary: space.config.description.clone().unwrap_or_default(),
+                space_name: String::new(),
+                category_name: String::new(),
+                date: String::new(),
+                tags: Vec::new(),
+                bg: colors_for_space.bg.clone(),
+                fg: colors_for_space.fg.clone(),
+                accent: colors_for_space.accent.clone(),
+            },
+            icon: icon.clone(),
+            cover: cover_bytes,
         };
-        let png = og::generate_og_image(&params)?;
+        let (png, warning) = draw_card(cards, request).map_err(|reason| {
+            anyhow::anyhow!("social card for space '{cache_key}' failed: {reason}")
+        })?;
+        icon_warning = icon_warning.or(warning);
         std::fs::create_dir_all(&out_dir)?;
         std::fs::write(&out_file, png)?;
         cache.og_hashes.insert(cache_key, og_hash);
@@ -260,15 +296,27 @@ pub(super) fn generate_og_images(
     }
 
     // Site-level default card (always regenerated — cheap, no cover image)
-    let site_desc = config.description.as_deref().unwrap_or("");
-    match og::generate_site_card(site_title, site_desc, &colors, icon_ref) {
-        Ok(png) => {
-            std::fs::write(output_dir.join("og-image.png"), png)?;
-        }
-        Err(e) => {
-            return Err(e);
-        }
-    }
+    let request = CardRequest {
+        text: CardText {
+            site_card: true,
+            site_title: site_title.clone(),
+            title: String::new(),
+            summary: config.description.clone().unwrap_or_default(),
+            space_name: String::new(),
+            category_name: String::new(),
+            date: String::new(),
+            tags: Vec::new(),
+            bg: colors.bg.clone(),
+            fg: colors.fg.clone(),
+            accent: colors.accent.clone(),
+        },
+        icon,
+        cover: None,
+    };
+    let (png, warning) = draw_card(cards, request)
+        .map_err(|reason| anyhow::anyhow!("site social card failed: {reason}"))?;
+    icon_warning = icon_warning.or(warning);
+    std::fs::write(output_dir.join("og-image.png"), png)?;
 
     let generated = (posts.len() + 1).saturating_sub(skipped) + spaces_generated;
     println!(
@@ -277,7 +325,20 @@ pub(super) fn generate_og_images(
         if generated == 1 { "" } else { "s" }
     );
 
-    Ok(())
+    Ok(icon_warning)
+}
+
+/// One card from the worker: the PNG and its icon warning, or the reason it
+/// was not drawn (the worker's refusal or the supervisor's error).
+fn draw_card(
+    cards: &CompilerService,
+    request: CardRequest,
+) -> std::result::Result<(Vec<u8>, Option<String>), String> {
+    match cards.render_card(request, CancelSignal::default()) {
+        Ok(CardOutcome::Drawn { png, warning }) => Ok((png, warning)),
+        Ok(CardOutcome::Refused(reason)) => Err(reason),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// The OG image colours of `theme`: each from its tokens, as the build emits
