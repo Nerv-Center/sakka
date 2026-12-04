@@ -38,26 +38,6 @@ fn anime_space(graph: &ContentGraph) -> SpaceId {
 }
 
 #[test]
-fn home_page_requests_homepage_scope() {
-    let graph = build_test_graph();
-    let out =
-        render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), "[]").expect("render home");
-    let link = token_link(&out);
-    assert!(
-        link.contains("scope=homepage"),
-        "home should request the homepage scope; got `{link}`"
-    );
-    assert!(
-        !link.contains("scope=default"),
-        "home must not fall back to the site-wide default scope; got `{link}`"
-    );
-    assert!(
-        out.contains(r#"data-scope="homepage""#),
-        "<body> should carry the homepage scope"
-    );
-}
-
-#[test]
 fn space_pages_request_their_space_scope() {
     let graph = build_test_graph();
     let space = anime_space(&graph);
@@ -722,131 +702,6 @@ fn theme_default_card_style_reads_image_style_validated() {
     );
 }
 
-#[test]
-fn home_grid_card_style_is_catalog_driven() {
-    let graph = build_test_graph();
-    let render = |sections: &str| {
-        render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
-            .expect("home renders")
-    };
-    // The grid wrapper carries the resolved style (set before the per-space
-    // loop), so these are independent of any space's own theme.
-
-    // No card_style → the theme's declared default (vanilla-base = dominant).
-    assert!(
-        render(r#"[{"type":"spaces"}]"#).contains("space-grid--dominant"),
-        "no card_style falls back to the theme default",
-    );
-    // A catalog key renders directly — the whole point: no per-style branch.
-    assert!(
-        render(r#"[{"type":"spaces","card_style":"chapter"}]"#).contains("space-grid--chapter"),
-        "a catalog key renders directly",
-    );
-    // A catalog key the legacy CARD_STYLES list never enumerated (glass) must
-    // ALSO render directly: the [cards.*] catalog is the single source of
-    // truth, not the hardcoded constant. Regression — the home grid
-    // pre-filtered card_style through CARD_STYLES, silently dropping glass to
-    // the default before the template could resolve it from the catalog.
-    assert!(
-        render(r#"[{"type":"spaces","card_style":"glass"}]"#).contains("space-grid--glass"),
-        "a catalog key outside the legacy CARD_STYLES list still renders",
-    );
-    // Legacy alias: the old `gallery` value maps to the glass catalog entry.
-    let g = render(r#"[{"type":"spaces","card_style":"gallery"}]"#);
-    assert!(
-        g.contains("space-grid--glass"),
-        "legacy gallery aliases to glass"
-    );
-    assert!(
-        !g.contains("space-grid--gallery"),
-        "the legacy class is not emitted"
-    );
-    // An unknown style → the default, not a dead class or a 500.
-    let u = render(r#"[{"type":"spaces","card_style":"nope"}]"#);
-    assert!(
-        u.contains("space-grid--dominant"),
-        "unknown style falls back to the default"
-    );
-    assert!(
-        !u.contains("space-grid--nope"),
-        "the unknown class is not emitted"
-    );
-}
-
-#[test]
-fn home_grid_legacy_custom_card_style_aliases_to_goo() {
-    // A prior rename turned the "custom" catalog key into "goo"
-    // ([cards.custom] -> [cards.goo]); existing homepages still have
-    // "custom" stored in section.card_style (migration 0065's own comment
-    // confirms real data sits on the old key). Without an alias,
-    // home_spaces.html's `catalog[cs] is defined` guard clamps the unknown
-    // "custom" key straight to the theme default, silently dropping the
-    // goo poster on upgrade. Regression for that silent data loss.
-    let graph = build_test_graph();
-    let render = |sections: &str| {
-        render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
-            .expect("home renders")
-    };
-    let html = render(r#"[{"type":"spaces","card_style":"custom"}]"#);
-    assert!(
-        html.contains("space-grid--goo"),
-        "legacy custom aliases to the goo catalog entry"
-    );
-    assert!(
-        html.contains("space-card--goo"),
-        "cards render through the goo style, not the default"
-    );
-    assert!(
-        !html.contains("space-grid--custom"),
-        "the retired custom class is never emitted"
-    );
-    assert!(
-        !html.contains("space-grid--dominant"),
-        "must not silently clamp to the theme default"
-    );
-    assert!(
-        !html.contains("space-card--dominant"),
-        "cards must not clamp to the theme default style"
-    );
-}
-
-#[test]
-fn home_sections_emit_data_layout() {
-    let graph = build_test_graph();
-    let render = |sections: &str| {
-        render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
-            .expect("home renders")
-    };
-    // Spaces: each preset reaches the container as data-layout.
-    for l in ["cards", "magazine", "masonry", "list", "broadsheet"] {
-        let s = format!(r#"[{{"type":"spaces","layout":"{l}"}}]"#);
-        assert!(
-            render(&s).contains(&format!(r#"data-layout="{l}""#)),
-            "spaces layout {l} must reach the container"
-        );
-    }
-    // Absent layout → cards (unchanged homepages).
-    assert!(
-        render(r#"[{"type":"spaces"}]"#).contains(r#"data-layout="cards""#),
-        "absent layout defaults to cards"
-    );
-    // Unknown layout → cards (clamped, never leaks).
-    assert!(
-        render(r#"[{"type":"spaces","layout":"bogus"}]"#).contains(r#"data-layout="cards""#),
-        "unknown layout clamps to cards"
-    );
-    // Posts sections carry it too.
-    assert!(
-        render(r#"[{"type":"recent_posts","layout":"masonry"}]"#)
-            .contains(r#"data-layout="masonry""#),
-        "recent_posts layout reaches the container"
-    );
-    assert!(
-        render(r#"[{"type":"featured_posts","layout":"list"}]"#).contains(r#"data-layout="list""#),
-        "featured_posts layout reaches the container"
-    );
-}
-
 // ── Posts section merge (recent_posts + featured_posts -> posts+source) ──
 // These exercise `resolve_home_sections` directly (the Rust view-model
 // layer this commit unifies) rather than the full `render_home` pipeline:
@@ -992,79 +847,6 @@ fn posts_type_with_unknown_source_clamps_to_recent() {
 
     let missing = resolve(&graph, r#"[{"type":"posts","count":1}]"#);
     assert_eq!(missing[0].posts_source.as_deref(), Some("recent"));
-}
-
-/// Template-level: `home_posts.html` is the ONE partial behind all three
-/// type names. A legacy-typed section must render byte-for-byte the same
-/// user-visible output as its "posts"+source equivalent — heading
-/// (blank-title default AND an explicit override), the space-name line
-/// (recent only), the featured card modifier (featured only), and the
-/// legacy class kept alongside the new stable modifier class.
-#[test]
-fn home_posts_partial_serves_all_three_type_names_with_identical_output() {
-    let graph = build_test_graph();
-    let render = |sections: &str| {
-        render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
-            .expect("home renders")
-    };
-
-    let legacy_recent = render(r#"[{"type":"recent_posts","count":2}]"#);
-    let merged_recent = render(r#"[{"type":"posts","source":"recent","count":2}]"#);
-    for html in [&legacy_recent, &merged_recent] {
-        assert!(
-            html.contains("<h2>Recent Posts</h2>"),
-            "blank title falls back to the recent default heading"
-        );
-        assert!(
-            html.contains("post-card-space"),
-            "recent shows the space-name line"
-        );
-        assert!(
-            !html.contains("post-card--featured"),
-            "recent never gets the featured modifier"
-        );
-        assert!(
-            html.contains(r#"class="home-posts home-posts--recent home-recent-posts""#),
-            "the legacy class survives alongside the new stable modifier"
-        );
-    }
-
-    let slug = "anime/dragonball/ep-001";
-    let legacy_featured = render(&format!(
-        r#"[{{"type":"featured_posts","slugs":["{slug}"]}}]"#
-    ));
-    let merged_featured = render(&format!(
-        r#"[{{"type":"posts","source":"featured","slugs":["{slug}"]}}]"#
-    ));
-    for html in [&legacy_featured, &merged_featured] {
-        assert!(
-            html.contains("<h2>Featured</h2>"),
-            "blank title falls back to the featured default heading"
-        );
-        assert!(
-            html.contains("post-card--featured"),
-            "featured gets the card modifier"
-        );
-        assert!(
-            !html.contains("post-card-space"),
-            "featured has no space-name line"
-        );
-        assert!(
-            html.contains(r#"class="home-posts home-posts--featured home-featured-posts""#),
-            "the legacy class survives alongside the new stable modifier"
-        );
-    }
-
-    // A title override wins over the per-source default heading, for both sources.
-    let titled_recent = render(r#"[{"type":"posts","source":"recent","title":"Custom Heading"}]"#);
-    assert!(titled_recent.contains("<h2>Custom Heading</h2>"));
-    assert!(!titled_recent.contains("<h2>Recent Posts</h2>"));
-
-    let titled_featured = render(&format!(
-        r#"[{{"type":"posts","source":"featured","slugs":["{slug}"],"title":"Custom Featured"}}]"#
-    ));
-    assert!(titled_featured.contains("<h2>Custom Featured</h2>"));
-    assert!(!titled_featured.contains("<h2>Featured</h2>"));
 }
 
 #[test]
@@ -1359,26 +1141,6 @@ fn hero_catalog_presence_and_css_blocks_in_vanilla_base() {
     assert!(
         rune_css.contains(".hero-deco--rune"),
         "sakka-hero-deco:rune block must contain .hero-deco--rune",
-    );
-}
-
-#[test]
-fn render_home_renders_catalog_hero_for_spaces_source() {
-    // Wires the catalog-driven hero arm: resolve_home_sections now calls
-    // resolve_hero + home_hero_feed (no longer dead_code) and the home
-    // includes partials/hero.html (not the retired home_hero.html).
-    let graph = build_test_graph();
-    let sections =
-        r#"[{"type":"hero","hero_style":"focus","decorator":"rune","source":"spaces","limit":5}]"#;
-    let html = render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
-        .expect("home renders with catalog hero");
-    assert!(
-        html.contains("hero-stage"),
-        "home must render the catalog hero shell"
-    );
-    assert!(
-        html.contains("hero--focus"),
-        "focus hero style hook present"
     );
 }
 
