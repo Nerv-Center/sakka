@@ -188,6 +188,12 @@ fn usage() -> Usage {
     }
 }
 
+/// No CPU time or memory figures on other platforms; the probe still runs.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn usage() -> Usage {
+    Usage::default()
+}
+
 #[cfg(target_os = "linux")]
 #[allow(
     unsafe_code,

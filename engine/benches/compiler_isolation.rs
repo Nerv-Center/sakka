@@ -71,6 +71,9 @@ fn transport(c: &mut Criterion) {
 }
 
 fn compilation(c: &mut Criterion) {
+    // The isolated cases need SAKKA_TEST_COMPILER_PROBE set to the built
+    // compiler_probe example: the pool runs it as its worker, and these cases
+    // panic without it.
     let isolated = std::env::var_os("SAKKA_BENCH_ISOLATED").is_some();
     let labels = default_spoiler_labels_json();
     let modules = vec![(
@@ -182,10 +185,33 @@ fn bench_png() -> Vec<u8> {
     png
 }
 
+/// The text of the bench's social card.
+fn bench_card_text() -> compiler_process::raster::CardText {
+    compiler_process::raster::CardText {
+        site_card: false,
+        site_title: "Hanami Weekly".into(),
+        title: "Cherry blossoms under the night sky".into(),
+        summary: "A walk along the river.".into(),
+        space_name: "Travel".into(),
+        category_name: "Notes".into(),
+        date: "2026-12-04".into(),
+        tags: vec!["spring".into(), "night".into()],
+        bg: "#101418".into(),
+        fg: "#f4f4f4".into(),
+        accent: "#d9467a".into(),
+    }
+}
+
 // Each worker case starts one confined worker per iteration. Flat sampling
 // with a short measurement keeps a run to a few dozen launches per case.
 fn raster(c: &mut Criterion) {
     let png = bench_png();
+    let text = bench_card_text();
+    let colors = sakka_content::render::og::ThemeColors {
+        bg: text.bg.clone(),
+        fg: text.fg.clone(),
+        accent: text.accent.clone(),
+    };
     let mut group = c.benchmark_group("raster");
     group.sample_size(10);
     group.sampling_mode(SamplingMode::Flat);
@@ -194,6 +220,33 @@ fn raster(c: &mut Criterion) {
     group.bench_function("clean_in_process", |b| {
         b.iter(|| black_box(baitai_media::sanitize_image(black_box(&png), "bench.png").unwrap()));
     });
+    group.bench_function("webp_in_process", |b| {
+        b.iter(|| black_box(baitai_media::image::to_webp(black_box(&png), 80.0).unwrap()));
+    });
+    group.bench_function("card_in_process", |b| {
+        b.iter(|| {
+            black_box(
+                sakka_content::render::og::generate_og_image(
+                    &sakka_content::render::og::OgParams {
+                        site_title: &text.site_title,
+                        title: &text.title,
+                        summary: &text.summary,
+                        space_name: &text.space_name,
+                        category_name: &text.category_name,
+                        date: &text.date,
+                        tags: &text.tags,
+                        colors: &colors,
+                        icon_png: None,
+                        cover_bytes: Some(black_box(&png)),
+                    },
+                )
+                .unwrap(),
+            )
+        });
+    });
+    // The worker cases need SAKKA_TEST_COMPILER_PROBE set to the built
+    // compiler_probe example: the pools run it as their worker, and these
+    // cases panic without it.
     if std::env::var_os("SAKKA_BENCH_ISOLATED").is_some() {
         let uploads = compiler_process::supervisor::raster_uploads();
         group.bench_function("clean_worker", |b| {
@@ -226,19 +279,7 @@ fn raster(c: &mut Criterion) {
         group.bench_function("card_worker", |b| {
             b.iter(|| {
                 let request = compiler_process::raster::CardRequest {
-                    text: compiler_process::raster::CardText {
-                        site_card: false,
-                        site_title: "Hanami Weekly".into(),
-                        title: "Cherry blossoms under the night sky".into(),
-                        summary: "A walk along the river.".into(),
-                        space_name: "Travel".into(),
-                        category_name: "Notes".into(),
-                        date: "2026-12-04".into(),
-                        tags: vec!["spring".into(), "night".into()],
-                        bg: "#101418".into(),
-                        fg: "#f4f4f4".into(),
-                        accent: "#d9467a".into(),
-                    },
+                    text: text.clone(),
                     icon: None,
                     cover: Some(Arc::clone(&cover)),
                 };
