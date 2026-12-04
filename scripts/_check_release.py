@@ -26,12 +26,14 @@ from _ci_snapshot import git, snapshot, stage_snapshot
 from _wsl import linux_path, local_ci_config, wsl_prefix
 
 GIB = 1024**3
+# Space one full run can add to the backing disk: build trees, images and browser results.
+RUN_GROWTH = 25 * GIB
 LINKER_CONFIG = '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n'
 
 
 def check_space(free: int) -> None:
-    if free < 75 * GIB:
-        raise RuntimeError(f'Local release checks need 75 GiB free (50 reserve + 25 growth); {free/GIB:.1f} GiB available')
+    if free < RUN_GROWTH:
+        raise RuntimeError(f'Local release checks need {RUN_GROWTH // GIB} GiB free; {free/GIB:.1f} GiB available')
 
 
 @contextmanager

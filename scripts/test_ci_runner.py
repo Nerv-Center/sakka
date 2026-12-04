@@ -29,10 +29,10 @@ class RunnerTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(b'already in use', result.stderr)
 
-    def test_space_budget_includes_growth(self):
-        with self.assertRaises(RuntimeError):
-            check_space(74 * 1024**3)
-        check_space(75 * 1024**3)
+    def test_space_check_needs_one_run_of_growth(self):
+        with self.assertRaisesRegex(RuntimeError, 'need 25 GiB free; 24.0 GiB available'):
+            check_space(24 * 1024**3)
+        check_space(25 * 1024**3)
 
     def test_edited_candidate_invalidates_prior_validation(self):
         with tempfile.TemporaryDirectory() as tmp:

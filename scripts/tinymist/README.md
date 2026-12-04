@@ -18,8 +18,8 @@ Run `just tinymist` to build and install `~/.local/bin/tinymist-sakka` (with
 `.exe` on Windows). The original `tinymist` installation is left intact.
 Use `just tinymist --check` to verify the installed version, or
 `--build-dir <directory> --output <path>` to create a separate candidate.
-The build requires Rust, Git, 20 GiB of build allowance and a 50 GiB free
-reserve. Source and build outputs stay under `target/tools/tinymist` by default.
+The build requires Rust, Git and 5 GiB free in its build directory. Source and
+build outputs stay under `target/tools/tinymist` by default.
 
 The runtime container builds this same pinned source in a separate Rust
 Bookworm stage and copies only the verified executable into AlmaLinux.

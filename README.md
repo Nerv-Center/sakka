@@ -165,7 +165,7 @@ with `sakka-local-ci.json`:
 Prepare `cache/source` as a disposable Git repository without remotes, keeping
 its tracked files clean between runs. Its build outputs are reused; do not point
 this at a development checkout. The cache is locked during validation. The runner
-requires 75 GiB free on its backing disk, including a 50 GiB reserve.
+requires 25 GiB free on its backing disk, the space one run can add.
 
 On Windows, add `wsl_distribution`, `wsl_user` and `backing_drive` (for example,
 `"C"`) to the configuration. CLI and cache paths are Linux paths inside that
