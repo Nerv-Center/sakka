@@ -6,7 +6,7 @@
  * tabs + grouped sub-nav come from useShellNav. The context header and rail
  * active state are derived from shell.level/shell.space, not query params.
  */
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -17,6 +17,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
 import { spaceViewPath } from './shell-nav-map'
+import { railSpaces } from './rail-spaces'
 import { buildShellSearch } from './shell-search'
 import SearchPalette from './SearchPalette.vue'
 import WorkspaceNavigation from './WorkspaceNavigation.vue'
@@ -25,7 +26,7 @@ import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import type { ShellSearchItem } from './shell-search'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const roleLabel = useRoleLabel()
 const { t: navText } = useNavigationI18n()
 
@@ -49,15 +50,11 @@ onMounted(loadSpaces)
 const { shell, spacePerm, goView, goDomain } = useShellNav(user)
 const compactRail = useBreakpoint('(max-width: 600px), (max-height: 600px)')
 const shortRail = useBreakpoint('(max-height: 500px)')
-const recentSpaces = ref<string[]>([])
-watch(() => shell.value.space, slug => {
-  if (slug) recentSpaces.value = [slug, ...recentSpaces.value.filter(s => s !== slug)].slice(0, 4)
-}, { immediate: true })
-const railSpaces = computed(() => {
-  const allowed = new Map(spaces.value.map(space => [space.slug, space]))
-  const ordered = [...new Set([shell.value.space, ...recentSpaces.value, ...allowed.keys()])]
-  return ordered.flatMap(slug => slug && allowed.has(slug) ? [allowed.get(slug)!] : [])
-    .slice(0, shortRail.value ? 0 : compactRail.value ? 2 : 4)
+const railSize = computed(() => shortRail.value ? 0 : compactRail.value ? 2 : 4)
+const railSpaceList = computed(() => {
+  const bySlug = new Map(spaces.value.map(space => [space.slug, space]))
+  return railSpaces(spaces.value, shell.value.space ?? null, railSize.value, locale.value)
+    .flatMap(slug => bySlug.has(slug) ? [bySlug.get(slug)!] : [])
 })
 const spaceItems = computed<ShellSearchItem[]>(() => spaces.value.map(space => ({
   id: space.slug, label: space.name, location: space.slug, kind: 'space',
@@ -152,7 +149,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <!-- permanent scope rail -->
     <nav class="kanri-rail" :aria-label="t('kanri.shell.hybridShell.railAriaLabel')">
       <button
-        class="kanri-rail-mark" :class="{ on: shell.level === 'global' }"
+        class="kanri-rail-mark" :class="{ on: shell.level === 'global' && shell.domain !== 'admin' }"
         :title="t('kanri.shell.hybridShell.railHouseTitle')" data-testid="kanri-rail-house"
         @click="goHouse"
       >さ</button>
@@ -162,7 +159,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       </button>
 
       <button
-        v-for="s in railSpaces" :key="s.slug"
+        v-for="s in railSpaceList" :key="s.slug"
         class="kanri-rail-space" :class="{ on: shell.level === 'space' && s.slug === shell.space }"
         :title="s.name" :aria-label="s.name" :aria-current="shell.level === 'space' && s.slug === shell.space ? 'page' : undefined" :data-testid="`kanri-rail-space-${s.slug}`"
         @click="goSpace(s.slug)"

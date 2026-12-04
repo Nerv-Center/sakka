@@ -119,7 +119,7 @@ describe('Large space inventory', () => {
     expect(wrapper.vm.$route.path).toBe('/s/circle-299/overview')
     expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="kanri-rail-space-circle-299"]').classes()).toContain('on')
-    expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]').map(row => row.attributes('data-testid')).slice(0, 2)).toEqual(['kanri-rail-space-circle-299', 'kanri-rail-space-circle-300'])
+    expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]').map(row => row.attributes('data-testid'))).toEqual(['kanri-rail-space-circle-0', 'kanri-rail-space-circle-1', 'kanri-rail-space-circle-10', 'kanri-rail-space-circle-299'])
   })
 
   it('reports failed space loading and retries without admin actions for readers', async () => {
@@ -160,6 +160,40 @@ describe('HybridShell', () => {
     expect(wrapper.find('[data-testid="kanri-tab-admin"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="kanri-tab-manage"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="kanri-view-themes"]').classes()).toContain('on')
+  })
+
+  it('highlights only the gear on a Settings page', async () => {
+    const wrapper = await mountShell('/admin/settings/general', 'settings')
+    expect(wrapper.get('[data-testid="kanri-rail-settings"]').classes()).toContain('on')
+    expect(wrapper.get('[data-testid="kanri-rail-house"]').classes()).not.toContain('on')
+  })
+
+  it('highlights only the mark on a Manage page', async () => {
+    const wrapper = await mountShell('/admin/posts', 'posts')
+    expect(wrapper.get('[data-testid="kanri-rail-house"]').classes()).toContain('on')
+    expect(wrapper.get('[data-testid="kanri-rail-settings"]').classes()).not.toContain('on')
+  })
+
+  it('highlights only the mark on the Addons page, listed under Customize after Snippets', async () => {
+    const wrapper = await mountShell('/admin/addons', 'addons')
+    expect(wrapper.get('[data-testid="kanri-rail-house"]').classes()).toContain('on')
+    expect(wrapper.get('[data-testid="kanri-rail-settings"]').classes()).not.toContain('on')
+    expect(wrapper.get('[data-testid="kanri-tab-customize"]').classes()).toContain('on')
+    const views = wrapper.findAll('[data-testid^="kanri-view-"]').map(v => v.attributes('data-testid'))
+    expect(views.indexOf('kanri-view-addons')).toBe(views.indexOf('kanri-view-snippets') + 1)
+    expect(views.indexOf('kanri-view-snippets')).toBeGreaterThan(-1)
+  })
+
+  it('highlights one space tile on a space page and neither mark nor gear', async () => {
+    const wrapper = await mountShell('/s/beta/overview')
+    const on = wrapper.findAll('.kanri-rail .on').map(el => el.attributes('data-testid'))
+    expect(on).toEqual(['kanri-rail-space-beta'])
+  })
+
+  it('highlights only the account button on an account page', async () => {
+    const wrapper = await mountShell('/profile', 'profile')
+    const on = wrapper.findAll('.kanri-rail .on').map(el => el.attributes('data-testid'))
+    expect(on).toEqual(['kanri-rail-account'])
   })
 
   it('shows no house tabs for a non-admin (the house console is admin-only)', async () => {
