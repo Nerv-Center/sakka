@@ -162,24 +162,35 @@ fn read_magic(input: &mut impl Read, magic: &[u8; 8], what: &str) -> Result<(), 
 }
 
 /// Reads a length and then that many bytes, giving `over` for a length above
-/// `limit` before allocating. The buffer grows only with the bytes that
-/// arrive, so a sender that claims a length and stops costs no memory.
+/// `limit` before allocating. The buffer grows only as bytes arrive, doubling
+/// from 64 KiB toward the length, so its capacity never exceeds the length
+/// and a sender that claims a length and stops costs no memory.
 fn read_sized(
     input: &mut impl Read,
     limit: usize,
     over: fn() -> CompileError,
 ) -> Result<Vec<u8>, CompileError> {
+    const FIRST_STEP: usize = 64 * 1024;
     let length = read_length(input)?;
     if length > limit as u64 {
         return Err(over());
     }
+    // At most `limit`, so it fits in usize.
+    let length = length as usize;
     let mut bytes = Vec::new();
-    input
-        .take(length)
-        .read_to_end(&mut bytes)
-        .map_err(io_error)?;
-    if bytes.len() as u64 != length {
-        return Err(io_error(std::io::ErrorKind::UnexpectedEof.into()));
+    let mut filled = 0;
+    while filled < length {
+        if filled == bytes.len() {
+            let target = (bytes.len() * 2).max(FIRST_STEP).min(length);
+            bytes.reserve_exact(target - bytes.len());
+            bytes.resize(target, 0);
+        }
+        match input.read(&mut bytes[filled..]) {
+            Ok(0) => return Err(io_error(std::io::ErrorKind::UnexpectedEof.into())),
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(io_error(error)),
+        }
     }
     Ok(bytes)
 }

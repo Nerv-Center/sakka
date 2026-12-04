@@ -339,14 +339,24 @@ fn read_card_image(path: &Path, limit: usize) -> CardImage {
     let Ok(file) = std::fs::File::open(path) else {
         return CardImage::Missing;
     };
-    if file
-        .metadata()
-        .is_ok_and(|metadata| metadata.len() > limit as u64)
-    {
+    let length = file.metadata().ok().map(|metadata| metadata.len());
+    read_card_bytes(file, length, limit)
+}
+
+/// Reads a card image of `length` bytes, as its file metadata gives it, from
+/// `input`. A length over `limit` is refused without reading.
+fn read_card_bytes(input: impl Read, length: Option<u64>, limit: usize) -> CardImage {
+    if length.is_some_and(|length| length > limit as u64) {
         return CardImage::TooLarge;
     }
-    let mut bytes = Vec::new();
-    if file.take(limit as u64 + 1).read_to_end(&mut bytes).is_err() {
+    // At most `limit` here. A file that changed since its length was read is
+    // still bounded by `take`; one that grew costs a regrowth.
+    let mut bytes = Vec::with_capacity(length.unwrap_or(0) as usize);
+    if input
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
         return CardImage::Missing;
     }
     if bytes.len() > limit {

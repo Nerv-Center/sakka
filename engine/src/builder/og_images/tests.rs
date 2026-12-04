@@ -468,7 +468,7 @@ fn an_empty_icon_file_is_no_icon() {
 }
 
 #[test]
-fn a_card_image_over_the_limit_is_not_read() {
+fn a_card_image_over_the_limit_is_too_large() {
     let dir = tempfile::TempDir::new().unwrap();
     let path = dir.path().join("cover.png");
     std::fs::write(&path, [1, 2, 3, 4, 5]).unwrap();
@@ -485,4 +485,34 @@ fn a_card_image_over_the_limit_is_not_read() {
         CardImage::TooLarge.bytes(),
         Err(crate::compiler_process::CompileError::InputLimit)
     ));
+}
+
+#[test]
+fn a_card_image_whose_length_is_over_the_limit_is_refused_without_reading() {
+    // Reading would give three bytes, within the limit; only the length
+    // refuses it.
+    let image = read_card_bytes(std::io::Cursor::new([1, 2, 3]), Some(5), 4);
+    assert!(matches!(image, CardImage::TooLarge));
+}
+
+#[test]
+fn a_card_image_buffer_is_exactly_its_length() {
+    let length = 3 * 1024 * 1024 + 7;
+    let image = read_card_bytes(
+        std::io::Cursor::new(vec![1u8; length]),
+        Some(length as u64),
+        MAX_STORED_IMAGE_BYTES,
+    );
+    let CardImage::Read(bytes) = image else {
+        panic!("the image was not read");
+    };
+    assert_eq!((bytes.len(), bytes.capacity()), (length, length));
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("cover.png");
+    std::fs::write(&path, vec![1u8; length]).unwrap();
+    let CardImage::Read(bytes) = read_card_image(&path, MAX_STORED_IMAGE_BYTES) else {
+        panic!("the file was not read");
+    };
+    assert_eq!((bytes.len(), bytes.capacity()), (length, length));
 }

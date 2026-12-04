@@ -614,3 +614,26 @@ fn a_card_must_be_a_png_of_the_social_card_size() {
         ));
     }
 }
+
+/// Gives at most 8,000 bytes per read, as a pipe does.
+struct Trickle(Cursor<Vec<u8>>);
+impl std::io::Read for Trickle {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let end = buffer.len().min(8_000);
+        self.0.read(&mut buffer[..end])
+    }
+}
+
+#[test]
+fn a_read_buffer_is_exactly_its_frame_length() {
+    let length = 3 * 1024 * 1024 + 7;
+    let mut frame = (length as u64).to_be_bytes().to_vec();
+    frame.extend(std::iter::repeat_n(1u8, length));
+    let bytes = read_sized(
+        &mut Trickle(Cursor::new(frame)),
+        MAX_STORED_IMAGE_BYTES,
+        output_limit,
+    )
+    .unwrap();
+    assert_eq!((bytes.len(), bytes.capacity()), (length, length));
+}
