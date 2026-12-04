@@ -63,7 +63,7 @@ struct CapabilityHashesResp {
 }
 
 mod status;
-pub use status::{HubJobState, job_status};
+pub use status::{HubClaimState, HubJobState, claim_check, job_status};
 
 /// Blocking POST of a job to the hub's `/v1/jobs`. Returns the hub's job id.
 fn submit_blocking(hub_url: &str, submit_key: &str, spec: &HubSubmit) -> Result<i64> {

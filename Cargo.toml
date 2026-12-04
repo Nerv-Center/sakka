@@ -27,9 +27,9 @@ license = "AGPL-3.0-or-later"
 kiban = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
 mamori = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d" }
 banpei = { git = "https://codeberg.org/0xdev/kiban", rev = "e9a92e7cab5c0e0831c53b4dccc90e4d524cd98d", default-features = false }
-baitai-types = { git = "https://codeberg.org/0xdev/baitai", rev = "887ddfbec99fc459a1cdd03e8de1d228dc2d2960" }
-baitai-media = { git = "https://codeberg.org/0xdev/baitai", rev = "887ddfbec99fc459a1cdd03e8de1d228dc2d2960" }
-baitai-hub = { git = "https://codeberg.org/0xdev/baitai", rev = "887ddfbec99fc459a1cdd03e8de1d228dc2d2960" }
+baitai-types = { git = "https://codeberg.org/0xdev/baitai", rev = "102d006ae04ecb7cdfb31f8589ae6736ccb0bc35" }
+baitai-media = { git = "https://codeberg.org/0xdev/baitai", rev = "102d006ae04ecb7cdfb31f8589ae6736ccb0bc35" }
+baitai-hub = { git = "https://codeberg.org/0xdev/baitai", rev = "102d006ae04ecb7cdfb31f8589ae6736ccb0bc35" }
 # Serde + schema
 serde        = { version = "1", features = ["derive"] }
 serde_json   = { version = "1", features = ["raw_value"] }

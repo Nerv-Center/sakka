@@ -16,9 +16,10 @@ pub async fn get_output(
     use sakka_media::OutputAccess;
     use tower::ServiceExt;
     use tower_http::services::ServeFile;
-    let job = sakka_db::baitai_jobs::get(&state.pool, id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("No such encoding job"))?;
+    let (job, row) = readable_job(&state, &auth_user, id, || {
+        ApiError::not_found("No such encoding job")
+    })
+    .await?;
     // A hub job's record is done once the hub reports it done.
     #[cfg(feature = "serve")]
     let job = crate::api::hub_jobs::synced(&state, job).await?;
@@ -33,10 +34,7 @@ pub async fn get_output(
     if status != "done" {
         return Err(ApiError::not_found("This encoding has not completed"));
     }
-    let row = sakka_db::media::find(&state.pool, &filename)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
-    crate::api::access::require_media_source_read(&state, &auth_user, &row).await?;
+    let row = row.ok_or_else(|| ApiError::not_found("Source media no longer exists"))?;
     let expected_sha256 = if let Some(raw) = params
         .as_deref()
         .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
