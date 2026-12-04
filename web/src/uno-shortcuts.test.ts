@@ -33,3 +33,53 @@ describe.each(['select-trigger', 'input-base'])('%s disabled state', shortcut =>
     expect(classes).toContain(disabledStyle)
   })
 })
+
+interface CssRule {
+  selector: string
+  body: string
+}
+
+async function rulesForMarkup(markup: string): Promise<CssRule[]> {
+  const uno = await createGenerator(unoConfig)
+  const { css } = await uno.generate(markup, { preflights: false })
+  const rules: CssRule[] = []
+  for (const match of css.matchAll(/([^{}]+)\{([^}]*)\}/g))
+    rules.push({ selector: (match[1] ?? '').trim(), body: match[2] ?? '' })
+  return rules
+}
+
+describe('select-trigger hover and disabled rules', () => {
+  it('applies hover styles only to enabled selects', async () => {
+    const rules = await rulesForMarkup('<button class="select-trigger"></button>')
+    const hoverRules = rules.filter(rule => rule.selector.includes(':hover'))
+    expect(hoverRules.length).toBeGreaterThan(0)
+    for (const rule of hoverRules)
+      expect(rule.selector, rule.selector).toContain(':enabled')
+  })
+
+  it('sets no opacity on disabled selects', async () => {
+    const rules = await rulesForMarkup('<button class="select-trigger"></button>')
+    const disabledRules = rules.filter(rule => rule.selector.includes(':disabled'))
+    expect(disabledRules.length).toBeGreaterThan(0)
+    for (const rule of disabledRules)
+      expect(rule.body, rule.selector).not.toMatch(/(^|;)\s*opacity:/)
+  })
+})
+
+// Vue sources that set a disabled fade on a shared input or select class would
+// bring back the faded text the shortcuts were changed to remove.
+const vueSources = import.meta.glob('/src/**/*.vue', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+
+describe('vue sources', () => {
+  it('do not fade disabled input-base or select-trigger elements', () => {
+    const offenders: string[] = []
+    for (const [path, source] of Object.entries(vueSources))
+      for (const match of source.matchAll(/class="([^"]*)"/g)) {
+        const classes = match[1] ?? ''
+        const shared = /\b(input-base|select-trigger)\b/.test(classes)
+        if (shared && classes.includes('disabled:opacity-'))
+          offenders.push(`${path}: ${classes}`)
+      }
+    expect(offenders).toEqual([])
+  })
+})
