@@ -857,7 +857,7 @@ pub struct PageNavEntry {
 }
 
 mod blocks;
-use blocks::escape_attr;
+pub(crate) use blocks::escape_attr;
 pub use blocks::render_blocks;
 #[cfg(test)]
 use blocks::{render_block_image, render_block_links, sanitize_css_dimension};

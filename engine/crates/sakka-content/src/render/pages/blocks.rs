@@ -5,7 +5,7 @@
 /// Unlike `ammonia::clean` (which sanitizes HTML body content), this
 /// escapes the 5 characters that can break out of a quoted attribute:
 /// `"`, `'`, `&`, `<`, `>`.
-pub(super) fn escape_attr(s: &str) -> String {
+pub(crate) fn escape_attr(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {

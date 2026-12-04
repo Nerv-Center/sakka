@@ -19,7 +19,7 @@ pub struct SectionBand {
 }
 
 impl SectionBand {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         let color = &self.background_color;
         if !(color.is_empty()
             || color.chars().all(|c| c.is_ascii_alphabetic())
@@ -96,7 +96,7 @@ fn bottom_right() -> String {
 }
 
 impl FeaturedPosts {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if !(1..=100).contains(&self.limit) {
             bail!("Featured posts count must be 1–100");
         }
