@@ -6,7 +6,7 @@
  * tabs + grouped sub-nav come from useShellNav. The context header and rail
  * active state are derived from shell.level/shell.space, not query params.
  */
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
@@ -130,6 +130,8 @@ function closeMenu(refocus = true) {
   menuOpen.value = false
   if (refocus) void nextTick(() => menuButton.value?.focus())
 }
+// Past phone width the menu button is gone, so close the drawer with nothing to refocus.
+watch(phone, isPhone => { if (!isPhone) closeMenu(false) })
 function _handleMenuNavigate(path: string) { closeMenu(); goView(path) }
 function _handleMenuPickSpace() { closeMenu(false); openSpacePicker() }
 function _handleMenuSettings() { closeMenu(); goSettings() }
@@ -238,7 +240,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               <span class="kanri-ctx-glyph">{{ spaceInitial(activeSpace) }}</span>
               <div class="kanri-ctx-text">
                 <div class="kanri-ctx-title-row">
-                  <h1 class="kanri-ctx-title">{{ activeSpace.name }}</h1>
+                  <h1 class="kanri-ctx-title" :class="{ 'kanri-ctx-title--phone': phone }" :title="phone ? activeSpace.name : undefined">{{ activeSpace.name }}</h1>
                   <span v-if="!phone" class="kanri-kind">{{ activeSpace.space_type }}</span>
                   <span v-if="roleChip && !phone" class="kanri-role" data-testid="kanri-role-chip">{{ roleChip }}</span>
                 </div>
@@ -248,13 +250,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <template v-else-if="shell.level === 'account'">
               <span class="kanri-ctx-glyph">{{ accountInitial }}</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxAccountTitle') }}</h1>
+                <h1 class="kanri-ctx-title" :class="{ 'kanri-ctx-title--phone': phone }">{{ t('kanri.shell.hybridShell.ctxAccountTitle') }}</h1>
               </div>
             </template>
             <template v-else>
               <span class="kanri-ctx-glyph kanri-ctx-mark">さ</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxInstanceTitle') }}</h1>
+                <h1 class="kanri-ctx-title" :class="{ 'kanri-ctx-title--phone': phone }">{{ t('kanri.shell.hybridShell.ctxInstanceTitle') }}</h1>
               </div>
             </template>
           </div>
@@ -492,24 +494,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   }
   .kanri-tab { flex: 0 0 auto; }
 }
-@media (max-width: 480px) {
-  .kanri-ctx { flex: 1; min-width: 0; }
-  .kanri-ctx-title-row { flex-wrap: wrap; gap: 4px 7px; }
-  .kanri-ctx-sub { display: none; }
-  .kanri-jump { margin-top: 0; }
-  .kanri-tabs { gap: 0; }
-  .kanri-tab { flex: 1; justify-content: center; padding-inline: 4px; letter-spacing: .05em; }
-  .kanri-tab > span { display: none; }
-}
 @media(max-width:600px) {
   .kanri-head { padding-inline: 6px; }
   .kanri-head-top--phone { align-items: center; flex-wrap: nowrap; gap: 8px; padding-block: 8px; }
   .kanri-head-top--phone .kanri-ctx { flex: 1; padding-bottom: 0; }
+  .kanri-head-top--phone .kanri-ctx-text, .kanri-head-top--phone .kanri-ctx-title-row { min-width: 0; }
+  .kanri-ctx-title--phone { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .kanri-head-top--phone .kanri-jump { margin-top: 0; }
-  .kanri-rail { width: 56px; padding-block: 10px; gap: 8px; }
-  .kanri-rail > button, .kanri-rail-gear, .kanri-rail-acct { width: 44px; min-height: 44px; }
-  .kanri-rail-ind { left: -6px; }
-  .kanri-rail-picker { height: 52px; }
   .kanri-jump { width: 44px; height: 44px; }
 }
 </style>

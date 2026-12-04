@@ -92,3 +92,12 @@ test('Escape closes the menu and returns focus to its button', async ({ page }) 
   await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0)
   await expect(button).toBeFocused()
 })
+
+test('tapping the dimmed page beside the menu closes it', async ({ page }) => {
+  await page.goto('/_kanri/admin/dashboard')
+  await page.getByTestId('kanri-menu-button').click()
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible()
+  await page.mouse.click(370, 400)
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0)
+  await expect(page.getByTestId('kanri-menu-button')).toBeFocused()
+})

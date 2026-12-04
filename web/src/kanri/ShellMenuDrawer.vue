@@ -5,15 +5,17 @@
  * opens from the left. Presentational: it lists what it is given and reports
  * the choice; the shell decides what each choice does and unmounts it.
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModalDialog } from '@/composables/useModalDialog'
+import { useSpacesListI18n } from '@/composables/useSpacesListI18n'
+import listMessages from '@/i18n/locales/spaces-list.en.json'
 import type { TabDef } from './useShellNav'
 
-defineProps<{
+const props = defineProps<{
   scopeGlyph: string
   scopeName: string
-  /** Second line under the scope name; empty for the instance and the account. */
+  /** Space type shown under the scope name, as stored; empty for the instance and the account. */
   scopeKind?: string
   /** The areas to list, as the shell's tabs hold them. */
   domains: TabDef[]
@@ -34,6 +36,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { t: listText } = useSpacesListI18n()
+// The label the Spaces table uses; a type it has no label for is shown as stored.
+const kindLabel = computed(() => props.scopeKind && Object.hasOwn(listMessages.types, props.scopeKind) ? listText(`types.${props.scopeKind}`) : props.scopeKind)
 const dialog = ref<HTMLDialogElement | null>(null)
 const scope = ref<HTMLButtonElement | null>(null)
 useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: true, initialFocus: scope.value ?? undefined }))
@@ -41,11 +46,11 @@ useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: true, init
 
 <template>
   <dialog ref="dialog" class="shell-menu" :aria-label="menuLabel" data-testid="kanri-menu">
-    <button ref="scope" type="button" class="menu-scope" data-testid="kanri-menu-scope" @click="emit('pickSpace')">
+    <button ref="scope" type="button" class="menu-scope" aria-haspopup="dialog" data-testid="kanri-menu-scope" @click="emit('pickSpace')">
       <span class="menu-glyph" aria-hidden="true">{{ scopeGlyph }}</span>
       <span class="menu-scope-text">
         <span class="menu-scope-name">{{ scopeName }}</span>
-        <span v-if="scopeKind" class="menu-scope-kind">{{ scopeKind }}</span>
+        <span v-if="kindLabel" class="menu-scope-kind">{{ kindLabel }}</span>
       </span>
       <span class="i-carbon-chevron-down" aria-hidden="true"></span>
     </button>

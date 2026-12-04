@@ -51,7 +51,7 @@ describe('ShellMenuDrawer', () => {
     const wrapper = fixture()
     const scope = wrapper.get('[data-testid="kanri-menu-scope"]')
     expect(scope.text()).toContain('Example')
-    expect(scope.text()).toContain('blog')
+    expect(scope.text()).toContain('Blog')
     await scope.trigger('click')
     expect(wrapper.emitted('pickSpace')).toHaveLength(1)
   })
@@ -73,6 +73,30 @@ describe('ShellMenuDrawer', () => {
     expect(dialog.attributes('aria-label')).toBe('Menu')
     dialog.element.dispatchEvent(new Event('cancel', { cancelable: true }))
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('labels the space type as the Spaces table does and shows an unknown type as stored', () => {
+    expect(fixture({ scopeKind: 'wiki' }).get('[data-testid="kanri-menu-scope"]').text()).toContain('Wiki')
+    expect(fixture({ scopeKind: 'gallery' }).get('[data-testid="kanri-menu-scope"]').text()).toContain('gallery')
+  })
+
+  it('names the Spaces list the scope row opens', () => {
+    expect(fixture().get('[data-testid="kanri-menu-scope"]').attributes('aria-haspopup')).toBe('dialog')
+  })
+
+  it('emits close when the dimmed page beside the drawer is clicked', async () => {
+    const wrapper = fixture()
+    await flushPromises()
+    const dialog = wrapper.get('dialog').element
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) dialog.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 380, clientY: 400 }))
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('does not emit close when a row inside the drawer is clicked', async () => {
+    const wrapper = fixture()
+    await flushPromises()
+    await wrapper.get('[data-testid="kanri-menu-view-posts"]').trigger('click')
+    expect(wrapper.emitted('close')).toBeUndefined()
   })
 
   it('moves focus into the drawer on open and back to the opener on close', async () => {

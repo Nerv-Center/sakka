@@ -450,13 +450,23 @@ describe('space creation rail shortcut', () => {
 
 describe('phone menu', () => {
   const realMatchMedia = window.matchMedia
+  type Query = { matches: boolean; media: string; listeners: Set<() => void> }
+  let queries: Query[] = []
+  /** Mock the media queries; calling it again switches the width and notifies listeners. */
   function setWidth(phone: boolean) {
-    window.matchMedia = ((query: string) => ({
-      matches: phone && query.includes('max-width: 600px'), media: query,
-      addEventListener() {}, removeEventListener() {},
-      addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia
+    for (const q of queries) { q.matches = phone && q.media.includes('max-width: 600px'); q.listeners.forEach(fn => fn()) }
+    window.matchMedia = ((query: string) => {
+      const q: Query = { matches: phone && query.includes('max-width: 600px'), media: query, listeners: new Set() }
+      queries.push(q)
+      return {
+        get matches() { return q.matches }, media: query,
+        addEventListener: (_: string, fn: () => void) => q.listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => q.listeners.delete(fn),
+        addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false,
+      }
+    }) as unknown as typeof window.matchMedia
   }
+  beforeEach(() => { queries = [] })
   afterEach(() => { window.matchMedia = realMatchMedia })
 
   it('replaces the rail, area tabs and view strip with a menu button on a phone', async () => {
@@ -491,6 +501,48 @@ describe('phone menu', () => {
     await flushPromises()
     expect(wrapper.vm.$route.path).toBe('/admin/themes')
     expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+  })
+
+  it('closes the open menu when the window grows past a phone, without a missing button to focus', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(true)
+    setWidth(false)
+    await flushPromises()
+    expect(wrapper.find('dialog[aria-label="Menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-button"]').exists()).toBe(false)
+    expect(wrapper.find('.kanri-rail').exists()).toBe(true)
+  })
+
+  it('keeps the full scope name in a title and on one line on a phone', async () => {
+    setWidth(true)
+    vi.mocked(listSpaces).mockResolvedValue([{ ...SPACES[0]!, name: 'A very long space name that cannot fit the top bar of a phone' }] as never)
+    const wrapper = await mountShell('/s/alpha/overview')
+    const title = wrapper.get('.kanri-ctx-title')
+    expect(title.attributes('title')).toBe('A very long space name that cannot fit the top bar of a phone')
+    expect(title.classes()).toContain('kanri-ctx-title--phone')
+  })
+
+  it('shows the space type label in the menu', async () => {
+    setWidth(true)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="kanri-menu-scope"]').text()).toContain('Wiki')
+    expect(wrapper.get('[data-testid="kanri-menu-scope"]').text()).not.toContain('wiki')
+  })
+
+  it('lists only the views the space reader sees', async () => {
+    setWidth(true)
+    user.value = { role: 'user', username: 'tester', display_name: null }
+    vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'reader', can_write: false } as never)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await wrapper.get('[data-testid="kanri-menu-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="kanri-menu-view-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-menu-section-customize"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-view-pages"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-view-write"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-menu-settings"]').exists()).toBe(false)
   })
 
   it('opens the Spaces list from the scope row and closes the menu', async () => {
