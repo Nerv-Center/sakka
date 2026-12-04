@@ -2,6 +2,11 @@
   .section-page { display: grid; gap: clamp(2rem, 5vw, 4rem); min-width: 0; }
   .page-section { min-width: 0; overflow-wrap: anywhere; }
   .page-section > h2, .page-hero h1, .page-hero h2 { margin: 0 0 1rem; }
+  /* The home keeps the base theme's layout, heading margins and text width. */
+  [data-scope="homepage"] .section-page { display: revert-layer; }
+  [data-scope="homepage"] .page-section { overflow-wrap: revert-layer; }
+  [data-scope="homepage"] .page-section > h2 { margin: revert-layer; }
+  [data-scope="homepage"] .page-prose { max-width: revert-layer; }
   .page-hero {
     position: relative;
     isolation: isolate;

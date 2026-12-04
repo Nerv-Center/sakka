@@ -11,7 +11,7 @@ mod legacy;
 pub use legacy::legacy_home_document;
 
 /// Validation slug of the home document; it scopes page CSS as `page-home`.
-const VALIDATION_SLUG: &str = "home";
+pub(crate) const VALIDATION_SLUG: &str = "home";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -21,24 +21,30 @@ pub struct HomePortalDraft {
 
 impl HomePortalDraft {
     pub fn validate(&self) -> anyhow::Result<()> {
-        self.document.validate(VALIDATION_SLUG)?;
-        anyhow::ensure!(
-            self.document.theme.is_none() && self.document.space.is_none(),
-            "The home Portal cannot set a theme or a space"
-        );
-        for section in self.document.all_sections()? {
-            if matches!(
-                section.props,
-                PageSectionProps::Posts {
-                    pagination: true,
-                    ..
-                }
-            ) {
-                anyhow::bail!("Posts sections on the home Portal cannot paginate");
-            }
-        }
-        Ok(())
+        validate_document(&self.document)
     }
+}
+
+/// Document validation plus the home rules: no theme, no owning space and no
+/// paginated posts section. The home renderer runs the same check.
+pub(crate) fn validate_document(document: &PageDocument) -> anyhow::Result<()> {
+    document.validate(VALIDATION_SLUG)?;
+    anyhow::ensure!(
+        document.theme.is_none() && document.space.is_none(),
+        "The home Portal cannot set a theme or a space"
+    );
+    for section in document.all_sections()? {
+        if matches!(
+            section.props,
+            PageSectionProps::Posts {
+                pagination: true,
+                ..
+            }
+        ) {
+            anyhow::bail!("Posts sections on the home Portal cannot paginate");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

@@ -190,6 +190,30 @@ impl<'a> SectionPageRenderer<'a> {
         )
     }
 
+    /// Render the instance home Portal at the site root with the homepage
+    /// theme, the homepage token scope and no sidebar.
+    pub fn for_home(
+        engine: &'a TemplateEngine,
+        graph: &'a ContentGraph,
+        themes_dir: &'a Path,
+        document: &'a PageDocument,
+        snippets: &'a [ManagedSnippet],
+        run_scripts: bool,
+        preview: bool,
+    ) -> Result<Self> {
+        Self::owned(
+            engine,
+            graph,
+            themes_dir,
+            &graph.config().title,
+            owner::Owner::Home,
+            document,
+            snippets,
+            run_scripts,
+            preview,
+        )
+    }
+
     fn owned(
         engine: &'a TemplateEngine,
         graph: &'a ContentGraph,
@@ -280,11 +304,11 @@ impl<'a> SectionPageRenderer<'a> {
             .theme
             .as_deref()
             .or_else(|| space.as_ref().and_then(|(_, s)| s.config.theme.as_deref()))
-            .unwrap_or_else(|| graph.config().theme());
+            .unwrap_or_else(|| self.owner.default_theme(graph));
         let scope = space
             .as_ref()
             .map(|(_, s)| format!("space.{}", s.slug))
-            .unwrap_or_else(|| "default".into());
+            .unwrap_or_else(|| self.owner.default_scope().into());
         let mut ctx = Context::new();
         insert_site_scoped(&mut ctx, graph, theme, &scope);
         insert_nav(&mut ctx, graph);
@@ -318,7 +342,16 @@ impl<'a> SectionPageRenderer<'a> {
                     .collect::<Vec<_>>(),
             );
         } else {
-            ctx.insert("space", &serde_json::json!({"name":title,"description":"","slug":"","base_path":format!("/{slug}")}));
+            let base_path = match self.owner {
+                owner::Owner::Home => String::new(),
+                owner::Owner::Page(_)
+                | owner::Owner::SpacePortal(_)
+                | owner::Owner::SpacePage(..) => format!("/{slug}"),
+            };
+            ctx.insert(
+                "space",
+                &serde_json::json!({"name":title,"description":"","slug":"","base_path":base_path}),
+            );
             ctx.insert("categories", &Vec::<String>::new());
         }
         ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
@@ -395,7 +428,13 @@ impl<'a> SectionPageRenderer<'a> {
                 space: space.map(|(_, s)| s.slug.as_str()),
             }
         };
-        let no_sidebar = matches!(self.owner,owner::Owner::SpacePage(_,page) if page.draft.sidebar==crate::space_page::SpacePageSidebar::None);
+        let no_sidebar = match self.owner {
+            owner::Owner::Home => true,
+            owner::Owner::SpacePage(_, page) => {
+                page.draft.sidebar == crate::space_page::SpacePageSidebar::None
+            }
+            owner::Owner::Page(_) | owner::Owner::SpacePortal(_) => false,
+        };
         let html = if no_sidebar {
             engine.render(theme, template, &ctx)?
         } else {
@@ -538,6 +577,8 @@ pub fn document_editor_preview(html: &str, test_scripts: bool, root_id: &str) ->
     html
 }
 
+#[cfg(test)]
+mod home_tests;
 #[cfg(test)]
 mod portal_tests;
 #[cfg(test)]

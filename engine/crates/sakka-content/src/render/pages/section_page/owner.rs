@@ -8,6 +8,8 @@ pub(super) enum Owner<'a> {
     Page(&'a str),
     SpacePortal(SpaceId),
     SpacePage(SpaceId, &'a crate::space_page::SpacePageSnapshot),
+    /// The instance home Portal at the site root.
+    Home,
 }
 
 impl<'a> Owner<'a> {
@@ -16,6 +18,7 @@ impl<'a> Owner<'a> {
             Self::Page(slug) => slug,
             Self::SpacePortal(id) => &graph.space(id).slug,
             Self::SpacePage(_, page) => &page.draft.slug,
+            Self::Home => crate::home_portal::VALIDATION_SLUG,
         }
     }
     pub fn public_base(self, graph: &ContentGraph) -> String {
@@ -33,6 +36,7 @@ impl<'a> Owner<'a> {
                 graph.space(id).slug,
                 page.draft.slug
             ),
+            Self::Home => base.to_owned(),
         }
     }
     pub fn root(self, graph: &ContentGraph) -> String {
@@ -40,12 +44,15 @@ impl<'a> Owner<'a> {
             Self::Page(slug) => format!("page-{slug}"),
             Self::SpacePortal(id) => format!("portal-{}", graph.space(id).slug),
             Self::SpacePage(_, page) => format!("owned-{}", page.key.as_str()),
+            Self::Home => "home-portal".into(),
         }
     }
     pub fn section_prefix(self, graph: &ContentGraph) -> String {
         match self {
             Self::Page(_) => "section-".into(),
-            Self::SpacePortal(_) | Self::SpacePage(..) => format!("{}-section-", self.root(graph)),
+            Self::SpacePortal(_) | Self::SpacePage(..) | Self::Home => {
+                format!("{}-section-", self.root(graph))
+            }
         }
     }
     pub fn script_path(self, graph: &ContentGraph) -> String {
@@ -53,15 +60,33 @@ impl<'a> Owner<'a> {
             Self::Page(slug) => format!("pages/{slug}.js"),
             Self::SpacePortal(id) => format!("portals/{}.js", graph.space(id).slug),
             Self::SpacePage(_, page) => format!("space-pages/{}.js", page.key.as_str()),
+            Self::Home => "home-portal.js".into(),
         }
     }
     pub fn space(self) -> Option<SpaceId> {
         match self {
             Self::SpacePortal(id) | Self::SpacePage(id, _) => Some(id),
-            Self::Page(_) => None,
+            Self::Page(_) | Self::Home => None,
+        }
+    }
+    /// Theme used when neither the document nor its space names one.
+    pub fn default_theme(self, graph: &'a ContentGraph) -> &'a str {
+        match self {
+            Self::Home => graph.config().home_theme(),
+            Self::Page(_) | Self::SpacePortal(_) | Self::SpacePage(..) => graph.config().theme(),
+        }
+    }
+    /// Token scope of a document that has no space.
+    pub fn default_scope(self) -> &'static str {
+        match self {
+            Self::Home => "homepage",
+            Self::Page(_) | Self::SpacePortal(_) | Self::SpacePage(..) => "default",
         }
     }
     pub fn check(self, graph: &ContentGraph, document: &PageDocument) -> Result<()> {
+        if let Self::Home = self {
+            return crate::home_portal::validate_document(document);
+        }
         document.validate(self.slug(graph))?;
         if let Some(id) = self.space() {
             let space = graph.space(id);
