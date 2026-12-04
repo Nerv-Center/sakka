@@ -222,6 +222,15 @@ impl AdminWrite {
         crate::encoding_presets::set_default_if_present_in(&mut self.tx, kind, preset_id).await
     }
 
+    /// Save the home Portal draft while current administrator authority is held.
+    pub async fn save_home_portal(
+        &mut self,
+        draft: &sakka_content::home_portal::HomePortalDraft,
+        expected: i64,
+    ) -> Result<Option<crate::home_portal::StoredHomePortal>> {
+        crate::home_portal::save_state_in(&mut self.tx, draft, expected).await
+    }
+
     /// Durably admit cancellation by revoking its media capabilities while
     /// current administrator authority is held.
     pub async fn revoke_media_capabilities(

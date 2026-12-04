@@ -1,0 +1,136 @@
+//! The instance home Portal: one draft row (id 1) with a compare-and-swap
+//! revision and a published snapshot. Saving never publishes. Startup moves
+//! the legacy `home.sections` setting into the row once.
+
+use crate::Pool;
+use anyhow::Result;
+use sakka_content::home_portal::{HomePortalDraft, HomePortalSnapshot, legacy_home_document};
+
+#[derive(Debug, Clone)]
+pub struct StoredHomePortal {
+    pub draft: HomePortalDraft,
+    pub revision: i64,
+    pub published_revision: Option<i64>,
+}
+
+pub async fn get(pool: &Pool) -> Result<Option<StoredHomePortal>> {
+    let row: Option<(String, i64, Option<i64>)> = sqlx::query_as(crate::sq(
+        "SELECT draft_json,revision,published_revision FROM home_portal WHERE id=1",
+    ))
+    .fetch_optional(pool)
+    .await?;
+    row.map(|(json, revision, published_revision)| {
+        Ok(StoredHomePortal {
+            draft: serde_json::from_str(&json)?,
+            revision,
+            published_revision,
+        })
+    })
+    .transpose()
+}
+
+/// Save the home draft in the caller's authority transaction with one conditional write. A stale revision returns None.
+pub(crate) async fn save_state_in(
+    tx: &mut crate::Transaction<'_>,
+    draft: &HomePortalDraft,
+    expected: i64,
+) -> Result<Option<StoredHomePortal>> {
+    draft.validate()?;
+    let json = serde_json::to_string(draft)?;
+    let row: Option<(i64, Option<i64>)> = if expected == 0 {
+        sqlx::query_as(crate::sq(
+            "INSERT INTO home_portal (id,draft_json) VALUES (1,$1) ON CONFLICT (id) DO NOTHING RETURNING revision,published_revision",
+        ))
+        .bind(json)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        sqlx::query_as(crate::sq(
+            "UPDATE home_portal SET draft_json=$1,revision=revision+1 WHERE id=1 AND revision=$2 RETURNING revision,published_revision",
+        ))
+        .bind(json)
+        .bind(expected)
+        .fetch_optional(&mut **tx)
+        .await?
+    };
+    Ok(row.map(|(revision, published_revision)| StoredHomePortal {
+        draft: draft.clone(),
+        revision,
+        published_revision,
+    }))
+}
+
+pub async fn published(pool: &Pool) -> Result<Option<HomePortalSnapshot>> {
+    let row: Option<(String, i64)> = sqlx::query_as(crate::sq(
+        "SELECT published_json,published_revision FROM home_portal WHERE id=1 AND published_json IS NOT NULL AND published_revision IS NOT NULL",
+    ))
+    .fetch_optional(pool)
+    .await?;
+    row.map(|(json, revision)| {
+        Ok(HomePortalSnapshot {
+            draft: serde_json::from_str(&json)?,
+            revision,
+        })
+    })
+    .transpose()
+}
+
+fn default_sections() -> Result<Vec<serde_json::Value>> {
+    Ok(serde_json::from_str(
+        crate::settings::build::DEFAULT_HOME_SECTIONS,
+    )?)
+}
+
+/// Move the legacy home.sections setting into the home Portal row as its first draft and published snapshot. Returns None when the row already exists, otherwise the dropped values for the startup log.
+pub async fn migrate_home_sections(pool: &Pool) -> Result<Option<Vec<String>>> {
+    let mut tx = crate::begin_write(pool).await?;
+    let existing: Option<i64> =
+        sqlx::query_scalar(crate::sq("SELECT id FROM home_portal WHERE id=1"))
+            .fetch_optional(&mut **tx)
+            .await?;
+    if existing.is_some() {
+        return Ok(None);
+    }
+
+    let legacy: Option<String> =
+        sqlx::query_scalar(crate::sq("SELECT value FROM settings WHERE key=$1"))
+            .bind(crate::settings::HOME_SECTIONS)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let mut log = Vec::new();
+    let sections = match legacy {
+        None => default_sections()?,
+        Some(value) => match serde_json::from_str::<Vec<serde_json::Value>>(&value) {
+            Ok(sections) => sections,
+            Err(_) => {
+                log.push(
+                    "Home sections are not a JSON array; using the default spaces section"
+                        .to_string(),
+                );
+                default_sections()?
+            }
+        },
+    };
+    let (document, converted) = legacy_home_document(&sections);
+    log.extend(converted);
+    let json = serde_json::to_string(&HomePortalDraft { document })?;
+    let inserted = sqlx::query(crate::sq(
+        "INSERT INTO home_portal (id,draft_json,revision,published_json,published_revision) VALUES (1,$1,1,$2,1) ON CONFLICT (id) DO NOTHING",
+    ))
+    .bind(&json)
+    .bind(&json)
+    .execute(&mut **tx)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        return Ok(None);
+    }
+    sqlx::query(crate::sq("DELETE FROM settings WHERE key=$1"))
+        .bind(crate::settings::HOME_SECTIONS)
+        .execute(&mut **tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Some(log))
+}
+
+#[cfg(test)]
+mod tests;

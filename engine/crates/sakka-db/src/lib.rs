@@ -70,6 +70,7 @@ pub mod filesystem_mutations;
 pub mod firewall;
 pub mod git_remotes;
 pub mod grant_authority;
+pub mod home_portal;
 pub mod honeypot;
 pub mod investigations;
 pub mod invitations;

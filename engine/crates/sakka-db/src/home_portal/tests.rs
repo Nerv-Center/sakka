@@ -1,0 +1,289 @@
+use super::*;
+use crate::test_support::{cleanup, pool, rule_writer};
+use sakka_content::home_portal::HomePortalDraft;
+use sakka_content::page_document::{PageDocument, PageSectionProps};
+
+fn draft(css: &str) -> HomePortalDraft {
+    HomePortalDraft {
+        document: PageDocument {
+            css: css.into(),
+            ..Default::default()
+        },
+    }
+}
+
+async fn save(
+    pool: &crate::Pool,
+    draft: &HomePortalDraft,
+    expected: i64,
+) -> anyhow::Result<Option<crate::home_portal::StoredHomePortal>> {
+    let mut writer = rule_writer(pool).await;
+    let saved = writer.save_home_portal(draft, expected).await?;
+    writer.commit().await?;
+    Ok(saved)
+}
+
+#[tokio::test]
+async fn saving_is_compare_and_swap_and_does_not_publish() {
+    let pool = pool().await;
+    assert!(get(&pool).await.unwrap().is_none());
+    let r0 = crate::build_revision::read(&pool).await.unwrap();
+
+    let first = save(&pool, &draft("& {color:red}"), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.revision, 1);
+    assert_eq!(first.published_revision, None);
+
+    assert!(save(&pool, &draft(""), 0).await.unwrap().is_none());
+
+    let second = save(&pool, &draft("& {color:blue}"), 1)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.revision, 2);
+    assert_eq!(second.published_revision, None);
+
+    assert!(save(&pool, &draft(""), 1).await.unwrap().is_none());
+
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.revision, 2);
+    assert_eq!(state.published_revision, None);
+    assert_eq!(state.draft.document.css, "& {color:blue}");
+    assert!(published(&pool).await.unwrap().is_none());
+    assert_eq!(crate::build_revision::read(&pool).await.unwrap(), r0);
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn saving_refuses_an_invalid_draft() {
+    let pool = pool().await;
+    let mut invalid = draft("");
+    invalid.document.theme = Some("vanilla-base".into());
+
+    let error = save(&pool, &invalid, 0).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The home Portal cannot set a theme or a space"
+    );
+    assert!(get(&pool).await.unwrap().is_none());
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn migration_converts_home_sections_once_and_deletes_the_key() {
+    let pool = pool().await;
+    crate::settings::set(
+        &pool,
+        crate::settings::HOME_SECTIONS,
+        r#"[{"type":"text","title":"Hello","body":"<b>Hi</b>"},{"type":"spaces","count":6}]"#,
+    )
+    .await
+    .unwrap();
+    let r0 = crate::build_revision::read(&pool).await.unwrap();
+
+    assert_eq!(
+        migrate_home_sections(&pool).await.unwrap(),
+        Some(vec!["Home section 2 (spaces): dropped count = 6".into()])
+    );
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.revision, 1);
+    assert_eq!(state.published_revision, Some(1));
+    assert_eq!(state.draft.document.sections.len(), 2);
+    assert_eq!(state.draft.document.sections[0].id, "section-1");
+    match &state.draft.document.sections[0].props {
+        PageSectionProps::Text { body, .. } => assert_eq!(body, "&lt;b&gt;Hi&lt;/b&gt;"),
+        other => panic!("expected a text section, got {other:?}"),
+    }
+    let snapshot = published(&pool).await.unwrap().unwrap();
+    assert_eq!(snapshot.revision, 1);
+    assert_eq!(
+        serde_json::to_value(&snapshot.draft).unwrap(),
+        serde_json::to_value(&state.draft).unwrap()
+    );
+    assert!(
+        crate::settings::get(&pool, crate::settings::HOME_SECTIONS)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(crate::build_revision::read(&pool).await.unwrap() > r0);
+
+    crate::settings::set(
+        &pool,
+        crate::settings::HOME_SECTIONS,
+        r#"[{"type":"text"}]"#,
+    )
+    .await
+    .unwrap();
+    assert!(migrate_home_sections(&pool).await.unwrap().is_none());
+    let unchanged = get(&pool).await.unwrap().unwrap();
+    assert_eq!(unchanged.revision, 1);
+    assert_eq!(unchanged.draft.document.sections.len(), 2);
+    assert_eq!(
+        crate::settings::get(&pool, crate::settings::HOME_SECTIONS)
+            .await
+            .unwrap(),
+        Some(r#"[{"type":"text"}]"#.into())
+    );
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn migration_without_a_setting_uses_the_default_spaces_section() {
+    let pool = pool().await;
+    sqlx::query(crate::sq("DELETE FROM settings WHERE key=$1"))
+        .bind(crate::settings::HOME_SECTIONS)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(migrate_home_sections(&pool).await.unwrap(), Some(vec![]));
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.draft.document.sections.len(), 1);
+    match &state.draft.document.sections[0].props {
+        PageSectionProps::Spaces { count, .. } => assert!(count.is_none()),
+        other => panic!("expected a spaces section, got {other:?}"),
+    }
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn migration_replaces_an_unparseable_setting_with_the_default() {
+    let pool = pool().await;
+    crate::settings::set(&pool, crate::settings::HOME_SECTIONS, "not json")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        migrate_home_sections(&pool).await.unwrap(),
+        Some(vec![
+            "Home sections are not a JSON array; using the default spaces section".into()
+        ])
+    );
+    let state = get(&pool).await.unwrap().unwrap();
+    assert_eq!(state.draft.document.sections.len(), 1);
+    match &state.draft.document.sections[0].props {
+        PageSectionProps::Spaces { count, .. } => assert!(count.is_none()),
+        other => panic!("expected a spaces section, got {other:?}"),
+    }
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn the_upgrade_keeps_post_publication_claims_and_their_trigger() {
+    let pool = crate::test_support::pool_at_version(127).await;
+    sqlx::query(crate::sq(
+        "INSERT INTO spaces(slug,name) VALUES('news','News')",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut tx = crate::begin_write(&pool).await.unwrap();
+    sqlx::query(crate::sq(
+        "INSERT INTO post_document_heads(post_id,space,category,slug,draft_revision,created_at) VALUES('post-a','news','notes','hello',1,0)",
+    ))
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    sqlx::query(crate::sq(
+        "INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES('post-a',1,'news','notes','hello','body','hash',0,0)",
+    ))
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    sqlx::query(crate::sq(
+        "INSERT INTO publication_operations (id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES('op-a','request-a','post',7,1,'{}','queued',1,1)",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(crate::sq(
+        "INSERT INTO post_publication_claims (operation_id,post_id,requested_by,space,category,slug,note) VALUES('op-a','post-a',3,'news','notes','hello','First issue')",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    crate::test_support::finish_migrations(&pool).await;
+    let claims: Vec<(String, String, i64, String, String, String, Option<String>)> =
+        sqlx::query_as(crate::sq(
+            "SELECT operation_id,post_id,requested_by,space,category,slug,note FROM post_publication_claims",
+        ))
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        claims,
+        vec![(
+            "op-a".into(),
+            "post-a".into(),
+            3,
+            "news".into(),
+            "notes".into(),
+            "hello".into(),
+            Some("First issue".into()),
+        )]
+    );
+
+    let error = sqlx::query(crate::sq(
+        "UPDATE publication_operations SET snapshot_json='{\"changed\":true}' WHERE id='op-a'",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Post publication inputs are immutable")
+    );
+
+    assert!(sqlx::query(crate::sq(
+        "INSERT INTO publication_operations (id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES('op-b','request-b','post',7,1,'{}','queued',2,2)",
+    ))
+    .execute(&pool)
+    .await
+    .is_err());
+
+    sqlx::query(crate::sq(
+        "INSERT INTO publication_operations (id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES('op-c','request-c','home_portal',1,1,'{}','queued',3,3)",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(sqlx::query(crate::sq(
+        "INSERT INTO publication_operations (id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) VALUES('op-d','request-d','unknown_kind',1,1,'{}','queued',4,4)",
+    ))
+    .execute(&pool)
+    .await
+    .is_err());
+
+    #[cfg(feature = "sqlite")]
+    const PENDING_INDEX: &str =
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='publication_pending'";
+    #[cfg(feature = "postgres")]
+    const PENDING_INDEX: &str = "SELECT COUNT(*) FROM pg_indexes WHERE schemaname=current_schema() AND indexname='publication_pending'";
+    let index_count: i64 = sqlx::query_scalar(crate::sq(PENDING_INDEX))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(index_count, 1);
+
+    sqlx::query(crate::sq(
+        "DELETE FROM publication_operations WHERE id='op-a'",
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let claim_count: i64 =
+        sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM post_publication_claims"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(claim_count, 0);
+    cleanup(pool).await;
+}

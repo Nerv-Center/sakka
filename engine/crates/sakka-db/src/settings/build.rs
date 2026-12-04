@@ -4,7 +4,7 @@ use crate::{Pool, settings as s};
 use anyhow::Result;
 use std::collections::HashMap;
 
-pub(super) const DEFAULT_HOME_SECTIONS: &str = r#"[{"type":"spaces"}]"#;
+pub(crate) const DEFAULT_HOME_SECTIONS: &str = r#"[{"type":"spaces"}]"#;
 
 pub async fn layout_overrides(pool: &Pool) -> Result<s::LayoutOverrides> {
     let int = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok());
