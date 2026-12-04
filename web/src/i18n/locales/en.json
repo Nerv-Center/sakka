@@ -2533,8 +2533,7 @@
       },
       "colSpace": "Space",
       "colTheme": "Theme",
-      "colCategories": "Categories",
-      "categoryCount": "{n} categories | {n} category | {n} categories"
+      "colCategories": "Categories"
     },
     "themesPage": {
       "building": "Building",
