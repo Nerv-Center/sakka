@@ -52,7 +52,7 @@ test.describe.serial('Editor toolbar address bar', () => {
     // space it returns to that space's Posts panel.
     await page.getByTestId('left-rail-back').click()
     await expect(page).toHaveURL(new RegExp(`/s/${SPACE}/posts$`), { timeout: 5_000 })
-    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('page-header-count')).toBeVisible({ timeout: 5_000 })
   })
 })
 
@@ -64,13 +64,13 @@ test.describe('Posts panel', () => {
     // PostsPanel with no space scope (the cross-space readable set).
     await page.goto('/_kanri/posts')
     await expect(page).toHaveURL(/\/admin\/posts/, { timeout: 5_000 })
-    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('page-header-count')).toBeVisible({ timeout: 5_000 })
     await expect(page.getByRole('button', { name: 'Hello World' })).toBeVisible({ timeout: 5_000 })
   })
 
   test('space posts panel lists the scaffold post', async ({ page }) => {
     await page.goto('/_kanri/s/example/posts')
-    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByTestId('page-header-count')).toBeVisible({ timeout: 5_000 })
     await expect(page.getByRole('button', { name: 'Hello World' })).toBeVisible({ timeout: 5_000 })
   })
 })

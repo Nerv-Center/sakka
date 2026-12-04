@@ -7,6 +7,7 @@ import en from '@/i18n/locales/en.json'
 import { settingsSections } from './settings/sections'
 import { getInstanceSettings } from '@/api/client'
 import { recordRestartPending } from '@/settings/restart'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
 vi.mock('@/api/client', async importOriginal => ({
@@ -72,7 +73,14 @@ describe('SettingsPage — single category navigation', () => {
     expect(wrapper.findComponent(SettingsShell).exists()).toBe(false)
     expect(wrapper.find('nav').exists()).toBe(false)
     expect(wrapper.find('[data-testid="settings-search-input"]').exists()).toBe(false)
-    expect(wrapper.find('h2.content-h2').text()).toBe('General')
+    expect(wrapper.find('h2.content-h2').exists()).toBe(false)
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.getComponent(PageHeader).get('h1').text()).toBe('General')
+  })
+
+  it('titles the header Settings when no section is open', async () => {
+    const { wrapper } = await mountPage('/admin/settings')
+    expect(wrapper.get('h1').text()).toBe('Settings')
   })
 
   it('highlights a bookmarked field after asynchronous content arrives', async () => {

@@ -2443,8 +2443,6 @@
       "newPost": "New post"
     },
     "addonsPage": {
-      "crumbAdmin": "Admin",
-      "crumbAddons": "Addons",
       "heading": "Addons",
       "scopeSiteWide": "All pages",
       "scopeHomepage": "Homepage",

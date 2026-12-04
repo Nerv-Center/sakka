@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import { settingsSections } from './settings/sections'
 import { getInstanceSettings } from '@/api/client'
 import { loadRestartPending, restartPending } from '@/settings/restart'
@@ -12,6 +13,7 @@ const route = useRoute()
 const root = ref<HTMLElement | null>(null)
 useSettingAnchor(root)
 const activeSection = computed(() => settingsSections.find(s => route.path.endsWith(`/${s.id}`)))
+const headerTitle = computed(() => t(activeSection.value?.labelKey ?? 'kanri.shell.nav.areas.settings'))
 
 /** The settings waiting for a restart, named by their field labels. */
 const restartLabels = computed(() => restartPending.value
@@ -22,28 +24,21 @@ onMounted(() => { loadRestartPending(getInstanceSettings).catch(() => {}) })
 </script>
 
 <template>
-  <div ref="root" class="flex-1 overflow-y-auto">
-    <div class="p-4 md:p-8 max-w-5xl">
-      <h2 v-if="activeSection" class="content-h2">{{ t(activeSection.labelKey) }}</h2>
-      <div v-if="restartPending.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between">
-        {{ t('settings.restartNotice', { keys: restartLabels }, restartPending.length) }}
-        <button class="icon-btn" :aria-label="t('common.close')" @click="restartPending = []"><span class="i-carbon-close" /></button>
+  <div class="flex flex-col flex-1 min-h-0">
+    <PageHeader :title="headerTitle" />
+    <div ref="root" class="flex-1 overflow-y-auto">
+      <div class="p-4 md:p-8 max-w-5xl">
+        <div v-if="restartPending.length" class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between">
+          {{ t('settings.restartNotice', { keys: restartLabels }, restartPending.length) }}
+          <button class="icon-btn" :aria-label="t('common.close')" @click="restartPending = []"><span class="i-carbon-close" /></button>
+        </div>
+        <RouterView />
       </div>
-      <RouterView />
     </div>
   </div>
 </template>
 
 <style scoped>
-.content-h2 {
-  font-family: var(--admin-font-display);
-  font-weight: 600;
-  font-size: 26px;
-  line-height: 1.2;
-  margin-bottom: 22px;
-  color: var(--admin-fg);
-}
-
 /* UnoCSS's `/NN` opacity suffix is a no-op on admin-warning (a bare
    var(--admin-warning) string, not an alpha-decomposable value) — see
    Badge.vue's TOKEN_DRIVEN comment. color-mix() is the real translucent

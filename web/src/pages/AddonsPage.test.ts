@@ -6,6 +6,8 @@ import type { AddonPlacement, AddonSlot, AddonType } from '@/api/client'
 // Vite's `?raw` suffix: the SFC's own source, for the layout rules that only
 // exist in its scoped style block (Happy DOM does no layout).
 import addonsSource from './AddonsPage.vue?raw'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 
 const slots: AddonSlot[] = [{ id: 'site-header', label: 'Site header', container: '.site-header', description: '' }]
 const types: AddonType[] = [{
@@ -43,8 +45,7 @@ function mountPage() {
 }
 
 describe('addons page on narrow screens', () => {
-  it('moves the scope selector under the heading instead of past the screen edge', () => {
-    expect(addonsSource).toMatch(/\.head\s*\{[^}]*flex-wrap:\s*wrap/)
+  it('keeps the scope selector inside the screen edge', () => {
     // A minimum width on the selector's outer box made it wider than a
     // phone row and parked its clear button away from the trigger.
     expect(addonsSource).not.toMatch(/\.scope-sel\s*\{[^}]*min-width/)
@@ -80,5 +81,20 @@ describe('addons scope selector', () => {
     const scope = wrapper.get('.scope-sel')
     expect(scope.text()).toContain('All pages')
     expect(scope.find('button[aria-label="Clear"]').exists()).toBe(false)
+  })
+
+  it('is an option select in the page header that changes scope', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const header = wrapper.getComponent(PageHeader)
+    expect(header.findAll('h1')).toHaveLength(1)
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(header.get('h1').text()).toBe('Addons')
+    expect(wrapper.find('.crumb').exists()).toBe(false)
+    const select = header.getComponent(OptionSelect)
+    expect(select.props('options').map((o: { value: string }) => o.value)).toEqual(['default', 'homepage'])
+    select.vm.$emit('update:modelValue', 'homepage')
+    await flushPromises()
+    expect(select.props('modelValue')).toBe('homepage')
   })
 })

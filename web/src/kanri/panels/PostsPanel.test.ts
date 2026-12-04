@@ -144,3 +144,33 @@ describe('PostsPanel default license', () => {
     expect((await mountPanel(space({ default_license: 'MIT' }), []))(post('a', 'A'))).toBe('MIT')
   })
 })
+
+describe('PostsPanel header', () => {
+  it('starts with one Posts header holding the count and the New post button', async () => {
+    const wrapper = await render()
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.get('h1').text()).toBe('Posts')
+    expect(wrapper.get('[data-testid="page-header-count"]').text()).toBe('3 posts')
+    expect(wrapper.find('.posts-head').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-posts-new"]').exists()).toBe(false)
+  })
+
+  it('puts New post in the header, as a filled button, when the scope can write', async () => {
+    api.listSpacePosts.mockResolvedValue([post('a', 'A title')])
+    api.listTags.mockResolvedValue([])
+    api.listSpaces.mockResolvedValue([])
+    api.getSettings.mockResolvedValue({ config: {} })
+    const scope = { slug: 'news', name: 'News', description: null, space_type: 'blog' } as SpaceInfo
+    const wrapper = mount(PostsPanel, {
+      props: { scope, canWrite: true },
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { Teleport: true, RouterLink: RouterLinkStub },
+      },
+    })
+    await flushPromises()
+    const button = wrapper.get('h1').element.closest('div.flex-wrap')!.querySelector('[data-testid="kanri-posts-new"]')!
+    expect(button.textContent!.trim()).toBe('New post')
+    expect(button.classList.contains('btn-primary')).toBe(true)
+  })
+})

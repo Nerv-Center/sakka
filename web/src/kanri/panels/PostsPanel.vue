@@ -12,6 +12,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import {
   listReadablePosts, listSpacePosts, listSpaces, listTags, getSettings,
   deletePost, movePost, updatePost,
@@ -288,124 +289,123 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<voi
 
 <template>
   <div ref="postsRoot" class="posts">
-    <div class="posts-head">
-      <div class="posts-count" data-testid="kanri-posts-count">{{ countLabel }}</div>
-      <button
-        v-if="canWriteHere && newTargetSpace"
-        class="posts-new" data-testid="kanri-posts-new"
-        @click="showNewPost = true"
-      ><span class="i-carbon-add"></span> {{ isNotes ? t('kanri.panels.postsPanel.newNote') : t('kanri.panels.postsPanel.newPost') }}</button>
+    <PageHeader :title="t('kanri.shell.nav.views.posts')" :count="countLabel">
+      <template #actions>
+        <button
+          v-if="canWriteHere && newTargetSpace"
+          type="button" class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap" data-testid="kanri-posts-new"
+          @click="showNewPost = true"
+        >
+          <div class="i-carbon-add text-sm" aria-hidden="true" />
+          {{ isNotes ? t('kanri.panels.postsPanel.newNote') : t('kanri.panels.postsPanel.newPost') }}
+        </button>
+      </template>
+    </PageHeader>
+
+    <div class="posts-body">
+      <ContentFilterBar
+        v-model:search="search"
+        v-model:filter-space="filterSpace"
+        v-model:filter-category="filterCategory"
+        v-model:filter-status="filterStatus"
+        v-model:filter-type="filterType"
+        v-model:include-tags="includeTags"
+        v-model:exclude-tags="excludeTags"
+        :compact="compact"
+        :space-options="spaceOptions"
+        :category-options="categoryOptions"
+        :status-options="statusOptions"
+        :show-space="!scope"
+        :show-type="!scope"
+        @open-tag-filter="showTagFilter = true"
+      >
+        <template v-if="!isNotes && !compact" #actions><PostColumns v-model="columns" :hide-space="!!scope" /></template>
+      </ContentFilterBar>
+
+      <div v-if="error" class="posts-error">
+        <ErrorBanner :message="error" :dismissible="false" />
+        <button class="btn-secondary" type="button" @click="load">{{ t('content.quickEditRow.retry') }}</button>
+      </div>
+      <ErrorBanner
+        v-if="bulkFailures.length"
+        data-testid="kanri-posts-bulk-failures"
+        :message="bulkFailureMessage"
+        :details="bulkFailureLines"
+        @dismiss="bulkFailures = []"
+      />
+      <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
+      <EmptyState v-else-if="!filteredPosts.length && !error">
+        <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
+        <template v-else>{{ t('kanri.panels.postsPanel.noMatchingPosts') }}</template>
+      </EmptyState>
+
+      <NotesList
+        v-else-if="isNotes"
+        :posts="filteredPosts"
+        :all-tags="allTags"
+        :quick-edit-saving="false"
+        @open="openPost"
+        @move="movingPosts = $event"
+        @delete="deleteAction.request($event)"
+      />
+      <PostTable
+        v-else-if="filteredPosts.length"
+        :posts="filteredPosts"
+        :tree="isWiki"
+        :include-tags="includeTags"
+        :exclude-tags="excludeTags"
+        :all-tags="allTags"
+        :space-type-map="spaceTypeMap"
+        :hide-space="!!scope"
+        :default-license="defaultLicenseFor"
+        :save-post="handleQuickUpdate"
+        :columns="columns"
+        @open="openPost"
+        @move="movingPosts = $event"
+        @delete="deleteAction.request($event)"
+        @toggle-include-tag="toggleIncludeTag"
+      />
+
+      <TagFilterModal
+        v-if="showTagFilter"
+        :all-tags="tagOptions"
+        v-model:include-tags="includeTags"
+        v-model:exclude-tags="excludeTags"
+        @close="showTagFilter = false"
+      />
+
+      <ConfirmModal
+        v-if="deleteAction.pending.value"
+        :title="deleteAction.pending.value.length === 1 ? t('kanri.panels.postsPanel.moveToTrash') : t('kanri.panels.postsPanel.trashNPosts', { n: deleteAction.pending.value.length })"
+        :message="deleteAction.pending.value.length === 1
+          ? t('kanri.panels.postsPanel.moveToTrashConfirmOne', { title: deleteAction.pending.value[0]!.title })
+          : t('kanri.panels.postsPanel.moveToTrashConfirmMany', { n: deleteAction.pending.value.length })"
+        :confirm-label="t('kanri.panels.postsPanel.moveToTrash')"
+        :loading="deleteAction.loading.value"
+        @confirm="executeDelete"
+        @cancel="deleteAction.cancel"
+      />
+      <MoveModal
+        v-if="movingPosts"
+        :posts="movingPosts"
+        :loading="moveLoading"
+        @confirm="executeMove"
+        @close="movingPosts = null"
+      />
+      <NewPostModal
+        v-if="showNewPost"
+        :initial-space="newTargetSpace"
+        :initial-category="filterCategory[0] ?? ''"
+        @confirm="handleNewPostConfirm"
+        @close="showNewPost = false"
+      />
     </div>
-
-    <ContentFilterBar
-      v-model:search="search"
-      v-model:filter-space="filterSpace"
-      v-model:filter-category="filterCategory"
-      v-model:filter-status="filterStatus"
-      v-model:filter-type="filterType"
-      v-model:include-tags="includeTags"
-      v-model:exclude-tags="excludeTags"
-      :compact="compact"
-      :space-options="spaceOptions"
-      :category-options="categoryOptions"
-      :status-options="statusOptions"
-      :show-space="!scope"
-      :show-type="!scope"
-      @open-tag-filter="showTagFilter = true"
-    >
-      <template v-if="!isNotes && !compact" #actions><PostColumns v-model="columns" :hide-space="!!scope" /></template>
-    </ContentFilterBar>
-
-    <div v-if="error" class="posts-error">
-      <ErrorBanner :message="error" :dismissible="false" />
-      <button class="btn-secondary" type="button" @click="load">{{ t('content.quickEditRow.retry') }}</button>
-    </div>
-    <ErrorBanner
-      v-if="bulkFailures.length"
-      data-testid="kanri-posts-bulk-failures"
-      :message="bulkFailureMessage"
-      :details="bulkFailureLines"
-      @dismiss="bulkFailures = []"
-    />
-    <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
-    <EmptyState v-else-if="!filteredPosts.length && !error">
-      <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
-      <template v-else>{{ t('kanri.panels.postsPanel.noMatchingPosts') }}</template>
-    </EmptyState>
-
-    <NotesList
-      v-else-if="isNotes"
-      :posts="filteredPosts"
-      :all-tags="allTags"
-      :quick-edit-saving="false"
-      @open="openPost"
-      @move="movingPosts = $event"
-      @delete="deleteAction.request($event)"
-    />
-    <PostTable
-      v-else-if="filteredPosts.length"
-      :posts="filteredPosts"
-      :tree="isWiki"
-      :include-tags="includeTags"
-      :exclude-tags="excludeTags"
-      :all-tags="allTags"
-      :space-type-map="spaceTypeMap"
-      :hide-space="!!scope"
-      :default-license="defaultLicenseFor"
-      :save-post="handleQuickUpdate"
-      :columns="columns"
-      @open="openPost"
-      @move="movingPosts = $event"
-      @delete="deleteAction.request($event)"
-      @toggle-include-tag="toggleIncludeTag"
-    />
-
-    <TagFilterModal
-      v-if="showTagFilter"
-      :all-tags="tagOptions"
-      v-model:include-tags="includeTags"
-      v-model:exclude-tags="excludeTags"
-      @close="showTagFilter = false"
-    />
-
-    <ConfirmModal
-      v-if="deleteAction.pending.value"
-      :title="deleteAction.pending.value.length === 1 ? t('kanri.panels.postsPanel.moveToTrash') : t('kanri.panels.postsPanel.trashNPosts', { n: deleteAction.pending.value.length })"
-      :message="deleteAction.pending.value.length === 1
-        ? t('kanri.panels.postsPanel.moveToTrashConfirmOne', { title: deleteAction.pending.value[0]!.title })
-        : t('kanri.panels.postsPanel.moveToTrashConfirmMany', { n: deleteAction.pending.value.length })"
-      :confirm-label="t('kanri.panels.postsPanel.moveToTrash')"
-      :loading="deleteAction.loading.value"
-      @confirm="executeDelete"
-      @cancel="deleteAction.cancel"
-    />
-    <MoveModal
-      v-if="movingPosts"
-      :posts="movingPosts"
-      :loading="moveLoading"
-      @confirm="executeMove"
-      @close="movingPosts = null"
-    />
-    <NewPostModal
-      v-if="showNewPost"
-      :initial-space="newTargetSpace"
-      :initial-category="filterCategory[0] ?? ''"
-      @confirm="handleNewPostConfirm"
-      @close="showNewPost = false"
-    />
   </div>
 </template>
 
 <style scoped>
-.posts { padding: 22px 28px; min-width: 0; container: posts / inline-size; }
+.posts { min-width: 0; container: posts / inline-size; }
+.posts-body { padding: 22px 32px; }
 .posts-error { margin-bottom: 16px; }
-@media (max-width: 600px) { .posts { padding: 18px 12px; } }
-.posts-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.posts-count { font-size: 12px; color: var(--admin-muted); }
-.posts-new {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
-  background: var(--admin-accent); color: var(--admin-accent-fg); border: none; border-radius: 999px;
-  padding: 7px 15px; cursor: pointer; font-size: 12px; font-weight: 500;
-}
-.posts-new:hover { filter: brightness(1.06); }
+@media (max-width: 600px) { .posts-body { padding: 18px 12px; } }
 </style>
