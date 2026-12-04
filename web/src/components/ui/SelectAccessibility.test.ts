@@ -1,17 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import SearchSelect from './SearchSelect.vue'
 import OptionSelect from './OptionSelect.vue'
 import MultiSelect from './MultiSelect.vue'
-import { installPopoverPolyfill } from '../../../test/popover-polyfill'
 
 enableAutoUnmount(afterEach)
-// OptionSelect runs mood-web's combobox, which needs the popover API that happy-dom lacks.
-let removePolyfill = () => {}
-beforeAll(() => { removePolyfill = installPopoverPolyfill() })
-afterAll(() => removePolyfill())
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
 const options = ['Alpha', 'Beta', 'Gamma'].map((label, i) => ({ value: String(i), label }))
 const searchOptions = options.map(o => ({ slug: o.value, name: o.label }))

@@ -1,10 +1,9 @@
 import { config, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { UploadAllowance, UserEntry } from '@/api/types'
 import { dialogCall, fakeUseDialog } from '../../../test/fake-use-dialog'
-import { installPopoverPolyfill } from '../../../test/popover-polyfill'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -12,11 +11,8 @@ vi.mock('@/api/users', () => ({
   updateUploadAllowance: vi.fn(),
 }))
 const useDialog = vi.hoisted(() => vi.fn())
-// The size input's unit select is the real combobox, which needs the popover API happy-dom lacks.
+// The size input's unit select is the real combobox; only useDialog is replaced.
 vi.mock('mood-web/vue', async importOriginal => ({ ...(await importOriginal<typeof import('mood-web/vue')>()), useDialog }))
-let removePolyfill = () => {}
-beforeAll(() => { removePolyfill = installPopoverPolyfill() })
-afterAll(() => removePolyfill())
 
 import { updateUploadAllowance } from '@/api/users'
 import UploadAllowanceDialog from './UploadAllowanceDialog.vue'

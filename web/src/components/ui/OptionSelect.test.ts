@@ -1,22 +1,21 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import OptionSelect from './OptionSelect.vue'
-import { installPopoverPolyfill } from '../../../test/popover-polyfill'
 
 enableAutoUnmount(afterEach)
-let removePolyfill = () => {}
-beforeAll(() => { removePolyfill = installPopoverPolyfill() })
-afterAll(() => removePolyfill())
 const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
 const options = ['Alpha', 'Beta', 'Gamma'].map((label, i) => ({ value: String(i), label }))
+
+// The popover reports a show or hide one task later, as the browser does.
+const settle = async () => { await flushPromises(); await new Promise(resolve => setTimeout(resolve, 0)) }
 
 // Opening, the highlight, typeahead and Escape are mood-web's combobox; these tests check what OptionSelect hands
 // it: the chosen option, the options and what a choice emits.
 async function mountSelect(props: Record<string, unknown> = {}) {
   const w = mount(OptionSelect, { props: { modelValue: '1', options, placeholder: 'Role', ...props }, global, attachTo: document.body })
-  await flushPromises()
+  await settle()
   return w
 }
 
@@ -38,7 +37,7 @@ describe('OptionSelect on the combobox', () => {
     const w = await mountSelect()
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'Enter' })
-    await flushPromises()
+    await settle()
     expect(trigger.attributes('aria-expanded')).toBe('true')
     expect(highlighted(w)).toEqual(['1'])
   })
@@ -57,7 +56,7 @@ describe('OptionSelect on the combobox', () => {
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'Enter' })
     await trigger.trigger('keydown', { key: 'g' })
-    await flushPromises()
+    await settle()
     expect(highlighted(w)).toEqual(['2'])
   })
 
@@ -66,7 +65,7 @@ describe('OptionSelect on the combobox', () => {
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'Enter' })
     await trigger.trigger('click')
-    await flushPromises()
+    await settle()
     expect(trigger.attributes('aria-expanded')).not.toBe('true')
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
@@ -75,10 +74,10 @@ describe('OptionSelect on the combobox', () => {
     const w = await mountSelect()
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'Enter' })
-    await flushPromises()
+    await settle()
     expect(trigger.attributes('aria-expanded')).toBe('true')
     await w.setProps({ disabled: true })
-    await flushPromises()
+    await settle()
     expect(trigger.attributes('aria-expanded')).toBe('false')
   })
 
@@ -86,10 +85,10 @@ describe('OptionSelect on the combobox', () => {
     const w = await mountSelect()
     const trigger = w.get('.select-trigger')
     await trigger.trigger('keydown', { key: 'Enter' })
-    await flushPromises()
+    await settle()
     expect(trigger.attributes('aria-expanded')).toBe('true')
     await trigger.trigger('keydown', { key: 'Escape' })
-    await flushPromises()
+    await settle()
     expect(trigger.attributes('aria-expanded')).toBe('false')
     expect(w.emitted('update:modelValue')).toBeUndefined()
     expect(trigger.text()).toBe('Beta')
@@ -108,11 +107,11 @@ describe('OptionSelect on the combobox', () => {
   it('shows a value that changes from outside as the chosen option', async () => {
     const w = await mountSelect()
     await w.setProps({ modelValue: '2' })
-    await flushPromises()
+    await settle()
     const trigger = w.get('.select-trigger')
     expect(trigger.text()).toBe('Gamma')
     await trigger.trigger('keydown', { key: 'Enter' })
-    await flushPromises()
+    await settle()
     expect(highlighted(w)).toEqual(['2'])
   })
 })
